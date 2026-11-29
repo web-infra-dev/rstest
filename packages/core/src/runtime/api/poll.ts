@@ -22,6 +22,7 @@ import type { RstestExpect, RuntimeConfig, TestCase } from '../../types';
 import { SYNTHETIC_STACK_ERROR_MESSAGE } from '../../utils/constants';
 import { getRealTimers } from '../realTimers';
 import { getRemainingTestTimeout, TEST_TIMEOUT_BUFFER } from './timeout';
+import { getBuiltRstestUtilities } from './utilities';
 
 // these matchers are not supported because they don't make sense with poll
 const unsupported = [
@@ -115,7 +116,16 @@ export function createExpectPoll(
                 } catch (err) {
                   lastError = err;
                   if (!util.flag(assertion, '_isLastPollAttempt')) {
-                    intervalId = getRealTimers().setTimeout!(check, interval);
+                    intervalId = getRealTimers().setTimeout!(() => {
+                      // Like `rstest.waitFor` and Vitest, move fake time
+                      // forward between checks, so a value that a fake timer
+                      // changes is seen before the poll times out.
+                      const rstest = getBuiltRstestUtilities();
+                      if (rstest?.isFakeTimers()) {
+                        rstest.advanceTimersByTime(interval);
+                      }
+                      check();
+                    }, interval);
                   }
                 }
               };

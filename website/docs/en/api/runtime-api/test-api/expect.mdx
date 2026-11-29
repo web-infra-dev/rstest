@@ -106,6 +106,8 @@ Repeatedly invokes `actual` and retries the chained matcher until it passes or t
 - **Default `interval`:** `50` ms
 - **Default `timeout`:** `1000` ms (`5000` ms in Browser Mode)
 
+When [fake timers](/api/runtime-api/rstest/fake-timers) are enabled, `expect.poll` advances them by `interval` before each retry, so the timers that change the value of `actual` can fire.
+
 Configure defaults via [`expect.poll`](/config/test/expect#expectpoll); per-call `options` override the defaults:
 
 - `interval`: Delay between attempts in milliseconds.
