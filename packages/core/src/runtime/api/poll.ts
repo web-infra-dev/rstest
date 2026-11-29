@@ -98,6 +98,10 @@ export function createExpectPoll(
 
         return function (this: any, ...args: any[]) {
           const STACK_TRACE_ERROR = new Error(SYNTHETIC_STACK_ERROR_MESSAGE);
+          // A poll can outlive its test (a test timeout shorter than the
+          // poll's, a lost `Promise.race`). Its retries must not then move the
+          // fake clock of a test that runs later.
+          let testFinished = false;
           const promise = () =>
             new Promise<void>((resolve, reject) => {
               const timeout = getTimeout();
@@ -121,7 +125,7 @@ export function createExpectPoll(
                       // forward between checks, so a value that a fake timer
                       // changes is seen before the poll times out.
                       const rstest = getBuiltRstestUtilities();
-                      if (rstest?.isFakeTimers()) {
+                      if (!testFinished && rstest?.isFakeTimers()) {
                         rstest.advanceTimersByTime(interval);
                       }
                       check();
@@ -151,6 +155,7 @@ export function createExpectPoll(
           let awaited = false;
           test.onFinished ??= [];
           test.onFinished.push(() => {
+            testFinished = true;
             if (!awaited) {
               const negated = util.flag(assertion, 'negate') ? 'not.' : '';
               const assertionString = `expect.poll(assertion).${negated}${String(key)}()`;
