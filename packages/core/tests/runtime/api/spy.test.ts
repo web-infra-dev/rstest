@@ -594,6 +594,72 @@ describe('initSpy withImplementation', () => {
 });
 
 describe('custom bulk mock cleanup', () => {
+  it('only dispatches cleanup for the corresponding pending state', () => {
+    const { fn, clearAllMocks, resetAllMocks } = initSpy();
+    const mock = fn(() => 'initial');
+    const clear = mock.mockClear;
+    const reset = mock.mockReset;
+    const hooks: string[] = [];
+    mock.mockClear = () => {
+      hooks.push('clear');
+      return clear();
+    };
+    mock.mockReset = () => {
+      hooks.push('reset');
+      return reset();
+    };
+
+    expect(mock.mock.calls).toEqual([]);
+    expect(mock.getMockImplementation()).toBeDefined();
+    clearAllMocks();
+    resetAllMocks();
+    expect(hooks).toEqual([]);
+
+    mock.mockReturnValueOnce('once');
+    clearAllMocks();
+    expect(hooks).toEqual([]);
+    resetAllMocks();
+    // The default mockReset also delegates to the mock's mockClear.
+    expect(hooks).toEqual(['reset', 'clear']);
+    expect(mock()).toBe('initial');
+    clearAllMocks();
+    clearAllMocks();
+    resetAllMocks();
+    expect(hooks).toEqual(['reset', 'clear', 'clear']);
+  });
+
+  it('keeps native history arrays live until cleanup, even when read before a call', () => {
+    const { fn, clearAllMocks } = initSpy();
+    const mock = fn();
+    const beforeClear = mock.mock.contexts;
+    clearAllMocks();
+    const afterClear = mock.mock.contexts;
+    const receiver = {};
+    mock.call(receiver);
+    expect(beforeClear).toEqual([]);
+    expect(afterClear).toEqual([receiver]);
+  });
+
+  it('skips a later mock that an earlier hook has already cleared', () => {
+    const { fn, clearAllMocks } = initSpy();
+    const first = fn();
+    const later = fn();
+    const clearLater = later.mockClear;
+    let calls = 0;
+    later.mockClear = () => {
+      calls++;
+      return clearLater();
+    };
+    first.mockClear = () => {
+      clearLater();
+      return first;
+    };
+    later();
+    first();
+    clearAllMocks();
+    expect(calls).toBe(0);
+  });
+
   it('runs hooks in creation order and stops at a thrown error', () => {
     const { fn, clearAllMocks } = initSpy();
     const first = fn();
@@ -661,6 +727,8 @@ describe('custom bulk mock cleanup', () => {
     const reset = mock.mockReset;
     Reflect.deleteProperty(mock, 'mockReset');
     clearAllMocks();
+    resetAllMocks();
+    mock.mockReturnValueOnce(1);
     expect(resetAllMocks).toThrow(TypeError);
     mock.mockReset = reset;
     resetAllMocks();
@@ -680,13 +748,47 @@ describe('custom bulk mock cleanup', () => {
         nestedCalls++;
         return nested;
       };
+      nested();
       return custom;
     };
 
+    custom();
     clearAllMocks();
     expect(earlier.mock.calls).toHaveLength(1);
     expect(later.mock.calls).toHaveLength(0);
     expect(nestedCalls).toBe(1);
+  });
+
+  it('visits a newly used mock once in each nested cleanup', () => {
+    const { fn, clearAllMocks, resetAllMocks } = initSpy();
+    const first = fn();
+    const configured = fn().mockReturnValueOnce(1);
+    const later = fn();
+    const clearFirst = first.mockClear;
+    const resetConfigured = configured.mockReset;
+    const calls: string[] = [];
+    first.mockClear = () => {
+      clearFirst();
+      resetAllMocks();
+      return first;
+    };
+    configured.mockReset = () => {
+      later.mockReturnValue(1);
+      later();
+      return resetConfigured();
+    };
+    later.mockClear = () => {
+      calls.push('clear');
+      return later;
+    };
+    later.mockReset = () => {
+      calls.push('reset');
+      return later;
+    };
+
+    first();
+    clearAllMocks();
+    expect(calls).toEqual(['reset', 'clear']);
   });
 
   it('honors overrides through the native mock prototype constructor', () => {
@@ -698,8 +800,42 @@ describe('custom bulk mock cleanup', () => {
       clears++;
       return mock;
     };
+    mock();
     clearAllMocks();
     expect(clears).toBe(1);
+  });
+
+  it('skips an untouched spy on Set size', () => {
+    const { spyOn, clearAllMocks } = initSpy();
+    const size = spyOn(Set.prototype, 'size', 'get');
+    const original = size.mockClear;
+    let clears = 0;
+    size.mockClear = () => {
+      clears++;
+      return original();
+    };
+    try {
+      clearAllMocks();
+    } finally {
+      size.mockClear = original;
+      size.mockRestore();
+    }
+    expect(clears).toBe(0);
+  });
+
+  it('does not invoke a user-defined sort while ordering cleanup hooks', () => {
+    const { fn, spyOn, clearAllMocks } = initSpy();
+    const mock = fn();
+    mock();
+    const sort = spyOn(Array.prototype, 'sort').mockImplementation(() => {
+      throw new Error('unexpected sort');
+    });
+    try {
+      clearAllMocks();
+    } finally {
+      sort.mockRestore();
+    }
+    expect(mock.mock.calls).toHaveLength(0);
   });
 
   it('keeps its bookkeeping out of calls to a spied Set method', () => {
@@ -723,6 +859,7 @@ describe('custom bulk mock cleanup', () => {
       resets++;
       return a;
     };
+    a();
     project = 'b';
     const b = fn();
     b();

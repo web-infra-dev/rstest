@@ -107,7 +107,7 @@ describe('node pool - basic', () => {
   });
 
   it('dispatches bulk cleanup to overridden mock methods', () => {
-    const mock = rs.fn(() => 'initial').mockReturnValue('configured');
+    const mock = rs.fn(() => 'initial');
     const clear = mock.mockClear;
     let clears = 0;
     mock.mockClear = function () {
@@ -122,6 +122,12 @@ describe('node pool - basic', () => {
     });
     try {
       rs.clearAllMocks();
+      expect(clears).toBe(0);
+      mock.mockReturnValue('configured');
+      rs.clearAllMocks();
+      expect(clears).toBe(0);
+      mock();
+      rs.clearAllMocks();
       expect(clears).toBe(1);
       mock();
       rs.resetAllMocks();
@@ -132,6 +138,27 @@ describe('node pool - basic', () => {
       reset.mockRestore();
       mock.mockClear = clear;
     }
+  });
+
+  it('resets an uncalled mock only when it has implementation settings', () => {
+    const mock = rs.fn(() => 'initial');
+    const reset = mock.mockReset;
+    let resets = 0;
+    mock.mockReset = () => {
+      resets++;
+      return reset();
+    };
+
+    expect(mock.mock.calls).toHaveLength(0);
+    rs.resetAllMocks();
+    expect(resets).toBe(0);
+
+    mock.mockReturnValueOnce('queued');
+    rs.resetAllMocks();
+    expect(resets).toBe(1);
+    rs.resetAllMocks();
+    expect(resets).toBe(1);
+    expect(mock()).toBe('initial');
   });
 
   it('strictly equals built-ins created in the host realm', () => {

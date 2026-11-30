@@ -14,12 +14,7 @@ import type {
   RstestUtilities,
 } from '../../types';
 import type { CreateMockInstanceFn } from './mockObject';
-import {
-  isCleanupMethod,
-  MockRegistry,
-  MockWeakMap,
-  type TrackedMock,
-} from './mockRegistry';
+import { MockRegistry, MockWeakMap } from './mockRegistry';
 
 const isMockFunction = (fn: any): fn is MockInstance =>
   typeof fn === 'function' && '_isMockFunction' in fn && fn._isMockFunction;
@@ -60,6 +55,7 @@ export const initSpy = (
    */
   resetCallOrder: () => void;
 } => {
+  let creationOrder = 0;
   let callOrder = 0;
   const mocksByProject = new Map<string, ProjectMocks>();
   // An overwritten property no longer keeps its spy alive, but its target
@@ -124,8 +120,6 @@ export const initSpy = (
   const wrapRealmMock = <T extends FunctionLike>(
     spyFn: Mock<T>,
     target: SpyInternalImpl<Parameters<T>, ReturnType<T>>,
-    project: ProjectMocks,
-    entry: TrackedMock,
   ): Mock<T> => {
     const realmFunction = getRuntimeGlobal().Function;
     if (typeof realmFunction !== 'function' || realmFunction === Function) {
@@ -143,8 +137,7 @@ export const initSpy = (
       );
       realmMockFactories.set(realmFunction, factory);
     }
-    const surface = factory(spyFn) as Mock<T>;
-    const realmSpy = new Proxy<Mock<T>>(surface, project.traps);
+    const realmSpy = factory(spyFn) as Mock<T>;
 
     for (const key of Reflect.ownKeys(target)) {
       if (key === 'caller' || key === 'callee' || key === 'arguments') {
@@ -177,14 +170,14 @@ export const initSpy = (
           return result;
         };
       }
-      Object.defineProperty(surface, key, descriptor);
+      Object.defineProperty(realmSpy, key, descriptor);
     }
 
-    Object.defineProperty(surface, 'name', {
+    Object.defineProperty(realmSpy, 'name', {
       configurable: true,
       value: spyFn.name,
     });
-    Object.defineProperty(surface, 'length', {
+    Object.defineProperty(realmSpy, 'length', {
       configurable: true,
       value: spyFn.length,
     });
@@ -195,11 +188,8 @@ export const initSpy = (
       spyFn.prototype &&
       Object.getPrototypeOf(spyFn.prototype) !== Object.prototype
     ) {
-      surface.prototype = spyFn.prototype;
-    } else {
-      surface.prototype.constructor = realmSpy;
+      realmSpy.prototype = spyFn.prototype;
     }
-    project.watchRealmWrapper(surface, entry);
     return realmSpy;
   };
 
@@ -246,25 +236,20 @@ export const initSpy = (
 
     // Keep tinyspy's descriptors and function metadata, but own execution so
     // its call wrapper cannot subscribe to the returned Promise a second time.
-    const project = projectMocks();
-    // tinyspy exposes its raw callable as the constructor of its fresh prototype.
-    // Observe changes through that alias while preserving its own call behavior.
-    spyImpl.prototype.constructor = new Proxy(spyImpl, project.traps);
     const spyFn = new Proxy(spyImpl, {
-      defineProperty: project.traps.defineProperty,
-      deleteProperty: project.traps.deleteProperty,
       apply: (_target, thisArg, args) => Reflect.apply(willCall, thisArg, args),
       construct: (_target, args, newTarget) =>
         Reflect.construct(willCall, args, newTarget),
     }) as unknown as Mock<T>;
 
     // Bind to the creating project even when a reused worker switches projects.
-    const entry: TrackedMock = { mock: spyFn, order: 0 };
+    const project = projectMocks();
+    const entry = { mock: spyFn, order: 0 };
     let mockName = mockFn?.name;
-    const history = (): MockHistory<T> => {
+    const history = (recordCall = false): MockHistory<T> => {
       let state = project.histories.get(entry);
       if (!state) {
-        state = {
+        state = project.uncalledHistories?.get(entry) ?? {
           calls: [],
           instances: [],
           contexts: [],
@@ -272,7 +257,10 @@ export const initSpy = (
           results: [],
           settledResults: [],
         };
-        project.histories.set(entry, state);
+        const histories = recordCall
+          ? project.histories
+          : (project.uncalledHistories ??= new MockWeakMap());
+        histories.set(entry, state);
       }
       // Each function key is only used with its own call signature.
       return state as MockHistory<T>;
@@ -294,9 +282,6 @@ export const initSpy = (
       // An original setter must receive the callable proxy as its receiver.
       const target = (key in spyImpl ? spyFn : spyImpl) as Mock<T>;
       target[key] = value;
-      if (target === spyFn && isCleanupMethod(key)) {
-        project.recordOverride(entry, spyImpl, key, value);
-      }
     };
 
     setMethod('getMockName', () => mockName || propertyName);
@@ -425,7 +410,7 @@ export const initSpy = (
 
     function willCall(this: unknown, ...args: Parameters<T>) {
       // A call that settles after `mockClear` must not write into the new state.
-      const mockState = history();
+      const mockState = history(true);
       const { calls, results, settledResults } = mockState;
       const callIndex = calls.push(args) - 1;
       results[callIndex] = { type: 'incomplete', value: undefined };
@@ -517,6 +502,7 @@ export const initSpy = (
 
     setMethod('mockClear', () => {
       project.histories.delete(entry);
+      project.uncalledHistories?.delete(entry);
 
       return spyFn;
     });
@@ -543,9 +529,9 @@ export const initSpy = (
       });
     }
 
-    const realmSpy = wrapRealmMock(spyFn, spyImpl, project, entry);
+    const realmSpy = wrapRealmMock(spyFn, spyImpl);
     entry.mock = realmSpy;
-    project.register(spyImpl, entry);
+    entry.order = ++creationOrder;
     realmSpies.set(spyFn, realmSpy);
     realmSpies.set(realmSpy, realmSpy);
     if (registerRestore) {
@@ -789,7 +775,7 @@ export const initSpy = (
       mocksByProject.get(getProjectKey())?.clean('mockClear'),
     resetAllMocks: () =>
       mocksByProject.get(getProjectKey())?.clean('mockReset'),
-    discardMockState: () => mocksByProject.get(getProjectKey())?.discard(true),
+    discardMockState: () => mocksByProject.get(getProjectKey())?.discard(),
     restoreAllSpies,
     createMockInstance,
     resetCallOrder: () => {
