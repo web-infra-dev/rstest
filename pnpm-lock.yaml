@@ -222,6 +222,7 @@ catalogs:
 packageExtensionsChecksum: sha256-/oXUNlAVRCvDfhpsbH+E7MlrA1cfGnTrmqgmHjY2sMM=
 
 patchedDependencies:
+  '@vitest/snapshot@4.1.12': 20de7145b5c9117e508a72d66edf4d9077e833d40929bcb73a13e9c46a6f0e1f
   chai@6.3.0: 77e72268d1784d832f56ba02247a873f33e9ae6bf925b59b31da8f15de71cf4e
   webpack-license-plugin@4.5.1: 81ef529661db8cd15383f446caaeb02a0e8e8909c386ebe9b91ec16cf3a7b0d6
 
@@ -1355,7 +1356,7 @@ importers:
         version: 8.18.2
       '@vitest/snapshot':
         specifier: ^4.1.12
-        version: 4.1.12
+        version: 4.1.12(patch_hash=20de7145b5c9117e508a72d66edf4d9077e833d40929bcb73a13e9c46a6f0e1f)
       birpc:
         specifier: ^4.2.0
         version: 4.2.0
@@ -1507,7 +1508,7 @@ importers:
         version: 4.1.12
       '@vitest/snapshot':
         specifier: ^4.1.12
-        version: 4.1.12
+        version: 4.1.12(patch_hash=20de7145b5c9117e508a72d66edf4d9077e833d40929bcb73a13e9c46a6f0e1f)
       '@vitest/utils':
         specifier: ^4.1.12
         version: 4.1.12
@@ -11649,7 +11650,7 @@ snapshots:
     dependencies:
       tinyrainbow: 3.1.0
 
-  '@vitest/snapshot@4.1.12':
+  '@vitest/snapshot@4.1.12(patch_hash=20de7145b5c9117e508a72d66edf4d9077e833d40929bcb73a13e9c46a6f0e1f)':
     dependencies:
       '@vitest/pretty-format': 4.1.12
       '@vitest/utils': 4.1.12

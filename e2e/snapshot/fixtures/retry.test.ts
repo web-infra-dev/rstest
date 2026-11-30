@@ -6,7 +6,9 @@ it('retried test', { retry: 2 }, () => {
   attempts++;
   expect({ value: 'stable' }).toMatchSnapshot();
   expect('second').toMatchSnapshot();
-  // fail the first attempt after the snapshots were checked
+  if (attempts === 1) {
+    expect('only on the failed attempt').toMatchSnapshot();
+  }
   expect(attempts).toBe(2);
 });
 

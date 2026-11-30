@@ -1,0 +1,16 @@
+diff --git a/dist/index.js b/dist/index.js
+index 1a61477796163a7a7f8ce9d44a7828b3debf13a8..3e229763f7b3cac7b4b0978721423212edace1fc 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -568,8 +568,10 @@ class SnapshotState {
+ 			const name = keyToTestName(key);
+ 			const count = this._counters.get(name);
+ 			if (count > 0) {
+-				if (key in this._snapshotData || key in this._initialData) {
++				if (key in this._initialData) {
+ 					this._snapshotData[key] = this._initialData[key];
++				} else {
++					delete this._snapshotData[key];
+ 				}
+ 				this._counters.set(name, count - 1);
+ 			}
