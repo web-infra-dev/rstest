@@ -44,7 +44,7 @@ jobs:
   # Tracked per job so a daily memory run does not skip the weekly CPU run.
   check-skip:
     name: Check duplicate run
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     outputs:
       skip_cpu: ${{ steps.check.outputs.skip_cpu }}
       skip_memory: ${{ steps.check.outputs.skip_memory }}
