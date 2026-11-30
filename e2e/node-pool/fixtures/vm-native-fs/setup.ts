@@ -57,7 +57,12 @@ const state: {
   queuePendingAtCleanup: false,
   mocksLiveAtCleanup: false,
 };
-const previous = Reflect.get(fs, marker) as typeof state | undefined;
+// The VM fs proxy wraps reads from earlier realms. Use the stored value to
+// compare the restored accessors with their original function references.
+const previous: typeof state | undefined = Object.getOwnPropertyDescriptor(
+  fs,
+  marker,
+)?.value;
 const sharedFile = new URL('./setup.ts', import.meta.url);
 
 it('keeps native fs usable across reused worker files', async () => {
