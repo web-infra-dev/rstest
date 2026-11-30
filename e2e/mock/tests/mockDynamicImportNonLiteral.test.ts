@@ -55,3 +55,39 @@ it('rs.doUnmock restores real module for non-literal dynamic import(specifier)',
   expect(real.__tag).toBeUndefined();
   expect(typeof real.gzipSync).toBe('function');
 });
+
+it('VM loader dynamic import reuses synthetic module per mock registration and invalidates on re-mock/unmock', async () => {
+  rs.doMock('node:zlib', () => ({ __tag: 'FIRST_MOCK' }));
+
+  const first = (await (0, eval)('import("node:zlib")')) as unknown as {
+    __tag?: string;
+  };
+  const second = (await (0, eval)('import("node:zlib")')) as unknown as {
+    __tag?: string;
+  };
+  expect(first.__tag).toBe('FIRST_MOCK');
+  expect(second).toBe(first);
+
+  rs.doMock('node:zlib', () => ({ __tag: 'SECOND_MOCK' }));
+
+  const reRegistered = (await (0, eval)('import("node:zlib")')) as unknown as {
+    __tag?: string;
+  };
+  const reRegisteredAgain = (await (0, eval)(
+    'import("node:zlib")',
+  )) as unknown as {
+    __tag?: string;
+  };
+  expect(reRegistered.__tag).toBe('SECOND_MOCK');
+  expect(reRegistered).not.toBe(first);
+  expect(reRegisteredAgain).toBe(reRegistered);
+
+  rs.doUnmock('node:zlib');
+
+  const real = (await (0, eval)('import("node:zlib")')) as unknown as {
+    __tag?: string;
+    gzipSync?: unknown;
+  };
+  expect(real.__tag).toBeUndefined();
+  expect(typeof real.gzipSync).toBe('function');
+});

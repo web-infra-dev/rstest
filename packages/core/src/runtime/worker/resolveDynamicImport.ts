@@ -18,8 +18,6 @@ import {
   loadVmExternalModules,
 } from './vm/externalModulesLoader';
 
-let mockedSyntheticModuleCounter = 0;
-
 /**
  * Shared dynamic-import resolution + interop policy for both worker loaders.
  *
@@ -189,7 +187,7 @@ export const loadWasm = async (
 type MockDynamicImportResolver = (
   request: string,
   origin?: string,
-) => { exports: Promise<any> } | undefined;
+) => { cacheKey?: string; exports: Promise<any> } | undefined;
 
 /**
  * Check whether a non-literal dynamic `import(expr)` specifier matches an
@@ -257,7 +255,7 @@ export const resolveMockedDynamicImport = async ({
     module: returnModule
       ? asModule(
           mockedExports,
-          `__rstest_mock__:${specifier}:${++mockedSyntheticModuleCounter}`,
+          `__rstest_mock__:${match.cacheKey ?? specifier}`,
           mockedExports?.default,
           vmContext,
         )

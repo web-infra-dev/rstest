@@ -33,6 +33,11 @@ __webpack_require__.rstest_original_module_factories = {};
 // module ids, so keep their aliases separate. Dynamic imports use the ESM map.
 __webpack_require__.rstest_mocked_ids_by_request = Object.create(null);
 __webpack_require__.rstest_mocked_ids_by_request_cjs = Object.create(null);
+__webpack_require__.rstest_mock_generations = Object.create(null);
+
+const nextMockGeneration = () =>
+  (globalThis.__rstest_mock_generation__ =
+    (globalThis.__rstest_mock_generation__ ?? 0) + 1);
 
 const hasOwn = (target, property) => Object.hasOwn(target, property);
 
@@ -196,6 +201,7 @@ const getMockImplementation = (mockType = 'mock') => {
     const installFactory = (factory) => {
       __webpack_modules__[id] = factory;
       delete __webpack_module_cache__[id];
+      __webpack_require__.rstest_mock_generations[id] = nextMockGeneration();
       registerRequestAlias();
     };
 
@@ -478,6 +484,7 @@ __webpack_require__.rstest_resolve_dynamic_import = (request, origin) => {
     return undefined;
   }
   return {
+    cacheKey: `${mockedId}:${__webpack_require__.rstest_mock_generations[mockedId] ?? 0}`,
     exports: Promise.resolve().then(() => __webpack_require__(mockedId)),
   };
 };
