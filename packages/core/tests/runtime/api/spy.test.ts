@@ -36,6 +36,52 @@ describe('initSpy fn()', () => {
     expect(isVmObject(new mock())).toBe(true);
   });
 
+  it('copies VM helper descriptors without invoking inherited setters', () => {
+    const realm: typeof globalThis = runInNewContext('globalThis');
+    const { fn } = initSpy(undefined, () => realm);
+    const key = Symbol('metadata');
+    let writes = 0;
+    Object.defineProperty(realm.Function.prototype, key, {
+      set() {
+        writes++;
+      },
+    });
+    const original = Object.assign((): number => 1, { [key]: 2 });
+    Object.defineProperty(original, 'readonly', {
+      enumerable: true,
+      value: 42,
+    });
+    const mock = fn(original);
+    expect(Object.getOwnPropertyDescriptor(mock, 'readonly')).toEqual(
+      Object.getOwnPropertyDescriptor(original, 'readonly'),
+    );
+    expect(Object.getOwnPropertyDescriptor(mock, key)).toEqual(
+      Object.getOwnPropertyDescriptor(original, key),
+    );
+    expect(writes).toBe(0);
+    expect(mock.mockReturnValue(3)).toBe(mock);
+    expect(mock()).toBe(3);
+  });
+
+  it('creates VM mock helpers without consulting traps on a custom prototype chain', () => {
+    const realm: typeof globalThis = runInNewContext('globalThis');
+    const { fn } = initSpy(undefined, () => realm);
+    Object.setPrototypeOf(
+      realm.Function.prototype,
+      new Proxy(realm.Object.prototype, {
+        has() {
+          throw new Error('unexpected lookup while decorating a mock');
+        },
+        set() {
+          throw new Error('unexpected write through the prototype');
+        },
+      }),
+    );
+    const mock = fn();
+    expect(Object.hasOwn(mock, 'mockReturnValue')).toBe(true);
+    expect(mock.mockReturnValue(7)()).toBe(7);
+  });
+
   it('reuses the wrapper factory when returning to a VM realm', () => {
     const first: typeof globalThis = runInNewContext('globalThis');
     const second: typeof globalThis = runInNewContext('globalThis');

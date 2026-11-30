@@ -1,6 +1,7 @@
-import { createContext, runInContext, type Context } from 'node:vm';
+import { createContext, runInContext, Script, type Context } from 'node:vm';
 import type { MaybePromise, RunWorkerOptions } from '../../../types';
 import type { TestEnvironmentModuleFallback } from '../../../pool/protocol';
+import { vmMockFactories, type RealmMockFactory } from '../../api/mockRegistry';
 import { environmentLoaders } from '../env/registry';
 import { loadTestEnvironmentModule } from '../env/testEnvironmentModule';
 import {
@@ -14,6 +15,15 @@ import {
   installWorkerHTMLElement,
   type VmRuntimeGlobal,
 } from './nodeGlobals';
+
+// The public function needs the test realm's prototype and sloppy-mode
+// receiver. Calls and construction both run the worker-owned recorder.
+const mockCallableScript = new Script(`(apply, construct) =>
+  implementation => function spy(...args) {
+    return new.target
+      ? construct(implementation, args, new.target)
+      : apply(implementation, this, args);
+  }`);
 
 export const prepareVmRuntimeRealm = async (
   context: RunWorkerOptions['options']['context'],
@@ -57,6 +67,14 @@ export const prepareVmRuntimeRealm = async (
     'globalThis',
     vmContext,
   ) as VmRuntimeGlobal;
+  let makeCallable: RealmMockFactory | undefined;
+  vmMockFactories.set(runtimeGlobal, (implementation) => {
+    makeCallable ??= mockCallableScript.runInContext(vmContext)(
+      Reflect.apply,
+      Reflect.construct,
+    ) as RealmMockFactory;
+    return makeCallable(implementation);
+  });
   const runtimeError = runInContext('Error', vmContext) as typeof Error;
   if (testEnvironment.name !== 'node') {
     cleanupFns.push(installWorkerHTMLElement(runtimeGlobal));

@@ -1,4 +1,4 @@
-import type { MockInstance } from '../../types';
+import type { FunctionLike, MockInstance } from '../../types';
 
 type CleanupMethod = 'mockClear' | 'mockReset';
 type TrackedMock = {
@@ -19,6 +19,10 @@ Object.defineProperties(MockWeakMap.prototype, {
   set: { value: WeakMap.prototype.set },
   delete: { value: WeakMap.prototype.delete },
 });
+
+export type RealmMockFactory = (implementation: FunctionLike) => FunctionLike;
+export const vmMockFactories: MockWeakMap<object, RealmMockFactory> =
+  new MockWeakMap();
 
 // The weak map owns the state. The set lets bulk cleanup find live keys
 // without retaining a mock through its own arguments or implementation.
