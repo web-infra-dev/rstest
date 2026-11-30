@@ -22,6 +22,7 @@ import type { RstestExpect, RuntimeConfig, TestCase } from '../../types';
 import { SYNTHETIC_STACK_ERROR_MESSAGE } from '../../utils/constants';
 import { getRealTimers } from '../realTimers';
 import { getRemainingTestTimeout, TEST_TIMEOUT_BUFFER } from './timeout';
+import { getBuiltRstestUtilities } from './utilities';
 
 // these matchers are not supported because they don't make sense with poll
 const unsupported = [
@@ -97,6 +98,10 @@ export function createExpectPoll(
 
         return function (this: any, ...args: any[]) {
           const STACK_TRACE_ERROR = new Error(SYNTHETIC_STACK_ERROR_MESSAGE);
+          // A poll can outlive its test (a test timeout shorter than the
+          // poll's, a lost `Promise.race`). Its retries must not then move the
+          // fake clock of a test that runs later.
+          let testFinished = false;
           const promise = () =>
             new Promise<void>((resolve, reject) => {
               const timeout = getTimeout();
@@ -115,7 +120,16 @@ export function createExpectPoll(
                 } catch (err) {
                   lastError = err;
                   if (!util.flag(assertion, '_isLastPollAttempt')) {
-                    intervalId = getRealTimers().setTimeout!(check, interval);
+                    intervalId = getRealTimers().setTimeout!(() => {
+                      // Like `rstest.waitFor` and Vitest, move fake time
+                      // forward between checks, so a value that a fake timer
+                      // changes is seen before the poll times out.
+                      const rstest = getBuiltRstestUtilities();
+                      if (!testFinished && rstest?.isFakeTimers()) {
+                        rstest.advanceTimersByTime(interval);
+                      }
+                      check();
+                    }, interval);
                   }
                 }
               };
@@ -141,6 +155,7 @@ export function createExpectPoll(
           let awaited = false;
           test.onFinished ??= [];
           test.onFinished.push(() => {
+            testFinished = true;
             if (!awaited) {
               const negated = util.flag(assertion, 'negate') ? 'not.' : '';
               const assertionString = `expect.poll(assertion).${negated}${String(key)}()`;

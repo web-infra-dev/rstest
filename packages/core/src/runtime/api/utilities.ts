@@ -184,10 +184,18 @@ let utilitiesPromise:
     }>
   | undefined;
 let disposeCurrentFile: (() => void) | undefined;
+let builtRstest: RstestUtilities | undefined;
 
 export const disposeRstestUtilities = (): void => {
   disposeCurrentFile?.();
 };
+
+/**
+ * The `rstest` singleton once the runtime has built it, for APIs built before
+ * it (`expect.poll` advances its fake timers between checks).
+ */
+export const getBuiltRstestUtilities = (): RstestUtilities | undefined =>
+  builtRstest;
 
 /**
  * `rstest`/`rs` is a build-once singleton with a STABLE identity across files,
@@ -206,6 +214,7 @@ export const disposeRstestUtilities = (): void => {
 export const createRstestUtilities = async (): Promise<RstestUtilities> => {
   utilitiesPromise ??= buildRstestUtilities();
   const bound = await utilitiesPromise;
+  builtRstest = bound.rstest;
   disposeCurrentFile = bound.disposeForFile;
   // On the first file this is a no-op (the fresh singleton already has empty
   // maps/registry); every later file returns it to a clean slate, mirroring the

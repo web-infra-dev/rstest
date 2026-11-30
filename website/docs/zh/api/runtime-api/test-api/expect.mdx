@@ -106,6 +106,8 @@ expect.soft(1 + 2).toBe(4);
 - **默认 `interval`：** `50` 毫秒
 - **默认 `timeout`：** `1000` 毫秒（Browser Mode 下为 `5000` 毫秒）
 
+启用 [fake timers](/api/runtime-api/rstest/fake-timers) 时，`expect.poll` 会在每次重试前将其推进 `interval` 毫秒，使改变 `actual` 返回值的定时器能够触发。
+
 可通过 [`expect.poll` 配置](/config/test/expect#expectpoll)修改默认值；单次调用传入的 `options` 优先级更高：
 
 - `interval`：每次重试之间的间隔时间（毫秒）。
