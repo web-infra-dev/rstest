@@ -2,3 +2,9 @@ import { getValue } from './mockCircularDependency';
 
 export const value = 'target';
 export const result = getValue();
+
+export function getName() {
+  return 'real';
+}
+
+export { state } from './mockOrderState';
