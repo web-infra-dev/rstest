@@ -11,12 +11,13 @@ describe('node pool e2e', () => {
   it.for(['forks', 'threads', 'vmThreads', 'vmForks'] as const)(
     'should run tests under the %s pool',
     async (pool, { onTestFinished }) => {
-      const { expectExecSuccess } = await runRstestCli({
+      const { expectExecSuccess, expectLog } = await runRstestCli({
         command: 'rstest',
         args: [
           'run',
           '--pool',
           pool,
+          `--pool.execArgv=--import=${pathToFileURL(join(__dirname, './fixtures/preloadCleanups.mjs')).href}`,
           '--isolate',
           'true',
           ...(pool === 'vmThreads' || pool === 'vmForks'
@@ -43,6 +44,8 @@ describe('node pool e2e', () => {
       });
 
       await expectExecSuccess();
+      expectLog('PRELOAD_CLEANUP_file');
+      expectLog('PRELOAD_CLEANUP_worker');
     },
   );
 

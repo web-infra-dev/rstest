@@ -1,4 +1,6 @@
 import type { Rstest, RstestUtilities } from '../../types';
+import { registerFileCleanup as registerLocalFileCleanup } from '../runner/fileCleanup';
+import { registerWorkerCleanup as registerLocalWorkerCleanup } from '../runner/workerCleanup';
 import type { RuntimeRstest } from './index';
 
 export type { Assertion } from '../../types/expect';
@@ -8,7 +10,7 @@ declare global {
   var RSTEST_API: RuntimeRstest | undefined;
 }
 
-const check = (name: keyof RuntimeRstest) => {
+const check = (name: keyof Rstest) => {
   if (!globalThis.RSTEST_API?.[name]) {
     throw new Error(
       `Rstest API '${name}' is not registered yet, please make sure you are running in a rstest environment.`,
@@ -16,10 +18,10 @@ const check = (name: keyof RuntimeRstest) => {
   }
 };
 
-const wrapRstestAPI = <T extends keyof Omit<RuntimeRstest, 'rstest' | 'rs'>>(
+const wrapRstestAPI = <T extends keyof Omit<Rstest, 'rstest' | 'rs'>>(
   name: T,
-): RuntimeRstest[T] => {
-  const fn = (...args: Parameters<RuntimeRstest[T]>) => {
+): Rstest[T] => {
+  const fn = (...args: Parameters<Rstest[T]>) => {
     check(name);
     return globalThis.RSTEST_API![name].call(
       globalThis.RSTEST_API![name],
@@ -38,7 +40,7 @@ const wrapRstestAPI = <T extends keyof Omit<RuntimeRstest, 'rstest' | 'rs'>>(
       }
       return Reflect.get(globalThis.RSTEST_API[name], key, receiver);
     },
-  }) as RuntimeRstest[T];
+  }) as Rstest[T];
 };
 
 const wrapRstestUtilitiesAPI = <T extends keyof Pick<Rstest, 'rstest' | 'rs'>>(
@@ -67,7 +69,18 @@ export const onTestFinished: Rstest['onTestFinished'] =
   wrapRstestAPI('onTestFinished');
 export const onTestFailed: Rstest['onTestFailed'] =
   wrapRstestAPI('onTestFailed');
-export const registerFileCleanup: RuntimeRstest['registerFileCleanup'] =
-  wrapRstestAPI('registerFileCleanup');
-export const registerWorkerCleanup: RuntimeRstest['registerWorkerCleanup'] =
-  wrapRstestAPI('registerWorkerCleanup');
+
+// Worker preloads run in the host before runtime injection. VM callers need the
+// injected registrars to reach that same host's cleanup registries.
+export const registerFileCleanup: RuntimeRstest['registerFileCleanup'] = (
+  cleanup,
+) =>
+  (globalThis.RSTEST_API?.registerFileCleanup ?? registerLocalFileCleanup)(
+    cleanup,
+  );
+export const registerWorkerCleanup: RuntimeRstest['registerWorkerCleanup'] = (
+  cleanup,
+) =>
+  (globalThis.RSTEST_API?.registerWorkerCleanup ?? registerLocalWorkerCleanup)(
+    cleanup,
+  );
