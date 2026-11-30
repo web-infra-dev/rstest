@@ -179,7 +179,19 @@ const createPendingNamespace = (namespace, initialize) => {
   };
 };
 
-const createFactoryMock = (factory, isMockRequire) => (module, namespace) => {
+const getFactoryResult = (factory) => {
+  const result = factory();
+  if (isPromise(result)) {
+    throw new Error(
+      `[Rstest] An async mock factory is not supported. ` +
+        `Use a sync factory; to keep part of the original module, ` +
+        `import it with \`with { rstest: 'importActual' }\` and spread it in.`,
+    );
+  }
+  return result;
+};
+
+const createNamespaceFactoryMock = (factory) => (module, namespace) => {
   let initialized = false;
   let pending;
   const evaluating = new Set();
@@ -190,19 +202,11 @@ const createFactoryMock = (factory, isMockRequire) => (module, namespace) => {
     if (initialized || evaluating.has(caller)) return;
     evaluating.add(caller);
     try {
-      const result = factory();
-      if (isPromise(result)) {
-        throw new Error(
-          `[Rstest] An async mock factory is not supported. ` +
-            `Use a sync factory; to keep part of the original module, ` +
-            `import it with \`with { rstest: 'importActual' }\` and spread it in.`,
-        );
-      }
+      const result = getFactoryResult(factory);
       // The first completed result may already have been used to initialize
       // a dependency. Publishing it once preserves object and spy identity.
       if (!initialized) {
-        if (isMockRequire) module.exports = result;
-        else defineExportsWithCjsInterop(result, namespace);
+        defineExportsWithCjsInterop(result, namespace);
         initialized = true;
       }
     } finally {
@@ -212,9 +216,7 @@ const createFactoryMock = (factory, isMockRequire) => (module, namespace) => {
 
   const onImport = (child, currentImporter) => {
     if (initialized || __webpack_module_cache__[child] !== module) return;
-    if (isMockRequire) {
-      evaluate(currentImporter());
-    } else if (!pending) {
+    if (!pending) {
       pending = createPendingNamespace(namespace, () =>
         evaluate(currentImporter()),
       );
@@ -421,7 +423,15 @@ const getMockImplementation = (mockType = 'mock') => {
 
       installFactory(finalModFactory);
     } else if (typeof modFactory === 'function') {
-      installFactory(createFactoryMock(modFactory, isMockRequire));
+      // CommonJS returns the raw factory result. A recursive require sees the
+      // in-progress module record until the factory assigns module.exports.
+      if (isMockRequire) {
+        installFactory((module) => {
+          module.exports = getFactoryResult(modFactory);
+        });
+      } else {
+        installFactory(createNamespaceFactoryMock(modFactory));
+      }
     }
   };
 };

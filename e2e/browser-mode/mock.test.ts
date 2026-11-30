@@ -14,6 +14,6 @@ describe('browser mode - module mocking', () => {
     await expectExecSuccess();
 
     expect(cli.stdout).toMatch(/Test Files.*15 passed/);
-    expect(cli.stdout).toMatch(/Tests.*25 passed/);
+    expect(cli.stdout).toMatch(/Tests.*26 passed/);
   });
 });
