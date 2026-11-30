@@ -95,8 +95,17 @@ const requireOriginal = (id) => {
   try {
     return withImportObserver(recordImport, () => __webpack_require__(id));
   } finally {
+    const originals = __webpack_require__.rstest_original_module_factories;
     const reload = new Set([id]);
     for (const dependency of reload) {
+      // A mock factory can require the original while creating its own spy.
+      // Keep that mock and its importers bound to the same factory result.
+      if (
+        hasOwn(originals, dependency) &&
+        __webpack_modules__[dependency] !== originals[dependency]
+      ) {
+        continue;
+      }
       delete __webpack_module_cache__[dependency];
       for (const parent of importers.get(dependency) ?? []) reload.add(parent);
     }
