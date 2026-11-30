@@ -14,7 +14,12 @@ import type {
   RstestUtilities,
 } from '../../types';
 import type { CreateMockInstanceFn } from './mockObject';
-import { MockRegistry, MockWeakMap } from './mockRegistry';
+import {
+  MockRegistry,
+  MockWeakMap,
+  vmMockFactories,
+  type RealmMockFactory,
+} from './mockRegistry';
 
 const isMockFunction = (fn: any): fn is MockInstance =>
   typeof fn === 'function' && '_isMockFunction' in fn && fn._isMockFunction;
@@ -29,9 +34,13 @@ type MockConfig = {
   once: FunctionLike[];
 };
 
-type RealmMockFactory = (implementation: FunctionLike) => FunctionLike;
-
 type ProjectMocks = MockRegistry<MockHistory, MockConfig>;
+
+// With an empty source, Reflect.set creates an own data property on the
+// receiver even if its prototype has a setter for that key.
+const emptyPropertySource: object = Object.create(null);
+const { set: reflectSet } = Reflect;
+const { hasOwn } = Object;
 
 export const initSpy = (
   // The running file's project key (`workerState.project`). The `rstest`
@@ -117,6 +126,30 @@ export const initSpy = (
     return project;
   };
 
+  const createRealmMethodWrapper = (
+    spyFn: FunctionLike,
+    realmSpy: FunctionLike,
+  ) => {
+    const toRealmMock = (result: unknown) =>
+      result === spyFn ? realmSpy : result;
+    const toWithImplementationResult = (result: unknown) => {
+      if (
+        result !== spyFn &&
+        result !== null &&
+        (typeof result === 'object' || typeof result === 'function') &&
+        typeof Reflect.get(result, 'then') === 'function'
+      ) {
+        return getRealmPromise().resolve(result).then(toRealmMock);
+      }
+      return toRealmMock(result);
+    };
+    return (key: PropertyKey, value: FunctionLike) => {
+      const convert =
+        key === 'withImplementation' ? toWithImplementationResult : toRealmMock;
+      return (...args: unknown[]) => convert(Reflect.apply(value, spyFn, args));
+    };
+  };
+
   const wrapRealmMock = <T extends FunctionLike>(
     spyFn: Mock<T>,
     target: SpyInternalImpl<Parameters<T>, ReturnType<T>>,
@@ -139,6 +172,8 @@ export const initSpy = (
     }
     const realmSpy = factory(spyFn) as Mock<T>;
 
+    const wrapMethod = createRealmMethodWrapper(spyFn, realmSpy);
+
     for (const key of Reflect.ownKeys(target)) {
       if (key === 'caller' || key === 'callee' || key === 'arguments') {
         continue;
@@ -151,24 +186,16 @@ export const initSpy = (
         continue;
       }
       if (typeof descriptor.value === 'function') {
-        const value = descriptor.value;
-        descriptor.value = (...args: unknown[]) => {
-          const result = Reflect.apply(value, spyFn, args);
-          if (result === spyFn) {
-            return realmSpy;
-          }
-          if (
-            key === 'withImplementation' &&
-            result !== null &&
-            (typeof result === 'object' || typeof result === 'function') &&
-            typeof Reflect.get(result, 'then') === 'function'
-          ) {
-            return getRealmPromise()
-              .resolve(result)
-              .then((resolved) => (resolved === spyFn ? realmSpy : resolved));
-          }
-          return result;
-        };
+        descriptor.value = wrapMethod(key, descriptor.value);
+      }
+      if (
+        descriptor.enumerable &&
+        descriptor.configurable &&
+        descriptor.writable &&
+        !hasOwn(realmSpy, key) &&
+        reflectSet(emptyPropertySource, key, descriptor.value, realmSpy)
+      ) {
+        continue;
       }
       Object.defineProperty(realmSpy, key, descriptor);
     }
@@ -194,7 +221,7 @@ export const initSpy = (
   };
 
   const wrapSpy = <T extends FunctionLike>(
-    obj: Record<string, any>,
+    obj: Record<string, any> | undefined,
     methodName: string | { getter: string } | { setter: string },
     mockFn?: NormalizedProcedure<T>,
     registerRestore = false,
@@ -203,21 +230,22 @@ export const initSpy = (
       typeof methodName === 'string'
         ? methodName
         : Object.values(methodName)[0]!;
-    let descriptor: PropertyDescriptor | undefined;
-    let current: object | null = obj;
-    while (current) {
-      descriptor = Object.getOwnPropertyDescriptor(current, propertyName);
-      if (descriptor) {
-        break;
+    let existing: FunctionLike | undefined = mockFn;
+    if (obj) {
+      let descriptor: PropertyDescriptor | undefined;
+      let current: object | null = obj;
+      while (current) {
+        descriptor = Object.getOwnPropertyDescriptor(current, propertyName);
+        if (descriptor) break;
+        current = Object.getPrototypeOf(current);
       }
-      current = Object.getPrototypeOf(current);
+      existing =
+        typeof methodName === 'string'
+          ? descriptor?.value
+          : 'getter' in methodName
+            ? descriptor?.get
+            : descriptor?.set;
     }
-    const existing =
-      typeof methodName === 'string'
-        ? descriptor?.value
-        : 'getter' in methodName
-          ? descriptor?.get
-          : descriptor?.set;
     if (typeof existing === 'function') {
       const realmSpy = realmSpies.get(existing);
       if (realmSpy) {
@@ -225,10 +253,11 @@ export const initSpy = (
       }
     }
 
-    const spyImpl = internalSpyOn(obj, methodName, mockFn) as SpyInternalImpl<
-      Parameters<T>,
-      ReturnType<T>
-    >;
+    const spyImpl = internalSpyOn(
+      obj ?? { [propertyName]: mockFn },
+      methodName,
+      mockFn,
+    ) as SpyInternalImpl<Parameters<T>, ReturnType<T>>;
 
     // internalSpyOn also registers the raw spy in tinyspy's global strong Set.
     // Rstest owns restoration, including for spies installed in another realm.
@@ -236,11 +265,34 @@ export const initSpy = (
 
     // Keep tinyspy's descriptors and function metadata, but own execution so
     // its call wrapper cannot subscribe to the returned Promise a second time.
-    const spyFn = new Proxy(spyImpl, {
-      apply: (_target, thisArg, args) => Reflect.apply(willCall, thisArg, args),
-      construct: (_target, args, newTarget) =>
-        Reflect.construct(willCall, args, newTarget),
-    }) as unknown as Mock<T>;
+    const makeCallable =
+      !obj && mockFn === undefined
+        ? vmMockFactories.get(getRuntimeGlobal())
+        : undefined;
+    const spyFn = (
+      makeCallable
+        ? makeCallable(willCall)
+        : new Proxy(spyImpl, {
+            apply: (_target, thisArg, args) =>
+              Reflect.apply(willCall, thisArg, args),
+            construct: (_target, args, newTarget) =>
+              Reflect.construct(willCall, args, newTarget),
+          })
+    ) as Mock<T>;
+    const target = makeCallable ? spyFn : spyImpl;
+    if (makeCallable) {
+      // Preserve tinyspy's real state and descriptors on the public callable.
+      for (const key of [
+        '_isMockFunction',
+        ...Object.getOwnPropertySymbols(spyImpl),
+      ]) {
+        Object.defineProperty(
+          spyFn,
+          key,
+          Object.getOwnPropertyDescriptor(spyImpl, key)!,
+        );
+      }
+    }
 
     // Bind to the creating project even when a reused worker switches projects.
     const project = projectMocks();
@@ -278,12 +330,27 @@ export const initSpy = (
     const spyState = getInternalState(spyImpl);
     let restore = spyState.restore;
 
-    const setMethod = <K extends keyof Mock<T>>(key: K, value: Mock<T>[K]) => {
-      // An original setter must receive the callable proxy as its receiver.
-      const target = (key in spyImpl ? spyFn : spyImpl) as Mock<T>;
-      target[key] = value;
+    const wrapMethod = makeCallable && createRealmMethodWrapper(spyFn, spyFn);
+    type MethodKey = Exclude<keyof Mock<T>, '_isMockFunction' | 'mock'>;
+    const setMethod = <K extends MethodKey>(key: K, value: Mock<T>[K]) => {
+      if (wrapMethod) {
+        reflectSet(emptyPropertySource, key, wrapMethod(key, value), spyFn);
+      } else {
+        // An original setter must receive the callable proxy as its receiver.
+        const receiver = (key in spyImpl ? spyFn : spyImpl) as Mock<T>;
+        receiver[key] = value;
+      }
     };
 
+    // VM compound helpers call their original implementations even when a test
+    // overwrites a public method. Global cleanup still calls the public override.
+    const methods = (wrapMethod ? spyImpl : spyFn) as Mock<T>;
+    const setInternalMethod: typeof setMethod = wrapMethod
+      ? (key, value) => {
+          reflectSet(emptyPropertySource, key, value, methods);
+          setMethod(key, value);
+        }
+      : setMethod;
     setMethod('getMockName', () => mockName || propertyName);
 
     setMethod('mockName', (name: string) => {
@@ -352,58 +419,58 @@ export const initSpy = (
 
     setMethod('withImplementation', withImplementation);
 
-    setMethod('mockImplementation', (fn) => {
+    setInternalMethod('mockImplementation', (fn) => {
       config().implementation = fn;
       return spyFn;
     });
 
-    setMethod('mockImplementationOnce', (fn) => {
+    setInternalMethod('mockImplementationOnce', (fn) => {
       config().once.push(fn);
       return spyFn;
     });
 
     setMethod('mockReturnValue', (value) => {
-      return spyFn.mockImplementation((() => value) as T);
+      return methods.mockImplementation((() => value) as T);
     });
 
     setMethod('mockReturnValueOnce', (value) => {
-      return spyFn.mockImplementationOnce((() => value) as T);
+      return methods.mockImplementationOnce((() => value) as T);
     });
 
     setMethod('mockThrow', (value) => {
-      return spyFn.mockImplementation(() => {
+      return methods.mockImplementation(() => {
         throw value;
       });
     });
 
     setMethod('mockThrowOnce', (value) => {
-      return spyFn.mockImplementationOnce(() => {
+      return methods.mockImplementationOnce(() => {
         throw value;
       });
     });
 
     setMethod('mockResolvedValue', (value) => {
-      return spyFn.mockImplementation((() =>
+      return methods.mockImplementation((() =>
         getRealmPromise().resolve(value)) as T);
     });
 
     setMethod('mockResolvedValueOnce', (value) => {
-      return spyFn.mockImplementationOnce((() =>
+      return methods.mockImplementationOnce((() =>
         getRealmPromise().resolve(value)) as T);
     });
 
     setMethod('mockRejectedValue', (value) => {
-      return spyFn.mockImplementation((() =>
+      return methods.mockImplementation((() =>
         getRealmPromise().reject(value)) as T);
     });
 
     setMethod('mockRejectedValueOnce', (value) => {
-      return spyFn.mockImplementationOnce((() =>
+      return methods.mockImplementationOnce((() =>
         getRealmPromise().reject(value)) as T);
     });
 
     setMethod('mockReturnThis', () => {
-      return spyFn.mockImplementation(function (this: ReturnType<T>) {
+      return methods.mockImplementation(function (this: ReturnType<T>) {
         return this;
       } as T);
     });
@@ -458,7 +525,7 @@ export const initSpy = (
       }
     }
 
-    Object.defineProperty(spyImpl, 'mock', {
+    Object.defineProperty(target, 'mock', {
       get: (): MockContext<T> => ({
         get calls() {
           if (getRealmArray() === Array) {
@@ -500,40 +567,44 @@ export const initSpy = (
       }),
     });
 
-    setMethod('mockClear', () => {
+    setInternalMethod('mockClear', () => {
       project.histories.delete(entry);
       project.uncalledHistories?.delete(entry);
 
       return spyFn;
     });
 
-    setMethod('mockReset', () => {
-      spyFn.mockClear();
+    setInternalMethod('mockReset', () => {
+      methods.mockClear();
       project.configs.delete(entry);
 
       return spyFn;
     });
 
-    setMethod('mockRestore', () => {
-      spyFn.mockReset();
+    setInternalMethod('mockRestore', () => {
+      methods.mockReset();
       restore();
       mockName = mockFn?.name;
     });
 
     if (Symbol.dispose) {
-      Object.defineProperty(spyImpl, Symbol.dispose, {
+      const descriptor = {
         value: () => {
-          spyFn.mockRestore();
+          methods.mockRestore();
         },
         configurable: true,
-      });
+      };
+      if (wrapMethod)
+        descriptor.value = wrapMethod(Symbol.dispose, descriptor.value);
+      Object.defineProperty(target, Symbol.dispose, descriptor);
     }
 
-    const realmSpy = wrapRealmMock(spyFn, spyImpl);
+    const realmSpy = makeCallable ? spyFn : wrapRealmMock(spyFn, spyImpl);
     entry.mock = realmSpy;
     entry.order = ++creationOrder;
     realmSpies.set(spyFn, realmSpy);
-    realmSpies.set(realmSpy, realmSpy);
+    if (realmSpy !== spyFn) realmSpies.set(realmSpy, realmSpy);
+    if (!obj) return realmSpy;
     if (registerRestore) {
       let targetRestores = restoresByTarget.get(obj);
       if (!targetRestores) {
@@ -552,7 +623,7 @@ export const initSpy = (
       project.restores.add(ref);
       restore = restoreSpy;
     }
-    descriptor = Object.getOwnPropertyDescriptor(obj, propertyName);
+    const descriptor = Object.getOwnPropertyDescriptor(obj, propertyName);
     if (descriptor) {
       if (typeof methodName === 'string') {
         if ('value' in descriptor) {
@@ -592,15 +663,7 @@ export const initSpy = (
   };
 
   const fn: MockFn = <T extends FunctionLike>(mockFn?: T) => {
-    const defaultName = 'rstest.fn()';
-
-    return wrapSpy(
-      {
-        [defaultName]: mockFn,
-      },
-      defaultName,
-      mockFn,
-    );
+    return wrapSpy(undefined, 'rstest.fn()', mockFn);
   };
 
   const spyOn = <T extends Record<string, any>, K extends keyof T>(
