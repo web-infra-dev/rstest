@@ -1,4 +1,4 @@
-import { runInNewContext } from 'node:vm';
+import { runInNewContext, runInThisContext } from 'node:vm';
 import { describe, expect, it, rs } from '@rstest/core';
 import * as source from '../src/index';
 
@@ -74,6 +74,36 @@ describe('node pool - basic', () => {
     expect(rename.value.call(mock)).toBe(mock);
     expect(mock.getMockName()).toBe('renamed');
     expect(mock()).toBe(42);
+  });
+
+  it('records only user calls when spying on WeakMap methods', () => {
+    // The mock registry uses the host WeakMap even when the test runs in a VM.
+    const HostWeakMap: WeakMapConstructor = runInThisContext('WeakMap');
+    const map = new HostWeakMap<object, number>();
+    const key = {};
+    try {
+      const get = rs.spyOn(HostWeakMap.prototype, 'get');
+      const set = rs.spyOn(HostWeakMap.prototype, 'set');
+      const remove = rs.spyOn(HostWeakMap.prototype, 'delete');
+      rs.clearAllMocks();
+
+      const target = { read: () => 0 };
+      const spy = rs.spyOn(target, 'read').mockReturnValue(7);
+      const value = map.set(key, target.read()).get(key);
+      const deleted = map.delete(key);
+      spy.mockRestore();
+
+      const calls = {
+        get: get.mock.calls,
+        set: set.mock.calls,
+        delete: remove.mock.calls,
+      };
+      expect(calls).toEqual({ get: [[key]], set: [[key, 7]], delete: [[key]] });
+      expect(value).toBe(7);
+      expect(deleted).toBe(true);
+    } finally {
+      rs.restoreAllMocks();
+    }
   });
 
   it('dispatches bulk cleanup to overridden mock methods', () => {

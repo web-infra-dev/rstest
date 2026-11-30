@@ -13,8 +13,17 @@ export const isCleanupMethod = (key: PropertyKey): key is CleanupMethod =>
 // Recording or clearing a spy on Set.prototype must not call that spy again.
 const { add, delete: remove, clear, has } = Set.prototype;
 
+// Mock bookkeeping must still use the original methods when a test spies on
+// WeakMap.prototype, including for maps created after the spy was installed.
+export class MockWeakMap<K extends object, V> extends WeakMap<K, V> {}
+Object.defineProperties(MockWeakMap.prototype, {
+  get: { value: WeakMap.prototype.get },
+  set: { value: WeakMap.prototype.set },
+  delete: { value: WeakMap.prototype.delete },
+});
+
 class MockIndex<T> {
-  private values = new WeakMap<TrackedMock, T>();
+  private values = new MockWeakMap<TrackedMock, T>();
   readonly refs: Set<WeakRef<TrackedMock>> = new Set();
 
   constructor(
@@ -35,7 +44,7 @@ class MockIndex<T> {
   }
 
   clear(): void {
-    this.values = new WeakMap();
+    this.values = new MockWeakMap();
     clear.call(this.refs);
   }
 }
@@ -43,7 +52,7 @@ class MockIndex<T> {
 export class MockRegistry<History, Config> {
   private nextOrder = 0;
   private onTrack?: (entry: TrackedMock) => void;
-  private readonly targets = new WeakMap<object, TrackedMock>();
+  private readonly targets = new MockWeakMap<object, TrackedMock>();
   private readonly collected = new FinalizationRegistry<WeakRef<TrackedMock>>(
     (ref) => {
       remove.call(this.histories.refs, ref);

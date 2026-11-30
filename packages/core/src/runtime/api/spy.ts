@@ -17,6 +17,7 @@ import type { CreateMockInstanceFn } from './mockObject';
 import {
   isCleanupMethod,
   MockRegistry,
+  MockWeakMap,
   type TrackedMock,
 } from './mockRegistry';
 
@@ -63,9 +64,9 @@ export const initSpy = (
   const mocksByProject = new Map<string, ProjectMocks>();
   // An overwritten property no longer keeps its spy alive, but its target
   // still needs the original descriptor until the spy is restored.
-  const restoresByTarget = new WeakMap<object, Set<() => void>>();
-  const realmMockFactories = new WeakMap<object, RealmMockFactory>();
-  const realmSpies = new WeakMap<(...args: any[]) => any, MockInstance>();
+  const restoresByTarget = new MockWeakMap<object, Set<() => void>>();
+  const realmMockFactories = new MockWeakMap<object, RealmMockFactory>();
+  const realmSpies = new MockWeakMap<(...args: any[]) => any, MockInstance>();
 
   const getRealmPromise = (): PromiseConstructor => {
     const promise = getRuntimeGlobal().Promise;
