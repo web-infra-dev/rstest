@@ -11,8 +11,12 @@ const marker = Symbol.for('rstest.native-fs.probe');
 const createMocks = () => {
   const target = {
     method: () => 'original method',
+    stored: 'original getter',
     get value() {
-      return 'original getter';
+      return this.stored;
+    },
+    set value(next: string) {
+      this.stored = next;
     },
   };
   const fn = rs.fn(() => 'initial implementation');
@@ -20,9 +24,11 @@ const createMocks = () => {
   fn();
   fn.mockReturnValueOnce('pending implementation');
   const method = rs.spyOn(target, 'method').mockReturnValue('mocked method');
+  const originalAccessor = Object.getOwnPropertyDescriptor(target, 'value');
   const getter = rs
     .spyOn(target, 'value', 'get')
     .mockReturnValue('mocked getter');
+  rs.spyOn(target, 'value', 'set');
   target.method();
   void target.value;
   return {
@@ -30,6 +36,7 @@ const createMocks = () => {
     fn,
     method,
     getter,
+    originalAccessor,
     capturedMethod: target.method,
     capturedGetter: Object.getOwnPropertyDescriptor(target, 'value')!.get!,
   };
@@ -146,6 +153,9 @@ it('resets retained mocks and restores method and getter spies at file end', () 
   const mocks = previous.mocks!;
   expect(rs.isMockFunction(mocks.target.method)).toBe(false);
   expect(mocks.target.method()).toBe('original method');
+  expect(Object.getOwnPropertyDescriptor(mocks.target, 'value')).toEqual(
+    mocks.originalAccessor,
+  );
   expect(mocks.target.value).toBe('original getter');
   expect(mocks.method).not.toHaveBeenCalled();
   expect(mocks.getter).not.toHaveBeenCalled();

@@ -1002,6 +1002,56 @@ describe('initSpy spyOn', () => {
     expect(getSpy.mock.calls).toHaveLength(1);
   });
 
+  it.for(['get', 'set'] as const)(
+    'restores both accessors when %s was installed first',
+    (first) => {
+      const { spyOn, restoreAllSpies } = initSpy();
+      const target = {
+        stored: 1,
+        get value() {
+          return this.stored;
+        },
+        set value(next: number) {
+          this.stored = next;
+        },
+      };
+      const original = Object.getOwnPropertyDescriptor(target, 'value');
+      spyOn(target, 'value', first);
+      spyOn(target, 'value', first === 'get' ? 'set' : 'get');
+
+      restoreAllSpies();
+
+      expect(Object.getOwnPropertyDescriptor(target, 'value')).toEqual(
+        original,
+      );
+    },
+  );
+
+  it('keeps the other accessor spied until an inherited property is restored', () => {
+    const { spyOn, restoreAllSpies } = initSpy();
+    class Target {
+      stored = 0;
+      get value() {
+        return this.stored;
+      }
+      set value(next: number) {
+        this.stored = next;
+      }
+    }
+    const target = new Target();
+    const getter = spyOn(target, 'value', 'get');
+    const setter = spyOn(target, 'value', 'set');
+
+    getter.mockRestore();
+    target.value = 2;
+    expect(setter).toHaveBeenCalledWith(2);
+    expect(target.value).toBe(2);
+    expect(getter).not.toHaveBeenCalled();
+
+    restoreAllSpies();
+    expect(Object.hasOwn(target, 'value')).toBe(false);
+  });
+
   it('restores the spy via Symbol.dispose', () => {
     if (!Symbol.dispose) return;
     const { spyOn } = initSpy();
