@@ -1,10 +1,13 @@
 import type { Rstest, RstestUtilities } from '../../types';
+import { registerFileCleanup as registerLocalFileCleanup } from '../runner/fileCleanup';
+import { registerWorkerCleanup as registerLocalWorkerCleanup } from '../runner/workerCleanup';
+import type { RuntimeRstest } from './index';
 
 export type { Assertion } from '../../types/expect';
 export type { Mock, Mocked, MockInstance } from '../../types/mock';
 
 declare global {
-  var RSTEST_API: Rstest | undefined;
+  var RSTEST_API: RuntimeRstest | undefined;
 }
 
 const check = (name: keyof Rstest) => {
@@ -66,3 +69,18 @@ export const onTestFinished: Rstest['onTestFinished'] =
   wrapRstestAPI('onTestFinished');
 export const onTestFailed: Rstest['onTestFailed'] =
   wrapRstestAPI('onTestFailed');
+
+// Worker preloads run in the host before runtime injection. VM callers need the
+// injected registrars to reach that same host's cleanup registries.
+export const registerFileCleanup: RuntimeRstest['registerFileCleanup'] = (
+  cleanup,
+) =>
+  (globalThis.RSTEST_API?.registerFileCleanup ?? registerLocalFileCleanup)(
+    cleanup,
+  );
+export const registerWorkerCleanup: RuntimeRstest['registerWorkerCleanup'] = (
+  cleanup,
+) =>
+  (globalThis.RSTEST_API?.registerWorkerCleanup ?? registerLocalWorkerCleanup)(
+    cleanup,
+  );
