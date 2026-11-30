@@ -1,4 +1,5 @@
 import {
+  createInternalSpy,
   getInternalState,
   internalSpyOn,
   spies as tinyspySpies,
@@ -41,6 +42,28 @@ type ProjectMocks = MockRegistry<MockHistory, MockConfig>;
 const emptyPropertySource: object = Object.create(null);
 const { set: reflectSet } = Reflect;
 const { hasOwn } = Object;
+
+function defineSpyHook(state: object, name: string, value: FunctionLike) {
+  Object.defineProperty(state, name, {
+    configurable: true,
+    writable: true,
+    value,
+  });
+}
+
+function createEmptySpy() {
+  const spy = createInternalSpy();
+  const state = getInternalState(spy);
+  // A standalone spy has no original property to read or restore. Keep the
+  // same non-enumerable tinyspy hooks on its real call state.
+  defineSpyHook(state, 'restore', () => undefined);
+  defineSpyHook(state, 'getOriginal', () => undefined);
+  defineSpyHook(state, 'willCall', (implementation: FunctionLike) => {
+    state.impl = implementation;
+    return spy;
+  });
+  return spy;
+}
 
 export const initSpy = (
   // The running file's project key (`workerState.project`). The `rstest`
@@ -253,22 +276,22 @@ export const initSpy = (
       }
     }
 
-    const spyImpl = internalSpyOn(
-      obj ?? { [propertyName]: mockFn },
-      methodName,
-      mockFn,
+    const standalone = !obj && mockFn === undefined;
+    const spyImpl = (
+      standalone
+        ? createEmptySpy()
+        : internalSpyOn(obj ?? { [propertyName]: mockFn }, methodName, mockFn)
     ) as SpyInternalImpl<Parameters<T>, ReturnType<T>>;
-
-    // internalSpyOn also registers the raw spy in tinyspy's global strong Set.
-    // Rstest owns restoration, including for spies installed in another realm.
-    (tinyspySpies as Set<FunctionLike>).delete(spyImpl);
+    if (!standalone) {
+      // Rstest owns restoration, including for spies installed in another realm.
+      (tinyspySpies as Set<FunctionLike>).delete(spyImpl);
+    }
 
     // Keep tinyspy's descriptors and function metadata, but own execution so
     // its call wrapper cannot subscribe to the returned Promise a second time.
-    const makeCallable =
-      !obj && mockFn === undefined
-        ? vmMockFactories.get(getRuntimeGlobal())
-        : undefined;
+    const makeCallable = standalone
+      ? vmMockFactories.get(getRuntimeGlobal())
+      : undefined;
     const spyFn = (
       makeCallable
         ? makeCallable(willCall)
