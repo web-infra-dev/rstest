@@ -435,11 +435,13 @@ export interface RstestUtilities {
     ) => MaybePartiallyMockedDeep<T>);
 
   /**
-   * Calls `.mockClear()` on all spies.
+   * Calls `mockClear` on mocks in the current project that have recorded calls.
    */
   clearAllMocks: () => RstestUtilities;
   /**
-   * Calls `.mockReset()` on all spies.
+   * Clears call history and restores the initial implementation of every mock
+   * in the current project, discarding queued one-time implementations. Calls
+   * `mockReset` on mocks with recorded calls or implementation settings.
    */
   resetAllMocks: () => RstestUtilities;
   /**

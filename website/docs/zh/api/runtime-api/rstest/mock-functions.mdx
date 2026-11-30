@@ -234,14 +234,18 @@ mockedModule.method.mockReturnValue('mocked');
 - **别名：** `rstest.clearAllMocks`
 - **类型：** `() => RstestUtilities`
 
-对所有 mock 调用 `.mockClear()`，清除所有调用记录（`mock.calls`、`mock.instances`、`mock.contexts`、`mock.invocationCallOrder`、`mock.lastCall`、`mock.results` 和 `mock.settledResults`）。
+清除当前项目中所有 mock 的调用记录（`mock.calls`、`mock.instances`、`mock.contexts`、`mock.invocationCallOrder`、`mock.lastCall`、`mock.results` 和 `mock.settledResults`），保留各 mock 配置的实现和排队等待调用的一次性实现。
+
+只有当 mock 有调用记录时，Rstest 才会调用它的 `mockClear`。需要清除该 mock 的调用记录时，可以在覆写的方法中调用原方法。
 
 ## rs.resetAllMocks
 
 - **别名：** `rstest.resetAllMocks`
 - **类型：** `() => RstestUtilities`
 
-对所有 mock 调用 `.mockReset()`，清除所有调用记录，并将每个 mock 的实现重置为初始状态。
+清除当前项目中所有 mock 的调用记录，丢弃排队等待调用的一次性实现，并将每个 mock 重置为初始实现。
+
+当 mock 有调用记录，或自上次重置后配置过实现（包括一次性实现）时，Rstest 会调用它的 `mockReset`。需要按默认行为重置该 mock 时，可以在覆写的方法中调用原方法。
 
 ## rs.restoreAllMocks
 
