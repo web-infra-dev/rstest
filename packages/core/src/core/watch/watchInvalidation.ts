@@ -22,6 +22,7 @@ export const applyRstestWatchIgnored = (
   extraIgnored: string[] = [],
 ): void => {
   const ignored = rspackConfig.watchOptions?.ignored;
+  // A user predicate controls all watch exclusions, including generated files.
   if (typeof ignored === 'function') return;
 
   const existing = castArray(ignored);
