@@ -85,6 +85,8 @@ packageExtensions:
       vue: ^3.5.17
 
 patchedDependencies:
+  # Backport retry cleanup from vitest-dev/vitest#12052 to the v4 snapshot runtime.
+  '@vitest/snapshot@4.1.12': patches/@vitest__snapshot@4.1.12.patch
   # Chai bundles Loupe; fix plain-object inspection across VM/iframe realms.
   chai@6.3.0: patches/chai@6.3.0.patch
   webpack-license-plugin@4.5.1: patches/webpack-license-plugin@4.5.1.patch
