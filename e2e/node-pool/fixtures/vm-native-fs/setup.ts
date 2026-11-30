@@ -163,7 +163,7 @@ it('resets retained mocks and restores method and getter spies at file end', () 
   expect(mocks.fn()).toBe('initial implementation');
   expect(mocks.fn()).toBe('initial implementation');
   expect(mocks.capturedMethod()).toBe('original method');
-  expect(mocks.capturedGetter()).toBe('original getter');
+  expect(mocks.capturedGetter.call(mocks.target)).toBe('original getter');
 
   mocks.fn.mockReturnValueOnce('next file');
   rs.clearAllMocks();

@@ -1002,9 +1002,14 @@ describe('initSpy spyOn', () => {
     expect(getSpy.mock.calls).toHaveLength(1);
   });
 
-  it.for(['get', 'set'] as const)(
-    'restores both accessors when %s was installed first',
-    (first) => {
+  it.for([
+    ['get', false],
+    ['set', false],
+    ['get', true],
+    ['set', true],
+  ] as const)(
+    'restores both accessors (first %s, deleted %s)',
+    ([first, deleted]) => {
       const { spyOn, restoreAllSpies } = initSpy();
       const target = {
         stored: 1,
@@ -1018,6 +1023,7 @@ describe('initSpy spyOn', () => {
       const original = Object.getOwnPropertyDescriptor(target, 'value');
       spyOn(target, 'value', first);
       spyOn(target, 'value', first === 'get' ? 'set' : 'get');
+      if (deleted) expect(Reflect.deleteProperty(target, 'value')).toBe(true);
 
       restoreAllSpies();
 

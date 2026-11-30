@@ -70,8 +70,9 @@ export const initSpy = (
   // An overwritten property no longer keeps its spy alive, but its target
   // still needs the original descriptor until the spy is restored.
   const restoresByTarget = new MockWeakMap<object, Set<() => void>>();
+  // A long-lived target alone must not retain an empty map after cleanup.
   const accessorRestores = new MockWeakMap<
-    object,
+    Set<() => void>,
     Map<PropertyKey, { active: number; restore: () => void }>
   >();
   const realmMockFactories = new MockWeakMap<object, RealmMockFactory>();
@@ -618,10 +619,10 @@ export const initSpy = (
       let restoreProperty = spyState.restore;
       if (typeof methodName !== 'string') {
         const side = 'getter' in methodName ? 'get' : 'set';
-        let accessors = accessorRestores.get(obj);
+        let accessors = accessorRestores.get(targetRestores);
         if (!accessors) {
           accessors = new Map();
-          accessorRestores.set(obj, accessors);
+          accessorRestores.set(targetRestores, accessors);
         }
         // Only the first spy captured the descriptor before either side was
         // wrapped, including whether the property was inherited.
@@ -634,13 +635,14 @@ export const initSpy = (
         let active = true;
         restoreProperty = () => {
           if (!active) return;
-          if (property.active === 1) {
-            property.restore();
-            accessors.delete(propertyName);
-          } else {
+          if (property.active > 1 && hasOwn(obj, propertyName)) {
             Object.defineProperty(obj, propertyName, { [side]: existing });
+          } else {
+            // A deleted property has no sibling spy left to preserve.
+            property.restore();
           }
           property.active--;
+          if (property.active === 0) accessors.delete(propertyName);
           active = false;
         };
       }
