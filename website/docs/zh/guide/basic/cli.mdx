@@ -148,6 +148,8 @@ npx rstest run --shard 1/3
 
 `rstest watch` 以监听模式运行测试，当测试文件或其依赖发生变化时重新执行受影响的测试文件。
 
+如果将 Rspack 的 `watchOptions.ignored` 设为函数，所有监听排除规则都由这个函数决定。开启 `dev.writeToDisk` 时，请对构建产物目录及其内容返回 `true`，避免写入产物时再次触发编译。
+
 ## rstest list
 
 `rstest list` 列出所有匹配的测试而不执行它们。默认情况下，输出每个匹配测试的完整名称：
