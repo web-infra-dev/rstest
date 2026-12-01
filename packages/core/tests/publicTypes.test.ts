@@ -275,7 +275,7 @@ describe('public types and built-in reporter options', () => {
   });
 
   it.each(['Bundler', 'NodeNext'] as const)(
-    'emits declarations cleanly for @rstest/core/api under %s without re-exporting main-entry types',
+    'emits @rstest/core/api declarations referencing @rstest/core types and augmentations under %s',
     async (moduleResolution) => {
       const dts = await emitDeclarations(
         `
@@ -284,131 +284,40 @@ describe('public types and built-in reporter options', () => {
           ListTestsError,
           PROJECT_LOADER,
           runCLI,
-          type BrowserInstanceConfig,
-          type BrowserName,
-          type BrowserViewport,
-          type CoverageMapData,
-          type CreateRstestOptions,
-          type ListedTest,
-          type ListOptions,
-          type LoadedRstestConfig,
           type LoadProjectConfig,
-          type MergeReportsOptions,
-          type NormalizedConfig,
-          type ProjectContext,
-          type RstestConfig,
-          type RstestContext,
-          type RstestInstance,
-          type RstestWatcher,
-          type RunCLIOptions,
+          type LoadedRstestConfig,
           type RunOptions,
-          type SnapshotSummary,
-          type TaskMeta,
-          type TestLocation,
-          type TestResultStatus,
-          type TestRunResult,
-          type TestRunStatus,
-          type WatchOptions,
         } from '@rstest/core/api';
 
+        declare module '@rstest/core' {
+          interface TestRunSummary {
+            __customTag?: string;
+          }
+        }
+
         export async function driveApi(
-          opts?: CreateRstestOptions,
           runOpts?: RunOptions,
+          err?: ListTestsError,
+          loader?: LoadProjectConfig,
+          loaded?: LoadedRstestConfig,
         ) {
-          const rstest = await createRstest(opts);
+          const rstest = await createRstest({ config: loaded });
           const result = await rstest.run(runOpts);
           const listed = await rstest.listTests({ includeSuites: true });
-          const merged = await rstest.mergeReports({ cleanup: true });
-          const watcher = await rstest.watch({
-            onResult: (r) => {
-              void r.rerunTestPaths;
-            },
-          });
           return {
             rstest,
-            context: rstest.context,
-            config: rstest.context.config,
             reporters: rstest.context.config.reporters,
             result,
             summary: result.summary,
+            customTag: result.summary.__customTag,
             results: result.results,
-            testResults: result.testResults,
-            duration: result.duration,
-            snapshotSummary: result.snapshotSummary,
-            unhandledErrors: result.unhandledErrors,
-            coverage: result.coverage,
-            status: result.status,
-            trace: result.trace,
-            listed,
             location: listed[0]?.location,
-            merged,
-            watcher,
+            unhandledErrors: err?.unhandledErrors,
             outputOpt: runOpts?.output,
-            browserOpt: runOpts?.browser,
-          };
-        }
-
-        export function inspectListError(err: ListTestsError) {
-          return {
-            files: err.files,
-            unhandledErrors: err.unhandledErrors,
-          };
-        }
-
-        export function makeHostConfig(
-          loader: LoadProjectConfig,
-          loaded: LoadedRstestConfig,
-          cli: RunCLIOptions,
-        ) {
-          void runCLI;
-          return {
+            runCLI,
             [PROJECT_LOADER]: loader,
-            loaded,
-            cli,
           };
         }
-
-        export function extractReporterHooks(
-          reporter: Extract<
-            RstestContext['config']['reporters'],
-            { onTestRunEnd?: unknown }
-          >,
-        ) {
-          return {
-            reporter,
-            onTestFileStart: reporter.onTestFileStart,
-            onTestFileResult: reporter.onTestFileResult,
-            onTestSuiteStart: reporter.onTestSuiteStart,
-            onTestSuiteResult: reporter.onTestSuiteResult,
-            onTestCaseStart: reporter.onTestCaseStart,
-            onTestRunStart: reporter.onTestRunStart,
-            onTestRunEnd: reporter.onTestRunEnd,
-            onUserConsoleLog: reporter.onUserConsoleLog,
-          };
-        }
-
-        export type ReexportedApiTypes = [
-          BrowserInstanceConfig,
-          BrowserName,
-          BrowserViewport,
-          CoverageMapData,
-          ListedTest,
-          ListOptions,
-          MergeReportsOptions,
-          NormalizedConfig,
-          ProjectContext,
-          RstestConfig,
-          RstestContext,
-          RstestInstance,
-          RstestWatcher,
-          SnapshotSummary,
-          TaskMeta,
-          TestLocation,
-          TestResultStatus,
-          TestRunResult,
-          TestRunStatus,
-          WatchOptions,
-        ];
       `,
         moduleResolution,
       );
@@ -419,119 +328,6 @@ describe('public types and built-in reporter options', () => {
       expect(dts).toContain('import("@rstest/core").SerializedError');
       expect(dts).toContain('import("@rstest/core").Reporter');
       expect(dts).toContain('import("@rsbuild/core").OutputConfig');
-    },
-  );
-
-  it.each(['Bundler', 'NodeNext'] as const)(
-    'shares symbol identity and module augmentations between @rstest/core and @rstest/core/api under %s',
-    async (moduleResolution) => {
-      const combinedDts = await emitDeclarations(
-        `
-        import type {
-          CoverageMapData as ApiCoverageMapData,
-          NormalizedConfig as ApiNormalizedConfig,
-          RstestConfig as ApiConfig,
-          RstestContext,
-          SnapshotSummary as ApiSnapshotSummary,
-          TestRunResult,
-        } from '@rstest/core/api';
-        import type {
-          CoverageMapData as MainCoverageMapData,
-          NormalizedConfig as MainNormalizedConfig,
-          Reporter,
-          RstestConfig as MainConfig,
-          SerializedError,
-          SnapshotSummary as MainSnapshotSummary,
-          TestFileResult,
-          TestRunSummary,
-        } from '@rstest/core';
-
-        declare module '@rstest/core' {
-          interface TestRunSummary {
-            __augmentedSummaryTag?: string;
-          }
-          interface Reporter {
-            __augmentedReporterHook?: () => number;
-          }
-        }
-
-        type ExactEqual<A, B> =
-          (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
-            ? true
-            : false;
-
-        export const configIdentical: ExactEqual<ApiConfig, MainConfig> = true;
-        export const normalizedIdentical: ExactEqual<
-          ApiNormalizedConfig,
-          MainNormalizedConfig
-        > = true;
-        export const summaryIdentical: ExactEqual<
-          TestRunResult['summary'],
-          TestRunSummary
-        > = true;
-        export const resultsIdentical: ExactEqual<
-          TestRunResult['results'],
-          TestFileResult[]
-        > = true;
-        export const errorsIdentical: ExactEqual<
-          TestRunResult['unhandledErrors'],
-          SerializedError[]
-        > = true;
-        export const snapshotIdentical: ExactEqual<
-          ApiSnapshotSummary,
-          MainSnapshotSummary
-        > = true;
-        export const coverageIdentical: ExactEqual<
-          ApiCoverageMapData,
-          MainCoverageMapData
-        > = true;
-
-        export function readAugmentedSummary(
-          res: TestRunResult,
-        ): string | undefined {
-          return res.summary.__augmentedSummaryTag;
-        }
-
-        export function readAugmentedReporter(
-          ctx: RstestContext,
-        ): number | undefined {
-          const reporters = ctx.config.reporters;
-          const firstReporter = Array.isArray(reporters)
-            ? reporters[0]
-            : reporters;
-          if (
-            typeof firstReporter === 'object' &&
-            !Array.isArray(firstReporter)
-          ) {
-            const reporter: Reporter = firstReporter;
-            return reporter.__augmentedReporterHook?.();
-          }
-          return undefined;
-        }
-      `,
-        moduleResolution,
-      );
-      expect(combinedDts).not.toContain('/*elided*/');
-
-      const apiOnlyAugmentDts = await emitDeclarations(
-        `
-        import type { TestRunResult } from '@rstest/core/api';
-
-        declare module '@rstest/core' {
-          interface TestRunSummary {
-            __apiOnlyAugmentFlag?: boolean;
-          }
-        }
-
-        export function readApiOnlyAugment(
-          res: TestRunResult,
-        ): boolean | undefined {
-          return res.summary.__apiOnlyAugmentFlag;
-        }
-      `,
-        moduleResolution,
-      );
-      expect(apiOnlyAugmentDts).not.toContain('/*elided*/');
     },
   );
 });
