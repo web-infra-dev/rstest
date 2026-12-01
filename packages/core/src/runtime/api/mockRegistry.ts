@@ -21,8 +21,13 @@ Object.defineProperties(MockWeakMap.prototype, {
 });
 
 export type RealmMockFactory = (implementation: FunctionLike) => FunctionLike;
-export const vmMockFactories: MockWeakMap<object, RealmMockFactory> =
-  new MockWeakMap();
+export const vmMockFactories: MockWeakMap<
+  object,
+  {
+    makeCallable: RealmMockFactory;
+    hasPlainMetadata: (implementation: FunctionLike) => boolean;
+  }
+> = new MockWeakMap();
 
 // The weak map owns the state. The set lets bulk cleanup find live keys
 // without retaining a mock through its own arguments or implementation.
