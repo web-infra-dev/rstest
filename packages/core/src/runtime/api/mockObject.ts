@@ -2,8 +2,12 @@ import type { Mock } from '../../types';
 
 type Key = string | symbol;
 
+// Only invoke lazy getters installed by mockObject when constructing an instance.
+export type AutomockMethods = Map<Key, PropertyDescriptor['get']>;
+
 export type CreateMockInstanceFn = (options?: {
   prototypeMembers?: Key[];
+  automockMethods?: AutomockMethods;
   name?: Key;
   originalImplementation?: (...args: any[]) => any;
   keepMembersImplementation?: boolean;
@@ -257,17 +261,33 @@ export function mockObject<T extends Record<Key, any>>(
   /**
    * Create a mock instance for a function
    */
-  const createFunctionMock = (fn: (...args: any[]) => any): Mock => {
+  const createFunctionMock = (
+    fn: (...args: any[]) => any,
+    snapshot?: PropertySnapshot,
+  ): Mock => {
     const prototypeMembers = fn.prototype
       ? collectPrototypeMethods(fn.prototype, globalConstructors)
       : [];
 
-    return createMockInstance({
+    const automockMethods =
+      !isSpyMode && prototypeMembers.length
+        ? new Map<Key, PropertyDescriptor['get']>()
+        : undefined;
+    const mock = createMockInstance({
+      automockMethods,
       name: fn.name,
       prototypeMembers,
       originalImplementation: isSpyMode ? fn : undefined,
       keepMembersImplementation: isSpyMode,
     });
+    processProperties(fn, mock, snapshot);
+    if (automockMethods) {
+      for (const key of prototypeMembers) {
+        const descriptor = Object.getOwnPropertyDescriptor(mock.prototype, key);
+        if (descriptor) automockMethods.set(key, descriptor.get);
+      }
+    }
+    return mock;
   };
 
   /**
@@ -295,10 +315,7 @@ export function mockObject<T extends Record<Key, any>>(
 
     // Handle functions
     if (isFunction(value)) {
-      const mock = createFunctionMock(value);
-      // Functions may also have properties, process them recursively
-      processProperties(value, mock, snapshot);
-      return mock;
+      return createFunctionMock(value, snapshot);
     }
 
     // Handle arrays

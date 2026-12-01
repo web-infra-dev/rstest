@@ -14,7 +14,7 @@ import type {
   NormalizedProcedure,
   RstestUtilities,
 } from '../../types';
-import type { CreateMockInstanceFn } from './mockObject';
+import type { AutomockMethods, CreateMockInstanceFn } from './mockObject';
 import {
   MockRegistry,
   MockWeakMap,
@@ -36,6 +36,25 @@ type MockConfig = {
 };
 
 type ProjectMocks = MockRegistry<MockHistory, MockConfig>;
+type SpyEntry = {
+  mock: MockInstance;
+  history: (recordCall?: boolean) => MockHistory;
+  takeImplementation: () => FunctionLike | undefined;
+};
+
+function recordCall<T extends FunctionLike>(
+  history: MockHistory<T>,
+  args: Parameters<T>,
+  receiver: unknown,
+  order: number,
+): number {
+  const index = history.calls.push(args) - 1;
+  history.results[index] = { type: 'incomplete', value: undefined };
+  history.instances.push(receiver as ReturnType<T>);
+  history.contexts.push(receiver as ThisParameterType<T>);
+  history.invocationCallOrder.push(order);
+  return index;
+}
 
 // With an empty source, Reflect.set creates an own data property on the
 // receiver even if its prototype has a setter for that key.
@@ -102,7 +121,7 @@ export const initSpy = (
     Map<PropertyKey, { active: number; restore: () => void }>
   >();
   const realmMockFactories = new MockWeakMap<object, RealmMockFactory>();
-  const realmSpies = new MockWeakMap<(...args: any[]) => any, MockInstance>();
+  const spyEntries = new MockWeakMap<FunctionLike, SpyEntry>();
 
   const getRealmPromise = (): PromiseConstructor => {
     const promise = getRuntimeGlobal().Promise;
@@ -256,7 +275,15 @@ export const initSpy = (
     obj: Record<string, any> | undefined,
     methodName: string | { getter: string } | { setter: string },
     mockFn?: NormalizedProcedure<T>,
-    registerRestore = false,
+    {
+      registerRestore = false,
+      automockMethods,
+      parent,
+    }: {
+      registerRestore?: boolean;
+      automockMethods?: AutomockMethods;
+      parent?: SpyEntry;
+    } = {},
   ): Mock<T> => {
     const propertyName =
       typeof methodName === 'string'
@@ -279,9 +306,9 @@ export const initSpy = (
             : descriptor?.set;
     }
     if (typeof existing === 'function') {
-      const realmSpy = realmSpies.get(existing);
-      if (realmSpy) {
-        return realmSpy as Mock<T>;
+      const existingEntry = spyEntries.get(existing);
+      if (existingEntry) {
+        return existingEntry.mock as Mock<T>;
       }
     }
 
@@ -334,9 +361,9 @@ export const initSpy = (
 
     // Bind to the creating project even when a reused worker switches projects.
     const project = projectMocks();
-    const entry = { mock: spyFn, order: 0 };
+    const entry = { mock: spyFn, order: 0, history, takeImplementation };
     let mockName = mockFn?.name;
-    const history = (recordCall = false): MockHistory<T> => {
+    function history(recordCall = false): MockHistory<T> {
       let state = project.histories.get(entry);
       if (!state) {
         state = project.uncalledHistories?.get(entry) ?? {
@@ -354,7 +381,7 @@ export const initSpy = (
       }
       // Each function key is only used with its own call signature.
       return state as MockHistory<T>;
-    };
+    }
 
     const config = (): MockConfig => {
       let current = project.configs.get(entry);
@@ -530,20 +557,34 @@ export const initSpy = (
       } as T);
     });
 
+    function takeImplementation(): FunctionLike | undefined {
+      const current = project.configs.get(entry);
+      return current?.once.length
+        ? current.once.shift()
+        : (current?.implementation ??
+            parent?.takeImplementation() ??
+            mockFn ??
+            spyState.getOriginal());
+    }
+
     function willCall(this: unknown, ...args: Parameters<T>) {
       // A call that settles after `mockClear` must not write into the new state.
       const mockState = history(true);
-      const { calls, results, settledResults } = mockState;
-      const callIndex = calls.push(args) - 1;
-      results[callIndex] = { type: 'incomplete', value: undefined };
-      mockState.instances.push(this as ReturnType<T>);
-      mockState.contexts.push(this as ThisParameterType<T>);
-      mockState.invocationCallOrder.push(++callOrder);
+      const order = ++callOrder;
+      const callIndex = recordCall(mockState, args, this, order);
+      const parentState = parent?.history(true);
+      const parentIndex = parentState
+        ? recordCall(parentState, args, this, order)
+        : 0;
       try {
-        const current = project.configs.get(entry);
-        const impl = current?.once.length
-          ? current.once.shift()!
-          : (current?.implementation ?? mockFn ?? spyState.getOriginal());
+        if (new.target && automockMethods) {
+          mockInstanceMethods(
+            this as object,
+            entry.mock.prototype,
+            automockMethods,
+          );
+        }
+        const impl = takeImplementation();
         const result: ReturnType<T> = impl?.apply(this, args);
         const isObject =
           (typeof result === 'object' && result !== null) ||
@@ -557,26 +598,35 @@ export const initSpy = (
         ) {
           const then: unknown = Reflect.get(result, 'then');
           if (typeof then === 'function') {
+            const { settledResults } = mockState;
+            const parentSettled = parentState?.settledResults;
+            const settle = (
+              result: MockHistory<T>['settledResults'][number],
+            ) => {
+              settledResults[callIndex] = result;
+              if (parentSettled) parentSettled[parentIndex] = result;
+            };
             void then.call(
               result,
-              (value: Awaited<ReturnType<T>>) => {
-                settledResults[callIndex] = { type: 'fulfilled', value };
-              },
-              (error: unknown) => {
-                settledResults[callIndex] = { type: 'rejected', value: error };
-              },
+              (value: Awaited<ReturnType<T>>) =>
+                settle({ type: 'fulfilled', value }),
+              (error: unknown) => settle({ type: 'rejected', value: error }),
             );
           }
         }
-        results[callIndex] = {
+        mockState.results[callIndex] = {
           type: 'return',
           // `new` returns the instance unless the implementation returns an object.
           value: new.target && !isObject ? (this as ReturnType<T>) : result,
         };
         return result;
       } catch (error) {
-        results[callIndex] = { type: 'throw', value: error };
+        mockState.results[callIndex] = { type: 'throw', value: error };
         throw error;
+      } finally {
+        if (parentState) {
+          parentState.results[parentIndex] = mockState.results[callIndex]!;
+        }
       }
     }
 
@@ -666,8 +716,8 @@ export const initSpy = (
       (makeCallable ? spyFn : wrapRealmMock(spyFn, spyImpl, runtimeGlobal));
     entry.mock = realmSpy;
     entry.order = ++creationOrder;
-    realmSpies.set(spyFn, realmSpy);
-    if (realmSpy !== spyFn) realmSpies.set(realmSpy, realmSpy);
+    spyEntries.set(spyFn, entry);
+    if (realmSpy !== spyFn) spyEntries.set(realmSpy, entry);
     if (!obj) return realmSpy;
     if (registerRestore) {
       let targetRestores = restoresByTarget.get(obj);
@@ -756,6 +806,36 @@ export const initSpy = (
     }
   };
 
+  function mockInstanceMethods(
+    instance: object,
+    prototype: object,
+    methods: AutomockMethods,
+  ) {
+    for (const [key, getter] of methods) {
+      // Skip methods shadowed by a subclass, without invoking its getters.
+      let owner: object | null = instance;
+      while (owner && owner !== prototype && !hasOwn(owner, key)) {
+        owner = Object.getPrototypeOf(owner);
+      }
+      if (!owner || owner !== prototype) continue;
+      const descriptor = Object.getOwnPropertyDescriptor(prototype, key);
+      if (!descriptor || (descriptor.get && descriptor.get !== getter))
+        continue;
+      const method = descriptor.get
+        ? descriptor.get.call(instance)
+        : descriptor.value;
+      const parent = typeof method === 'function' && spyEntries.get(method);
+      if (parent) {
+        Object.defineProperty(instance, key, {
+          configurable: true,
+          writable: true,
+          enumerable: descriptor.enumerable,
+          value: wrapSpy(undefined, String(key), undefined, { parent }),
+        });
+      }
+    }
+  }
+
   const fn: MockFn = <T extends FunctionLike>(mockFn?: T) => {
     return wrapSpy(undefined, 'rstest.fn()', mockFn);
   };
@@ -814,7 +894,7 @@ export const initSpy = (
       obj,
       method as string | { getter: string } | { setter: string },
       undefined,
-      true,
+      { registerRestore: true },
     );
   };
 
@@ -823,16 +903,12 @@ export const initSpy = (
    * This creates a mock function that can optionally preserve the original implementation
    * and support prototype members for class mocking.
    */
-  const createMockInstance = (options?: {
-    prototypeMembers?: (string | symbol)[];
-    name?: string | symbol;
-    originalImplementation?: (...args: any[]) => any;
-    keepMembersImplementation?: boolean;
-  }): Mock => {
+  const createMockInstance: CreateMockInstanceFn = (options) => {
     const {
       name,
       originalImplementation,
       prototypeMembers = [],
+      automockMethods,
       keepMembersImplementation = false,
     } = options || {};
     const mockName = name ? String(name) : 'rstest.fn()';
@@ -913,6 +989,7 @@ export const initSpy = (
       },
       mockName,
       originalImplementation,
+      { automockMethods },
     );
 
     // For class constructors, we need to set up the prototype

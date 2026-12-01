@@ -1,5 +1,5 @@
 import { runInNewContext } from 'node:vm';
-import { describe, expect, it } from '@rstest/core';
+import { describe, expect, it, rs } from '@rstest/core';
 import { mockObject } from '../../../src/runtime/api/mockObject';
 import { initSpy } from '../../../src/runtime/api/spy';
 import type { Mocked } from '../../../src/types';
@@ -178,6 +178,79 @@ describe('mockObject automock', () => {
 
     expect(isMockFunction(MockedFoo.prototype.greet)).toBe(true);
     expect(MockedFoo.prototype.greet()).toBeUndefined();
+  });
+
+  it('mocks inherited symbol methods and preserves subclass overrides', () => {
+    const { run } = make('automock');
+    const key = Symbol('read');
+    class Base {
+      [key]() {
+        return 'base';
+      }
+    }
+    class Service extends Base {}
+    const MockService = run({ Service }).Service;
+    const a = new MockService();
+    const b = new MockService();
+
+    a[key]();
+    expect(b[key]).not.toHaveBeenCalled();
+    expect(MockService.prototype[key]).toHaveBeenCalledTimes(1);
+
+    class Derived extends MockService {}
+    const read = () => 'derived';
+    let reads = 0;
+    Object.defineProperty(Derived.prototype, key, {
+      get() {
+        reads++;
+        return read;
+      },
+    });
+    const derived = new Derived();
+    expect(reads).toBe(0);
+    expect(derived[key]()).toBe('derived');
+    expect(MockService.prototype[key]).toHaveBeenCalledTimes(1);
+
+    Object.defineProperty(MockService.prototype, key, {
+      get() {
+        throw new Error('read on demand');
+      },
+    });
+    const instance = new MockService();
+    expect(() => instance[key]).toThrow('read on demand');
+  });
+
+  it('tracks thrown and settled instance results on the prototype', async () => {
+    const { run } = make('automock');
+    class Service {
+      load() {
+        return Promise.resolve(1);
+      }
+    }
+    const MockService = run({ Service }).Service;
+    const a = new MockService();
+    const b = new MockService();
+    const prototype = rs.mocked(MockService.prototype.load);
+    const error = new Error('failed');
+    const promise = Promise.resolve(42);
+    const then = rs.spyOn(promise, 'then');
+    rs.mocked(a.load).mockReturnValue(promise);
+    rs.mocked(b.load).mockImplementation(() => {
+      throw error;
+    });
+    expect(a.load()).toBe(promise);
+    expect(then).toHaveBeenCalledTimes(1);
+    expect(() => b.load()).toThrow(error);
+    expect(prototype.mock.results).toEqual([
+      { type: 'return', value: promise },
+      { type: 'throw', value: error },
+    ]);
+    rs.mocked(a.load).mockClear();
+    await promise;
+    expect(rs.mocked(a.load).mock.settledResults).toEqual([]);
+    expect(prototype.mock.settledResults).toEqual([
+      { type: 'fulfilled', value: 42 },
+    ]);
   });
 
   it('snapshots nested values before lazy mock initialization', () => {

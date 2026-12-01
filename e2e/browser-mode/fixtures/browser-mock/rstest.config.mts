@@ -18,6 +18,7 @@ export default defineConfig({
   include: [
     'tests/**/*.test.ts',
     '../../../mock/tests/cjsMockExports.test.js',
+    '../../../mock/tests/mockClassInstances.test.ts',
     '../../../mock/tests/mockCircular*.test.ts',
     '../../../mock/tests/mockFactoryReentry.test.ts',
   ],
