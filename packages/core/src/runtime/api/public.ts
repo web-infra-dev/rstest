@@ -4,14 +4,7 @@ import { registerWorkerCleanup as registerLocalWorkerCleanup } from '../runner/w
 import type { RuntimeRstest } from './index';
 
 export type { Assertion } from '../../types/expect';
-export type {
-  Mock,
-  MockContext,
-  Mocked,
-  MockInstance,
-  MockResult,
-  MockSettledResult,
-} from '../../types/mock';
+export type { Mock, Mocked, MockInstance } from '../../types/mock';
 
 declare global {
   var RSTEST_API: RuntimeRstest | undefined;

@@ -112,10 +112,10 @@ export type TestCase = RawTestCaseInfo & {
   result?: TaskResult;
 } & ActiveTimeoutContext;
 
-export interface SuiteContext {
+export type SuiteContext = {
   filepath: TestPath;
   meta: TaskMeta;
-}
+};
 
 export type AfterAllListener = (ctx: SuiteContext) => MaybePromise<void>;
 

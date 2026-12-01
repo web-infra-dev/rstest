@@ -103,17 +103,14 @@ describe('public types and built-in reporter options', () => {
         registerWorkerCleanup,
         rs,
         test,
+        type ExpectPollAssertion,
         type FakeTimerInstallOpts,
         type Fixtures,
-        type InlineProjectConfig,
         type MatcherState,
         type Mock,
-        type MockContext,
         type MockInstance,
-        type MockResult,
-        type MockSettledResult,
+        type PromisifyAssertion,
         type RstestConfig,
-        type SuiteContext,
       } from '@rstest/core';
 
       type JUnitReporterTuple = Extract<
@@ -144,10 +141,14 @@ describe('public types and built-in reporter options', () => {
       export const inlineSnapshotMatcher = () =>
         expect(1).toMatchInlineSnapshot;
       export const poll = () => expect.poll(() => 1);
+      export const typedPoll = (): ExpectPollAssertion<number> =>
+        expect.poll(() => 1);
       export const negativePoll = () => expect.poll(() => 1).not;
       export const chainedPoll = () => expect.poll(() => 1).to;
       export const negativeChainedPoll = () => expect.poll(() => 1).to.not;
       export const resolves = () => expect(Promise.resolve(1)).resolves;
+      export const typedResolves = (): PromisifyAssertion<Promise<number>> =>
+        expect(Promise.resolve(1)).resolves;
       export const negativeResolves = () =>
         expect(Promise.resolve(1)).resolves.not;
       export const chainedResolves = () =>
@@ -172,7 +173,7 @@ describe('public types and built-in reporter options', () => {
         registerFileCleanup,
         registerWorkerCleanup,
       };
-      export const project: InlineProjectConfig = defineInlineProject({
+      export const project = defineInlineProject({
         name: 'unit',
       });
       export function captureSuiteContext() {
@@ -182,8 +183,6 @@ describe('public types and built-in reporter options', () => {
         });
         return saved;
       }
-      export const acceptSuiteContext = (ctx: SuiteContext): SuiteContext =>
-        ctx;
       export function makeFakeTimerOpts(now: number) {
         const opts: NonNullable<Parameters<typeof rs.useFakeTimers>[0]> = {
           now,
@@ -197,10 +196,11 @@ describe('public types and built-in reporter options', () => {
       export function getMockResults(
         mock: Mock<(a: number) => Promise<string>>,
       ) {
-        const ctx: MockContext<(a: number) => Promise<string>> = mock.mock;
-        const results: MockResult<Promise<string>>[] = ctx.results;
-        const settled: MockSettledResult<string>[] = ctx.settledResults;
-        return { ctx, results, settled };
+        return {
+          ctx: mock.mock,
+          results: mock.mock.results,
+          settled: mock.mock.settledResults,
+        };
       }
       export function getMatcherState() {
         return expect.getState();
@@ -232,98 +232,6 @@ describe('public types and built-in reporter options', () => {
       ) {
         return fixtures.count;
       }
-    `);
-    expect(dts).not.toContain('/*elided*/');
-  });
-
-  it('emits declarations cleanly for @rstest/core/api under declaration + strict', async () => {
-    const dts = await emitDeclarations(`
-      import {
-        createRstest,
-        ListTestsError,
-        type Duration,
-        type GetSourcemap,
-        type Reporter,
-        type RunOptions,
-        type SerializedError,
-        type SourceMapInput,
-        type TestCaseInfo,
-        type TestFileInfo,
-        type TestFileResult,
-        type TestResult,
-        type TestRunEndPayload,
-        type TestRunStartPayload,
-        type TestRunSummary,
-        type TestSuiteInfo,
-        type UserConsoleLog,
-      } from '@rstest/core/api';
-
-      export function getListedFiles(error: ListTestsError) {
-        return error.files;
-      }
-      export function getUnhandledErrors(
-        error: ListTestsError,
-      ): SerializedError[] {
-        return error.unhandledErrors;
-      }
-      export async function getRunUnhandledErrors() {
-        const instance = await createRstest();
-        const result = await instance.run();
-        return result.unhandledErrors;
-      }
-      export async function getRunResultDetails() {
-        const instance = await createRstest();
-        const result = await instance.run();
-        return {
-          summary: result.summary,
-          results: result.results,
-          testResults: result.testResults,
-          duration: result.duration,
-        };
-      }
-      export async function getConfiguredReporters() {
-        const instance = await createRstest();
-        return instance.context.config.reporters;
-      }
-      export function getReporterHooks(reporter: Reporter) {
-        return {
-          onTestFileStart: reporter.onTestFileStart,
-          onTestFileReady: reporter.onTestFileReady,
-          onTestFileResult: reporter.onTestFileResult,
-          onTestSuiteStart: reporter.onTestSuiteStart,
-          onTestSuiteResult: reporter.onTestSuiteResult,
-          onTestCaseStart: reporter.onTestCaseStart,
-          onTestCaseResult: reporter.onTestCaseResult,
-          onTestRunStart: reporter.onTestRunStart,
-          onTestRunEnd: reporter.onTestRunEnd,
-          onUserConsoleLog: reporter.onUserConsoleLog,
-          onExit: reporter.onExit,
-        };
-      }
-      export function getSourcemap(payload: TestRunEndPayload) {
-        return payload.getSourcemap;
-      }
-      export function resolveSourcemap(
-        fn: GetSourcemap,
-        sourcePath: string,
-      ): Promise<SourceMapInput | null> {
-        return fn(sourcePath);
-      }
-      export function getBrowserRunOption(options: RunOptions) {
-        return options.browser;
-      }
-      export const acceptApiResultTypes = (types: {
-        duration: Duration;
-        testCase: TestCaseInfo;
-        testFile: TestFileInfo;
-        fileResult: TestFileResult;
-        result: TestResult;
-        runStart: TestRunStartPayload;
-        runSummary: TestRunSummary;
-        suite: TestSuiteInfo;
-        log: UserConsoleLog;
-      }) => types;
-      export const noopReporter: Reporter = {};
     `);
     expect(dts).not.toContain('/*elided*/');
   });

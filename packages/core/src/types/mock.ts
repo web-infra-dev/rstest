@@ -37,7 +37,7 @@ type MockResultThrow = {
   value: any;
 };
 
-export type MockResult<T> =
+type MockResult<T> =
   MockResultReturn<T> | MockResultThrow | MockResultIncomplete;
 
 type MockSettledResultFulfilled<T> = {
@@ -49,7 +49,7 @@ type MockSettledResultRejected = {
   value: any;
 };
 
-export type MockSettledResult<T> =
+type MockSettledResult<T> =
   MockSettledResultFulfilled<T> | MockSettledResultRejected;
 
 type RuntimeOptions = Partial<
