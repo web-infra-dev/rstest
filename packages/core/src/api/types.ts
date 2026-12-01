@@ -1,4 +1,4 @@
-import type { LoadConfigOptions, RsbuildConfig } from '@rsbuild/core';
+import type { LoadConfigOptions, OutputConfig } from '@rsbuild/core';
 import type {
   BrowserInstanceConfig,
   BrowserName,
@@ -143,10 +143,7 @@ export interface RunOptions {
   // build
   source?: { tsconfigPath?: string };
   dev?: { writeToDisk?: boolean };
-  output?: Pick<
-    NonNullable<RsbuildConfig['output']>,
-    'emitAssets' | 'cleanDistPath' | 'module'
-  >;
+  output?: Pick<OutputConfig, 'emitAssets' | 'cleanDistPath' | 'module'>;
   // root-only (applied to the root config; the engine forwards isolate and coverage to every project)
   pool?:
     | string

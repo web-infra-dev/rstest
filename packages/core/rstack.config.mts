@@ -166,11 +166,11 @@ const externalSelfDtsStubPlugin: Rsbuild.RsbuildPlugin = {
     const stubPath = fileURLToPath(
       new URL('./.rstack/node_modules/stub.d.ts', import.meta.url),
     );
-    const cleanup = () =>
-      rmSync(dirname(stubPath), { recursive: true, force: true });
+    const stubDir = dirname(stubPath);
+    const cleanup = () => rmSync(stubDir, { recursive: true, force: true });
 
     api.onBeforeEnvironmentCompile(() => {
-      mkdirSync(dirname(stubPath), { recursive: true });
+      mkdirSync(stubDir, { recursive: true });
       writeFileSync(stubPath, 'export {};\n');
     });
     api.onAfterBuild({ order: 'post', handler: cleanup });
