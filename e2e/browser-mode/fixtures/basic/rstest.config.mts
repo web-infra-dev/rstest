@@ -15,6 +15,10 @@ export default defineConfig({
     headless: true,
     port: BROWSER_PORTS.basic,
   },
-  include: ['tests/**/*.test.ts', '../../../test-api/each.test.ts'],
+  include: [
+    'tests/**/*.test.ts',
+    '../../../test-api/each.test.ts',
+    '../../../spy/fn.test.ts',
+  ],
   testTimeout: BROWSER_TEST_TIMEOUT,
 });
