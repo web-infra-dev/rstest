@@ -2,7 +2,7 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "paths": {
-      "@rstest/core": ["./.rstack/node_modules/@rstest/core/index.d.ts"]
+      "@rstest/core": ["../../node_modules/@rstest/core/src/index.ts"]
     }
   }
 }

@@ -1,7 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { pluginNodePolyfill } from '@rsbuild/plugin-node-polyfill';
 import { define } from 'rstack';
 import { rspack, type Rsbuild } from 'rstack/lib';
@@ -155,48 +152,18 @@ const jestMatchersDtsBanner = `declare global {
   }
 }`;
 
-/**
- * Writes an empty stub under a `node_modules/@rstest/core` path so API
- * Extractor's TypeScript resolver marks self-references (`from '@rstest/core'`)
- * as external imports instead of inlining the main entry's declarations into
- * subpath `.d.ts` rollups.
- */
-const externalCoreDtsStubPlugin: Rsbuild.RsbuildPlugin = {
-  name: 'rstest:external-core-dts-stub',
-  setup(api) {
-    const stubPath = fileURLToPath(
-      new URL(
-        './.rstack/node_modules/@rstest/core/index.d.ts',
-        import.meta.url,
-      ),
-    );
-    const stubContent = 'export {};\n';
-
-    api.onBeforeEnvironmentCompile(() => {
-      if (
-        existsSync(stubPath) &&
-        readFileSync(stubPath, 'utf-8') === stubContent
-      ) {
-        return;
-      }
-      mkdirSync(dirname(stubPath), { recursive: true });
-      writeFileSync(stubPath, stubContent);
-    });
-  },
-};
-
 define.lib({
   plugins: [...publishCheckPlugins(), emitMergedLicense],
   lib: [
     {
       id: 'rstest',
       syntax: 'es2023',
-      plugins: enableSourceMap ? [] : [externalCoreDtsStubPlugin],
       dts: {
         isolated: true,
         bundle: enableSourceMap
           ? false
           : {
+              // Remove once rsbuild-plugin-dts supports externalizing self-references across entries.
               tsconfigPath: './tsconfig.dts-bundle.json',
               bundledPackages: [
                 '@sinonjs/fake-timers',

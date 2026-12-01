@@ -81,7 +81,7 @@ const emitDeclarations = (
 const extractTopLevelDeclaredNames = (dts: string): Set<string> => {
   const names = new Set<string>();
   const re =
-    /^(?:export\s+)?declare\s+(?:interface|type|class|function|const|let|var|enum)\s+([A-Za-z_$][\w$]*)\b/gm;
+    /(?:^|\*\/\s+)(?:export\s+)?declare\s+(?:interface|type|class|function|const|let|var|enum)\s+([A-Za-z_$][\w$]*)\b/gm;
   for (const match of dts.matchAll(re)) {
     names.add(match[1]!);
   }
