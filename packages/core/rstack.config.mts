@@ -155,27 +155,19 @@ const jestMatchersDtsBanner = `declare global {
   }
 }`;
 
-const externalSelfDtsTempDir = './.rstack/dts-external';
-
 /**
- * Generates the temporary `node_modules/@rstest/core/index.d.ts` stub
- * referenced by `tsconfig.dts-bundle.json` for API Extractor bundling, then
- * removes it once bundling finishes.
+ * Creates the temporary stub referenced by `tsconfig.dts-bundle.json` so API
+ * Extractor treats `@rstest/core` self-imports as external, then removes it.
  * Remove once `rsbuild-plugin-dts` supports externalizing self-references.
  */
 const externalSelfDtsStubPlugin: Rsbuild.RsbuildPlugin = {
   name: 'rstest:external-self-dts-stub',
   setup(api) {
-    const tempDir = fileURLToPath(
-      new URL(externalSelfDtsTempDir, import.meta.url),
-    );
     const stubPath = fileURLToPath(
-      new URL(
-        `${externalSelfDtsTempDir}/node_modules/${packageJson.name}/index.d.ts`,
-        import.meta.url,
-      ),
+      new URL('./.rstack/node_modules/stub.d.ts', import.meta.url),
     );
-    const cleanup = () => rmSync(tempDir, { recursive: true, force: true });
+    const cleanup = () =>
+      rmSync(dirname(stubPath), { recursive: true, force: true });
 
     api.onBeforeEnvironmentCompile(() => {
       mkdirSync(dirname(stubPath), { recursive: true });
