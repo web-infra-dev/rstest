@@ -1,5 +1,5 @@
 import { expect, it, rs } from '@rstest/core';
-import { Adapter } from '../src/adapter';
+import { Adapter, Client } from '../src/adapter';
 
 rs.mock('../src/adapter');
 
@@ -7,6 +7,14 @@ it('keeps instance implementations and histories separate and tracks calls on th
   const prototype = rs.mocked(Adapter.prototype.install);
   const a = new Adapter();
   const b = new Adapter();
+  expect(Object.hasOwn(a, 'install')).toBe(false);
+  const install = rs.spyOn(a, 'install');
+  expect(rs.isMockFunction(install)).toBe(true);
+  expect(a.install).toBe(install);
+  expect(a).toBeInstanceOf(Adapter);
+  expect('install' in a).toBe(true);
+  expect(Object.getOwnPropertyDescriptor(a, 'install')).toBeUndefined();
+  expect(Object.keys(a)).not.toContain('install');
   prototype.mockReturnValue('default').mockReturnValueOnce('once');
   rs.mocked(a.install).mockReturnValue('custom');
 
@@ -35,4 +43,19 @@ it('keeps instance implementations and histories separate and tracks calls on th
   rs.resetAllMocks();
   expect(a.install('reset')).toBeUndefined();
   expect(b.install('reset')).toBeUndefined();
+});
+
+it('preserves mocked properties of callable methods', () => {
+  const a = new Client();
+  const b = new Client();
+  const request = Client.prototype.request;
+  rs.mocked(request.get).mockReturnValue('response');
+  expect(rs.isMockFunction(a.request.get)).toBe(true);
+  expect(Object.keys(a.request)).toContain('get');
+  expect(a.request.get('/a')).toBe('response');
+  expect(request.get).toHaveBeenCalledWith('/a');
+  rs.mocked(a.request).mockReturnValue('custom');
+  expect(a.request('/a')).toBe('custom');
+  expect(b.request).not.toHaveBeenCalled();
+  expect(request).toHaveBeenCalledTimes(1);
 });
