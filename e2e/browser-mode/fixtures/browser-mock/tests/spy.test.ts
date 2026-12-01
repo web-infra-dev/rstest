@@ -33,3 +33,22 @@ it('restoreAllMocks preserves mock implementations and restores object spies', (
   expect(object.method()).toBe('original');
   expect(spy.mock.calls).toEqual([[]]);
 });
+
+it('restores both sides of a spied accessor', () => {
+  const target = {
+    stored: 0,
+    get value() {
+      return this.stored;
+    },
+    set value(next: number) {
+      this.stored = next;
+    },
+  };
+  const original = Object.getOwnPropertyDescriptor(target, 'value');
+  rs.spyOn(target, 'value', 'set');
+  rs.spyOn(target, 'value', 'get');
+
+  rs.restoreAllMocks();
+
+  expect(Object.getOwnPropertyDescriptor(target, 'value')).toEqual(original);
+});

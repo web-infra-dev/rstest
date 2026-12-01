@@ -1,4 +1,5 @@
 import {
+  createInternalSpy,
   getInternalState,
   internalSpyOn,
   spies as tinyspySpies,
@@ -42,6 +43,28 @@ const emptyPropertySource: object = Object.create(null);
 const { set: reflectSet } = Reflect;
 const { hasOwn } = Object;
 
+function defineSpyHook(state: object, name: string, value: FunctionLike) {
+  Object.defineProperty(state, name, {
+    configurable: true,
+    writable: true,
+    value,
+  });
+}
+
+function createEmptySpy() {
+  const spy = createInternalSpy();
+  const state = getInternalState(spy);
+  // A standalone spy has no original property to read or restore. Keep the
+  // same non-enumerable tinyspy hooks on its real call state.
+  defineSpyHook(state, 'restore', () => undefined);
+  defineSpyHook(state, 'getOriginal', () => undefined);
+  defineSpyHook(state, 'willCall', (implementation: FunctionLike) => {
+    state.impl = implementation;
+    return spy;
+  });
+  return spy;
+}
+
 export const initSpy = (
   // The running file's project key (`workerState.project`). The `rstest`
   // singleton is shared by a reused worker, which under `isolate: false` can
@@ -70,6 +93,11 @@ export const initSpy = (
   // An overwritten property no longer keeps its spy alive, but its target
   // still needs the original descriptor until the spy is restored.
   const restoresByTarget = new MockWeakMap<object, Set<() => void>>();
+  // A long-lived target alone must not retain an empty map after cleanup.
+  const accessorRestores = new MockWeakMap<
+    Set<() => void>,
+    Map<PropertyKey, { active: number; restore: () => void }>
+  >();
   const realmMockFactories = new MockWeakMap<object, RealmMockFactory>();
   const realmSpies = new MockWeakMap<(...args: any[]) => any, MockInstance>();
 
@@ -253,22 +281,22 @@ export const initSpy = (
       }
     }
 
-    const spyImpl = internalSpyOn(
-      obj ?? { [propertyName]: mockFn },
-      methodName,
-      mockFn,
+    const standalone = !obj && mockFn === undefined;
+    const spyImpl = (
+      standalone
+        ? createEmptySpy()
+        : internalSpyOn(obj ?? { [propertyName]: mockFn }, methodName, mockFn)
     ) as SpyInternalImpl<Parameters<T>, ReturnType<T>>;
-
-    // internalSpyOn also registers the raw spy in tinyspy's global strong Set.
-    // Rstest owns restoration, including for spies installed in another realm.
-    (tinyspySpies as Set<FunctionLike>).delete(spyImpl);
+    if (!standalone) {
+      // Rstest owns restoration, including for spies installed in another realm.
+      (tinyspySpies as Set<FunctionLike>).delete(spyImpl);
+    }
 
     // Keep tinyspy's descriptors and function metadata, but own execution so
     // its call wrapper cannot subscribe to the returned Promise a second time.
-    const makeCallable =
-      !obj && mockFn === undefined
-        ? vmMockFactories.get(getRuntimeGlobal())
-        : undefined;
+    const makeCallable = standalone
+      ? vmMockFactories.get(getRuntimeGlobal())
+      : undefined;
     const spyFn = (
       makeCallable
         ? makeCallable(willCall)
@@ -611,8 +639,38 @@ export const initSpy = (
         targetRestores = new Set();
         restoresByTarget.set(obj, targetRestores);
       }
+      let restoreProperty = spyState.restore;
+      if (typeof methodName !== 'string') {
+        const side = 'getter' in methodName ? 'get' : 'set';
+        let accessors = accessorRestores.get(targetRestores);
+        if (!accessors) {
+          accessors = new Map();
+          accessorRestores.set(targetRestores, accessors);
+        }
+        // Only the first spy captured the descriptor before either side was
+        // wrapped, including whether the property was inherited.
+        const property = accessors.get(propertyName) ?? {
+          active: 0,
+          restore: spyState.restore,
+        };
+        property.active++;
+        accessors.set(propertyName, property);
+        let active = true;
+        restoreProperty = () => {
+          if (!active) return;
+          if (property.active > 1 && hasOwn(obj, propertyName)) {
+            Object.defineProperty(obj, propertyName, { [side]: existing });
+          } else {
+            // A deleted property has no sibling spy left to preserve.
+            property.restore();
+          }
+          property.active--;
+          if (property.active === 0) accessors.delete(propertyName);
+          active = false;
+        };
+      }
       const restoreSpy = () => {
-        spyState.restore();
+        restoreProperty();
         if (targetRestores.delete(restoreSpy) && targetRestores.size === 0) {
           restoresByTarget.delete(obj);
         }

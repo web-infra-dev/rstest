@@ -148,6 +148,8 @@ Files are distributed evenly across shards, with any remainder assigned one file
 
 `rstest watch` runs tests in watch mode and reruns affected test files when test files or their dependencies change.
 
+If you set Rspack's `watchOptions.ignored` to a function, that function controls all watch exclusions. When `dev.writeToDisk` is enabled, return `true` for the build output directory and its contents so writing build artifacts does not trigger another compilation.
+
 ## rstest list
 
 `rstest list` prints matching tests without executing them. By default, it prints the full name of each matching test:

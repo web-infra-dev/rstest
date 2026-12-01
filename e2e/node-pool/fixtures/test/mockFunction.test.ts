@@ -75,10 +75,25 @@ it('resolves a foreign withImplementation promise to the public VM mock', async 
 
 it('keeps the underlying tinyspy callable and its implementation together', () => {
   const mock = rs.fn();
-  const state = Reflect.get(mock, Symbol.for('tinyspy:spy'));
-  const underlying = state.willCall(() => 17);
-  expect(underlying()).toBe(17);
+  const key = Symbol.for('tinyspy:spy');
+  const state = Reflect.get(mock, key);
+  for (const method of ['getOriginal', 'restore', 'willCall']) {
+    expect(Object.getOwnPropertyDescriptor(state, method)).toMatchObject({
+      configurable: true,
+      enumerable: false,
+      writable: true,
+    });
+  }
+  const { willCall, getOriginal, restore } = state;
+  const underlying = willCall((value: number) => value + 1);
+  expect(Reflect.get(underlying, key)).toBe(state);
+  expect(underlying(16)).toBe(17);
+  expect(state.calls).toEqual([[16]]);
+  expect(getOriginal()).toBeUndefined();
+  restore();
+  expect(underlying(1)).toBe(2);
   expect(mock()).toBeUndefined();
+  expect(Reflect.get(rs.fn(undefined), key).calls).toEqual([]);
 });
 
 describe.runIf(Boolean(process.env.RSTEST_EXPECT_VM))(
