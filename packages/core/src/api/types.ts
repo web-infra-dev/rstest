@@ -14,12 +14,24 @@ import type { LoadProjectConfig } from '../projectLoader';
 
 export type {
   CoverageMapData,
+  Duration,
+  GetSourcemap,
   Reporter,
   SerializedError,
   SnapshotSummary,
+  SourceMapInput,
   TaskMeta,
+  TestCaseInfo,
+  TestFileInfo,
+  TestFileResult,
+  TestResult,
   TestResultStatus,
+  TestRunEndPayload,
+  TestRunStartPayload,
   TestRunStatus,
+  TestRunSummary,
+  TestSuiteInfo,
+  UserConsoleLog,
 } from '../types';
 
 /** @experimental Subject to change until 1.0.0. */

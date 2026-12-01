@@ -1,5 +1,11 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'pathe';
 import type {
@@ -20,7 +26,7 @@ const linkPackage = (tmpDir: string, pkgName: string, target: string): void => {
   symlinkSync(target, linkPath, 'junction');
 };
 
-const emitDeclarations = (source: string): Promise<void> =>
+const emitDeclarations = (source: string): Promise<string> =>
   withTempDir('rstest-core-dts-', (tmpDir) => {
     linkPackage(tmpDir, '@rstest/core', coreDir);
     for (const pkg of ['@rsbuild/core', '@types/chai', '@types/node', 'chai']) {
@@ -59,6 +65,7 @@ const emitDeclarations = (source: string): Promise<void> =>
       },
     );
     expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+    return readFileSync(join(tmpDir, 'out/index.d.ts'), 'utf-8');
   });
 
 describe('public types and built-in reporter options', () => {
@@ -85,13 +92,15 @@ describe('public types and built-in reporter options', () => {
   });
 
   it('emits declarations cleanly for @rstest/core public APIs under declaration + strict', async () => {
-    await emitDeclarations(`
+    const dts = await emitDeclarations(`
       import {
         beforeAll,
         defineConfig,
         defineInlineProject,
         describe,
         expect,
+        registerFileCleanup,
+        registerWorkerCleanup,
         rs,
         test,
         type FakeTimerInstallOpts,
@@ -128,14 +137,41 @@ describe('public types and built-in reporter options', () => {
           ['./custom-reporter.js', { customOption: 42 }],
         ],
       });
+      export const syncTo = () => expect(1).to;
+      export const syncBe = () => expect(1).be;
+      export const spyCalled = () => expect(rs.fn()).to.have.been.called;
+      export const snapshotMatcher = () => expect(1).toMatchSnapshot;
+      export const inlineSnapshotMatcher = () =>
+        expect(1).toMatchInlineSnapshot;
       export const poll = () => expect.poll(() => 1);
       export const negativePoll = () => expect.poll(() => 1).not;
+      export const chainedPoll = () => expect.poll(() => 1).to;
+      export const negativeChainedPoll = () => expect.poll(() => 1).to.not;
       export const resolves = () => expect(Promise.resolve(1)).resolves;
       export const negativeResolves = () =>
         expect(Promise.resolve(1)).resolves.not;
+      export const chainedResolves = () =>
+        expect(Promise.resolve(1)).resolves.to;
+      export const negativeChainedResolves = () =>
+        expect(Promise.resolve(1)).resolves.to.not;
       export const rejects = () => expect(Promise.reject(new Error())).rejects;
       export const negativeRejects = () =>
         expect(Promise.reject(new Error())).rejects.not;
+      export async function verifyChainedAssertions() {
+        expect(1).to.be.a('number');
+        expect(1).to.toMatchSnapshot();
+        await expect(Promise.resolve('hi')).resolves.to.be.a('string');
+        await expect.poll(() => 'hi').to.be.a('string');
+        await expect.poll(() => 1).to.not.toBe(2);
+        // @ts-expect-error toThrow is omitted on ExpectPollAssertion across Chai chains
+        await expect.poll(() => 1).to.toThrow();
+        // @ts-expect-error toThrow is omitted on ExpectPollAssertion across .not chains
+        await expect.poll(() => 1).to.not.toThrow();
+      }
+      export const cleanupRegistrars = {
+        registerFileCleanup,
+        registerWorkerCleanup,
+      };
       export const project: InlineProjectConfig = defineInlineProject({
         name: 'unit',
       });
@@ -197,15 +233,29 @@ describe('public types and built-in reporter options', () => {
         return fixtures.count;
       }
     `);
+    expect(dts).not.toContain('/*elided*/');
   });
 
   it('emits declarations cleanly for @rstest/core/api under declaration + strict', async () => {
-    await emitDeclarations(`
+    const dts = await emitDeclarations(`
       import {
         createRstest,
         ListTestsError,
+        type Duration,
+        type GetSourcemap,
         type Reporter,
+        type RunOptions,
         type SerializedError,
+        type SourceMapInput,
+        type TestCaseInfo,
+        type TestFileInfo,
+        type TestFileResult,
+        type TestResult,
+        type TestRunEndPayload,
+        type TestRunStartPayload,
+        type TestRunSummary,
+        type TestSuiteInfo,
+        type UserConsoleLog,
       } from '@rstest/core/api';
 
       export function getListedFiles(error: ListTestsError) {
@@ -221,11 +271,60 @@ describe('public types and built-in reporter options', () => {
         const result = await instance.run();
         return result.unhandledErrors;
       }
+      export async function getRunResultDetails() {
+        const instance = await createRstest();
+        const result = await instance.run();
+        return {
+          summary: result.summary,
+          results: result.results,
+          testResults: result.testResults,
+          duration: result.duration,
+        };
+      }
       export async function getConfiguredReporters() {
         const instance = await createRstest();
         return instance.context.config.reporters;
       }
+      export function getReporterHooks(reporter: Reporter) {
+        return {
+          onTestFileStart: reporter.onTestFileStart,
+          onTestFileReady: reporter.onTestFileReady,
+          onTestFileResult: reporter.onTestFileResult,
+          onTestSuiteStart: reporter.onTestSuiteStart,
+          onTestSuiteResult: reporter.onTestSuiteResult,
+          onTestCaseStart: reporter.onTestCaseStart,
+          onTestCaseResult: reporter.onTestCaseResult,
+          onTestRunStart: reporter.onTestRunStart,
+          onTestRunEnd: reporter.onTestRunEnd,
+          onUserConsoleLog: reporter.onUserConsoleLog,
+          onExit: reporter.onExit,
+        };
+      }
+      export function getSourcemap(payload: TestRunEndPayload) {
+        return payload.getSourcemap;
+      }
+      export function resolveSourcemap(
+        fn: GetSourcemap,
+        sourcePath: string,
+      ): Promise<SourceMapInput | null> {
+        return fn(sourcePath);
+      }
+      export function getBrowserRunOption(options: RunOptions) {
+        return options.browser;
+      }
+      export const acceptApiResultTypes = (types: {
+        duration: Duration;
+        testCase: TestCaseInfo;
+        testFile: TestFileInfo;
+        fileResult: TestFileResult;
+        result: TestResult;
+        runStart: TestRunStartPayload;
+        runSummary: TestRunSummary;
+        suite: TestSuiteInfo;
+        log: UserConsoleLog;
+      }) => types;
       export const noopReporter: Reporter = {};
     `);
+    expect(dts).not.toContain('/*elided*/');
   });
 });

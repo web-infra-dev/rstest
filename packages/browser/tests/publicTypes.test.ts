@@ -73,17 +73,31 @@ describe('@rstest/browser public types', () => {
             maxDiffPixels: 10,
           };
 
+          export const syncTo = () => expect(1).to;
           export const poll = () => expect.poll(() => 1);
           export const negativePoll = () => expect.poll(() => 1).not;
+          export const chainedPoll = () => expect.poll(() => 1).to;
+          export const negativeChainedPoll = () => expect.poll(() => 1).to.not;
           export const resolves = () => expect(Promise.resolve(1)).resolves;
           export const negativeResolves = () =>
             expect(Promise.resolve(1)).resolves.not;
+          export const chainedResolves = () =>
+            expect(Promise.resolve(1)).resolves.to;
+          export const negativeChainedResolves = () =>
+            expect(Promise.resolve(1)).resolves.to.not;
 
-          export async function verifyAsyncAssertionHelpers() {
+          export async function verifyAsyncAssertionHelpers(locator: Locator) {
+            await expect(locator).to.toMatchScreenshot({ threshold: 0.1 });
             await poll().toBe(1);
             await negativePoll().toBe(2);
+            await chainedPoll().toBe(1);
+            await negativeChainedPoll().toBe(2);
             await resolves().toBe(1);
             await negativeResolves().toBe(2);
+            await chainedResolves().toBe(1);
+            await negativeChainedResolves().toBe(2);
+            // @ts-expect-error toThrow is omitted on ExpectPollAssertion across Chai chains
+            await expect.poll(() => 1).to.toThrow();
           }
         `,
       );
