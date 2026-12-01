@@ -15,7 +15,11 @@ export default defineConfig({
     headless: true,
     port: BROWSER_PORTS['browser-mock'],
   },
-  include: ['tests/**/*.test.ts'],
+  include: [
+    'tests/**/*.test.ts',
+    '../../../mock/tests/mockCircular*.test.ts',
+    '../../../mock/tests/mockFactoryReentry.test.ts',
+  ],
   setupFiles: ['./rstest.setup.ts'],
   testTimeout: BROWSER_TEST_TIMEOUT,
 });

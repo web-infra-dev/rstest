@@ -13,7 +13,7 @@ describe('browser mode - module mocking', () => {
 
     await expectExecSuccess();
 
-    expect(cli.stdout).toMatch(/Test Files.*12 passed/);
-    expect(cli.stdout).toMatch(/Tests.*20 passed/);
+    expect(cli.stdout).toMatch(/Test Files.*16 passed/);
+    expect(cli.stdout).toMatch(/Tests.*29 passed/);
   });
 });

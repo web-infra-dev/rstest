@@ -58,6 +58,60 @@ const captureOriginalFactory = (id) => {
   }
 };
 
+// Observe synchronous imports only for the duration of this evaluation. A
+// nested mock can install its own observer without losing its parent's edges.
+const withImportObserver = (onImport, run) => {
+  const apply = rstestRequireHandlers.apply;
+  let importer;
+  const currentImporter = () => importer;
+  rstestRequireHandlers.apply = (target, thisArg, args) => {
+    const [id] = args;
+    onImport(id, currentImporter);
+    const parent = importer;
+    importer = id;
+    try {
+      return apply(target, thisArg, args);
+    } finally {
+      importer = parent;
+    }
+  };
+  try {
+    return run();
+  } finally {
+    rstestRequireHandlers.apply = apply;
+  }
+};
+
+// Only modules that bound the original during evaluation need to reload with
+// the mock. Other dependencies must retain their singleton identity.
+const requireOriginal = (id) => {
+  const importers = new Map();
+  const recordImport = (child, currentImporter) => {
+    const parent = currentImporter();
+    if (parent === undefined) return;
+    if (!importers.has(child)) importers.set(child, new Set());
+    importers.get(child).add(parent);
+  };
+  try {
+    return withImportObserver(recordImport, () => __webpack_require__(id));
+  } finally {
+    const originals = __webpack_require__.rstest_original_module_factories;
+    const reload = new Set([id]);
+    for (const dependency of reload) {
+      // A mock factory can require the original while creating its own spy.
+      // Keep that mock and its importers bound to the same factory result.
+      if (
+        hasOwn(originals, dependency) &&
+        __webpack_modules__[dependency] !== originals[dependency]
+      ) {
+        continue;
+      }
+      delete __webpack_module_cache__[dependency];
+      for (const parent of importers.get(dependency) ?? []) reload.add(parent);
+    }
+  }
+};
+
 // Evaluate an original module in an isolated module record. Auto-mocks use
 // this only when their replacement is first required, so registering a mock
 // does not execute the target or its dependency graph.
@@ -79,12 +133,11 @@ const evaluateOriginalModule = (id) => {
   delete __webpack_module_cache__[id];
   __webpack_modules__[id] = factory;
   try {
-    const originalModule = __webpack_require__(id);
+    const originalModule = requireOriginal(id);
     __webpack_require__.rstest_original_module_values[id] = originalModule;
     return originalModule;
   } finally {
     __webpack_modules__[id] = mockedFactory;
-    delete __webpack_module_cache__[id];
     if (mockedCacheEntry) {
       __webpack_module_cache__[id] = mockedCacheEntry;
     }
@@ -109,6 +162,81 @@ const defineExportsWithCjsInterop = (moduleObj, __webpack_exports__) => {
     getters.default = () => moduleObj;
   }
   __webpack_require__.d(__webpack_exports__, getters);
+};
+
+// Merely binding a cyclic namespace must not run its factory a second time.
+// Rspack can probe its ESM markers while binding a default import.
+const createPendingNamespace = (namespace, initialize) => {
+  __webpack_require__.r(namespace);
+  const handler = {};
+  for (const operation of [
+    'get',
+    'has',
+    'getOwnPropertyDescriptor',
+    'ownKeys',
+  ]) {
+    handler[operation] = (target, ...args) => {
+      if (operation === 'ownKeys' || !hasOwn(target, args[0])) initialize();
+      return Reflect[operation](target, ...args);
+    };
+  }
+  return {
+    exports: new Proxy(namespace, handler),
+    finish() {
+      for (const trap of Object.keys(handler)) delete handler[trap];
+    },
+  };
+};
+
+const getFactoryResult = (factory) => {
+  const result = factory();
+  if (isPromise(result)) {
+    throw new Error(
+      `[Rstest] An async mock factory is not supported. ` +
+        `Use a sync factory; to keep part of the original module, ` +
+        `import it with \`with { rstest: 'importActual' }\` and spread it in.`,
+    );
+  }
+  return result;
+};
+
+const createNamespaceFactoryMock = (factory) => (module, namespace) => {
+  let initialized = false;
+  let pending;
+  const evaluating = new Set();
+
+  const evaluate = (caller) => {
+    // A new dependency can advance the cycle. Re-entering from the same
+    // caller would only ask for the same partially initialized exports again.
+    if (initialized || evaluating.has(caller)) return;
+    evaluating.add(caller);
+    try {
+      const result = getFactoryResult(factory);
+      // The first completed result may already have been used to initialize
+      // a dependency. Publishing it once preserves object and spy identity.
+      if (!initialized) {
+        defineExportsWithCjsInterop(result, namespace);
+        initialized = true;
+      }
+    } finally {
+      evaluating.delete(caller);
+    }
+  };
+
+  const onImport = (child, currentImporter) => {
+    if (initialized || __webpack_module_cache__[child] !== module) return;
+    if (!pending) {
+      pending = createPendingNamespace(namespace, () =>
+        evaluate(currentImporter()),
+      );
+      module.exports = pending.exports;
+    }
+  };
+  try {
+    withImportObserver(onImport, () => evaluate(undefined));
+  } finally {
+    pending?.finish();
+  }
 };
 
 const createMockedModule = (originalModule, isSpy) => {
@@ -304,30 +432,15 @@ const getMockImplementation = (mockType = 'mock') => {
 
       installFactory(finalModFactory);
     } else if (typeof modFactory === 'function') {
-      const finalModFactory = function (
-        __webpack_module__,
-        __webpack_exports__,
-        __webpack_require__,
-      ) {
-        const res = modFactory();
-
-        if (isPromise(res)) {
-          throw new Error(
-            `[Rstest] An async mock factory is not supported. ` +
-              `Use a sync factory; to keep part of the original module, ` +
-              `import it with \`with { rstest: 'importActual' }\` and spread it in.`,
-          );
-        }
-
-        if (isMockRequire) {
-          __webpack_module__.exports = res;
-          return;
-        }
-
-        defineExportsWithCjsInterop(res, __webpack_exports__);
-      };
-
-      installFactory(finalModFactory);
+      // CommonJS returns the raw factory result. A recursive require sees the
+      // in-progress module record until the factory assigns module.exports.
+      if (isMockRequire) {
+        installFactory((module) => {
+          module.exports = getFactoryResult(modFactory);
+        });
+      } else {
+        installFactory(createNamespaceFactoryMock(modFactory));
+      }
     }
   };
 };
