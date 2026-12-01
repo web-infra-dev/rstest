@@ -4,6 +4,8 @@ description: Assert values in tests with expect, soft assertions, polling, snaps
 overviewHeaders: [2, 3]
 ---
 
+import { ApiMeta } from '@components/ApiMeta';
+
 # Expect
 
 `expect` creates assertions in tests with built-in matchers, negation, soft assertions, polling, snapshot matchers, and custom matchers.
@@ -215,7 +217,7 @@ expect('secret:123').toMatchSnapshot();
   - `getState: () => MatcherState`
   - `setState: (state: Partial<MatcherState>) => void`
 
-Reads or updates the current matcher state (`MatcherState` is exported from `@rstest/core`).
+Reads or updates the current matcher state (`MatcherState` is exported from `@rstest/core` <ApiMeta sup addedVersion="1.0.0-beta.2" />).
 
 ```ts
 const state = expect.getState();
