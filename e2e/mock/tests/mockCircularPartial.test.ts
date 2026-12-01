@@ -1,6 +1,6 @@
 import { expect, it, rs } from '@rstest/core';
-import { getName } from '../src/mockCircularTarget';
-import { greet } from '../src/mockCircularDependency';
+import { getName, makeError } from '../src/mockCircularTarget';
+import { greet, ServiceError } from '../src/mockCircularDependency';
 
 rs.mock('../src/mockCircularTarget', () => ({
   ...rs.requireActual<typeof import('../src/mockCircularTarget')>(
@@ -20,4 +20,8 @@ it('keeps the same instance for dependencies outside the cycle', async () => {
   );
   const { state } = await import('../src/mockOrderState');
   expect(actual.state).toBe(state);
+});
+
+it('preserves the class shared by the partial mock and its cyclic dependency', () => {
+  expect(makeError()).toBeInstanceOf(ServiceError);
 });

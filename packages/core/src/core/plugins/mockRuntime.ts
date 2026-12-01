@@ -43,6 +43,8 @@ class MockRuntimeRspackPlugin {
           // CJS-only build graph would otherwise lack them.
           runtimeRequirements.add(RuntimeGlobals.makeNamespaceObject);
           runtimeRequirements.add(RuntimeGlobals.definePropertyGetters);
+          // Automock discovery can reuse completed dependencies, but must isolate unfinished ones.
+          runtimeRequirements.add(RuntimeGlobals.moduleLoaded);
           compilation.addRuntimeModule(chunk, new RetestImportRuntimeModule());
         },
       );

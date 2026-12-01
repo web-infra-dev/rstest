@@ -7,3 +7,5 @@ export function getValue() {
 export function greet() {
   return `hello ${getName()}`;
 }
+
+export class ServiceError extends Error {}
