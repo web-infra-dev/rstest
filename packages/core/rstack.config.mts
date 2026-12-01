@@ -1,4 +1,7 @@
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { pluginNodePolyfill } from '@rsbuild/plugin-node-polyfill';
 import { define } from 'rstack';
 import { rspack, type Rsbuild } from 'rstack/lib';
@@ -152,19 +155,74 @@ const jestMatchersDtsBanner = `declare global {
   }
 }`;
 
+const externalSelfDtsTempDir = './.rstack/dts-external';
+const externalSelfDtsTsconfigPath = `${externalSelfDtsTempDir}/tsconfig.json`;
+
+/**
+ * API Extractor has no `external` option and only preserves imports whose
+ * resolved path falls under `node_modules/`. Point `dts.bundle.tsconfigPath`
+ * at a short-lived tsconfig + stub under `.rstack/` so `dist/api/index.d.ts`
+ * keeps `import type ... from '@rstest/core'` instead of inlining `index.d.ts`,
+ * then remove the temp directory once bundling finishes.
+ * Remove once `rsbuild-plugin-dts` supports externalizing self-references.
+ */
+const externalizeSelfPackageDts: Rsbuild.RsbuildPlugin = {
+  name: 'rstest:externalize-self-package-dts',
+  setup(api) {
+    const tempDir = fileURLToPath(
+      new URL(externalSelfDtsTempDir, import.meta.url),
+    );
+    const tsconfigPath = fileURLToPath(
+      new URL(externalSelfDtsTsconfigPath, import.meta.url),
+    );
+    const stubPath = fileURLToPath(
+      new URL(
+        `${externalSelfDtsTempDir}/node_modules/${packageJson.name}/index.d.ts`,
+        import.meta.url,
+      ),
+    );
+    const cleanup = () => rmSync(tempDir, { recursive: true, force: true });
+
+    api.onBeforeEnvironmentCompile(() => {
+      mkdirSync(dirname(stubPath), { recursive: true });
+      writeFileSync(stubPath, 'export {};\n');
+      writeFileSync(
+        tsconfigPath,
+        `${JSON.stringify(
+          {
+            extends: '../../tsconfig.json',
+            compilerOptions: {
+              paths: {
+                [packageJson.name]: [
+                  `./node_modules/${packageJson.name}/index.d.ts`,
+                ],
+              },
+            },
+          },
+          null,
+          2,
+        )}\n`,
+      );
+    });
+    api.onAfterBuild({ order: 'post', handler: cleanup });
+    api.onCloseBuild(cleanup);
+    api.onCloseDevServer(cleanup);
+  },
+};
+
 define.lib({
   plugins: [...publishCheckPlugins(), emitMergedLicense],
   lib: [
     {
       id: 'rstest',
       syntax: 'es2023',
+      plugins: enableSourceMap ? [] : [externalizeSelfPackageDts],
       dts: {
         isolated: true,
         bundle: enableSourceMap
           ? false
           : {
-              // Remove once rsbuild-plugin-dts supports externalizing self-references across entries.
-              tsconfigPath: './tsconfig.dts-bundle.json',
+              tsconfigPath: externalSelfDtsTsconfigPath,
               bundledPackages: [
                 '@sinonjs/fake-timers',
                 '@types/istanbul-reports',
