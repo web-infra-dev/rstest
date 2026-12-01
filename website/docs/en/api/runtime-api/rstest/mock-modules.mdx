@@ -129,6 +129,8 @@ it('uses the real exports', async () => {
 
 When `rs.mock` is called with no second argument, Rstest looks for a matching manual mock in `__mocks__`. If none is found, it falls back to auto-mocking (equivalent to `{ mock: true }`).
 
+When a CommonJS module exports a function directly, auto-mocking it gives the default import and `require()` the same mock function if both resolve to the same module. For an explicit factory whose return value should be callable via `require()`, use `rs.mockRequire(path, () => rs.fn())`.
+
 **Resolution rules:**
 
 1. **Local modules**: A sibling `__mocks__` directory next to the target file containing a file with the same name.

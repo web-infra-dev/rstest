@@ -149,7 +149,11 @@ const evaluateOriginalModule = (id) => {
  * auto-create a `default` export for CJS-style modules that lack one.
  * This preserves `import foo from 'mod'` behavior for mocked CJS modules.
  */
-const defineExportsWithCjsInterop = (moduleObj, __webpack_exports__) => {
+const defineExportsWithCjsInterop = (
+  moduleObj,
+  __webpack_exports__,
+  commonJs = false,
+) => {
   // Rspack's `.d` defines configurable getters, which `rs.spyOn` relies on to
   // redefine exports. Do not replace these with hand-written getters.
   __webpack_require__.r(__webpack_exports__);
@@ -165,7 +169,7 @@ const defineExportsWithCjsInterop = (moduleObj, __webpack_exports__) => {
   for (const key of Object.getOwnPropertyNames(moduleObj)) {
     getters[key] = () => moduleObj[key];
   }
-  if (!moduleObj.__esModule && !('default' in moduleObj)) {
+  if (!moduleObj.__esModule && (commonJs || !('default' in moduleObj))) {
     getters.default = () => moduleObj;
   }
   __webpack_require__.d(__webpack_exports__, getters);
@@ -363,7 +367,11 @@ const getMockImplementation = (mockType = 'mock') => {
       }
 
       const createMockFactory = (originalModule) => {
-        if (!originalModule) {
+        if (
+          originalModule === undefined &&
+          !wasAlreadyLoaded &&
+          !__webpack_require__.rstest_original_module_factories[id]
+        ) {
           const optionName = isSpy ? 'spy' : 'mock';
           throw new Error(
             `[Rstest] rs.${mockType}('${id}', { ${optionName}: true }) failed: cannot load original module`,
@@ -376,22 +384,22 @@ const getMockImplementation = (mockType = 'mock') => {
             )
           : createMockedModule(originalModule, isSpy);
 
-        return function (
-          __webpack_module__,
-          __webpack_exports__,
-          __webpack_require__,
-        ) {
-          if (isPromise(mockedModule)) {
-            __webpack_module__.exports = mockedModule;
+        return function (module, exports) {
+          if (isPromise(mockedModule) || isMockRequire) {
+            module.exports = mockedModule;
             return;
           }
 
-          if (isMockRequire) {
-            __webpack_module__.exports = mockedModule;
-            return;
+          const commonJs =
+            typeof originalModule === 'function' ||
+            (!originalModule?.__esModule &&
+              originalModule?.[Symbol.toStringTag] !== 'Module');
+          defineExportsWithCjsInterop(mockedModule, exports, commonJs);
+          if (commonJs) {
+            // require() reads module.exports. ESM lookups still need the namespace.
+            module.rstest_mock_namespace = exports;
+            module.exports = mockedModule;
           }
-
-          defineExportsWithCjsInterop(mockedModule, __webpack_exports__);
         };
       };
 
@@ -470,6 +478,11 @@ __webpack_require__.rstest_do_mock_require =
 // #endregion
 
 //#region dynamic import() interception
+const importMockedModule = (id) => {
+  const exports = __webpack_require__(id);
+  return __webpack_module_cache__[id]?.rstest_mock_namespace ?? exports;
+};
+
 /**
  * Resolves an externalized `await import(request)`. rspack gives the dynamic
  * import a different external module id (`id`) than the one the hoisted
@@ -482,7 +495,9 @@ __webpack_require__.rstest_dynamic_require = (id, request) => {
   const mockedId =
     __webpack_require__.rstest_mocked_ids_by_request[request] ??
     __webpack_require__.rstest_mocked_ids_by_request_cjs[request];
-  return __webpack_require__(mockedId !== undefined ? mockedId : id);
+  return mockedId !== undefined
+    ? importMockedModule(mockedId)
+    : __webpack_require__(id);
 };
 
 const resolveRstestMockRequest = (request, origin) => {
@@ -561,7 +576,7 @@ __webpack_require__.rstest_import_mock = (id, request, origin) => {
       __webpack_require__.rstest_mocked_ids_by_request,
       __webpack_require__.rstest_mocked_ids_by_request_cjs,
     );
-    return __webpack_require__(targetId);
+    return importMockedModule(targetId);
   });
 };
 
