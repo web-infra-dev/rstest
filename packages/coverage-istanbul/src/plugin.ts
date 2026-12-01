@@ -26,7 +26,7 @@ let fallbackSwcTransform: SwcTransformFn | undefined;
 let swcPluginPath: string | undefined;
 
 const getSwcPluginPath = (): string => {
-  swcPluginPath ??= require.resolve('swc-plugin-coverage-instrument');
+  swcPluginPath ??= require.resolve('../dist/swc_plugin_coverage.wasm');
   return swcPluginPath;
 };
 
@@ -40,6 +40,7 @@ const addCoverageInstrumentation = (
   swcOptions.jsc.experimental.plugins.push([
     getSwcPluginPath(),
     {
+      compact: true,
       unstableExclude: options.exclude,
     },
   ]);
