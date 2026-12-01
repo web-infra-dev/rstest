@@ -26,34 +26,73 @@ import type { addSerializer, SnapshotState } from '@vitest/snapshot';
 import type { ExpectPollConfig } from './config';
 import type { MockInstance } from './mock';
 
-interface SnapshotMatcher<T> {
+type SnapshotMatcher<T> = {
   <U extends { [P in keyof T]: any }>(
     snapshot: Partial<U>,
     message?: string,
   ): void;
   (message?: string): void;
-}
+};
 
-interface InlineSnapshotMatcher<T> {
+type InlineSnapshotMatcher<T> = {
   <U extends { [P in keyof T]: any }>(
     properties: Partial<U>,
     snapshot?: string,
     message?: string,
   ): void;
   (message?: string): void;
-}
+};
 
-interface ExpectPollOptions extends ExpectPollConfig {
+type ExpectPollOptions = ExpectPollConfig & {
   message?: string;
-}
+};
+
+type AssertionChainKeys = {
+  [K in keyof VitestAssertion]: VitestAssertion[K] extends VitestAssertion
+    ? K
+    : never;
+}[keyof VitestAssertion];
+
+type VitestAssertionBase<T> = Omit<VitestAssertion<T>, AssertionChainKeys> & {
+  [K in AssertionChainKeys]: Assertion<T>;
+};
 
 type Promisify<O> = {
   [K in keyof O]: O[K] extends (...args: infer A) => infer R
-    ? Promisify<O[K]> & ((...args: A) => Promise<R>)
+    ? Promisify<O[K]> &
+        ((...args: A) => R extends Promise<any> ? R : Promise<R>)
     : O[K];
 };
 
-type PromisifyAssertion<T> = Promisify<Assertion<T>>;
+// Keep chain properties pointing back to the public alias so `expect(p).resolves`,
+// `expect.poll(...)`, and their `.not` / Chai chains stay opaque during declaration
+// emit instead of expanding `Assertion` past TypeScript's serialization limit
+// (TS7056) or leaking internal `@vitest/expect` symbols (TS4023).
+export type PromisifyAssertion<T> = Omit<
+  Promisify<Assertion<T>>,
+  AssertionChainKeys | 'resolves' | 'rejects'
+> & {
+  [K in AssertionChainKeys | 'resolves' | 'rejects']: PromisifyAssertion<T>;
+} & ((type: string, message?: string) => Promise<Assertion<any>>);
+
+export type ExpectPollAssertion<T> = Omit<
+  PromisifyAssertion<Awaited<T>>,
+  | keyof Chai.LanguageChains
+  | 'not'
+  | 'rejects'
+  | 'resolves'
+  | 'toThrow'
+  | 'toThrowError'
+  | 'throw'
+  | 'throws'
+  | 'matchSnapshot'
+  | 'toMatchSnapshot'
+  | 'toMatchInlineSnapshot'
+  | 'toThrowErrorMatchingSnapshot'
+  | 'toThrowErrorMatchingInlineSnapshot'
+> & {
+  [K in keyof Chai.LanguageChains | 'not']: ExpectPollAssertion<T>;
+};
 
 type CallOrderMock =
   MockInstance | Parameters<VitestAssertion['toHaveBeenCalledBefore']>[0];
@@ -62,8 +101,8 @@ type VitestExpectProperties = {
   [K in keyof VitestExpectStatic]: VitestExpectStatic[K];
 };
 
-export interface Assertion<T = any> extends VitestAssertion<T> {
-  not: Assertion<T>;
+export interface Assertion<T = any> extends VitestAssertionBase<T> {
+  (type: string, message?: string): Assertion<any>;
 
   // Vitest types these against @vitest/spy, but Rstest matchers accept rs.fn()
   // and rs.spyOn() mocks without requiring structural compatibility.
@@ -144,20 +183,7 @@ export interface ExpectStatic extends VitestExpectProperties {
   poll: <T>(
     actual: () => T,
     options?: ExpectPollOptions,
-  ) => Omit<
-    PromisifyAssertion<Awaited<T>>,
-    | 'rejects'
-    | 'resolves'
-    | 'toThrow'
-    | 'toThrowError'
-    | 'throw'
-    | 'throws'
-    | 'matchSnapshot'
-    | 'toMatchSnapshot'
-    | 'toMatchInlineSnapshot'
-    | 'toThrowErrorMatchingSnapshot'
-    | 'toThrowErrorMatchingInlineSnapshot'
-  >;
+  ) => ExpectPollAssertion<T>;
   addEqualityTesters: (testers: Tester[]) => void;
   assertions: (expected: number) => void;
   hasAssertions: () => void;
