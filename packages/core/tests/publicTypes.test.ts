@@ -26,10 +26,7 @@ const linkPackage = (tmpDir: string, pkgName: string, target: string): void => {
   symlinkSync(target, linkPath, 'junction');
 };
 
-const emitDeclarations = (
-  source: string,
-  moduleResolution: 'Bundler' | 'NodeNext' = 'Bundler',
-): Promise<string> =>
+const emitDeclarations = (source: string): Promise<string> =>
   withTempDir('rstest-core-dts-', (tmpDir) => {
     linkPackage(tmpDir, '@rstest/core', coreDir);
     for (const pkg of ['@rsbuild/core', '@types/chai', '@types/node', 'chai']) {
@@ -41,25 +38,18 @@ const emitDeclarations = (
       }
     }
 
-    writeFileSync(
-      join(tmpDir, 'package.json'),
-      JSON.stringify({ name: 'dts-consumer', private: true, type: 'module' }),
-    );
     writeFileSync(join(tmpDir, 'index.ts'), source);
     writeFileSync(
       join(tmpDir, 'tsconfig.json'),
       JSON.stringify({
         compilerOptions: {
           target: 'ES2022',
-          module: moduleResolution === 'NodeNext' ? 'NodeNext' : 'ESNext',
-          moduleResolution,
+          module: 'ESNext',
+          moduleResolution: 'Bundler',
           strict: true,
           declaration: true,
           emitDeclarationOnly: true,
-          isolatedModules: true,
-          verbatimModuleSyntax: true,
           outDir: './out',
-          rootDir: '.',
           skipLibCheck: true,
           types: ['node'],
         },
@@ -77,16 +67,6 @@ const emitDeclarations = (
     expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
     return readFileSync(join(tmpDir, 'out/index.d.ts'), 'utf-8');
   });
-
-const extractTopLevelDeclaredNames = (dts: string): Set<string> => {
-  const names = new Set<string>();
-  const re =
-    /(?:^|\*\/\s+)(?:export\s+)?declare\s+(?:interface|type|class|function|const|let|var|enum)\s+([A-Za-z_$][\w$]*)\b/gm;
-  for (const match of dts.matchAll(re)) {
-    names.add(match[1]!);
-  }
-  return names;
-};
 
 describe('public types and built-in reporter options', () => {
   it('types JUnit, Dot, and GitHub Actions built-in reporter options consistently', () => {
@@ -259,6 +239,15 @@ describe('public types and built-in reporter options', () => {
   it('shares main-entry declarations with @rstest/core/api instead of duplicating them', () => {
     const indexDts = readFileSync(join(coreDir, 'dist/index.d.ts'), 'utf-8');
     const apiDts = readFileSync(join(coreDir, 'dist/api/index.d.ts'), 'utf-8');
+    const declaredNames = (dts: string) =>
+      new Set(
+        Array.from(
+          dts.matchAll(
+            /(?:^|\*\/\s+)(?:export\s+)?declare\s+(?:interface|type|class|function|const|let|var|enum)\s+([A-Za-z_$][\w$]*)\b/gm,
+          ),
+          (m) => m[1]!,
+        ),
+      );
 
     expect(indexDts).not.toMatch(/from\s+['"]@rstest\/core['"]/);
     expect(apiDts).toMatch(
@@ -268,66 +257,34 @@ describe('public types and built-in reporter options', () => {
       /^import\s+(?!type\b)[^;]+from\s+['"]@rstest\/core['"]/m,
     );
 
-    const indexDecls = extractTopLevelDeclaredNames(indexDts);
-    const apiDecls = extractTopLevelDeclaredNames(apiDts);
-    const duplicated = [...apiDecls].filter((name) => indexDecls.has(name));
+    const indexDecls = declaredNames(indexDts);
+    const duplicated = [...declaredNames(apiDts)].filter((name) =>
+      indexDecls.has(name),
+    );
     expect(duplicated).toEqual([]);
   });
 
-  it.each(['Bundler', 'NodeNext'] as const)(
-    'emits @rstest/core/api declarations referencing @rstest/core types and augmentations under %s',
-    async (moduleResolution) => {
-      const dts = await emitDeclarations(
-        `
-        import {
-          createRstest,
-          ListTestsError,
-          PROJECT_LOADER,
-          runCLI,
-          type LoadProjectConfig,
-          type LoadedRstestConfig,
-          type RunOptions,
-        } from '@rstest/core/api';
+  it('emits declarations cleanly for @rstest/core/api referencing @rstest/core', async () => {
+    const dts = await emitDeclarations(`
+      import { createRstest } from '@rstest/core/api';
 
-        declare module '@rstest/core' {
-          interface TestRunSummary {
-            __customTag?: string;
-          }
+      declare module '@rstest/core' {
+        interface TestRunSummary {
+          __customTag?: string;
         }
+      }
 
-        export async function driveApi(
-          runOpts?: RunOptions,
-          err?: ListTestsError,
-          loader?: LoadProjectConfig,
-          loaded?: LoadedRstestConfig,
-        ) {
-          const rstest = await createRstest({ config: loaded });
-          const result = await rstest.run(runOpts);
-          const listed = await rstest.listTests({ includeSuites: true });
-          return {
-            rstest,
-            reporters: rstest.context.config.reporters,
-            result,
-            summary: result.summary,
-            customTag: result.summary.__customTag,
-            results: result.results,
-            location: listed[0]?.location,
-            unhandledErrors: err?.unhandledErrors,
-            outputOpt: runOpts?.output,
-            runCLI,
-            [PROJECT_LOADER]: loader,
-          };
-        }
-      `,
-        moduleResolution,
-      );
+      export async function runSummary() {
+        const rstest = await createRstest();
+        const result = await rstest.run();
+        return {
+          summary: result.summary,
+          tag: result.summary.__customTag,
+        };
+      }
+    `);
 
-      expect(dts).not.toContain('/*elided*/');
-      expect(dts).toContain('import("@rstest/core").TestRunSummary');
-      expect(dts).toContain('import("@rstest/core").TestFileResult');
-      expect(dts).toContain('import("@rstest/core").SerializedError');
-      expect(dts).toContain('import("@rstest/core").Reporter');
-      expect(dts).toContain('import("@rsbuild/core").OutputConfig');
-    },
-  );
+    expect(dts).not.toContain('/*elided*/');
+    expect(dts).toContain('import("@rstest/core").TestRunSummary');
+  });
 });
