@@ -129,6 +129,8 @@ it('使用真实导出', async () => {
 
 调用 `rs.mock` 且不传第二个参数时，Rstest 会先在 `__mocks__` 目录中查找同名手写 mock；若未找到，则回退为自动 mock（等价于传入 `{ mock: true }`）。
 
+如果 CommonJS 模块直接导出函数，自动 mock 后，只要默认导入和 `require()` 解析到同一模块，两者就会拿到同一个 mock 函数。如果要用工厂提供可直接通过 `require()` 调用的函数，请使用 `rs.mockRequire(path, () => rs.fn())`。
+
 **解析规则：**
 
 1. **本地模块**：目标文件同级 `__mocks__` 目录下的同名文件。
