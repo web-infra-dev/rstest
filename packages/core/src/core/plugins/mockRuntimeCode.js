@@ -153,6 +153,13 @@ const defineExportsWithCjsInterop = (moduleObj, __webpack_exports__) => {
   // Rspack's `.d` defines configurable getters, which `rs.spyOn` relies on to
   // redefine exports. Do not replace these with hand-written getters.
   __webpack_require__.r(__webpack_exports__);
+  if (
+    moduleObj === null ||
+    (typeof moduleObj !== 'object' && typeof moduleObj !== 'function')
+  ) {
+    __webpack_require__.d(__webpack_exports__, { default: () => moduleObj });
+    return;
+  }
   // A null prototype keeps a `__proto__` export as an own getter key.
   const getters = Object.create(null);
   for (const key of Object.getOwnPropertyNames(moduleObj)) {
