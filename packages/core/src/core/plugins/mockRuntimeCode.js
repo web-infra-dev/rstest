@@ -26,7 +26,8 @@ __webpack_require__ = new Proxy(__webpack_require__, rstestRequireHandlers);
 //#endregion
 
 __webpack_require__.rstest_original_modules = {};
-__webpack_require__.rstest_original_module_values = {};
+const sharedOriginals = new Map();
+let originalRecords = sharedOriginals;
 __webpack_require__.rstest_original_module_factories = {};
 
 // ESM and CommonJS conditions can resolve one package request to different
@@ -45,7 +46,8 @@ const restoreOriginalFactory = (id) => {
   if (factory) {
     __webpack_modules__[id] = factory;
   }
-  delete __webpack_require__.rstest_original_module_values[id];
+  originalRecords.delete(id);
+  if (originalRecords !== sharedOriginals) sharedOriginals.delete(id);
   delete __webpack_module_cache__[id];
 };
 
@@ -82,64 +84,87 @@ const withImportObserver = (onImport, run) => {
   }
 };
 
-// Only modules that bound the original during evaluation need to reload with
-// the mock. Other dependencies must retain their singleton identity.
-const requireOriginal = (id) => {
-  const importers = new Map();
-  const recordImport = (child, currentImporter) => {
-    const parent = currentImporter();
-    if (parent === undefined) return;
-    if (!importers.has(child)) importers.set(child, new Set());
-    importers.get(child).add(parent);
+// Explicit requireActual calls share the original record, while regular imports
+// (including imports made by the original factory) still resolve to the mock.
+const evaluateOriginalModule = (id) => {
+  const originals = __webpack_require__.rstest_original_modules;
+  if (hasOwn(originals, id)) return originals[id];
+  if (originalRecords.has(id)) return originalRecords.get(id).exports;
+
+  const original = __webpack_require__.rstest_original_module_factories[id];
+  if (!original) return undefined;
+
+  const mock = __webpack_modules__[id];
+  const cached = __webpack_module_cache__[id];
+  // Let Rspack construct the original record (including HMR and async-module
+  // state), then put the public mock back before executing user code.
+  delete __webpack_module_cache__[id];
+  __webpack_modules__[id] = function (module, exports, require) {
+    __webpack_modules__[id] = mock;
+    if (cached) __webpack_module_cache__[id] = cached;
+    else delete __webpack_module_cache__[id];
+    originalRecords.set(id, module);
+    return original.call(this, module, exports, require);
   };
   try {
-    return withImportObserver(recordImport, () => __webpack_require__(id));
+    return __webpack_require__(id);
+  } catch (error) {
+    originalRecords.delete(id);
+    throw error;
   } finally {
-    const originals = __webpack_require__.rstest_original_module_factories;
-    const reload = new Set([id]);
-    for (const dependency of reload) {
-      // A mock factory can require the original while creating its own spy.
-      // Keep that mock and its importers bound to the same factory result.
-      if (
-        hasOwn(originals, dependency) &&
-        __webpack_modules__[dependency] !== originals[dependency]
-      ) {
-        continue;
-      }
-      delete __webpack_module_cache__[dependency];
-      for (const parent of importers.get(dependency) ?? []) reload.add(parent);
-    }
+    __webpack_modules__[id] = mock;
+    if (cached) __webpack_module_cache__[id] = cached;
   }
 };
 
-// Evaluate an original module in an isolated module record. Auto-mocks use
-// this only when their replacement is first required, so registering a mock
-// does not execute the target or its dependency graph.
-const evaluateOriginalModule = (id) => {
-  if (hasOwn(__webpack_require__.rstest_original_modules, id)) {
-    return __webpack_require__.rstest_original_modules[id];
-  }
-  if (hasOwn(__webpack_require__.rstest_original_module_values, id)) {
-    return __webpack_require__.rstest_original_module_values[id];
-  }
+// An automock needs the original export shape even when its importer is still
+// defining a base class. Evaluate unfinished modules in private records. A
+// nested automock must never return an original from its caller's evaluation.
+const buildingTemplates = new Set();
+const evaluateAutomockTemplate = (id) => {
+  const cache = __webpack_module_cache__;
+  const factories = __webpack_require__.rstest_original_module_factories;
+  const previousOriginals = originalRecords;
+  const scope = new Map();
+  const visited = new Map();
+  const restore = new Set();
+  const mock = __webpack_modules__[id];
 
-  const factory = __webpack_require__.rstest_original_module_factories[id];
-  if (!factory) {
-    return undefined;
-  }
+  const isolate = (child, currentImporter) => {
+    if (originalRecords !== scope) return;
+    // An outer template already provides partial exports for this back-edge.
+    if (child !== id && buildingTemplates.has(child)) return;
+    let entry = visited.get(child);
+    if (!entry) {
+      const previous = cache[child];
+      if (previous?.loaded) return;
+      entry = { previous, importers: new Set() };
+      visited.set(child, entry);
+      if (previous || previousOriginals !== sharedOriginals) restore.add(child);
+      if (previous) delete cache[child];
+    }
+    const parent = currentImporter();
+    if (parent !== undefined) entry.importers.add(parent);
+  };
 
-  const mockedFactory = __webpack_modules__[id];
-  const mockedCacheEntry = __webpack_module_cache__[id];
-  delete __webpack_module_cache__[id];
-  __webpack_modules__[id] = factory;
+  buildingTemplates.add(id);
+  originalRecords = scope;
+  __webpack_modules__[id] = factories[id];
   try {
-    const originalModule = requireOriginal(id);
-    __webpack_require__.rstest_original_module_values[id] = originalModule;
-    return originalModule;
+    return withImportObserver(isolate, () => __webpack_require__(id));
   } finally {
-    __webpack_modules__[id] = mockedFactory;
-    if (mockedCacheEntry) {
-      __webpack_module_cache__[id] = mockedCacheEntry;
+    __webpack_modules__[id] = mock;
+    originalRecords = previousOriginals;
+    buildingTemplates.delete(id);
+    // Keep new independent dependencies in the live graph. Discard consumers
+    // of private records, or all new records when returning to an outer probe.
+    for (const child of restore) {
+      const { previous, importers } = visited.get(child);
+      if (previous) cache[child] = previous;
+      else delete cache[child];
+      for (const parent of importers) {
+        if (visited.has(parent)) restore.add(parent);
+      }
     }
   }
 };
@@ -166,7 +191,7 @@ const defineExportsWithCjsInterop = (moduleObj, __webpack_exports__) => {
 
 // Merely binding a cyclic namespace must not run its factory a second time.
 // Rspack can probe its ESM markers while binding a default import.
-const createPendingNamespace = (namespace, initialize) => {
+const createPendingNamespace = (id, namespace, initialize) => {
   __webpack_require__.r(namespace);
   const handler = {};
   for (const operation of [
@@ -176,6 +201,17 @@ const createPendingNamespace = (namespace, initialize) => {
     'ownKeys',
   ]) {
     handler[operation] = (target, ...args) => {
+      if (operation === 'get' && !hasOwn(target, args[0])) {
+        const record = originalRecords.get(id);
+        if (
+          record &&
+          !record.loaded &&
+          record.exports != null &&
+          hasOwn(record.exports, args[0])
+        ) {
+          return record.exports[args[0]];
+        }
+      }
       if (operation === 'ownKeys' || !hasOwn(target, args[0])) initialize();
       return Reflect[operation](target, ...args);
     };
@@ -200,9 +236,25 @@ const getFactoryResult = (factory) => {
   return result;
 };
 
-const createNamespaceFactoryMock = (factory) => (module, namespace) => {
-  let initialized = false;
+const withPendingNamespace = (id, module, namespace, run, onRead) => {
   let pending;
+  const onImport = (child, currentImporter) => {
+    if (!pending && __webpack_module_cache__[child] === module) {
+      pending = createPendingNamespace(id, namespace, () =>
+        onRead?.(currentImporter()),
+      );
+      module.exports = pending.exports;
+    }
+  };
+  try {
+    return withImportObserver(onImport, run);
+  } finally {
+    pending?.finish();
+  }
+};
+
+const createNamespaceFactoryMock = (id, factory) => (module, namespace) => {
+  let initialized = false;
   const evaluating = new Set();
 
   const evaluate = (caller) => {
@@ -223,20 +275,13 @@ const createNamespaceFactoryMock = (factory) => (module, namespace) => {
     }
   };
 
-  const onImport = (child, currentImporter) => {
-    if (initialized || __webpack_module_cache__[child] !== module) return;
-    if (!pending) {
-      pending = createPendingNamespace(namespace, () =>
-        evaluate(currentImporter()),
-      );
-      module.exports = pending.exports;
-    }
-  };
-  try {
-    withImportObserver(onImport, () => evaluate(undefined));
-  } finally {
-    pending?.finish();
-  }
+  withPendingNamespace(
+    id,
+    module,
+    namespace,
+    () => evaluate(undefined),
+    evaluate,
+  );
 };
 
 const createMockedModule = (originalModule, isSpy) => {
@@ -369,17 +414,8 @@ const getMockImplementation = (mockType = 'mock') => {
             )
           : createMockedModule(originalModule, isSpy);
 
-        return function (
-          __webpack_module__,
-          __webpack_exports__,
-          __webpack_require__,
-        ) {
-          if (isPromise(mockedModule)) {
-            __webpack_module__.exports = mockedModule;
-            return;
-          }
-
-          if (isMockRequire) {
+        return function (__webpack_module__, __webpack_exports__) {
+          if (isPromise(mockedModule) || isMockRequire) {
             __webpack_module__.exports = mockedModule;
             return;
           }
@@ -388,35 +424,36 @@ const getMockImplementation = (mockType = 'mock') => {
         };
       };
 
-      // If the target was already loaded, preserve the existing behavior and
-      // mock that instance immediately. Otherwise defer evaluation until the
-      // mocked module is first required, after all hoisted mock registrations
-      // have completed.
-      const finalModFactory = wasAlreadyLoaded
-        ? createMockFactory(requiredModule)
-        : function (
-            __webpack_module__,
-            __webpack_exports__,
-            __webpack_require__,
-          ) {
-            let originalModule;
-            try {
-              originalModule = evaluateOriginalModule(id);
-            } catch {
-              const optionName = isSpy ? 'spy' : 'mock';
-              throw new Error(
-                `[Rstest] rs.${mockType}('${id}', { ${optionName}: true }) failed: cannot load original module`,
-              );
-            }
+      if (wasAlreadyLoaded) {
+        installFactory(createMockFactory(requiredModule));
+        return;
+      }
 
-            createMockFactory(originalModule)(
-              __webpack_module__,
-              __webpack_exports__,
-              __webpack_require__,
-            );
-          };
+      let template;
+      const loadOriginal = () => {
+        try {
+          if (!isMock) return evaluateOriginalModule(id);
+          if (originalRecords !== sharedOriginals)
+            return evaluateAutomockTemplate(id);
+          return (template ??= evaluateAutomockTemplate(id));
+        } catch (cause) {
+          const optionName = isSpy ? 'spy' : 'mock';
+          throw new Error(
+            `[Rstest] rs.${mockType}('${id}', { ${optionName}: true }) failed: cannot load original module`,
+            { cause },
+          );
+        }
+      };
 
-      installFactory(finalModFactory);
+      installFactory((module, exports) => {
+        const initialize = () =>
+          createMockFactory(loadOriginal())(module, exports);
+        if (isSpy && !isMockRequire) {
+          withPendingNamespace(id, module, exports, initialize);
+        } else {
+          initialize();
+        }
+      });
       return;
     }
 
@@ -439,7 +476,7 @@ const getMockImplementation = (mockType = 'mock') => {
           module.exports = getFactoryResult(modFactory);
         });
       } else {
-        installFactory(createNamespaceFactoryMock(modFactory));
+        installFactory(createNamespaceFactoryMock(id, modFactory));
       }
     }
   };
