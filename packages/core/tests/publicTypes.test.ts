@@ -26,7 +26,10 @@ const linkPackage = (tmpDir: string, pkgName: string, target: string): void => {
   symlinkSync(target, linkPath, 'junction');
 };
 
-const emitDeclarations = (source: string): Promise<string> =>
+const emitDeclarations = (
+  source: string,
+  moduleResolution: 'Bundler' | 'NodeNext' = 'Bundler',
+): Promise<string> =>
   withTempDir('rstest-core-dts-', (tmpDir) => {
     linkPackage(tmpDir, '@rstest/core', coreDir);
     for (const pkg of ['@rsbuild/core', '@types/chai', '@types/node', 'chai']) {
@@ -38,18 +41,25 @@ const emitDeclarations = (source: string): Promise<string> =>
       }
     }
 
+    writeFileSync(
+      join(tmpDir, 'package.json'),
+      JSON.stringify({ name: 'dts-consumer', private: true, type: 'module' }),
+    );
     writeFileSync(join(tmpDir, 'index.ts'), source);
     writeFileSync(
       join(tmpDir, 'tsconfig.json'),
       JSON.stringify({
         compilerOptions: {
           target: 'ES2022',
-          module: 'ESNext',
-          moduleResolution: 'Bundler',
+          module: moduleResolution === 'NodeNext' ? 'NodeNext' : 'ESNext',
+          moduleResolution,
           strict: true,
           declaration: true,
           emitDeclarationOnly: true,
+          isolatedModules: true,
+          verbatimModuleSyntax: true,
           outDir: './out',
+          rootDir: '.',
           skipLibCheck: true,
           types: ['node'],
         },
@@ -67,6 +77,16 @@ const emitDeclarations = (source: string): Promise<string> =>
     expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
     return readFileSync(join(tmpDir, 'out/index.d.ts'), 'utf-8');
   });
+
+const extractTopLevelDeclaredNames = (dts: string): Set<string> => {
+  const names = new Set<string>();
+  const re =
+    /^(?:export\s+)?declare\s+(?:interface|type|class|function|const|let|var|enum)\s+([A-Za-z_$][\w$]*)\b/gm;
+  for (const match of dts.matchAll(re)) {
+    names.add(match[1]!);
+  }
+  return names;
+};
 
 describe('public types and built-in reporter options', () => {
   it('types JUnit, Dot, and GitHub Actions built-in reporter options consistently', () => {
@@ -235,4 +255,283 @@ describe('public types and built-in reporter options', () => {
     `);
     expect(dts).not.toContain('/*elided*/');
   });
+
+  it('shares main-entry declarations with @rstest/core/api instead of duplicating them', () => {
+    const indexDts = readFileSync(join(coreDir, 'dist/index.d.ts'), 'utf-8');
+    const apiDts = readFileSync(join(coreDir, 'dist/api/index.d.ts'), 'utf-8');
+
+    expect(indexDts).not.toMatch(/from\s+['"]@rstest\/core['"]/);
+    expect(apiDts).toMatch(
+      /^import type \{[^}]+\} from ['"]@rstest\/core['"];/m,
+    );
+    expect(apiDts).not.toMatch(
+      /^import\s+(?!type\b)[^;]+from\s+['"]@rstest\/core['"]/m,
+    );
+
+    const indexDecls = extractTopLevelDeclaredNames(indexDts);
+    const apiDecls = extractTopLevelDeclaredNames(apiDts);
+    const duplicated = [...apiDecls].filter((name) => indexDecls.has(name));
+    expect(duplicated).toEqual([]);
+  });
+
+  it.each(['Bundler', 'NodeNext'] as const)(
+    'emits declarations cleanly for @rstest/core/api under %s without re-exporting main-entry types',
+    async (moduleResolution) => {
+      const dts = await emitDeclarations(
+        `
+        import {
+          createRstest,
+          ListTestsError,
+          PROJECT_LOADER,
+          runCLI,
+          type BrowserInstanceConfig,
+          type BrowserName,
+          type BrowserViewport,
+          type CoverageMapData,
+          type CreateRstestOptions,
+          type ListedTest,
+          type ListOptions,
+          type LoadedRstestConfig,
+          type LoadProjectConfig,
+          type MergeReportsOptions,
+          type NormalizedConfig,
+          type ProjectContext,
+          type RstestConfig,
+          type RstestContext,
+          type RstestInstance,
+          type RstestWatcher,
+          type RunCLIOptions,
+          type RunOptions,
+          type SnapshotSummary,
+          type TaskMeta,
+          type TestLocation,
+          type TestResultStatus,
+          type TestRunResult,
+          type TestRunStatus,
+          type WatchOptions,
+        } from '@rstest/core/api';
+
+        export async function driveApi(
+          opts?: CreateRstestOptions,
+          runOpts?: RunOptions,
+        ) {
+          const rstest = await createRstest(opts);
+          const result = await rstest.run(runOpts);
+          const listed = await rstest.listTests({ includeSuites: true });
+          const merged = await rstest.mergeReports({ cleanup: true });
+          const watcher = await rstest.watch({
+            onResult: (r) => {
+              void r.rerunTestPaths;
+            },
+          });
+          return {
+            rstest,
+            context: rstest.context,
+            config: rstest.context.config,
+            reporters: rstest.context.config.reporters,
+            result,
+            summary: result.summary,
+            results: result.results,
+            testResults: result.testResults,
+            duration: result.duration,
+            snapshotSummary: result.snapshotSummary,
+            unhandledErrors: result.unhandledErrors,
+            coverage: result.coverage,
+            status: result.status,
+            trace: result.trace,
+            listed,
+            location: listed[0]?.location,
+            merged,
+            watcher,
+            outputOpt: runOpts?.output,
+            browserOpt: runOpts?.browser,
+          };
+        }
+
+        export function inspectListError(err: ListTestsError) {
+          return {
+            files: err.files,
+            unhandledErrors: err.unhandledErrors,
+          };
+        }
+
+        export function makeHostConfig(
+          loader: LoadProjectConfig,
+          loaded: LoadedRstestConfig,
+          cli: RunCLIOptions,
+        ) {
+          void runCLI;
+          return {
+            [PROJECT_LOADER]: loader,
+            loaded,
+            cli,
+          };
+        }
+
+        export function extractReporterHooks(
+          reporter: Extract<
+            RstestContext['config']['reporters'],
+            { onTestRunEnd?: unknown }
+          >,
+        ) {
+          return {
+            reporter,
+            onTestFileStart: reporter.onTestFileStart,
+            onTestFileResult: reporter.onTestFileResult,
+            onTestSuiteStart: reporter.onTestSuiteStart,
+            onTestSuiteResult: reporter.onTestSuiteResult,
+            onTestCaseStart: reporter.onTestCaseStart,
+            onTestRunStart: reporter.onTestRunStart,
+            onTestRunEnd: reporter.onTestRunEnd,
+            onUserConsoleLog: reporter.onUserConsoleLog,
+          };
+        }
+
+        export type ReexportedApiTypes = [
+          BrowserInstanceConfig,
+          BrowserName,
+          BrowserViewport,
+          CoverageMapData,
+          ListedTest,
+          ListOptions,
+          MergeReportsOptions,
+          NormalizedConfig,
+          ProjectContext,
+          RstestConfig,
+          RstestContext,
+          RstestInstance,
+          RstestWatcher,
+          SnapshotSummary,
+          TaskMeta,
+          TestLocation,
+          TestResultStatus,
+          TestRunResult,
+          TestRunStatus,
+          WatchOptions,
+        ];
+      `,
+        moduleResolution,
+      );
+
+      expect(dts).not.toContain('/*elided*/');
+      expect(dts).toContain('import("@rstest/core").TestRunSummary');
+      expect(dts).toContain('import("@rstest/core").TestFileResult');
+      expect(dts).toContain('import("@rstest/core").SerializedError');
+      expect(dts).toContain('import("@rstest/core").Reporter');
+      expect(dts).toContain('import("@rsbuild/core").OutputConfig');
+    },
+  );
+
+  it.each(['Bundler', 'NodeNext'] as const)(
+    'shares symbol identity and module augmentations between @rstest/core and @rstest/core/api under %s',
+    async (moduleResolution) => {
+      const combinedDts = await emitDeclarations(
+        `
+        import type {
+          CoverageMapData as ApiCoverageMapData,
+          NormalizedConfig as ApiNormalizedConfig,
+          RstestConfig as ApiConfig,
+          RstestContext,
+          SnapshotSummary as ApiSnapshotSummary,
+          TestRunResult,
+        } from '@rstest/core/api';
+        import type {
+          CoverageMapData as MainCoverageMapData,
+          NormalizedConfig as MainNormalizedConfig,
+          Reporter,
+          RstestConfig as MainConfig,
+          SerializedError,
+          SnapshotSummary as MainSnapshotSummary,
+          TestFileResult,
+          TestRunSummary,
+        } from '@rstest/core';
+
+        declare module '@rstest/core' {
+          interface TestRunSummary {
+            __augmentedSummaryTag?: string;
+          }
+          interface Reporter {
+            __augmentedReporterHook?: () => number;
+          }
+        }
+
+        type ExactEqual<A, B> =
+          (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
+            ? true
+            : false;
+
+        export const configIdentical: ExactEqual<ApiConfig, MainConfig> = true;
+        export const normalizedIdentical: ExactEqual<
+          ApiNormalizedConfig,
+          MainNormalizedConfig
+        > = true;
+        export const summaryIdentical: ExactEqual<
+          TestRunResult['summary'],
+          TestRunSummary
+        > = true;
+        export const resultsIdentical: ExactEqual<
+          TestRunResult['results'],
+          TestFileResult[]
+        > = true;
+        export const errorsIdentical: ExactEqual<
+          TestRunResult['unhandledErrors'],
+          SerializedError[]
+        > = true;
+        export const snapshotIdentical: ExactEqual<
+          ApiSnapshotSummary,
+          MainSnapshotSummary
+        > = true;
+        export const coverageIdentical: ExactEqual<
+          ApiCoverageMapData,
+          MainCoverageMapData
+        > = true;
+
+        export function readAugmentedSummary(
+          res: TestRunResult,
+        ): string | undefined {
+          return res.summary.__augmentedSummaryTag;
+        }
+
+        export function readAugmentedReporter(
+          ctx: RstestContext,
+        ): number | undefined {
+          const reporters = ctx.config.reporters;
+          const firstReporter = Array.isArray(reporters)
+            ? reporters[0]
+            : reporters;
+          if (
+            typeof firstReporter === 'object' &&
+            !Array.isArray(firstReporter)
+          ) {
+            const reporter: Reporter = firstReporter;
+            return reporter.__augmentedReporterHook?.();
+          }
+          return undefined;
+        }
+      `,
+        moduleResolution,
+      );
+      expect(combinedDts).not.toContain('/*elided*/');
+
+      const apiOnlyAugmentDts = await emitDeclarations(
+        `
+        import type { TestRunResult } from '@rstest/core/api';
+
+        declare module '@rstest/core' {
+          interface TestRunSummary {
+            __apiOnlyAugmentFlag?: boolean;
+          }
+        }
+
+        export function readApiOnlyAugment(
+          res: TestRunResult,
+        ): boolean | undefined {
+          return res.summary.__apiOnlyAugmentFlag;
+        }
+      `,
+        moduleResolution,
+      );
+      expect(apiOnlyAugmentDts).not.toContain('/*elided*/');
+    },
+  );
 });

@@ -1,15 +1,18 @@
-import type { LoadConfigOptions } from '@rsbuild/core';
+import type { LoadConfigOptions, RsbuildConfig } from '@rsbuild/core';
 import type {
   BrowserInstanceConfig,
   BrowserName,
   BrowserViewport,
-  Location as TestLocation,
+  CoverageMapData,
   NormalizedConfig,
   RstestConfig,
-  RstestOutputConfig,
+  SnapshotSummary,
+  TaskMeta,
+  TestResultStatus,
   TestRunEndPayload,
-} from '../types';
-import type { LoadedRstestConfig } from '../config';
+  TestRunStatus,
+} from '@rstest/core';
+import type { Location as TestLocation } from '../types';
 import type { LoadProjectConfig } from '../projectLoader';
 
 export type {
@@ -18,7 +21,7 @@ export type {
   TaskMeta,
   TestResultStatus,
   TestRunStatus,
-} from '../types';
+};
 
 /** @experimental Subject to change until 1.0.0. */
 export type {
@@ -28,9 +31,15 @@ export type {
   NormalizedConfig,
   RstestConfig,
   TestLocation,
-  LoadedRstestConfig,
   LoadProjectConfig,
 };
+
+/** @experimental Subject to change until 1.0.0. */
+export interface LoadedRstestConfig {
+  content: RstestConfig;
+  filePath: string | null;
+  dependencies?: string[];
+}
 
 /** @experimental Subject to change until 1.0.0. */
 export interface CreateRstestOptions {
@@ -134,7 +143,10 @@ export interface RunOptions {
   // build
   source?: { tsconfigPath?: string };
   dev?: { writeToDisk?: boolean };
-  output?: Pick<RstestOutputConfig, 'emitAssets' | 'cleanDistPath' | 'module'>;
+  output?: Pick<
+    NonNullable<RsbuildConfig['output']>,
+    'emitAssets' | 'cleanDistPath' | 'module'
+  >;
   // root-only (applied to the root config; the engine forwards isolate and coverage to every project)
   pool?:
     | string

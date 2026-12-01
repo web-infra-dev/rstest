@@ -1,7 +1,10 @@
 {
   "extends": "@rstest/tsconfig/base",
   "compilerOptions": {
-    "types": ["node"]
+    "types": ["node"],
+    "paths": {
+      "@rstest/core": ["../src/index.ts"]
+    }
   },
   "include": ["./**/*.ts", "./rstestEnv.d.ts", "../src/env.d.ts"]
 }

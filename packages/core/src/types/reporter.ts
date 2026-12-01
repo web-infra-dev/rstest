@@ -59,8 +59,9 @@ export interface TestRunEndPayload {
   getSourcemap: GetSourcemap;
 }
 
-// Deliberately omit the nominal TraceMap class so declarations inlined by the
-// main and /api entries remain structurally assignable.
+// Deliberately omit the nominal TraceMap class: its private fields trigger
+// TS4094 in consumer declaration emit, and the internal browser entry still
+// bundles its own Reporter declarations separately from the main entry.
 export type SourceMapInput = Exclude<UpstreamSourceMapInput, TraceMap>;
 
 export type GetSourcemap = (

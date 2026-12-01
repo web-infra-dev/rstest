@@ -40,12 +40,6 @@ const DEFAULT_FORCE_RERUN_TRIGGERS = [
   '**/rstest.config.*',
 ];
 
-export interface LoadedRstestConfig {
-  content: RstestConfig;
-  filePath: string | null;
-  dependencies?: string[];
-}
-
 export async function loadConfig({
   cwd = process.cwd(),
   path,

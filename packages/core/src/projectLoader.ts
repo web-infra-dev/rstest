@@ -1,5 +1,5 @@
 import type { LoadConfigResult } from '@rsbuild/core';
-import type { RstestConfig } from './types';
+import type { RstestConfig } from '@rstest/core';
 
 /**
  * Lets a host that runs Rstest for its users (e.g. Rstack CLI) keep the test
