@@ -1304,4 +1304,48 @@ describe('md', () => {
       "--testNamePattern 'agent-md > parses foo\\(bar\\)'",
     );
   });
+
+  it('auto-enables md reporter when ANTIGRAVITY_AGENT is set', async ({
+    onTestFinished,
+  }) => {
+    const { cli } = await runRstestCli({
+      command: 'rstest',
+      args: ['run', 'agent-md-pass/many'],
+      onTestFinished,
+      // Clear other std-env agent signals so detection relies on ANTIGRAVITY_AGENT.
+      unsetEnv: [
+        ...UNSET_ENV,
+        'AI_AGENT',
+        'CLAUDECODE',
+        'CLAUDE_CODE',
+        'REPL_ID',
+        'GEMINI_CLI',
+        'CODEX_SANDBOX',
+        'CODEX_THREAD_ID',
+        'OPENCODE',
+        'AUGMENT_AGENT',
+        'GOOSE_PROVIDER',
+        'JUNIE_DATA',
+        'JUNIE_SHIM_PATH',
+        'COPILOT_AGENT',
+        'COPILOT_CLI',
+        'CURSOR_AGENT',
+        'EDITOR',
+        'TERM_PROGRAM',
+      ],
+      options: {
+        nodeOptions: {
+          cwd: __dirname,
+          env: {
+            ANTIGRAVITY_AGENT: '1',
+          },
+        },
+      },
+    });
+
+    await cli.exec;
+    expect(cli.exec.process?.exitCode).toBe(0);
+    expect(cli.stdout).toContain('# Rstest Test Execution Report');
+    expect(cli.stdout).not.toContain('Rstest v');
+  });
 });
