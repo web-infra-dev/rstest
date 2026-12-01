@@ -122,6 +122,10 @@ const evaluateOriginalModule = (id) => {
 // nested automock must never return an original from its caller's evaluation.
 const buildingTemplates = new Set();
 const evaluateAutomockTemplate = (id) => {
+  const original = originalRecords.get(id);
+  if (originalRecords === sharedOriginals && original?.loaded) {
+    return original.exports;
+  }
   const cache = __webpack_module_cache__;
   const factories = __webpack_require__.rstest_original_module_factories;
   const previousOriginals = originalRecords;
@@ -151,7 +155,17 @@ const evaluateAutomockTemplate = (id) => {
   originalRecords = scope;
   __webpack_modules__[id] = factories[id];
   try {
-    return withImportObserver(isolate, () => __webpack_require__(id));
+    const exports = withImportObserver(isolate, () => __webpack_require__(id));
+    // Reuse a completed template only when it captured no private dependencies.
+    if (
+      previousOriginals === sharedOriginals &&
+      scope.size === 0 &&
+      restore.size === 1 &&
+      restore.has(id)
+    ) {
+      sharedOriginals.set(id, cache[id]);
+    }
+    return exports;
   } finally {
     __webpack_modules__[id] = mock;
     originalRecords = previousOriginals;
@@ -448,7 +462,16 @@ const getMockImplementation = (mockType = 'mock') => {
       installFactory((module, exports) => {
         const initialize = () =>
           createMockFactory(loadOriginal())(module, exports);
-        if (isSpy && !isMockRequire) {
+        if (isSpy && isMockRequire) {
+          // A CommonJS back-edge observes the original's initialized exports
+          // until the completed spy replaces the public mock record.
+          withImportObserver((child) => {
+            const original = originalRecords.get(id);
+            if (child === id && original && !original.loaded) {
+              module.exports = original.exports;
+            }
+          }, initialize);
+        } else if (isSpy) {
           withPendingNamespace(id, module, exports, initialize);
         } else {
           initialize();
