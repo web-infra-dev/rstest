@@ -56,6 +56,7 @@ import type {
   Describe,
   Expect,
   ExpectStatic,
+  FakeTimerInstallOpts,
   FileFixtureOptions,
   FixtureCleanup,
   FixtureLifecycle,
@@ -78,6 +79,7 @@ import type {
 
 - `Rstest`: Full runtime API surface (`test`, `it`, `describe`, `expect`, `assert`, hooks, `rs`, and `rstest`).
 - `RstestUtilities`: Type of the `rs` and `rstest` utility objects.
+- `FakeTimerInstallOpts` <ApiMeta sup addedVersion="1.0.0-beta.2" />: Options object accepted by [`rs.useFakeTimers`](/api/runtime-api/rstest/fake-timers#rsusefaketimers).
 - `TestContext`: Context object passed to test callbacks and per-test hooks (`TestContext` is exported since `0.10.1`).
 - `TestOptions`: Per-test and per-suite options (`timeout`, `retry`, `repeats`, `meta`).
 - `TestAPIs`: Return type of `test.extend(...)`, exposing `test` modifiers and chained `.extend()`.
@@ -183,8 +185,11 @@ Use these types when typing custom assertion helpers or augmenting matchers.
 import type {
   Assertion,
   AsymmetricMatchersContaining,
+  ExpectPollAssertion,
   ExpectStatic,
   Matchers,
+  MatcherState,
+  PromisifyAssertion,
 } from '@rstest/core';
 
 function expectVisible(
@@ -196,8 +201,11 @@ function expectVisible(
 ```
 
 - `Assertion<T>`: Chainable assertion object returned by `expect(value)`.
+- `PromisifyAssertion<T>` <ApiMeta sup addedVersion="1.0.0-beta.2" />: Async assertion object returned by `expect(promise).resolves` and `expect(promise).rejects`.
+- `ExpectPollAssertion<T>` <ApiMeta sup addedVersion="1.0.0-beta.2" />: Async polling assertion object returned by `expect.poll(...)`.
 - `ExpectStatic`: Callable `expect` function type with static helpers (`poll`, `soft`, `extend`, etc.).
 - `Matchers<T>` / `AsymmetricMatchersContaining`: Matcher interfaces from `@vitest/expect` for module augmentation or custom matcher typing.
+- `MatcherState` <ApiMeta sup addedVersion="1.0.0-beta.2" />: Matcher state type returned by `expect.getState()` and accepted by `expect.setState()`.
 
 ## Rsbuild and plugin types
 

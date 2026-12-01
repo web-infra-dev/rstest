@@ -112,10 +112,10 @@ export type TestCase = RawTestCaseInfo & {
   result?: TaskResult;
 } & ActiveTimeoutContext;
 
-export interface SuiteContext {
+export type SuiteContext = {
   filepath: TestPath;
   meta: TaskMeta;
-}
+};
 
 export type AfterAllListener = (ctx: SuiteContext) => MaybePromise<void>;
 
@@ -286,7 +286,7 @@ export type TestFileResult = RawTestFileResult<TestResult> &
     summary: TestFileSummary;
   };
 
-export interface RawUserConsoleLog {
+export type RawUserConsoleLog = {
   content: string;
   name: string;
   taskId?: string;
@@ -303,6 +303,6 @@ export interface RawUserConsoleLog {
    */
   project: string;
   type: ConsoleStreamType;
-}
+};
 
 export type UserConsoleLog = RawUserConsoleLog & { relativeTestPath: string };
