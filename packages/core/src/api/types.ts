@@ -1,4 +1,4 @@
-import type { LoadConfigOptions, OutputConfig } from '@rsbuild/core';
+import type { OutputConfig } from '@rsbuild/core';
 import type {
   BrowserInstanceConfig,
   BrowserName,
@@ -48,7 +48,7 @@ export interface CreateRstestOptions {
   /** Inline or loaded configuration. */
   config?: RstestConfig | LoadedRstestConfig;
   /** The loader used for config files discovered through `projects`; defaults to `auto`. */
-  configLoader?: LoadConfigOptions['loader'];
+  configLoader?: 'auto' | 'jiti' | 'native';
 }
 
 /** @experimental Subject to change until 1.0.0. */

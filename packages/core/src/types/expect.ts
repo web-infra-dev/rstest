@@ -53,7 +53,16 @@ type AssertionChainKeys = {
     : never;
 }[keyof VitestAssertion];
 
-type VitestAssertionBase<T> = Omit<VitestAssertion<T>, AssertionChainKeys> & {
+type CallOrderKeys =
+  | 'toHaveBeenCalledBefore'
+  | 'toHaveBeenCalledAfter'
+  | 'calledBefore'
+  | 'calledAfter';
+
+type VitestAssertionBase<T> = Omit<
+  VitestAssertion<T>,
+  AssertionChainKeys | CallOrderKeys | 'resolves' | 'rejects'
+> & {
   [K in AssertionChainKeys]: Assertion<T>;
 };
 
@@ -94,8 +103,21 @@ export type ExpectPollAssertion<T> = Omit<
   [K in keyof Chai.LanguageChains | 'not']: ExpectPollAssertion<T>;
 };
 
+// Structural supertype of both Rstest's `MockInstance` and `@vitest/spy`'s
+// internal `MockInstance`: keeps `ExpectStatic` assignable to `@vitest/expect`'s
+// `getState`/`setState` without leaking unexported `MockInstance_2` during
+// consumer declaration emit.
 type CallOrderMock =
-  MockInstance | Parameters<VitestAssertion['toHaveBeenCalledBefore']>[0];
+  | MockInstance
+  | {
+      getMockName: () => string;
+      mock: { invocationCallOrder: number[] };
+    };
+
+type CallOrderMatcher = (
+  mock: CallOrderMock,
+  failIfNoFirstInvocation?: boolean,
+) => void;
 
 type VitestExpectProperties = {
   [K in keyof VitestExpectStatic]: VitestExpectStatic[K];
@@ -104,16 +126,10 @@ type VitestExpectProperties = {
 export interface Assertion<T = any> extends VitestAssertionBase<T> {
   (type: string, message?: string): Assertion<any>;
 
-  // Vitest types these against @vitest/spy, but Rstest matchers accept rs.fn()
-  // and rs.spyOn() mocks without requiring structural compatibility.
-  toHaveBeenCalledBefore: (
-    mock: CallOrderMock,
-    failIfNoFirstInvocation?: boolean,
-  ) => void;
-  toHaveBeenCalledAfter: (
-    mock: CallOrderMock,
-    failIfNoFirstInvocation?: boolean,
-  ) => void;
+  toHaveBeenCalledBefore: CallOrderMatcher;
+  toHaveBeenCalledAfter: CallOrderMatcher;
+  calledBefore: CallOrderMatcher;
+  calledAfter: CallOrderMatcher;
 
   // Snapshots are extended in @vitest/snapshot and are not part of @vitest/expect
   matchSnapshot: SnapshotMatcher<T>;
