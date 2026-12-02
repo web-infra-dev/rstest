@@ -78,6 +78,7 @@ export type RuntimeConfig = Pick<
   | 'unstubEnvs'
   | 'unstubGlobals'
   | 'maxConcurrency'
+  | 'taskTitleValueFormatTruncate'
   | 'printConsoleTrace'
   | 'disableConsoleIntercept'
   | 'testEnvironment'

@@ -1,5 +1,11 @@
 import { describe, expect, it } from '@rstest/core';
 
+const element = document.createElement('div');
+element.appendChild(document.createElement('i'));
+it.each([element])('element %o', () => {
+  expect(expect.getState().currentTestName).toBe('element <div><i></i></div>');
+});
+
 describe('DOM operations', () => {
   it('should create elements correctly', () => {
     const div = document.createElement('div');

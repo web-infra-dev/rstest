@@ -41,6 +41,7 @@ export const executorCapabilities: Record<
   unstubEnvs: { node: 'supported', browser: 'supported' },
   unstubGlobals: { node: 'supported', browser: 'supported' },
   maxConcurrency: { node: 'supported', browser: 'supported' },
+  taskTitleValueFormatTruncate: { node: 'supported', browser: 'supported' },
   printConsoleTrace: { node: 'supported', browser: 'supported' },
   disableConsoleIntercept: { node: 'supported', browser: 'supported' },
   federation: { node: 'supported', browser: 'supported' },

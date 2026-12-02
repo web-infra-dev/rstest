@@ -553,7 +553,12 @@ export class RunnerRuntime {
         const params = argsByRow[i]!;
 
         this.describe({
-          name: formatName(name, param, i),
+          name: formatName(
+            name,
+            param,
+            i,
+            this.runtimeConfig.taskTitleValueFormatTruncate,
+          ),
           fn: () => fn?.(...params),
           timeout,
           retry,
@@ -587,7 +592,12 @@ export class RunnerRuntime {
         const param = cases[i]!;
 
         this.describe({
-          name: formatName(name, param, i),
+          name: formatName(
+            name,
+            param,
+            i,
+            this.runtimeConfig.taskTitleValueFormatTruncate,
+          ),
           fn: () => fn?.(param),
           timeout,
           retry,
@@ -627,7 +637,12 @@ export class RunnerRuntime {
           typeof fn === 'function' && TEST_EACH_CONTEXT_SYMBOL in fn;
 
         this.it({
-          name: formatName(name, param, i),
+          name: formatName(
+            name,
+            param,
+            i,
+            this.runtimeConfig.taskTitleValueFormatTruncate,
+          ),
           originalFn: fn,
           fn: (context) =>
             shouldPassContext ? fn?.(...params, context) : fn?.(...params),
@@ -664,7 +679,12 @@ export class RunnerRuntime {
         const param = cases[i]!;
 
         this.it({
-          name: formatName(name, param, i),
+          name: formatName(
+            name,
+            param,
+            i,
+            this.runtimeConfig.taskTitleValueFormatTruncate,
+          ),
           originalFn: fn,
           fn: (context) => fn?.(param, context),
           timeout,

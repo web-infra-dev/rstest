@@ -16,6 +16,20 @@ rs.mock('std-env', () => ({
 }));
 
 describe('mergeRstestConfig', () => {
+  it('accepts zero and positive integer title value limits', () => {
+    for (const limit of [0, 8]) {
+      expect(
+        withDefaultConfig({ taskTitleValueFormatTruncate: limit })
+          .taskTitleValueFormatTruncate,
+      ).toBe(limit);
+    }
+    for (const limit of [-1, 1.5, Infinity]) {
+      expect(() =>
+        withDefaultConfig({ taskTitleValueFormatTruncate: limit }),
+      ).toThrow('taskTitleValueFormatTruncate');
+    }
+  });
+
   it('should merge config correctly with default config', () => {
     const merged = withDefaultConfig({
       include: ['tests/**/*.test.ts'],

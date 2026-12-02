@@ -674,6 +674,14 @@ export interface RstestConfig {
   slowTestThreshold?: number;
 
   /**
+   * Maximum length of formatted parameter previews in test and suite names.
+   * Strings passed to %s are displayed in full.
+   * Set to 0 to disable truncation.
+   * @default 40
+   */
+  taskTitleValueFormatTruncate?: number;
+
+  /**
    * Detect async resources that are still active after a test file finishes.
    * This may slow down tests and should be used for debugging leaks.
    * @default false
