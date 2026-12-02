@@ -177,6 +177,58 @@ function useOriginalForObject(
   }
 }
 
+// Array#join expands shared children once per occurrence. Charge both the text
+// and the slots visited: even a deeply nested singleton can join to an empty string.
+function joinShortArray(
+  row: unknown[],
+  remainingChars: number,
+): string | undefined {
+  let remainingSlots = 128;
+  function join(value: unknown): string | undefined {
+    if (!Array.isArray(value)) {
+      if (
+        value != null &&
+        (typeof value === 'object' ||
+          typeof value === 'function' ||
+          typeof value === 'symbol')
+      )
+        return;
+      const text = String(value ?? '');
+      remainingChars -= text.length;
+      return remainingChars >= 0 ? text : undefined;
+    }
+
+    const length = value.length;
+    remainingSlots -= length;
+    remainingChars -= Math.max(0, length - 1);
+    if (
+      remainingSlots < 0 ||
+      remainingChars < 0 ||
+      !Array.isArray(Object.getPrototypeOf(value)) ||
+      Symbol.toPrimitive in value ||
+      Object.hasOwn(value, 'toString') ||
+      Object.hasOwn(value, 'join')
+    )
+      return;
+
+    const parts: string[] = [];
+    for (let index = 0; index < length; index++) {
+      const slot = Object.getOwnPropertyDescriptor(value, index);
+      if (slot ? !('value' in slot) : index in value) return;
+      const part = join(value[index]);
+      if (part === undefined) return;
+      parts.push(part);
+    }
+    return parts.join(',');
+  }
+  try {
+    return join(row);
+  } catch {
+    // A proxy can reject inspection and still support the bounded printer.
+    return undefined;
+  }
+}
+
 export function formatTitleValue(
   specifier: string,
   value: unknown,
@@ -200,6 +252,10 @@ export function formatTitleValue(
     (inspectObject || specifier === '%s' || specifier === '$') &&
     !useOriginalForObject(specifier, value, limit)
   ) {
+    if (specifier === '%s' && Array.isArray(value)) {
+      const joined = joinShortArray(value, limit);
+      if (joined !== undefined) return joined;
+    }
     const result = inspect(value, {
       truncate: limit,
       // Bound the first pass, before the printer decides whether to reduce its output.

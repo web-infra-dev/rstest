@@ -159,6 +159,11 @@ it.for([wrappedError])('error %o', (row) => {
 it.each([[Object.assign([1], { id: 'x' })]])('array %o', () => {
   expect(expect.getState().currentTestName).toBe("array [ 1, id: 'x' ]");
 });
+const nestedLabels = [['a'], ['b']];
+it.each([[nestedLabels]])('joined labels %s', (labels) => {
+  expect(labels).toBe(nestedLabels);
+  expect(expect.getState().currentTestName).toBe('joined labels a,b');
+});
 const circularArray: unknown[] = [];
 circularArray.push(circularArray);
 

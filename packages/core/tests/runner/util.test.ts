@@ -213,9 +213,26 @@ it('uses bounded previews for collections and keeps the legacy spelling at limit
   const map = new Map([['key', { ok: true }]]);
   expect(formatName('%o', [map], 0)).toBe("Map { 'key' => { ok: true } }");
   expect(formatName('%o', [map], 0, 0)).toBe("Map{ 'key' => { ok: true } }");
-  const rows = [['a'], ['b']];
-  expect(formatName('%s', [rows], 0)).toBe("[ [ 'a' ], [ 'b' ] ]");
-  expect(formatName('%s', [rows], 0, 0)).toBe('a,b');
+});
+
+it('joins short nested scalar arrays for %s at either title limit', () => {
+  const shared = ['a'];
+  const sparse = Array<string>(2);
+  sparse[1] = 'b';
+  for (const limit of [40, 0]) {
+    expect(formatName('%s', [[shared, ['b']]], 0, limit)).toBe('a,b');
+    expect(
+      formatName(
+        '%s',
+        [[shared, shared, sparse, [null, undefined, 3n]]],
+        0,
+        limit,
+      ),
+    ).toBe('a,a,,b,,,3');
+    expect(formatName('%o', [[shared, ['b']]], 0, limit)).toBe(
+      "[ [ 'a' ], [ 'b' ] ]",
+    );
+  }
 });
 
 it('keeps distinct short values stored in internal slots visible', () => {
@@ -327,6 +344,17 @@ it('previews nested arrays without joining the entire graph', () => {
   let nested: unknown = 'end';
   for (let depth = 0; depth < 10_000; depth++) nested = [nested];
   expect(formatName('%s', [nested], 0)).toBe('[ [ [Array] ] ]');
+
+  let leafReads = 0;
+  let shared: unknown[] = new Proxy(['x'], {
+    get(target, key, receiver) {
+      if (key === '0') leafReads++;
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  for (let depth = 0; depth < 16; depth++) shared = [shared, shared];
+  expect(formatName('%s', [shared], 0)).toContain('[Array]');
+  expect(leafReads).toBeLessThan(40);
 
   const custom = Object.assign(['ignored'], { join: () => 'joined' });
   expect(formatName('$id', { id: custom }, 0)).toBe('joined');
