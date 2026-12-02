@@ -933,7 +933,7 @@ export const runBrowserController = async (
 
   const getAllowedExternalSnapshotFiles = async (
     projectName: string | undefined,
-    allowedRoots: readonly string[],
+    canonicalRoots: readonly string[],
   ): Promise<string[]> => {
     const discoveredFiles = new Set<string>();
     const addProjectFiles = (files: readonly TestFileInfo[]) => {
@@ -949,18 +949,19 @@ export const runBrowserController = async (
       return [];
     }
 
-    const canonicalRoots = await Promise.all(
-      allowedRoots.map((root) => resolveCanonicalPath(root)),
+    const canonicalTestPaths = await Promise.all(
+      Array.from(discoveredFiles, async (testPath) => {
+        try {
+          return await resolveCanonicalPath(testPath);
+        } catch {
+          return null;
+        }
+      }),
     );
     const allowedExact: string[] = [];
-    for (const testPath of discoveredFiles) {
-      let canonicalTestPath: string;
-      try {
-        canonicalTestPath = await resolveCanonicalPath(testPath);
-      } catch {
-        continue;
-      }
+    for (const canonicalTestPath of canonicalTestPaths) {
       if (
+        !canonicalTestPath ||
         canonicalRoots.some((root) =>
           isPathStrictlyWithinRoot(canonicalTestPath, root),
         )
@@ -1434,11 +1435,13 @@ export const runBrowserController = async (
     return controller;
   };
 
-  const resolveSnapshotContainedPath = async (
+  const resolveSnapshotContainedPath = (
     projectName: string | undefined,
     filepath: unknown,
     operation: string,
-    allowedExactFiles?: readonly string[],
+    getAllowedExactFiles?: (
+      canonicalRoots: readonly string[],
+    ) => Promise<readonly string[]>,
   ): Promise<string> => {
     const security = resolveProjectSecurityContext(projectName);
     return resolveContainedPath({
@@ -1446,11 +1449,12 @@ export const runBrowserController = async (
       baseRoot: security.baseRoot,
       allowedRoots: security.allowedRoots,
       allowedExactFiles:
-        allowedExactFiles ??
-        (await getAllowedExternalSnapshotFiles(
-          security.projectName,
-          security.allowedRoots,
-        )),
+        getAllowedExactFiles ??
+        ((canonicalRoots) =>
+          getAllowedExternalSnapshotFiles(
+            security.projectName,
+            canonicalRoots,
+          )),
       operation,
     });
   };
@@ -1515,15 +1519,17 @@ export const runBrowserController = async (
       projectName?: string,
     ): Promise<string> {
       const security = resolveProjectSecurityContext(projectName);
-      const allowedExactFiles = await getAllowedExternalSnapshotFiles(
-        security.projectName,
-        security.allowedRoots,
-      );
+      let allowedExactPromise: Promise<string[]> | undefined;
+      const getAllowedExactFiles = (canonicalRoots: readonly string[]) =>
+        (allowedExactPromise ??= getAllowedExternalSnapshotFiles(
+          security.projectName,
+          canonicalRoots,
+        ));
       const containedTestPath = await resolveSnapshotContainedPath(
         projectName,
         testPath,
         'resolve snapshot path',
-        allowedExactFiles,
+        getAllowedExactFiles,
       );
       const resolved = resolveSnapshotPathDefault(
         containedTestPath,
@@ -1533,7 +1539,7 @@ export const runBrowserController = async (
         projectName,
         resolved,
         'resolve snapshot path',
-        allowedExactFiles,
+        getAllowedExactFiles,
       );
     },
     async readSnapshotFile(

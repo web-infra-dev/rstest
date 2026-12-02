@@ -245,6 +245,45 @@ describe('path containment boundary', () => {
       ).rejects.toThrow(/outside the allowed project root/);
     }
   });
+
+  it('evaluates lazy allowedExactFiles only when the target escapes allowedRoots', async () => {
+    const { projectRoot, outsideDir } = await createTempWorkspace();
+    const insideFile = join(projectRoot, 'tests', 'inside.test.ts');
+    const externalFile = join(outsideDir, 'external.test.ts');
+    await fs.mkdir(join(projectRoot, 'tests'), { recursive: true });
+    await fs.writeFile(insideFile, 'export {};\n', 'utf-8');
+    await fs.writeFile(externalFile, 'export {};\n', 'utf-8');
+    const canonicalExternalFile = await fs.realpath(externalFile);
+
+    let lazyCalls = 0;
+    const lazyAllowedExactFiles = async (canonicalRoots: readonly string[]) => {
+      lazyCalls += 1;
+      expect(canonicalRoots).toEqual([await fs.realpath(projectRoot)]);
+      return [canonicalExternalFile];
+    };
+
+    expect(
+      await resolveContainedPath({
+        filepath: insideFile,
+        baseRoot: projectRoot,
+        allowedRoots: [projectRoot],
+        allowedExactFiles: lazyAllowedExactFiles,
+        operation: 'test',
+      }),
+    ).toBe(await fs.realpath(insideFile));
+    expect(lazyCalls).toBe(0);
+
+    expect(
+      await resolveContainedPath({
+        filepath: externalFile,
+        baseRoot: projectRoot,
+        allowedRoots: [projectRoot],
+        allowedExactFiles: lazyAllowedExactFiles,
+        operation: 'test',
+      }),
+    ).toBe(canonicalExternalFile);
+    expect(lazyCalls).toBe(1);
+  });
 });
 
 describe('browser RPC and source map security boundaries', () => {

@@ -130,7 +130,11 @@ export const resolveContainedPath = async ({
   filepath: unknown;
   baseRoot: string;
   allowedRoots?: readonly string[];
-  allowedExactFiles?: readonly string[];
+  allowedExactFiles?:
+    | readonly string[]
+    | ((
+        canonicalRoots: readonly string[],
+      ) => Promise<readonly string[]> | readonly string[]);
   operation: string;
 }): Promise<string> => {
   if (typeof filepath !== 'string' || filepath.length === 0) {
@@ -172,9 +176,13 @@ export const resolveContainedPath = async ({
       );
     }
   } else {
+    const resolvedAllowedExactFiles =
+      typeof allowedExactFiles === 'function'
+        ? await allowedExactFiles(canonicalRoots)
+        : allowedExactFiles;
     const targetKey = getTestPathKey(canonicalTarget);
     const matchesAllowedExactFile =
-      allowedExactFiles?.some(
+      resolvedAllowedExactFiles?.some(
         (allowedFile) => getTestPathKey(allowedFile) === targetKey,
       ) ?? false;
     if (!matchesAllowedExactFile || hasGitPathSegment(targetKey)) {
