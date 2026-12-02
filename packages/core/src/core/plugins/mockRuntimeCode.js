@@ -336,7 +336,7 @@ const withPendingNamespace = (id, module, namespace, run, publishFactory) => {
   }
 };
 
-const createNamespaceFactoryMock = (id, factory) => (module, namespace) => {
+const initializeNamespaceMock = (id, factory, module, namespace) => {
   let initialized = false;
   let partialResult;
   const evaluating = new Set();
@@ -594,15 +594,21 @@ const getMockImplementation = (mockType = 'mock') => {
 
       installFactory(finalModFactory);
     } else if (typeof modFactory === 'function') {
-      // CommonJS returns the raw factory result. A recursive require sees the
-      // in-progress module record until the factory assigns module.exports.
-      if (isMockRequire) {
-        installFactory((module) => {
-          module.exports = getFactoryResult(modFactory);
-        });
-      } else {
-        installFactory(createNamespaceFactoryMock(id, modFactory));
-      }
+      installFactory((module, exports) => {
+        try {
+          if (isMockRequire) {
+            module.exports = getFactoryResult(modFactory);
+          } else {
+            initializeNamespaceMock(id, modFactory, module, exports);
+          }
+        } catch (error) {
+          // A factory can re-mock and load the same id before throwing.
+          if (__webpack_module_cache__[id] === module) {
+            delete __webpack_module_cache__[id];
+          }
+          throw error;
+        }
+      });
     }
   };
 };
