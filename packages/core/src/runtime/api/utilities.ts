@@ -116,10 +116,15 @@ const normalizeWaitOptions = (
   ),
 });
 
-const createUntransformedRuntimeApiError = (apiName: string) =>
-  new Error(
-    `[Rstest] ${apiName}() was not transformed by Rstest. Module mock APIs must be called directly as rstest.${apiName}() or rs.${apiName}() in files processed by Rstest. This can happen when the calling file is not bundled by Rstest, or when the API is called through an import alias.`,
+const createUntransformedRuntimeApiError = (apiName: string) => {
+  const usageHint =
+    apiName === 'requireActual' || apiName === 'importActual'
+      ? `Use a string literal for the module path, e.g. rs.${apiName}('./module'), so Rstest can resolve it at build time.`
+      : `Module mock APIs must be called directly as rstest.${apiName}() or rs.${apiName}() in files processed by Rstest.`;
+  return new Error(
+    `[Rstest] ${apiName}() was not transformed by Rstest. ${usageHint} This can happen when the calling file is not bundled by Rstest, or when the API is called through an import alias.`,
   );
+};
 
 const createPluginManagedApi = (apiName: string) => () => {
   throw createUntransformedRuntimeApiError(apiName);

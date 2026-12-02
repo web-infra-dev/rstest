@@ -394,7 +394,10 @@ describe('rstest utilities plugin-managed APIs', () => {
       'importActual() was not transformed by Rstest',
     );
     expect(() => rs.requireActual('./module')).toThrow(
-      'called directly as rstest.requireActual() or rs.requireActual() in files processed by Rstest',
+      'so Rstest can resolve it at build time',
+    );
+    expect(() => rs.requireMock('./module')).toThrow(
+      'called directly as rstest.requireMock() or rs.requireMock() in files processed by Rstest',
     );
     expect(() => rs.hoisted(() => ({}))).toThrow(
       'called directly as rstest.hoisted() or rs.hoisted() in files processed by Rstest',
