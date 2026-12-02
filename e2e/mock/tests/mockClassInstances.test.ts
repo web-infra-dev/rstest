@@ -67,3 +67,43 @@ it('preserves mocked properties of callable methods', () => {
   expect(b.request).not.toHaveBeenCalled();
   expect(request).toHaveBeenCalledTimes(1);
 });
+
+it('keeps instance method lookups private when WeakMap.get is mocked', () => {
+  const instance = new Adapter();
+  const get = rs.spyOn(WeakMap.prototype, 'get').mockReturnValue(undefined);
+  let result: string;
+  let lookups: number;
+  try {
+    rs.mocked(instance.install).mockReturnValue('installed');
+    result = instance.install('adapter');
+    lookups = get.mock.calls.length;
+  } finally {
+    get.mockRestore();
+  }
+  expect(result).toBe('installed');
+  expect(instance.install).toHaveBeenCalledWith('adapter');
+  expect(lookups).toBe(0);
+});
+
+it('keeps mock helpers local when the original method is already mocked', () => {
+  const read = Object.assign(
+    rs.fn(() => 'default'),
+    { label: 'reader' },
+  );
+  class Service {
+    declare read: typeof read;
+  }
+  Service.prototype.read = read;
+  const { Service: MockService } = rs.mockObject({ Service });
+  const a = new MockService();
+  const b = new MockService();
+
+  a.read.mockReturnValue('local');
+  expect(a.read()).toBe('local');
+  expect(b.read()).toBe('default');
+  expect(a.read.label).toBe('reader');
+  a.read.mockClear();
+  expect(a.read).not.toHaveBeenCalled();
+  expect(b.read).toHaveBeenCalledTimes(1);
+  expect(read).toHaveBeenCalledTimes(2);
+});

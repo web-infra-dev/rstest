@@ -1,4 +1,5 @@
 import type { FunctionLike, Mock } from '../../types';
+import { MockWeakMap } from './mockRegistry';
 
 type Key = string | symbol;
 
@@ -7,11 +8,11 @@ function inheritMethodProperty(
   parent: FunctionLike,
   key: Key,
 ) {
+  // Keep the instance spy's own helpers. A callable can carry a custom prototype.
+  const own = Object.getOwnPropertyDescriptor(mock, key);
+  if (own && (key !== 'prototype' || !own.writable)) return;
   const descriptor = Object.getOwnPropertyDescriptor(parent, key);
   if (!descriptor) return;
-  // Built-in mock accessors such as .mock are installed on each spy.
-  const own = Object.getOwnPropertyDescriptor(mock, key);
-  if (own && !own.configurable && !own.writable) return;
   if (descriptor.get) {
     let read = descriptor.get.bind(parent);
     descriptor.get = () => {
@@ -439,7 +440,7 @@ export function mockObject<T extends Record<Key, any>>(
       try {
         let initialized = false;
         let mockedValue: any;
-        let instanceMethods: WeakMap<object, FunctionLike> | undefined;
+        let instanceMethods: MockWeakMap<object, FunctionLike> | undefined;
         let methodProperties: Key[] | undefined;
         const getSourceValue = () => (hasValue ? sourceValue : source[prop]);
 
@@ -478,7 +479,7 @@ export function mockObject<T extends Record<Key, any>>(
                 for (const key of methodProperties)
                   inheritMethodProperty(method, mockedValue, key);
               }
-              (instanceMethods ??= new WeakMap()).set(create, method);
+              (instanceMethods ??= new MockWeakMap()).set(create, method);
               instanceMethods.set(this, method);
               return method;
             }
