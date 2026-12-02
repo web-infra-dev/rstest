@@ -53,6 +53,34 @@ it('allows a proxy to expose only the string keys of a mocked instance', () => {
   expect(proxy.install).toBe(instance.install);
 });
 
+it('inspects inherited implementations without consuming one-time overrides', () => {
+  const Service = rs.mockObject(
+    class {
+      read() {
+        return 'real';
+      }
+    },
+  );
+  const prototype = rs.mocked(Service.prototype.read);
+  const read = rs.mocked(new Service().read);
+  const fallback = () => 'default';
+  const first = () => 'first';
+  const last = () => 'last';
+  const local = () => 'local';
+
+  prototype.mockImplementation(fallback);
+  expect(read.getMockImplementation()).toBe(fallback);
+  prototype.mockImplementationOnce(first).mockImplementationOnce(last);
+  read.mockImplementation(local);
+  expect(read.getMockImplementation()).toBe(local);
+  expect(read()).toBe('local');
+  read.mockReset();
+  expect(read.getMockImplementation()).toBe(last);
+  expect(read()).toBe('first');
+  expect(read()).toBe('last');
+  expect(read.getMockImplementation()).toBe(fallback);
+});
+
 it('preserves mocked properties of callable methods', () => {
   const a = new Client();
   const b = new Client();

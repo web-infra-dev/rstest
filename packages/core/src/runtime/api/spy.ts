@@ -40,6 +40,7 @@ type MockScope = { project: ProjectMocks; global: Record<string, unknown> };
 type SpyEntry = {
   mock: MockInstance;
   history: (recordCall?: boolean) => MockHistory;
+  peekImplementation: () => FunctionLike | undefined;
   takeImplementation: () => FunctionLike | undefined;
 };
 
@@ -375,7 +376,13 @@ export const initSpy = (
 
     // Bind to the creating project even when a reused worker switches projects.
     const project = scope?.project ?? projectMocks();
-    const entry = { mock: spyFn, order: 0, history, takeImplementation };
+    const entry = {
+      mock: spyFn,
+      order: 0,
+      history,
+      peekImplementation,
+      takeImplementation,
+    };
     let mockName = mockFn?.name;
     function history(recordCall = false): MockHistory<T> {
       let state = project.histories.get(entry);
@@ -455,10 +462,7 @@ export const initSpy = (
       return spyFn;
     });
 
-    setMethod('getMockImplementation', () => {
-      const current = project.configs.get(entry);
-      return current?.once.at(-1) ?? current?.implementation ?? mockFn;
-    });
+    setMethod('getMockImplementation', peekImplementation);
 
     function withImplementation(
       fn: NormalizedProcedure<T>,
@@ -570,6 +574,16 @@ export const initSpy = (
         return this;
       } as T);
     });
+
+    function peekImplementation(): FunctionLike | undefined {
+      const current = project.configs.get(entry);
+      return (
+        current?.once.at(-1) ??
+        current?.implementation ??
+        parent?.peekImplementation() ??
+        mockFn
+      );
+    }
 
     function takeImplementation(): FunctionLike | undefined {
       const current = project.configs.get(entry);
