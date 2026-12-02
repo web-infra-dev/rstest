@@ -21,6 +21,7 @@ export default defineConfig({
     '../../../mock/tests/mockClassInstances.test.ts',
     '../../../mock/tests/mockCircular*.test.ts',
     '../../../mock/tests/mockFactoryReentry.test.ts',
+    '../../../mock/tests/mockFactoryRetry.test.ts',
   ],
   setupFiles: ['./rstest.setup.ts'],
   testTimeout: BROWSER_TEST_TIMEOUT,

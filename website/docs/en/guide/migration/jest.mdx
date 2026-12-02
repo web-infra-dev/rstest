@@ -251,6 +251,29 @@ Replace `jest.<api>` calls with `rs.<api>` (or its longer alias `rstest`). See [
 fn.mockResolvedValue('foo');
 ```
 
+### Assignments to module exports
+
+Some Jest setups compile ES modules to CommonJS and make their exports writable. In Rstest, assigning to a property of a namespace import such as `api.getName` can throw when the export has a getter but no setter.
+
+If the module is already auto-mocked, set the return value on the existing mock function.
+
+```diff
+  import * as api from './api';
+- jest.mock('./api');
++ rs.mock('./api');
+
+- api.getName = jest.fn().mockReturnValue('Ada');
++ rs.mocked(api.getName).mockReturnValue('Ada');
+```
+
+To override a constant for a whole test file, provide its value in a mock factory. Here, `maxItems` is the only export from `./limits`.
+
+```ts
+rs.mock('./limits', () => ({ maxItems: 2 }));
+```
+
+For a single test, if Rstest exposes the export as a configurable getter on the local module, use `rs.spyOn(limits, 'maxItems', 'get').mockReturnValue(2)` on the namespace import and call `mockRestore()` on the spy during cleanup. See [`rs.spyOn`](/api/runtime-api/rstest/mock-functions#rsspyon).
+
 ### Manual mocks for npm packages
 
 Jest automatically uses a manual mock such as `__mocks__/zustand.ts` in the project root when a test imports `zustand`. To use the same file in Rstest, call `rs.mock('zustand')` in the test file. To apply the mock to every test file, register it once in a file listed in [`setupFiles`](/config/test/setup-files).

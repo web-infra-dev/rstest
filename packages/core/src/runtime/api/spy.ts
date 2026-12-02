@@ -843,6 +843,11 @@ export const initSpy = (
   };
 
   const fn: MockFn = <T extends FunctionLike>(mockFn?: T) => {
+    if (mockFn !== undefined && typeof mockFn !== 'function') {
+      throw new TypeError(
+        `rs.fn() expects a function or no argument. Received: ${mockFn === null ? 'null' : typeof mockFn}`,
+      );
+    }
     return wrapSpy(undefined, 'rstest.fn()', mockFn);
   };
 

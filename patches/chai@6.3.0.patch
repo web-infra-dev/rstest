@@ -1,5 +1,5 @@
 diff --git a/index.js b/index.js
-index fa5d67e9e5b98ca10a617b484d25f199b1a6de1b..bc619ad525c646d508680fbb145afe3e12e4e715 100644
+index fa5d67e9e5b98ca10a617b484d25f199b1a6de1b..91e8617424a47c7e4ad28b4bb4518158f13a5b77 100644
 --- a/index.js
 +++ b/index.js
 @@ -794,6 +794,17 @@ function inspect(value, opts = {}) {
@@ -20,3 +20,22 @@ index fa5d67e9e5b98ca10a617b484d25f199b1a6de1b..bc619ad525c646d508680fbb145afe3e
    if (value && typeof HTMLElement === "function" && value instanceof HTMLElement) {
      return inspectHTML(value, options);
    }
+@@ -1344,6 +1355,9 @@ function hasProperty(obj, name) {
+ }
+ __name(hasProperty, "hasProperty");
+ function parsePath(path) {
++  if (path === "") {
++    return [{ p: "" }];
++  }
+   const str = path.replace(/([^\\])\[/g, "$1.[");
+   const parts = str.match(/(\\\.|[^.]+?)+/g);
+   return parts.map((value) => {
+@@ -1387,7 +1401,7 @@ function getPathInfo(obj, path) {
+   const last = parsed[parsed.length - 1];
+   const info = {
+     parent: parsed.length > 1 ? internalGetPathValue(obj, parsed, parsed.length - 1) : obj,
+-    name: last.p || last.i,
++    name: last.p ?? last.i,
+     value: internalGetPathValue(obj, parsed)
+   };
+   info.exists = hasProperty(info.parent, info.name);

@@ -87,7 +87,7 @@ packageExtensions:
 patchedDependencies:
   # Backport retry cleanup from vitest-dev/vitest#12052 to the v4 snapshot runtime.
   '@vitest/snapshot@4.1.12': patches/@vitest__snapshot@4.1.12.patch
-  # Chai bundles Loupe; fix plain-object inspection across VM/iframe realms.
+  # Fix cross-realm plain-object inspection in Loupe and empty property keys in pathval.
   chai@6.3.0: patches/chai@6.3.0.patch
   webpack-license-plugin@4.5.1: patches/webpack-license-plugin@4.5.1.patch
 
