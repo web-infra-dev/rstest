@@ -17,6 +17,7 @@ export default defineConfig({
   },
   include: [
     'tests/**/*.test.ts',
+    '../../../expect/test/toHaveProperty.test.ts',
     '../../../test-api/each.test.ts',
     '../../../spy/fn.test.ts',
   ],
