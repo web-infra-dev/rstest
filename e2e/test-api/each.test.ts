@@ -116,13 +116,10 @@ describe.each([{ label: '%s $missing' }])('suite %o', () => {
 class Point {
   x = 1;
 }
-const compactError = new Error('hi');
-// WebKit adds the test module URL as a printable property of every Error.
-Reflect.deleteProperty(compactError, 'sourceURL');
 it.each([
-  [new Map([['a', 1]]), "Map{ 'a' => 1 }"],
-  [compactError, 'Error: hi'],
-  [new Point(), 'Point{ x: 1 }'],
+  [new Map([['a', 1]]), "Map { 'a' => 1 }"],
+  [new Error('hi'), '[Error: hi]'],
+  [new Point(), 'Point { x: 1 }'],
 ])('compact value %o', (_value, expected) => {
   expect(expect.getState().currentTestName).toBe(`compact value ${expected}`);
 });

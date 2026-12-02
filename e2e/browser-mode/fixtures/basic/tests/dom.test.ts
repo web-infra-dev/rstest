@@ -3,7 +3,7 @@ import { describe, expect, it } from '@rstest/core';
 const element = document.createElement('div');
 element.appendChild(document.createElement('i'));
 it.each([element])('element %o', () => {
-  expect(expect.getState().currentTestName).toBe('element <div><i></i></div>');
+  expect(expect.getState().currentTestName).toBe('element <div> <i /> </div>');
 });
 
 describe('DOM operations', () => {

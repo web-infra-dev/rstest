@@ -29,28 +29,16 @@ const titlePlugins = [
   plugins.AsymmetricMatcher,
 ];
 const jsonBudgetExceeded = Symbol();
-const nodeInspect = Symbol.for('nodejs.util.inspect.custom');
-const chaiInspect = Symbol.for('chai/inspect');
 const SearchParams = globalThis.URLSearchParams;
-const simpleBuiltins = new Set([
-  '[object Date]',
-  '[object Boolean]',
-  '[object Number]',
-  '[object BigInt]',
-  '[object Symbol]',
-  '[object WeakMap]',
-  '[object WeakSet]',
-]);
-const omittedErrorFields = new Set([
-  'stack',
-  'line',
-  'column',
-  'fileName',
-  'lineNumber',
-  'columnNumber',
-  'number',
-  'description',
-  'cause',
+// Boxed primitives carry their value in an internal slot that pretty-format cannot display.
+const scalarPrototypes = new Set<object | null>([
+  null,
+  Object.prototype,
+  Number.prototype,
+  Boolean.prototype,
+  BigInt.prototype,
+  Symbol.prototype,
+  String.prototype,
 ]);
 
 function formatJson(value: unknown, limit: number): string {
@@ -123,135 +111,68 @@ function usesObjectToString(value: object): boolean {
   return method === proto?.toString;
 }
 
-// Inspect data descriptors before using the original formatter. Charge shared children on
-// every visit, since the formatter expands them once per path. The cap also bounds recursion
-// for cycles and for unusually large configured title limits.
-function canFormatOriginal(
+// Keep the old spelling of flat data (including array properties) without walking a
+// graph or invoking accessors. Nested objects go straight to the bounded printer.
+function isSmallScalarRecord(value: object, limit: number): boolean {
+  const indexed = Array.isArray(value) || ArrayBuffer.isView(value);
+  const proto = Object.getPrototypeOf(value);
+  if (!indexed && !scalarPrototypes.has(proto)) return false;
+  if (
+    (indexed || proto === String.prototype) &&
+    'length' in value &&
+    Number(value.length) > limit
+  )
+    return false;
+  const keys = Reflect.ownKeys(value);
+  let remaining = limit - keys.length;
+  if (remaining < 0 || Object.hasOwn(value, Symbol.toStringTag)) return false;
+  return keys.every((key) => {
+    if (typeof key === 'string' && key.length > limit) return false;
+    const desc = Object.getOwnPropertyDescriptor(value, key);
+    if (!desc || !('value' in desc)) return false;
+    const item: unknown = desc.value;
+    if (typeof item === 'string') remaining -= item.length;
+    return (
+      remaining >= 0 &&
+      (item === null ||
+        (typeof item !== 'object' && typeof item !== 'function'))
+    );
+  });
+}
+
+function useOriginalForObject(
+  specifier: string,
   value: object,
   limit: number,
-  joiningArray: boolean,
 ): boolean {
-  let remaining = Math.min(limit, 128);
-  let remainingText = limit;
-  function fits(item: unknown): boolean {
-    if (--remaining < 0) return false;
-    if (typeof item === 'string') {
-      remainingText -= item.length;
-      return remainingText >= 0;
-    }
-    if (item === null || typeof item !== 'object')
-      return typeof item !== 'function';
-
-    const array = Array.isArray(item) || ArrayBuffer.isView(item);
-    if (array && 'length' in item && Number(item.length) > remaining)
-      return false;
-    if (Object.hasOwn(item, Symbol.toStringTag)) return false;
-    const type = Object.prototype.toString.call(item);
-    if (type === '[object Map]' || type === '[object Set]') {
-      const proto = Object.getPrototypeOf(item);
-      if (
-        !Object.hasOwn(proto, 'forEach') ||
-        !Object.hasOwn(proto, 'size') ||
-        Object.hasOwn(item, 'forEach') ||
-        Object.hasOwn(item, 'size')
-      )
-        return false;
-      if (type === '[object Map]') {
-        for (const [key, entry] of Map.prototype.entries.call(item)) {
-          if (!fits(key) || !fits(entry)) return false;
-        }
-      } else {
-        for (const entry of Set.prototype.values.call(item)) {
-          if (!fits(entry)) return false;
-        }
-      }
-      return true;
-    }
-    if (
-      SearchParams &&
-      item instanceof SearchParams &&
-      Object.getPrototypeOf(item) === SearchParams.prototype
-    ) {
-      // Native params keep their entries in internal slots. A shim or an instance with
-      // an inspection hook can expose arbitrary state through its own properties.
-      if (Reflect.ownKeys(item).length) return false;
-      for (const [key, entry] of SearchParams.prototype.entries.call(item)) {
-        if (!fits(key) || !fits(entry)) return false;
-      }
-      return true;
-    }
-    if (typeof HTMLElement === 'function' && item instanceof HTMLElement) {
-      if (
-        item.attributes.length + item.children.length > remaining ||
-        nodeInspect in item ||
-        chaiInspect in item ||
-        'inspect' in item
-      )
-        return false;
-      for (const attr of item.attributes) {
-        if (!fits(attr.name) || !fits(attr.value)) return false;
-      }
-      for (const child of item.children) {
-        if (!fits(child)) return false;
-      }
-      return true;
-    }
-    const error = type === '[object Error]';
-    let keys: PropertyKey[];
-    if (type === '[object Arguments]') {
-      const { length } = item as IArguments;
-      if (length > remaining) return false;
-      // The original inspector formats the indexed slots, skipping callee and the iterator.
-      keys = Array.from({ length }, (_, index) => index);
-    } else {
-      if (type === '[object Object]') {
-        const proto = Object.getPrototypeOf(item);
-        if (proto !== null && proto !== Object.prototype) {
-          // A foreign Object.prototype would make the old inspector print an ordinary record as a class.
-          if (
-            Object.getPrototypeOf(proto) === null ||
-            typeof Object.getOwnPropertyDescriptor(proto, 'constructor')
-              ?.value !== 'function' ||
-            Object.hasOwn(item, 'constructor') ||
-            'inspect' in item ||
-            nodeInspect in item ||
-            chaiInspect in item
-          )
-            return false;
-          // Array#join can call inherited coercion hooks even when all own fields are plain data.
-          if (joiningArray) {
-            if (Symbol.toPrimitive in item) return false;
-            for (
-              let owner = proto;
-              Object.getPrototypeOf(owner) !== null;
-              owner = Object.getPrototypeOf(owner)
-            ) {
-              if (--remaining < 0 || Object.hasOwn(owner, 'toString'))
-                return false;
-            }
-          }
-        }
-      } else if (type === '[object String]') {
-        if (String.prototype.valueOf.call(item).length > limit) return false;
-      } else if (!array && !error && !simpleBuiltins.has(type)) {
-        return false;
-      }
-      keys = Reflect.ownKeys(item);
-    }
-    if (keys.length > remaining) return false;
-    return keys.every((key) => {
-      // These engine-specific fields are never read by the original Error inspector.
-      if (error && typeof key === 'string' && omittedErrorFields.has(key))
-        return true;
-      if (typeof key === 'string' && key.length > limit) return false;
-      const desc = Object.getOwnPropertyDescriptor(item, key);
-      return desc && 'value' in desc && fits(desc.value);
-    });
-  }
   try {
-    return fits(value);
+    if (SearchParams && value instanceof SearchParams) {
+      // Native query parameters are internal slots. Keep distinct short query strings in titles.
+      if (
+        Object.getPrototypeOf(value) !== SearchParams.prototype ||
+        Reflect.ownKeys(value).length
+      )
+        return false;
+      for (const [key, item] of SearchParams.prototype.entries.call(value)) {
+        limit -= key.length + item.length + 2;
+        if (limit < 0) return false;
+      }
+      return true;
+    }
+    if (specifier === '%s' || specifier === '$') {
+      if (Array.isArray(value)) {
+        if (Object.hasOwn(value, 'join') || Object.hasOwn(value, 'toString'))
+          return true;
+      } else if (
+        !ArrayBuffer.isView(value) &&
+        (specifier === '$' || !usesObjectToString(value))
+      ) {
+        return true;
+      }
+    }
+    return isSmallScalarRecord(value, limit);
   } catch {
-    // A proxy can expose working collection methods without having the native internal slots.
+    // A proxy may refuse reflection or lack the native slots of its target.
     return false;
   }
 }
@@ -276,26 +197,9 @@ export function formatTitleValue(
   if (
     value !== null &&
     typeof value === 'object' &&
-    (inspectObject || specifier === '%s' || specifier === '$')
+    (inspectObject || specifier === '%s' || specifier === '$') &&
+    !useOriginalForObject(specifier, value, limit)
   ) {
-    if (
-      !inspectObject &&
-      Array.isArray(value) &&
-      (Object.hasOwn(value, 'join') || Object.hasOwn(value, 'toString'))
-    ) {
-      return truncateString(formatOriginal(specifier, value), limit);
-    }
-    const array = Array.isArray(value) || ArrayBuffer.isView(value);
-    const needsPreview =
-      array ||
-      (SearchParams && value instanceof SearchParams) ||
-      (specifier !== '$' && (inspectObject || usesObjectToString(value)));
-    if (
-      !needsPreview ||
-      canFormatOriginal(value, limit, !inspectObject && Array.isArray(value))
-    )
-      return truncateString(formatOriginal(specifier, value), limit);
-
     const result = inspect(value, {
       truncate: limit,
       // Bound the first pass, before the printer decides whether to reduce its output.

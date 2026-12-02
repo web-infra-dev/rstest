@@ -163,7 +163,7 @@ it('stops reading a shared graph when a title substitution fills its budget', ()
   }
 });
 
-it('counts repeated paths when checking if a collection can use its original format', () => {
+it('bounds repeated reads when previewing a map with shared values', () => {
   let graph: object = {};
   let reads = 0;
   for (let depth = 0; depth < 12; depth++) {
@@ -209,23 +209,24 @@ it('keeps short typed arrays and escaped strings compatible with existing titles
   expect(formatName('%o', ["it's"], 0)).toBe("'it\\'s'");
 });
 
-it('retains the original formatting of small built-in values and nested rows', () => {
-  const values = [
-    new Map([['key', { ok: true }]]),
-    new Set([1, 'a']),
-    new TypeError('oops'),
-    new URLSearchParams('a=1'),
-    new Date(NaN),
+it('uses bounded previews for collections and keeps the legacy spelling at limit zero', () => {
+  const map = new Map([['key', { ok: true }]]);
+  expect(formatName('%o', [map], 0)).toBe("Map { 'key' => { ok: true } }");
+  expect(formatName('%o', [map], 0, 0)).toBe("Map{ 'key' => { ok: true } }");
+  const rows = [['a'], ['b']];
+  expect(formatName('%s', [rows], 0)).toBe("[ [ 'a' ], [ 'b' ] ]");
+  expect(formatName('%s', [rows], 0, 0)).toBe('a,b');
+});
+
+it('keeps distinct short values stored in internal slots visible', () => {
+  for (const value of [
     Object(1),
-    { [Symbol('id')]: 1 },
-    [['a'], ['b']],
-  ];
-  for (const value of values) {
-    for (const token of ['%s', '%o', '%O']) {
-      expect(formatName(token, [value], 0)).toBe(
-        formatName(token, [value], 0, 0),
-      );
-    }
+    Object(true),
+    Object(2n),
+    new URLSearchParams('a=1'),
+    new URLSearchParams('a=2'),
+  ]) {
+    expect(formatName('%o', [value], 0)).toBe(formatName('%o', [value], 0, 0));
   }
 });
 
@@ -237,9 +238,15 @@ it('previews collections backed by a proxy without requiring native internal slo
     },
   });
   expect(formatName('%o', [value], 0)).toContain("'id' => 1");
+  const row = new Proxy([1, 2], {
+    ownKeys() {
+      throw new Error('enumeration disabled');
+    },
+  });
+  expect(formatName('%o', [row], 0)).toBe('[ 1, 2 ]');
 });
 
-it('keeps short class instances compatible without invoking inherited inspectors', () => {
+it('previews class fields, respects explicit labels and skips inherited inspectors', () => {
   class Point {
     x = 1;
   }
@@ -254,13 +261,13 @@ it('keeps short class instances compatible without invoking inherited inspectors
     }
   }
   const label = new Label();
-  expect(formatName('%o', [label], 0)).toBe('Label{ x: 1 }');
+  expect(formatName('%o', [label], 0)).toBe('Label { x: 1 }');
   expect(formatName('%s', [label], 0)).toBe('explicit label');
   const point = new Point();
   for (const token of ['%s', '%o', '%O']) {
-    expect(formatName(token, [point], 0)).toBe('Point{ x: 1 }');
+    expect(formatName(token, [point], 0)).toBe('Point { x: 1 }');
   }
-  expect(formatName('%o', [{ point }], 0)).toBe('{ point: Point{ x: 1 } }');
+  expect(formatName('%o', [{ point }], 0)).toBe('{ point: Point { x: 1 } }');
   expect(formatName('%o', [new CustomPoint()], 0)).toContain('CustomPoint');
 });
 
