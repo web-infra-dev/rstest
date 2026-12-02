@@ -1,5 +1,5 @@
-import fs from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
+import fs from 'node:fs/promises';
 import {
   type BrowserTestRunOptions,
   type BrowserTestRunResult,
@@ -39,6 +39,7 @@ import {
   type TestResult,
 } from '@rstest/core/internal/browser';
 import { basename, dirname, join, normalize } from 'pathe';
+import type { SnapshotUpdateState } from '@vitest/snapshot';
 import { getTestPathKey } from './pathUtils';
 import {
   createHostDispatchRouter,
@@ -75,6 +76,12 @@ import {
   type ScreenshotMatchOptions,
   type ScreenshotMatchOutcome,
 } from './screenshotSnapshots';
+import {
+  BrowserSecurityError,
+  isPathStrictlyWithinRoot,
+  resolveCanonicalPath,
+  resolveContainedPath,
+} from './pathContainment';
 import type {
   BrowserDispatchRequest,
   BrowserHostConfig,
@@ -414,6 +421,24 @@ export const runBrowserController = async (
     loadBrowserCoverageResources(filenames, 'sourceMaps');
 
   const isHttpLikeFile = (file: string): boolean => /^https?:\/\//.test(file);
+  let activeRuntime: BrowserRuntime | null = null;
+
+  const isAllowedSourcemapUrl = (urlString: string): boolean => {
+    if (!activeRuntime) {
+      return false;
+    }
+    try {
+      const origin = new URL(urlString).origin;
+      for (const server of activeRuntime.projectServers.values()) {
+        if (server.allowedOrigins.has(origin)) {
+          return true;
+        }
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  };
 
   const resolveBrowserSourcemap = async (sourcePath: string) => {
     if (!isHttpLikeFile(sourcePath)) {
@@ -424,7 +449,7 @@ export const runBrowserController = async (
     }
 
     const normalizedUrl = normalizeJavaScriptUrl(sourcePath);
-    if (!normalizedUrl) {
+    if (!normalizedUrl || !isAllowedSourcemapUrl(normalizedUrl)) {
       return {
         handled: true,
         sourcemap: null,
@@ -629,6 +654,7 @@ export const runBrowserController = async (
       watchContext.runtime = runtime;
     }
   }
+  activeRuntime = runtime;
 
   const signal = options?.signal;
   let closePromise: Promise<void> | undefined;
@@ -665,6 +691,10 @@ export const runBrowserController = async (
     const rows = rowsByProject.get(testFile.projectName) ?? [];
     await Promise.all(
       rows.map(async (row) => {
+        const projectServer = runtime.projectServers.get(row.name);
+        if (projectServer && !projectServer.permissions.allowWrite) {
+          return;
+        }
         if (
           (testFile.browserName && testFile.browserName !== row.browserName) ||
           (typeof row.screenshotFailures === 'object' &&
@@ -834,7 +864,6 @@ export const runBrowserController = async (
     throw browserCoverageCapabilityError;
   }
 
-  const { wsPort } = runtime;
   // The v8 provider resolves per collector; under a v8 run validation
   // guarantees every launch is chromium, so the default launch names both.
   const defaultLaunch = runtime.launchSpecs[0]!;
@@ -880,6 +909,7 @@ export const runBrowserController = async (
   >();
   const initialSnapshotUpdate =
     options?.updateSnapshot ?? context.snapshotManager.options.updateSnapshot;
+  let currentUpdateSnapshot: SnapshotUpdateState = initialSnapshotUpdate;
 
   const projectRunnerUrls = Object.fromEntries(
     [...runtime.projectServers].map(([name, server]) => [
@@ -897,9 +927,85 @@ export const runBrowserController = async (
     // Container origin (fallback). Per-project runner origins below.
     runnerUrl: containerRunnerUrl,
     projectRunnerUrls,
-    wsPort,
     debug: isDebug(),
     rpcTimeout: NO_RPC_TIMEOUT,
+  };
+
+  const getAllowedExternalSnapshotFiles = async (
+    projectName: string | undefined,
+    allowedRoots: readonly string[],
+  ): Promise<string[]> => {
+    const discoveredFiles = new Set<string>();
+    const addProjectFiles = (files: readonly TestFileInfo[]) => {
+      for (const file of files) {
+        if (!projectName || file.projectName === projectName) {
+          discoveredFiles.add(file.testPath);
+        }
+      }
+    };
+    addProjectFiles(allTestFiles);
+    addProjectFiles(watchState.lastTestFiles);
+    if (discoveredFiles.size === 0) {
+      return [];
+    }
+
+    const canonicalRoots = await Promise.all(
+      allowedRoots.map((root) => resolveCanonicalPath(root)),
+    );
+    const allowedExact: string[] = [];
+    for (const testPath of discoveredFiles) {
+      let canonicalTestPath: string;
+      try {
+        canonicalTestPath = await resolveCanonicalPath(testPath);
+      } catch {
+        continue;
+      }
+      if (
+        canonicalRoots.some((root) =>
+          isPathStrictlyWithinRoot(canonicalTestPath, root),
+        )
+      ) {
+        continue;
+      }
+      allowedExact.push(canonicalTestPath);
+      // Allow ONLY the exact un-symlinked default snapshot path derived from
+      // this host-discovered external test file (never arbitrary sibling files).
+      const derivedSnap = normalize(
+        resolveSnapshotPathDefault(
+          canonicalTestPath,
+          context.normalizedConfig.resolveSnapshotPath,
+        ),
+      );
+      allowedExact.push(derivedSnap);
+    }
+    return allowedExact;
+  };
+
+  const resolveProjectSecurityContext = (projectName?: string) => {
+    const project = projectName ? projectByName.get(projectName) : undefined;
+    const server = projectName
+      ? runtime.projectServers.get(projectName)
+      : undefined;
+    return project
+      ? {
+          projectName: project.name,
+          baseRoot: project.rootPath,
+          allowedRoots: [project.rootPath],
+          allowWrite:
+            server?.permissions.allowWrite ??
+            runtime.containerServer.permissions.allowWrite,
+        }
+      : {
+          projectName: undefined,
+          baseRoot: context.rootPath,
+          allowedRoots: Array.from(
+            new Set([
+              context.rootPath,
+              ...browserProjects.map((item) => item.rootPath),
+            ]),
+          ),
+          allowWrite: runtime.containerServer.permissions.allowWrite,
+        };
   };
 
   const browserProviderProjects: BrowserProviderProject[] = browserProjects.map(
@@ -1009,9 +1115,13 @@ export const runBrowserController = async (
         : 0;
     const screenshotDeadline =
       screenshotTimeout > 0 ? Date.now() + screenshotTimeout : undefined;
+    const authoritativeProjectName = target?.projectName ?? request.projectName;
+    const projectSecurity = resolveProjectSecurityContext(
+      authoritativeProjectName,
+    );
     const provider = resolveProviderForTestPath({
       testPath: request.testPath,
-      projectName: request.projectName,
+      projectName: authoritativeProjectName,
       browserProjects: browserProviderProjects,
     });
     const implementation = implementationByProvider.get(provider);
@@ -1021,7 +1131,7 @@ export const runBrowserController = async (
 
     const screenshotProject =
       request.kind === 'screenshot'
-        ? projectByName.get(request.projectName)
+        ? projectByName.get(authoritativeProjectName)
         : undefined;
     // `expect` is host-only config carried on the row itself; the request
     // resolves against its own (project, browser) row — falling back to the
@@ -1097,6 +1207,7 @@ export const runBrowserController = async (
       implementation.dispatchRpc({
         containerPage: runnerPage ? undefined : containerPage,
         runnerPage,
+        projectRoot: projectSecurity.baseRoot,
         request: screenshotDeadline
           ? {
               ...dispatchRequest,
@@ -1111,8 +1222,14 @@ export const runBrowserController = async (
     try {
       if (request.kind === 'screenshot') {
         if (request.method === 'captureFailure') {
+          if (!projectSecurity.allowWrite) {
+            logger.debug(
+              `Skipped saving failed browser test screenshot for "${authoritativeProjectName}" because browser write access is disabled.`,
+            );
+            return;
+          }
           const result = await dispatch();
-          const project = projectByName.get(request.projectName);
+          const project = projectByName.get(authoritativeProjectName);
           const testName = request.args[0];
           if (
             !project ||
@@ -1124,7 +1241,7 @@ export const runBrowserController = async (
           await failureScreenshotCleanups.get(fileKeyOf(request));
           const filepath = await saveFailureScreenshot({
             projectRoot: project.rootPath,
-            projectName: request.projectName,
+            projectName: authoritativeProjectName,
             testPath: request.testPath,
             testName,
             browserName: request.browserName,
@@ -1149,23 +1266,27 @@ export const runBrowserController = async (
         const outcome = await matchBrowserScreenshot({
           snapshotStore: {
             read: (filepath) =>
-              runSnapshotRpc({
-                id: `${request.id}:snapshot-read`,
-                method: 'readSnapshotBinaryFile',
-                args: { filepath },
-              }),
+              snapshotRpcMethods.readSnapshotBinaryFile(
+                filepath,
+                authoritativeProjectName,
+              ),
             save: (filepath, contentBase64, deadline) =>
               snapshotRpcMethods.saveSnapshotBinaryFile(
                 filepath,
                 contentBase64,
                 deadline,
+                authoritativeProjectName,
               ),
             remove: (filepath, deadline) =>
-              snapshotRpcMethods.removeSnapshotFile(filepath, deadline),
+              snapshotRpcMethods.removeSnapshotBinaryFile(
+                filepath,
+                deadline,
+                authoritativeProjectName,
+              ),
           },
           testPath: request.testPath,
           rootPath: screenshotProject?.rootPath ?? context.rootPath,
-          projectName: request.projectName,
+          projectName: authoritativeProjectName,
           testName,
           // Reference paths differentiate per browser: the requesting page's
           // browser id, not the run-wide default, owns the reference directory.
@@ -1178,7 +1299,8 @@ export const runBrowserController = async (
             return result;
           },
           includeComparison: Boolean(containerPage && !runnerPage),
-          updateSnapshot: request.snapshotUpdate ?? initialSnapshotUpdate,
+          allowWrite: projectSecurity.allowWrite,
+          updateSnapshot: currentUpdateSnapshot,
           options: screenshotOptions,
           deadline: screenshotDeadline,
           screenshotAssertionOrdinal,
@@ -1312,72 +1434,210 @@ export const runBrowserController = async (
     return controller;
   };
 
+  const resolveSnapshotContainedPath = async (
+    projectName: string | undefined,
+    filepath: unknown,
+    operation: string,
+    allowedExactFiles?: readonly string[],
+  ): Promise<string> => {
+    const security = resolveProjectSecurityContext(projectName);
+    return resolveContainedPath({
+      filepath,
+      baseRoot: security.baseRoot,
+      allowedRoots: security.allowedRoots,
+      allowedExactFiles:
+        allowedExactFiles ??
+        (await getAllowedExternalSnapshotFiles(
+          security.projectName,
+          security.allowedRoots,
+        )),
+      operation,
+    });
+  };
+
+  const assertHostWriteAllowed = (
+    projectName: string | undefined,
+    operation: string,
+    filepath: unknown,
+    requireSnapshotUpdate = false,
+  ): void => {
+    const suffix =
+      typeof filepath === 'string' && filepath.length > 0
+        ? `: ${filepath}`
+        : '';
+    if (!resolveProjectSecurityContext(projectName).allowWrite) {
+      throw new BrowserSecurityError(
+        `Browser write access is disabled. Refused to ${operation}${suffix}.`,
+      );
+    }
+    if (requireSnapshotUpdate && currentUpdateSnapshot === 'none') {
+      throw new BrowserSecurityError(
+        `Snapshot writes are disabled when updateSnapshot is "none". Refused to ${operation}${suffix}.`,
+      );
+    }
+  };
+
+  const assertScreenshotDeadline = (deadline: number | undefined): void => {
+    if (deadline !== undefined && Date.now() >= deadline) {
+      throw new Error('Screenshot assertion exceeded the active test timeout.');
+    }
+  };
+
+  const removeContainedSnapshotFile = async (
+    filepath: string,
+    projectName: string | undefined,
+    operation: string,
+    requireSnapshotUpdate: boolean,
+    deadline?: number,
+  ): Promise<void> => {
+    assertHostWriteAllowed(
+      projectName,
+      operation,
+      filepath,
+      requireSnapshotUpdate,
+    );
+    const containedPath = await resolveSnapshotContainedPath(
+      projectName,
+      filepath,
+      operation,
+    );
+    assertScreenshotDeadline(deadline);
+    try {
+      await fs.unlink(containedPath);
+    } catch {
+      // ignore if file doesn't exist
+    }
+  };
+
   const snapshotRpcMethods = {
-    async resolveSnapshotPath(testPath: string): Promise<string> {
-      return resolveSnapshotPathDefault(
+    async resolveSnapshotPath(
+      testPath: string,
+      projectName?: string,
+    ): Promise<string> {
+      const security = resolveProjectSecurityContext(projectName);
+      const allowedExactFiles = await getAllowedExternalSnapshotFiles(
+        security.projectName,
+        security.allowedRoots,
+      );
+      const containedTestPath = await resolveSnapshotContainedPath(
+        projectName,
         testPath,
+        'resolve snapshot path',
+        allowedExactFiles,
+      );
+      const resolved = resolveSnapshotPathDefault(
+        containedTestPath,
         context.normalizedConfig.resolveSnapshotPath,
       );
+      return resolveSnapshotContainedPath(
+        projectName,
+        resolved,
+        'resolve snapshot path',
+        allowedExactFiles,
+      );
     },
-    async readSnapshotFile(filepath: string): Promise<string | null> {
+    async readSnapshotFile(
+      filepath: string,
+      projectName?: string,
+    ): Promise<string | null> {
+      const containedPath = await resolveSnapshotContainedPath(
+        projectName,
+        filepath,
+        'read snapshot file',
+      );
       try {
-        return await fs.readFile(filepath, 'utf-8');
+        return await fs.readFile(containedPath, 'utf-8');
       } catch {
         return null;
       }
     },
-    async readSnapshotBinaryFile(filepath: string): Promise<string | null> {
+    async readSnapshotBinaryFile(
+      filepath: string,
+      projectName?: string,
+    ): Promise<string | null> {
+      const containedPath = await resolveSnapshotContainedPath(
+        projectName,
+        filepath,
+        'read snapshot binary file',
+      );
       try {
-        return (await fs.readFile(filepath)).toString('base64');
+        return (await fs.readFile(containedPath)).toString('base64');
       } catch {
         return null;
       }
     },
-    async saveSnapshotFile(filepath: string, content: string): Promise<void> {
-      const dir = dirname(filepath);
-      await fs.mkdir(dir, { recursive: true });
-      await fs.writeFile(filepath, content, 'utf-8');
+    async saveSnapshotFile(
+      filepath: string,
+      content: string,
+      projectName?: string,
+    ): Promise<void> {
+      assertHostWriteAllowed(
+        projectName,
+        'write snapshot file',
+        filepath,
+        true,
+      );
+      if (typeof content !== 'string') {
+        throw new BrowserSecurityError(
+          'Invalid snapshot content: expected a string.',
+          400,
+        );
+      }
+      const containedPath = await resolveSnapshotContainedPath(
+        projectName,
+        filepath,
+        'write snapshot file',
+      );
+      await fs.mkdir(dirname(containedPath), { recursive: true });
+      await fs.writeFile(containedPath, content, 'utf-8');
     },
     async saveSnapshotBinaryFile(
       filepath: string,
       contentBase64: string,
       deadline?: number,
+      projectName?: string,
     ): Promise<void> {
-      const dir = dirname(filepath);
+      assertHostWriteAllowed(
+        projectName,
+        'write snapshot binary file',
+        filepath,
+      );
+      const containedPath = await resolveSnapshotContainedPath(
+        projectName,
+        filepath,
+        'write snapshot binary file',
+      );
+      const dir = dirname(containedPath);
       await fs.mkdir(dir, { recursive: true });
-      if (deadline !== undefined && Date.now() >= deadline) {
-        throw new Error(
-          'Screenshot assertion exceeded the active test timeout.',
-        );
-      }
+      assertScreenshotDeadline(deadline);
       const temporaryPath = join(dir, `.${randomUUID()}.tmp`);
       try {
         await fs.writeFile(temporaryPath, Buffer.from(contentBase64, 'base64'));
-        if (deadline !== undefined && Date.now() >= deadline) {
-          throw new Error(
-            'Screenshot assertion exceeded the active test timeout.',
-          );
-        }
-        await fs.rename(temporaryPath, filepath);
+        assertScreenshotDeadline(deadline);
+        await fs.rename(temporaryPath, containedPath);
       } finally {
         await fs.rm(temporaryPath, { force: true });
       }
     },
-    async removeSnapshotFile(
+    removeSnapshotFile: (filepath: string, projectName?: string) =>
+      removeContainedSnapshotFile(
+        filepath,
+        projectName,
+        'remove snapshot file',
+        true,
+      ),
+    removeSnapshotBinaryFile: (
       filepath: string,
       deadline?: number,
-    ): Promise<void> {
-      if (deadline !== undefined && Date.now() >= deadline) {
-        throw new Error(
-          'Screenshot assertion exceeded the active test timeout.',
-        );
-      }
-      try {
-        await fs.unlink(filepath);
-      } catch {
-        // ignore if file doesn't exist
-      }
-    },
+      projectName?: string,
+    ) =>
+      removeContainedSnapshotFile(
+        filepath,
+        projectName,
+        'remove snapshot binary file',
+        false,
+        deadline,
+      ),
   };
 
   const handleTestFileStart = async (
@@ -1559,27 +1819,40 @@ export const runBrowserController = async (
 
   function runSnapshotRpc<M extends SnapshotRpcMethod>(
     request: Extract<SnapshotRpcRequest, { method: M }>,
+    target?: BrowserDispatchRequest['target'],
   ): Promise<SnapshotRpcMethodResult[M]>;
-  async function runSnapshotRpc(request: SnapshotRpcRequest): Promise<unknown> {
+  async function runSnapshotRpc(
+    request: SnapshotRpcRequest,
+    target?: BrowserDispatchRequest['target'],
+  ): Promise<unknown> {
+    const projectName = target?.projectName;
     switch (request.method) {
       case 'resolveSnapshotPath':
-        return snapshotRpcMethods.resolveSnapshotPath(request.args.testPath);
+        return snapshotRpcMethods.resolveSnapshotPath(
+          request.args.testPath,
+          projectName,
+        );
       case 'readSnapshotFile':
-        return snapshotRpcMethods.readSnapshotFile(request.args.filepath);
+        return snapshotRpcMethods.readSnapshotFile(
+          request.args.filepath,
+          projectName,
+        );
       case 'readSnapshotBinaryFile':
-        return snapshotRpcMethods.readSnapshotBinaryFile(request.args.filepath);
+        return snapshotRpcMethods.readSnapshotBinaryFile(
+          request.args.filepath,
+          projectName,
+        );
       case 'saveSnapshotFile':
         return snapshotRpcMethods.saveSnapshotFile(
           request.args.filepath,
           request.args.content,
-        );
-      case 'saveSnapshotBinaryFile':
-        return snapshotRpcMethods.saveSnapshotBinaryFile(
-          request.args.filepath,
-          request.args.contentBase64,
+          projectName,
         );
       case 'removeSnapshotFile':
-        return snapshotRpcMethods.removeSnapshotFile(request.args.filepath);
+        return snapshotRpcMethods.removeSnapshotFile(
+          request.args.filepath,
+          projectName,
+        );
       default: {
         // Exhaustiveness guard: a new SnapshotRpcRequest method without a case
         // here fails to compile rather than silently returning undefined.
@@ -1702,7 +1975,13 @@ export const runBrowserController = async (
         headedLanes,
         collectProjectEntries: collectUnfilteredWatchEntries,
         filterWatchTestPaths,
-        syncRuntimeConfig: syncLiveRuntimeConfig,
+        syncRuntimeConfig: (updateSnapshot) => {
+          currentUpdateSnapshot = updateSnapshot;
+          syncLiveRuntimeConfig();
+        },
+        onCycleEnd: () => {
+          currentUpdateSnapshot = initialSnapshotUpdate;
+        },
         logWatchReady: () => logWatchReadyMessage(context, enableCliShortcuts),
         hasMatchingTestPath,
         getFatalCompileError: () => fatalCompileError,

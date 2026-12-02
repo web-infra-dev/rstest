@@ -130,12 +130,16 @@ describe('createHeadedScheduler', () => {
     const coverageError = new Error('coverage collection failed');
     const fatalErrorRef: { current: Error | null } = { current: null };
     const snapshotManager = new SnapshotManager({ updateSnapshot: 'none' });
+    const setContainerOptions = rstest.fn();
     const runtime = {
       launchPool: {
         acquire: async () => ({ browser: {}, release: () => {} }),
       },
       containerServer: { port: 3000 },
-      setContainerOptions: () => {},
+      wss: {},
+      wsPort: 3001,
+      wsToken: 'session-token-123',
+      setContainerOptions,
       rpcHub: {
         register: (_containerId: string, methods: HostRpcMethods) => {
           hostMethods = methods;
@@ -245,5 +249,13 @@ describe('createHeadedScheduler', () => {
     // failure neither wedged it nor displaced the fatal as the cycle outcome.
     await expect(schedulerResult).resolves.toMatchObject({ rawCoverage: [] });
     expect(fatalErrorRef.current?.message).toBe('fatal test failure');
+    expect(setContainerOptions).toHaveBeenCalledWith(
+      expect.objectContaining({
+        containerId: 'browser',
+        wsPort: 3001,
+        wsToken: 'session-token-123',
+      }),
+      'browser',
+    );
   });
 });

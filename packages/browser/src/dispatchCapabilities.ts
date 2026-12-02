@@ -47,7 +47,10 @@ type RunnerDispatchCallbacks = {
 type CreateHostDispatchRouterOptions = {
   routerOptions?: HostDispatchRouterOptions;
   runnerCallbacks: RunnerDispatchCallbacks;
-  runSnapshotRpc: (request: SnapshotRpcRequest) => Promise<unknown>;
+  runSnapshotRpc: (
+    request: SnapshotRpcRequest,
+    target?: BrowserDispatchRequest['target'],
+  ) => Promise<unknown>;
   extensionHandlers?: Map<string, BrowserDispatchHandler>;
   onDuplicateNamespace?: (namespace: string) => void;
 };
@@ -84,11 +87,6 @@ const snapshotRequestBuilders: {
     id,
     method: 'saveSnapshotFile',
     args: args as SnapshotRpcMethodArgs['saveSnapshotFile'],
-  }),
-  saveSnapshotBinaryFile: (id, args) => ({
-    id,
-    method: 'saveSnapshotBinaryFile',
-    args: args as SnapshotRpcMethodArgs['saveSnapshotBinaryFile'],
   }),
   removeSnapshotFile: (id, args) => ({
     id,
@@ -167,9 +165,11 @@ export const createHostDispatchRouter = ({
     async (request: BrowserDispatchRequest) => {
       const snapshotRequest = toSnapshotRpcRequest(request);
       if (!snapshotRequest) {
-        return undefined;
+        throw new Error(`Unsupported snapshot RPC method: ${request.method}`);
       }
-      return runSnapshotRpc(snapshotRequest);
+      return request.target
+        ? runSnapshotRpc(snapshotRequest, request.target)
+        : runSnapshotRpc(snapshotRequest);
     },
   );
 

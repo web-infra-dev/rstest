@@ -1,3 +1,4 @@
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import {
@@ -6,6 +7,7 @@ import {
   type ServerResponse,
 } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { hostname, networkInterfaces } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import type { Rspack, BrowserName } from '@rstest/core';
 import {
@@ -50,6 +52,7 @@ import {
   type BrowserProjectRuntime,
   type BrowserViewport,
   RSTEST_BROWSER_CACHE_CLEANERS_KEY,
+  RSTEST_TOKEN_HEADER,
   type TestFileInfo,
 } from './protocol';
 import type {
@@ -62,6 +65,7 @@ import { getBrowserProviderImplementation } from './providers';
 import { getHeadlessConcurrency } from './concurrency';
 import { encodeOpaqueValue } from './launchKey';
 import { createLaunchPool, type LaunchPool } from './launchPool';
+import { BrowserSecurityError, resolveContainedPath } from './pathContainment';
 import { resolveBrowserViewportPreset } from './viewportPresets';
 import { collectWatchTestFiles } from './watchRerunPlanner';
 
@@ -159,7 +163,13 @@ export type BrowserProjectServer = {
   environmentName: string;
   rsbuildInstance: RsbuildInstance;
   close: () => Promise<void>;
+  host: string;
   port: number;
+  allowedOrigins: ReadonlySet<string>;
+  permissions: {
+    allowWrite: boolean;
+    allowExec: boolean;
+  };
   manifestPath: string;
 };
 
@@ -280,7 +290,8 @@ export type BrowserRuntime = {
    * ones are open at once.
    */
   launchPool: LaunchPool;
-  wsPort: number;
+  wsPort?: number;
+  wsToken?: string;
   tempDir: string;
   setContainerOptions: (
     options: BrowserHostConfig,
@@ -288,7 +299,7 @@ export type BrowserRuntime = {
   ) => void;
   // Reserved extension seam for host-side dispatch capabilities.
   dispatchHandlers: Map<string, BrowserDispatchHandler>;
-  wss: WebSocketServer;
+  wss?: WebSocketServer;
   rpcHub?: ContainerRpcHub;
   projectEntries: BrowserProjectEntries[];
   watchState: BrowserWatchState;
@@ -1216,6 +1227,147 @@ const VIRTUAL_MANIFEST_FILENAME = 'virtual-manifest.ts';
 // Browser Runtime Lifecycle
 // ============================================================================
 
+const IPV4_LOOPBACK_PATTERN = /^127(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
+const MAX_OPEN_IN_EDITOR_BODY_BYTES = 16 * 1024;
+
+const getSingleHeader = (
+  value: string | string[] | undefined,
+): string | undefined => (Array.isArray(value) ? undefined : value);
+
+const stripIpv6Brackets = (host: string): string =>
+  host.startsWith('[') && host.endsWith(']') ? host.slice(1, -1) : host;
+
+const isLoopbackHost = (host: string | undefined): boolean => {
+  const normalized = stripIpv6Brackets((host ?? 'localhost').trim())
+    .toLowerCase()
+    .replace(/\.$/, '');
+  if (!normalized || normalized === 'localhost' || normalized === '::1') {
+    return true;
+  }
+  const ipv4 = normalized.startsWith('::ffff:')
+    ? normalized.slice('::ffff:'.length)
+    : normalized;
+  return IPV4_LOOPBACK_PATTERN.test(ipv4);
+};
+
+const isValidSessionToken = (
+  expected: string,
+  actual: string | null | undefined,
+): boolean => {
+  if (!expected || !actual) {
+    return false;
+  }
+  const expectedBuf = Buffer.from(expected, 'utf8');
+  const actualBuf = Buffer.from(actual, 'utf8');
+  return (
+    expectedBuf.length === actualBuf.length &&
+    timingSafeEqual(expectedBuf, actualBuf)
+  );
+};
+
+const buildAllowedServerOrigins = (
+  host: string | undefined,
+  port: number,
+  extraOrigin?: string,
+): Set<string> => {
+  const origins = new Set<string>();
+  const addOrigin = (raw: string): void => {
+    try {
+      const parsed = new URL(raw);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        origins.add(parsed.origin);
+      }
+    } catch {
+      // Ignore malformed origins.
+    }
+  };
+  const addHttpHost = (value: string): void => {
+    const unbracketed = stripIpv6Brackets(value);
+    const formatted = unbracketed.includes(':')
+      ? `[${unbracketed}]`
+      : unbracketed;
+    addOrigin(`http://${formatted}:${port}`);
+  };
+  const addLoopback = (): void => {
+    addHttpHost('localhost');
+    addHttpHost('127.0.0.1');
+    addHttpHost('::1');
+  };
+
+  const trimmedHost = host?.trim();
+  const normalized = trimmedHost
+    ? stripIpv6Brackets(trimmedHost).toLowerCase()
+    : '';
+  if (isLoopbackHost(host)) {
+    addLoopback();
+    if (trimmedHost) addHttpHost(trimmedHost);
+  } else if (normalized === '0.0.0.0' || normalized === '::') {
+    addLoopback();
+    const localHostname = hostname();
+    if (localHostname) addHttpHost(localHostname);
+    for (const entries of Object.values(networkInterfaces())) {
+      for (const entry of entries ?? []) {
+        if (entry.address) addHttpHost(entry.address);
+      }
+    }
+  } else if (trimmedHost) {
+    addHttpHost(trimmedHost);
+  }
+
+  if (extraOrigin) addOrigin(extraOrigin);
+  return origins;
+};
+
+const isAllowedRequestOrigin = (
+  origin: string | undefined,
+  allowedOrigins: ReadonlySet<string>,
+): boolean => {
+  if (!origin || origin === 'null') {
+    return false;
+  }
+  try {
+    const parsed = new URL(origin);
+    return parsed.origin === origin && allowedOrigins.has(parsed.origin);
+  } catch {
+    return false;
+  }
+};
+
+const getRawPathname = (rawUrl: string): string => {
+  const withoutQuery = rawUrl.split(/[?#]/, 1)[0] ?? '';
+  const protoEnd = withoutQuery.indexOf('://');
+  if (protoEnd === -1) {
+    return withoutQuery;
+  }
+  const slashIndex = withoutQuery.indexOf('/', protoEnd + 3);
+  return slashIndex === -1 ? '' : withoutQuery.slice(slashIndex);
+};
+
+// Match the same route prefix that connect's `middlewares.use('/__open-in-editor', ...)`
+// matches (case-insensitive, exact/subpath/dot suffix, with or without server.base)
+// against both the raw wire pathname and the parsed pathname so requests like
+// `/__open-in-editor/../x` or `/__OPEN-IN-EDITOR` cannot slip through to Rsbuild's
+// built-in unauthenticated `launch-editor-middleware`.
+const matchesOpenInEditorPath = (
+  rawPathname: string,
+  parsedPathname: string,
+  serverBase?: string,
+): boolean => {
+  const base = serverBase?.replace(/\/+$/, '').toLowerCase();
+  const check = (pathname: string): boolean => {
+    let normalized = pathname.toLowerCase();
+    if (base && (normalized === base || normalized.startsWith(`${base}/`))) {
+      normalized = normalized.slice(base.length) || '/';
+    }
+    if (!normalized.startsWith('/__open-in-editor')) {
+      return false;
+    }
+    const nextChar = normalized.charAt('/__open-in-editor'.length);
+    return nextChar === '' || nextChar === '/' || nextChar === '.';
+  };
+  return check(rawPathname) || check(parsedPathname);
+};
+
 const closeAllProjectServers = (
   servers: Iterable<BrowserProjectServer>,
 ): Promise<unknown> =>
@@ -1262,10 +1414,12 @@ export const destroyBrowserRuntime = async (
     runtime.launchPool.closeAll(),
     closeAllProjectServers(runtime.projectServers.values()),
   ]);
-  try {
-    await closeWebSocketServer(runtime.wss);
-  } catch {
-    // ignore
+  if (runtime.wss) {
+    try {
+      await closeWebSocketServer(runtime.wss);
+    } catch {
+      // ignore
+    }
   }
   await fs
     .rm(runtime.tempDir, { recursive: true, force: true })
@@ -1367,6 +1521,10 @@ export const createBrowserRuntime = async ({
   }> = [];
 
   // No browser launches at construction, so the config-only runtime shares it.
+  const hasHeadedLaunch = launchSpecs.some((spec) => !spec.headless);
+  const wsToken = hasHeadedLaunch
+    ? randomBytes(24).toString('base64url')
+    : undefined;
   const launchPool = createLaunchPool({
     specs: launchSpecs,
     cap: getHeadlessConcurrency(context, Number.POSITIVE_INFINITY),
@@ -1382,16 +1540,17 @@ export const createBrowserRuntime = async ({
         environmentName: firstProject.environmentName,
         rsbuildInstance: undefined as unknown as RsbuildInstance,
         close: async () => {},
+        host: 'localhost',
         port: 0,
+        allowedOrigins: new Set(),
+        permissions: { allowWrite: false, allowExec: false },
         manifestPath: '',
       },
       launchSpecs,
       launchPool,
-      wsPort: 0,
       tempDir,
       setContainerOptions,
       dispatchHandlers,
-      wss: undefined as unknown as WebSocketServer,
       projectEntries,
       watchState,
     };
@@ -1546,6 +1705,14 @@ export const createBrowserRuntime = async ({
     }
   };
 
+  const parseRequestUrl = (rawUrl: string): URL | null => {
+    try {
+      return new URL(rawUrl, 'http://localhost');
+    } catch {
+      return null;
+    }
+  };
+
   const serveContainerRoute = async (
     req: IncomingMessage,
     res: ServerResponse,
@@ -1556,7 +1723,12 @@ export const createBrowserRuntime = async ({
       return;
     }
 
-    const url = new URL(req.url, 'http://localhost');
+    const url = parseRequestUrl(req.url);
+    if (!url) {
+      res.statusCode = 400;
+      res.end('Bad Request');
+      return;
+    }
     if (url.pathname === '/') {
       if (await respondWithDevServerHtml(url, res)) {
         return;
@@ -1596,6 +1768,7 @@ export const createBrowserRuntime = async ({
   };
 
   // ---- Build one isolated rsbuild instance + dev server per project ----
+  const projectServers = new Map<string, BrowserProjectServer>();
   const buildProjectServer = async (
     project: InternalProjectContext,
     isContainerServer: boolean,
@@ -2028,7 +2201,10 @@ export const createBrowserRuntime = async ({
         environmentName: project.environmentName,
         rsbuildInstance,
         close: async () => {},
+        host: 'localhost',
         port: 0,
+        allowedOrigins: new Set(),
+        permissions: { allowWrite: false, allowExec: false },
         manifestPath,
       };
     }
@@ -2048,6 +2224,169 @@ export const createBrowserRuntime = async ({
         throw new Error('[rstest] Browser mode does not support server.https.');
       }
     });
+
+    let serverSecurity:
+      | {
+          allowedOrigins: ReadonlySet<string>;
+          allowExec: boolean;
+          serverBase: string;
+        }
+      | undefined;
+
+    // Register before Rsbuild's built-in middlewares so Rsbuild's own unauthenticated
+    // `/__open-in-editor` (`launch-editor-middleware`) is never reachable on any
+    // browser server (container, non-container, or headless).
+    rsbuildInstance.onBeforeStartDevServer({
+      order: 'pre',
+      handler: ({ server: rsbuildDevServer }) => {
+        rsbuildDevServer.middlewares.use(
+          async (
+            req: IncomingMessage,
+            res: ServerResponse,
+            next: () => void,
+          ) => {
+            if (!req.url) {
+              next();
+              return;
+            }
+            const url = parseRequestUrl(req.url);
+            if (!url) {
+              res.statusCode = 400;
+              res.end('Bad Request');
+              return;
+            }
+            const rawPathname = getRawPathname(req.url);
+            if (
+              !matchesOpenInEditorPath(
+                rawPathname,
+                url.pathname,
+                serverSecurity?.serverBase,
+              )
+            ) {
+              next();
+              return;
+            }
+            const endWith = (status: number, message: string): void => {
+              res.statusCode = status;
+              res.end(message);
+            };
+            if (
+              !isContainerServer ||
+              !hasHeadedLaunch ||
+              !wsToken ||
+              !serverSecurity
+            ) {
+              endWith(403, 'Forbidden');
+              return;
+            }
+            if (
+              rawPathname !== '/__open-in-editor' ||
+              url.pathname !== '/__open-in-editor'
+            ) {
+              endWith(404, 'Not Found');
+              return;
+            }
+            if (req.method !== 'POST') {
+              res.setHeader('Allow', 'POST');
+              endWith(405, 'Method Not Allowed');
+              return;
+            }
+            const enabledRoots = Array.from(
+              new Set(
+                browserProjects
+                  .filter((item) => {
+                    const registered = projectServers.get(item.name);
+                    return registered
+                      ? registered.permissions.allowExec
+                      : item.name === project.name && serverSecurity!.allowExec;
+                  })
+                  .map((item) => item.rootPath),
+              ),
+            );
+            const secFetchSite = req.headers['sec-fetch-site'];
+            if (
+              enabledRoots.length === 0 ||
+              (secFetchSite !== undefined &&
+                getSingleHeader(secFetchSite) !== 'same-origin') ||
+              !isAllowedRequestOrigin(
+                getSingleHeader(req.headers.origin),
+                serverSecurity.allowedOrigins,
+              ) ||
+              !isValidSessionToken(
+                wsToken,
+                getSingleHeader(req.headers[RSTEST_TOKEN_HEADER.toLowerCase()]),
+              )
+            ) {
+              endWith(403, 'Forbidden');
+              return;
+            }
+            const contentType = req.headers['content-type'];
+            if (
+              typeof contentType !== 'string' ||
+              !contentType.toLowerCase().startsWith('application/json')
+            ) {
+              endWith(415, 'Content-Type must be application/json.');
+              return;
+            }
+            let file: string;
+            try {
+              const chunks: Buffer[] = [];
+              let totalBytes = 0;
+              for await (const chunk of req) {
+                const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+                totalBytes += buf.length;
+                if (totalBytes > MAX_OPEN_IN_EDITOR_BODY_BYTES) {
+                  endWith(413, 'Request body too large.');
+                  return;
+                }
+                chunks.push(buf);
+              }
+              const body = JSON.parse(
+                Buffer.concat(chunks).toString('utf8'),
+              ) as unknown;
+              const rawFile =
+                body && typeof body === 'object' && 'file' in body
+                  ? (body as { file?: unknown }).file
+                  : undefined;
+              if (typeof rawFile !== 'string' || !rawFile.trim()) {
+                endWith(400, 'Missing file parameter.');
+                return;
+              }
+              file = await resolveContainedPath({
+                filepath: rawFile.trim(),
+                baseRoot: project.rootPath,
+                allowedRoots: enabledRoots,
+                operation: 'open file in editor',
+              });
+              const stat = await fs.stat(file).catch(() => null);
+              if (!stat?.isFile()) {
+                endWith(400, 'Target file does not exist.');
+                return;
+              }
+            } catch (error) {
+              endWith(
+                error instanceof BrowserSecurityError ? error.statusCode : 400,
+                error instanceof BrowserSecurityError
+                  ? error.message
+                  : 'Invalid request.',
+              );
+              return;
+            }
+            try {
+              await openEditor([{ file }]);
+              res.statusCode = 204;
+              res.end();
+            } catch (error) {
+              logger.debug(
+                `[Browser UI] Failed to open editor: ${String(error)}`,
+              );
+              endWith(500, 'Failed to open editor');
+            }
+          },
+        );
+      },
+    });
+
     const devServer = await rsbuildInstance.createDevServer({
       getPortSilently: true,
     });
@@ -2085,31 +2424,46 @@ export const createBrowserRuntime = async ({
       });
     }
 
+    const serverConfig = rsbuildInstance.getNormalizedConfig().server;
+    const serverHost = serverConfig.host;
+    const port = devServer.port;
+    const projectHasHeaded =
+      hasHeadedLaunch &&
+      resolveBrowserInstances(project).some((instance) => !instance.headless);
+    const allowWrite = isLoopbackHost(serverHost);
+    if (!allowWrite) {
+      logger.warn(
+        color.yellow(
+          `Browser mode dev server for project "${project.name}" is listening on non-loopback host "${serverHost}". ` +
+            'Disabling browser disk writes and open-in-editor for security.',
+        ),
+      );
+    }
+    const permissions = {
+      allowWrite,
+      allowExec: allowWrite && projectHasHeaded,
+    };
+    const allowedOrigins = buildAllowedServerOrigins(
+      serverHost,
+      port,
+      isContainerServer ? containerDevBase?.origin : undefined,
+    );
+    serverSecurity = {
+      allowedOrigins,
+      allowExec: permissions.allowExec,
+      serverBase: serverConfig.base,
+    };
+
     devServer.middlewares.use(
-      async (req: IncomingMessage, res: ServerResponse, next: () => void) => {
+      (req: IncomingMessage, res: ServerResponse, next: () => void) => {
         if (!req.url) {
           next();
           return;
         }
-        const url = new URL(req.url, 'http://localhost');
-        if (url.pathname === '/__open-in-editor') {
-          const file = url.searchParams.get('file');
-          if (!file) {
-            res.statusCode = 400;
-            res.end('Missing file');
-            return;
-          }
-          try {
-            await openEditor([{ file }]);
-            res.statusCode = 204;
-            res.end();
-          } catch (error) {
-            logger.debug(
-              `[Browser UI] Failed to open editor: ${String(error)}`,
-            );
-            res.statusCode = 500;
-            res.end('Failed to open editor');
-          }
+        const url = parseRequestUrl(req.url);
+        if (!url) {
+          res.statusCode = 400;
+          res.end('Bad Request');
           return;
         }
         if (url.pathname === '/runner.html') {
@@ -2121,18 +2475,13 @@ export const createBrowserRuntime = async ({
       },
     );
 
-    const port = devServer.port;
     try {
       await new Promise<void>((resolve, reject) => {
         server.once('error', reject);
-        server.listen(
-          port,
-          rsbuildInstance.getNormalizedConfig().server.host,
-          () => {
-            server.off('error', reject);
-            resolve();
-          },
-        );
+        server.listen(port, serverHost, () => {
+          server.off('error', reject);
+          resolve();
+        });
       });
       devServer.connectWebSocket({ server });
       await devServer.afterListen();
@@ -2146,7 +2495,10 @@ export const createBrowserRuntime = async ({
       environmentName: project.environmentName,
       rsbuildInstance,
       close,
+      host: serverHost,
       port,
+      allowedOrigins,
+      permissions,
       manifestPath,
     };
   };
@@ -2154,7 +2506,6 @@ export const createBrowserRuntime = async ({
   // Build each project's server sequentially. Servers must bind ports one at a
   // time: projects may share a configured port and rely on strictPort:false
   // bumping to the next free one, which races under concurrent listen().
-  const projectServers = new Map<string, BrowserProjectServer>();
   try {
     for (const [index, project] of browserProjects.entries()) {
       const server = await buildProjectServer(project, index === 0);
@@ -2173,16 +2524,54 @@ export const createBrowserRuntime = async ({
   // and index 0 is the designated container origin.
   const containerServer = projectServers.get(browserProjects[0]!.name)!;
 
-  // Create WebSocket server on an available port
-  // Using port: 0 lets the OS assign an available port, avoiding conflicts
-  // when the fixed port (e.g., container port + 1) is already in use
-  const wss = new WebSocketServer({ port: 0 });
-  await new Promise<void>((resolve, reject) => {
-    wss.once('listening', resolve);
-    wss.once('error', reject);
-  });
-  const wsPort = (wss.address() as AddressInfo).port;
-  logger.debug(`[Browser UI] WebSocket server started on port ${wsPort}`);
+  // Start the container RPC WebSocket server only when a headed container UI
+  // exists. Bind it to the container server's host (loopback by default) and
+  // enforce both the Origin allowlist and per-session token on upgrades.
+  let wss: WebSocketServer | undefined;
+  let wsPort: number | undefined;
+  if (hasHeadedLaunch && wsToken) {
+    const wsHost = containerServer.host || 'localhost';
+    wss = new WebSocketServer({
+      host: wsHost,
+      port: 0,
+      verifyClient: (info, callback) => {
+        if (
+          !isAllowedRequestOrigin(
+            getSingleHeader(info.req.headers.origin),
+            containerServer.allowedOrigins,
+          )
+        ) {
+          callback(false, 403, 'Forbidden WebSocket origin');
+          return;
+        }
+        let providedToken: string | undefined;
+        if (info.req.url) {
+          try {
+            const values = new URL(
+              info.req.url,
+              'http://localhost',
+            ).searchParams.getAll('token');
+            providedToken = values.length === 1 ? values[0] : undefined;
+          } catch {
+            providedToken = undefined;
+          }
+        }
+        if (!isValidSessionToken(wsToken, providedToken)) {
+          callback(false, 403, 'Forbidden WebSocket token');
+          return;
+        }
+        callback(true);
+      },
+    });
+    await new Promise<void>((resolve, reject) => {
+      wss!.once('listening', resolve);
+      wss!.once('error', reject);
+    });
+    wsPort = (wss.address() as AddressInfo).port;
+    logger.debug(
+      `[Browser UI] WebSocket server started on ${wsHost}:${wsPort}`,
+    );
+  }
 
   // No browser launches here: the pool starts each one the first time a row
   // leases it, so a launch failure surfaces from the lane that needed it.
@@ -2199,6 +2588,7 @@ export const createBrowserRuntime = async ({
       launchSpecs,
       launchPool,
       wsPort,
+      wsToken,
       tempDir,
       setContainerOptions,
       dispatchHandlers,
@@ -2208,7 +2598,9 @@ export const createBrowserRuntime = async ({
     };
   } catch (error) {
     await closeAllProjectServers(projectServers.values());
-    await closeWebSocketServer(wss);
+    if (wss) {
+      await closeWebSocketServer(wss);
+    }
     throw error;
   }
 };

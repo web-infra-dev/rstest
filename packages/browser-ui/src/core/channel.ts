@@ -76,6 +76,7 @@ export const forwardDispatchRpcRequest = async (
   request: unknown,
   sourceWindow: MessageEventSource | null,
   comparisons?: Map<string, ScreenshotComparison>,
+  targetOrigin?: string,
 ): Promise<void> => {
   // Container-side generic dispatch proxy:
   // runner iframe -> browser-ui -> host birpc dispatch(request).
@@ -83,10 +84,12 @@ export const forwardDispatchRpcRequest = async (
     return;
   }
 
+  const replyOrigin =
+    targetOrigin && targetOrigin !== 'null' ? targetOrigin : '*';
   const sendResponse = (response: BrowserDispatchResponse) => {
     sourceWindow.postMessage(
       { type: DISPATCH_RESPONSE_TYPE, payload: response },
-      '*',
+      replyOrigin,
     );
   };
 

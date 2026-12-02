@@ -377,6 +377,7 @@ export const matchBrowserScreenshot = async ({
   browserName,
   captureScreenshot,
   includeComparison = false,
+  allowWrite = true,
   updateSnapshot,
   options,
   deadline,
@@ -396,6 +397,7 @@ export const matchBrowserScreenshot = async ({
     matchesReference?: (first: Buffer) => Promise<boolean>,
   ) => Promise<string | null>;
   includeComparison?: boolean;
+  allowWrite?: boolean;
   updateSnapshot: SnapshotUpdateState;
   options?: ScreenshotMatchOptions;
   deadline?: number;
@@ -459,7 +461,9 @@ export const matchBrowserScreenshot = async ({
     screenshotBase64 === null ||
     (decodedRequiredReference && screenshotBase64 === requiredReference)
   ) {
-    await removeFailureArtifacts(snapshotStore, filepath, deadline);
+    if (allowWrite) {
+      await removeFailureArtifacts(snapshotStore, filepath, deadline);
+    }
     return 'matched';
   }
   const actualBuffer = Buffer.from(screenshotBase64, 'base64');
@@ -486,15 +490,22 @@ export const matchBrowserScreenshot = async ({
       return 'updated';
     }
 
-    const artifacts = await writeFailureArtifacts({
-      snapshotStore,
-      referencePath: filepath,
-      actualBuffer,
-      deadline,
-    });
     const reason = error instanceof Error ? ` ${error.message}` : '';
+    const artifacts = allowWrite
+      ? await writeFailureArtifacts({
+          snapshotStore,
+          referencePath: filepath,
+          actualBuffer,
+          deadline,
+        })
+      : undefined;
     throw new ScreenshotMismatchError(
-      `Screenshot reference for "${testName}" is not a valid PNG.${reason}\nReference: ${filepath}\nActual: ${artifacts.actual}\nRun Rstest with --update to replace it.`,
+      [
+        `Screenshot reference for "${testName}" is not a valid PNG.${reason}`,
+        `Reference: ${filepath}`,
+        ...(artifacts ? [`Actual: ${artifacts.actual}`] : []),
+        'Run Rstest with --update to replace it.',
+      ].join('\n'),
     );
   }
   throwIfScreenshotDeadlinePassed(deadline);
@@ -520,15 +531,24 @@ export const matchBrowserScreenshot = async ({
       return 'updated';
     }
     const diffBuffer = createDimensionDiff(expected, actual);
-    const artifacts = await writeFailureArtifacts({
-      snapshotStore,
-      referencePath: filepath,
-      actualBuffer,
-      diffBuffer,
-      deadline,
-    });
+    const artifacts = allowWrite
+      ? await writeFailureArtifacts({
+          snapshotStore,
+          referencePath: filepath,
+          actualBuffer,
+          diffBuffer,
+          deadline,
+        })
+      : undefined;
     throw new ScreenshotMismatchError(
-      `Screenshot dimensions differ for "${testName}": expected ${expected.width}x${expected.height}, received ${actual.width}x${actual.height}.\nReference: ${filepath}\nActual: ${artifacts.actual}\nDiff: ${artifacts.diff}\nRun Rstest with --update to replace it.`,
+      [
+        `Screenshot dimensions differ for "${testName}": expected ${expected.width}x${expected.height}, received ${actual.width}x${actual.height}.`,
+        `Reference: ${filepath}`,
+        ...(artifacts
+          ? [`Actual: ${artifacts.actual}`, `Diff: ${artifacts.diff}`]
+          : []),
+        'Run Rstest with --update to replace it.',
+      ].join('\n'),
       comparison(diffBuffer),
     );
   }
@@ -549,21 +569,27 @@ export const matchBrowserScreenshot = async ({
     }
     const diffBuffer = PNG.sync.write(diff);
     const regionsBuffer = createRegionDiff(actual, diff);
-    const artifacts = await writeFailureArtifacts({
-      snapshotStore,
-      referencePath: filepath,
-      actualBuffer,
-      diffBuffer,
-      regionsBuffer,
-      deadline,
-    });
+    const artifacts = allowWrite
+      ? await writeFailureArtifacts({
+          snapshotStore,
+          referencePath: filepath,
+          actualBuffer,
+          diffBuffer,
+          regionsBuffer,
+          deadline,
+        })
+      : undefined;
     throw new ScreenshotMismatchError(
       [
         `Screenshot does not match the stored reference for "${testName}": ${differentPixels} pixels differ (allowed: ${maxDiffPixels}).`,
         `Reference: ${filepath}`,
-        `Actual: ${artifacts.actual}`,
-        ...(regionsBuffer ? [`Regions: ${artifacts.regions}`] : []),
-        `Diff: ${artifacts.diff}`,
+        ...(artifacts
+          ? [
+              `Actual: ${artifacts.actual}`,
+              ...(regionsBuffer ? [`Regions: ${artifacts.regions}`] : []),
+              `Diff: ${artifacts.diff}`,
+            ]
+          : []),
         'Run Rstest with --update to replace it.',
       ].join('\n'),
       comparison(
@@ -577,7 +603,9 @@ export const matchBrowserScreenshot = async ({
     );
   }
 
-  await removeFailureArtifacts(snapshotStore, filepath, deadline);
+  if (allowWrite) {
+    await removeFailureArtifacts(snapshotStore, filepath, deadline);
+  }
   return 'matched';
 };
 

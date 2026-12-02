@@ -85,10 +85,12 @@ export const loadSourceMapForSource = async ({
       return null;
     }
 
-    const resolvedSourceMapUrl = new URL(sourceMapUrl, normalizedUrl);
+    const baseUrl = new URL(normalizedUrl);
+    const resolvedSourceMapUrl = new URL(sourceMapUrl, baseUrl);
     if (
-      resolvedSourceMapUrl.protocol !== 'http:' &&
-      resolvedSourceMapUrl.protocol !== 'https:'
+      (resolvedSourceMapUrl.protocol !== 'http:' &&
+        resolvedSourceMapUrl.protocol !== 'https:') ||
+      resolvedSourceMapUrl.origin !== baseUrl.origin
     ) {
       return null;
     }

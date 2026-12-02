@@ -637,3 +637,27 @@ test('supports toContainClass, array matchers, ignoreCase, useInnerText, attribu
   checkbox.checked = false;
   await expect.element(page.locator('#indet')).toBeChecked({ checked: false });
 });
+
+test('setInputFiles allows in-root files, supports clearing, and blocks out-of-root paths', async ({
+  onTestFinished,
+}) => {
+  const input = document.createElement('input');
+  input.id = 'upload-security-input';
+  input.type = 'file';
+  document.body.append(input);
+  onTestFinished(() => input.remove());
+
+  const fileInput = page.locator('#upload-security-input');
+  await fileInput.setInputFiles('rstest.config.mts');
+  expect(input.files).toHaveLength(1);
+  expect(input.files?.[0]?.name).toBe('rstest.config.mts');
+  expect(await input.files?.[0]?.text()).toContain('defineConfig');
+
+  await fileInput.setInputFiles([]);
+  expect(input.files).toHaveLength(0);
+
+  await expect(fileInput.setInputFiles('../ports.ts')).rejects.toThrow(
+    /outside the allowed project root/,
+  );
+  expect(input.files).toHaveLength(0);
+});

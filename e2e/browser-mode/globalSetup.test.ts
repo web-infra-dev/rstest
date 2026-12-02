@@ -799,7 +799,8 @@ it('receives globalSetup env in the added file', () => {
 
     try {
       await cli.waitForStdout('[mixed-node-global-setup] executed');
-      await cli.waitForStdout('[Browser UI] WebSocket server started');
+      await cli.waitForStdout('[Browser] launching ');
+      expect(cli.stdout).not.toContain('[Browser UI] WebSocket server started');
       // Both stages ran before the host launch (synchronous read — the restart
       // below must fire while the first cycle is still mid-flight).
       expect(cli.stdout).toContain('[mixed-browser-global-setup] executed');

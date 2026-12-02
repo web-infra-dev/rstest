@@ -166,13 +166,16 @@ describe('browser RPC registry consistency', () => {
       await expect(
         dispatchPlaywrightBrowserRpc({
           runnerPage: new FakePage(fakeLocator) as any,
+          projectRoot: '/tests',
           request: createRequest({
             kind: 'locator',
             method,
             args:
               method === 'dragTo'
                 ? [{ steps: [{ type: 'locator', selector: '#target' }] }]
-                : [],
+                : method === 'setInputFiles'
+                  ? [[]]
+                  : [],
           }),
           timeoutFallbackMs: 500,
         }),

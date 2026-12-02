@@ -306,4 +306,79 @@ describe('browser watch coordinator concurrency invariants', () => {
       patterns: { 'web (chromium)': undefined, 'web (webkit)': undefined },
     });
   });
+
+  it('propagates authoritative updateSnapshot during each rerun cycle and resets on completion', async () => {
+    const fileA: TestFileInfo = { testPath: '/a.test.ts', projectName: 'web' };
+    const chromiumRow = makeRow('web', 'chromium', false);
+    const watchState: BrowserRuntime['watchState'] = {
+      lastTestFiles: [fileA],
+      hooksEnabled: true,
+      headedContainers: new Map(),
+      invalidation: new Map(),
+      pendingAffectedTestFiles: new Map(),
+      pendingDeletedTestFiles: [],
+      compileStartTimes: new Map(),
+      pendingBuildTimeMs: 0,
+    };
+    const seenDuringRun: SnapshotUpdateState[] = [];
+    let activeUpdateSnapshot: SnapshotUpdateState = 'none';
+    const watchSignals = createWatchSignals(
+      createQueuedWatchDriver(async () => {}),
+    );
+    const session = createBrowserWatchCoordinator({
+      watchState,
+      watchSignals,
+      headlessRows: [],
+      headedLanes: [
+        {
+          containerId: chromiumRow.instanceName,
+          row: chromiumRow,
+          testTime: 0,
+          rawCoverage: [],
+          runScope: async () => {
+            seenDuringRun.push(activeUpdateSnapshot);
+            if (seenDuringRun.length === 2) {
+              throw new Error('lane failure');
+            }
+            return [];
+          },
+          syncFileSet: async () => {},
+          setUiRerunHandler: () => {},
+        },
+      ],
+      collectProjectEntries: async () => [
+        { project: { name: 'web' } as any, testFiles: [fileA.testPath] },
+      ],
+      syncRuntimeConfig: (updateSnapshot) => {
+        activeUpdateSnapshot = updateSnapshot;
+      },
+      onCycleEnd: () => {
+        activeUpdateSnapshot = 'none';
+      },
+      logWatchReady: () => {},
+      hasMatchingTestPath: () => true,
+      getFatalCompileError: () => undefined,
+      fatalErrorRef: { current: null },
+      buildRerunOutcome: ({
+        rerunTestPaths,
+        testTime,
+        unhandledErrors,
+      }): ExecutorCycleOutcome => ({
+        results: [],
+        testResults: [],
+        errors: unhandledErrors ?? [],
+        testPaths: rerunTestPaths,
+        duration: { buildTime: 0, testTime },
+      }),
+    });
+
+    await session.runCycle([fileA.testPath], 'all');
+    expect(seenDuringRun).toEqual(['all']);
+    expect(activeUpdateSnapshot).toBe('none');
+
+    const failedOutcome = await session.runCycle([fileA.testPath], 'all');
+    expect(seenDuringRun).toEqual(['all', 'all']);
+    expect(failedOutcome.errors).toHaveLength(1);
+    expect(activeUpdateSnapshot).toBe('none');
+  });
 });

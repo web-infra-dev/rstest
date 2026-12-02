@@ -677,4 +677,34 @@ describe('matchBrowserScreenshot', () => {
       );
     });
   });
+
+  it('skips disk cleanup and failure artifact writes when allowWrite is false', async () => {
+    await withRoot(async (root) => {
+      await match(root);
+
+      const screenshotDir = path.join(
+        root,
+        'tests',
+        '__screenshots__',
+        'example.test.ts',
+      );
+      const failureDir = path.join(screenshotDir, '__failures__');
+
+      // Matching reference succeeds without mutating disk when allowWrite is false.
+      await expect(
+        match(root, { allowWrite: false, updateSnapshot: 'none' }),
+      ).resolves.toBe('matched');
+
+      // Mismatch reports ScreenshotMismatchError without writing __failures__ artifacts.
+      const differentPng = createScreenshot([200, 10, 10, 255]);
+      await expect(
+        match(root, {
+          allowWrite: false,
+          updateSnapshot: 'none',
+          captureScreenshot: async () => differentPng,
+        }),
+      ).rejects.toThrow(/Screenshot does not match the stored reference/);
+      await expect(fs.stat(failureDir)).rejects.toThrow();
+    });
+  });
 });

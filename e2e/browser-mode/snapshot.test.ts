@@ -21,9 +21,10 @@ describe('browser mode - snapshot', () => {
   let cliToKill:
     Awaited<ReturnType<typeof runBrowserCliWithCwd>>['cli'] | undefined;
 
-  const runSnapshot = async (args?: string[]) => {
+  const runSnapshot = async (args?: string[], env?: Record<string, string>) => {
     const result = await runBrowserCliWithCwd(fixtureDir, {
       args,
+      env,
     });
     cliToKill = result.cli;
     return result;
@@ -298,5 +299,175 @@ describe('browser snapshot - inline update', () => {
 
     // Verify stdout reports snapshot updated
     expect(secondCli.stdout).toMatch(/Snapshots.*\d+.*updated/);
+  });
+
+  it('blocks snapshot file path traversal outside project root and into .git', async () => {
+    const escapeTestPath = path.join(fixtureDir, 'tests', 'escape.test.ts');
+    const outsideTarget = path.resolve(
+      fixtureDir,
+      '..',
+      'rstest-browser-escape-must-not-exist.txt',
+    );
+    const gitHookTarget = path.join(fixtureDir, '.git', 'hooks', 'pre-commit');
+    fs.writeFileSync(
+      escapeTestPath,
+      `import { describe, expect, it } from '@rstest/core';
+
+describe('browser snapshot - path boundary', () => {
+  it('blocks escaping project root', async () => {
+    await expect('pwned').toMatchFileSnapshot('../rstest-browser-escape-must-not-exist.txt');
+  });
+
+  it('blocks writing into protected .git path', async () => {
+    await expect('pwned').toMatchFileSnapshot('.git/hooks/pre-commit');
+  });
+});
+`,
+    );
+
+    const { cli } = await runSnapshot(['tests/escape.test.ts']);
+    await cli.exec;
+    await cli.waitForStreamsEnd();
+    expect(cli.exec.process?.exitCode).not.toBe(0);
+    const output = `${cli.stdout}\n${cli.stderr}`;
+    expect(output).toMatch(/outside the allowed project root/);
+    expect(output).toMatch(/protected \.git path/);
+    expect(fs.existsSync(outsideTarget)).toBe(false);
+    expect(fs.existsSync(gitHookTarget)).toBe(false);
+  });
+
+  it('enforces authoritative updateSnapshot === "none", rejects saveSnapshotBinaryFile, and skips WS in headless mode', async () => {
+    const securityTestPath = path.join(
+      fixtureDir,
+      'tests',
+      'readonly-security.test.ts',
+    );
+    const existingSnapPath = path.join(
+      snapshotDir,
+      'readonly-security.test.ts.snap',
+    );
+    const forgedSnapPath = path.join(snapshotDir, 'forged.snap');
+    const forgedBinaryPath = path.join(snapshotDir, 'forged.png');
+    fs.mkdirSync(snapshotDir, { recursive: true });
+    fs.writeFileSync(existingSnapPath, 'original-snap-content', 'utf-8');
+    fs.writeFileSync(
+      securityTestPath,
+      `import { describe, expect, it } from '@rstest/core';
+
+type DispatchBridge = (request: {
+  requestId: string;
+  namespace: string;
+  method: string;
+  args: unknown;
+}) => Promise<{ error?: string; result?: unknown }>;
+
+describe('browser snapshot - authoritative host policy', () => {
+  it('blocks browser writes when authoritative updateSnapshot is none', async () => {
+    const bridge = (window as unknown as { __rstest_dispatch_rpc__?: DispatchBridge })
+      .__rstest_dispatch_rpc__;
+    const options = (
+      window as unknown as {
+        __RSTEST_BROWSER_OPTIONS__?: {
+          wsPort?: number;
+          wsToken?: string;
+          snapshot: { updateSnapshot: string };
+          testFile?: string;
+          projectName?: string;
+          projects?: Array<{ name: string }>;
+        };
+      }
+    ).__RSTEST_BROWSER_OPTIONS__;
+
+    expect(bridge).toBeTypeOf('function');
+    expect(options?.wsPort).toBeUndefined();
+    expect(options?.wsToken).toBeUndefined();
+
+    // Headless dev servers must block Rsbuild's built-in unauthenticated
+    // /__open-in-editor middleware as well.
+    expect((await fetch('/__open-in-editor?file=package.json')).status).toBe(
+      403,
+    );
+    expect((await fetch('/__OPEN-IN-EDITOR?file=package.json')).status).toBe(
+      403,
+    );
+
+    // Tampering with client-side options must not grant host write permissions.
+    if (options) {
+      options.snapshot.updateSnapshot = 'all';
+    }
+
+    const saveRes = await bridge!({
+      requestId: 'sec-save-1',
+      namespace: 'snapshot',
+      method: 'saveSnapshotFile',
+      args: {
+        filepath: ${JSON.stringify(forgedSnapPath)},
+        content: 'pwned',
+      },
+    });
+    expect(saveRes.error).toMatch(/updateSnapshot is "none"/);
+
+    const removeRes = await bridge!({
+      requestId: 'sec-remove-1',
+      namespace: 'snapshot',
+      method: 'removeSnapshotFile',
+      args: {
+        filepath: ${JSON.stringify(existingSnapPath)},
+      },
+    });
+    expect(removeRes.error).toMatch(/updateSnapshot is "none"/);
+
+    const binarySaveRes = await bridge!({
+      requestId: 'sec-binary-1',
+      namespace: 'snapshot',
+      method: 'saveSnapshotBinaryFile',
+      args: {
+        filepath: ${JSON.stringify(forgedBinaryPath)},
+        contentBase64: 'cHduZWQ=',
+      },
+    });
+    expect(binarySaveRes.error).toBe(
+      'Unsupported snapshot RPC method: saveSnapshotBinaryFile',
+    );
+
+    const screenshotRes = await bridge!({
+      requestId: 'sec-screenshot-1',
+      namespace: 'browser',
+      method: 'rpc',
+      args: {
+        id: 'sec-screenshot-1',
+        testPath: options?.testFile ?? ${JSON.stringify(securityTestPath)},
+        projectName:
+          options?.projectName ?? options?.projects?.[0]?.name ?? 'rstest',
+        kind: 'screenshot',
+        locator: { steps: [] },
+        method: 'toMatchScreenshot',
+        screenshotTarget: 'page',
+        snapshotUpdate: 'all',
+        args: ['forged-baseline', {}],
+      },
+    });
+    expect(screenshotRes.error).toMatch(/No screenshot reference found/);
+  });
+});
+`,
+    );
+
+    const { cli, expectExecSuccess } = await runSnapshot(
+      ['tests/readonly-security.test.ts'],
+      { CI: 'true', DEBUG: 'rstest' },
+    );
+    await expectExecSuccess();
+
+    expect(cli.stdout).toContain('[Browser] launching ');
+    expect(cli.stdout).not.toContain('[Browser UI] WebSocket server started');
+    expect(fs.existsSync(forgedSnapPath)).toBe(false);
+    expect(fs.existsSync(forgedBinaryPath)).toBe(false);
+    expect(fs.readFileSync(existingSnapPath, 'utf-8')).toBe(
+      'original-snap-content',
+    );
+    expect(
+      fs.existsSync(path.join(fixtureDir, 'tests', '__screenshots__')),
+    ).toBe(false);
   });
 });

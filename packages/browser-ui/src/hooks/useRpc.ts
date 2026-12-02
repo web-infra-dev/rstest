@@ -30,6 +30,7 @@ export const useRpc = (
     testNamePattern?: string,
   ) => Promise<void>,
   containerId?: string,
+  wsToken?: string,
 ): RpcState => {
   const [rpc, setRpc] = useState<BirpcReturn<HostRPC, ContainerRPC> | null>(
     null,
@@ -67,7 +68,7 @@ export const useRpc = (
     const connect = () => {
       if (!isMounted) return;
 
-      ws = new WebSocket(createWebSocketUrl(wsPort, containerId));
+      ws = new WebSocket(createWebSocketUrl(wsPort, containerId, wsToken));
       activeWsRef.current = ws;
       const messageHandlers = new WeakMap<
         (data: any) => void,
@@ -232,7 +233,7 @@ export const useRpc = (
         ws.close();
       }
     };
-  }, [wsPort, containerId]);
+  }, [wsPort, containerId, wsToken]);
 
   return { rpc, loading, connected };
 };

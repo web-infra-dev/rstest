@@ -1,4 +1,7 @@
-import { describe, expect, it, rstest } from '@rstest/core';
+import fs from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { describe, expect, it, onTestFinished, rstest } from '@rstest/core';
+import { join } from 'pathe';
 import { PNG } from 'pngjs';
 import type { BrowserRpcRequest } from '../src/protocol';
 import { dispatchPlaywrightBrowserRpc } from '../src/providers/playwright/dispatchBrowserRpc';
@@ -49,6 +52,10 @@ class FakeLocator {
   async dragTo(...args: unknown[]): Promise<string> {
     this.actionCalls.push({ method: 'dragTo', args });
     return 'dragged';
+  }
+
+  async setInputFiles(...args: unknown[]): Promise<void> {
+    this.actionCalls.push({ method: 'setInputFiles', args });
   }
 
   async _expect(
@@ -1243,5 +1250,128 @@ describe('dispatchPlaywrightBrowserRpc', () => {
         timeoutFallbackMs: 500,
       }),
     ).rejects.toThrow('toContainClass expects a string or an array of strings');
+  });
+
+  it('enforces projectRoot containment on locator.setInputFiles', async () => {
+    const workspaceDir = await fs.mkdtemp(join(tmpdir(), 'rstest-input-'));
+    const projectRoot = join(workspaceDir, 'app');
+    const outsideDir = join(workspaceDir, 'outside');
+    await fs.mkdir(projectRoot, { recursive: true });
+    await fs.mkdir(outsideDir, { recursive: true });
+    onTestFinished(() => fs.rm(workspaceDir, { recursive: true, force: true }));
+
+    const allowedFile = join(projectRoot, 'sample.txt');
+    const outsideFile = join(outsideDir, 'secret.txt');
+    const linkedOutsideDir = join(projectRoot, 'linked-outside');
+    await fs.writeFile(allowedFile, 'ok', 'utf-8');
+    await fs.writeFile(outsideFile, 'secret', 'utf-8');
+    await fs.symlink(outsideDir, linkedOutsideDir, 'junction');
+
+    const locator = new FakeLocator();
+    const fakePage = new FakePage(locator);
+
+    await dispatchPlaywrightBrowserRpc({
+      runnerPage: fakePage as any,
+      projectRoot,
+      request: createRequest({
+        kind: 'locator',
+        method: 'setInputFiles',
+        args: ['sample.txt'],
+      }),
+      timeoutFallbackMs: 500,
+    });
+    await dispatchPlaywrightBrowserRpc({
+      runnerPage: fakePage as any,
+      projectRoot,
+      request: createRequest({
+        kind: 'locator',
+        method: 'setInputFiles',
+        args: [[allowedFile]],
+      }),
+      timeoutFallbackMs: 500,
+    });
+    await dispatchPlaywrightBrowserRpc({
+      runnerPage: fakePage as any,
+      projectRoot,
+      request: createRequest({
+        kind: 'locator',
+        method: 'setInputFiles',
+        args: [[]],
+      }),
+      timeoutFallbackMs: 500,
+    });
+
+    const canonicalAllowed = await fs.realpath(allowedFile);
+    expect(locator.actionCalls).toEqual([
+      { method: 'setInputFiles', args: [canonicalAllowed, undefined] },
+      { method: 'setInputFiles', args: [[canonicalAllowed], undefined] },
+      { method: 'setInputFiles', args: [[], undefined] },
+    ]);
+
+    await expect(
+      dispatchPlaywrightBrowserRpc({
+        runnerPage: fakePage as any,
+        projectRoot,
+        request: createRequest({
+          kind: 'locator',
+          method: 'setInputFiles',
+          args: ['../outside/secret.txt'],
+        }),
+        timeoutFallbackMs: 500,
+      }),
+    ).rejects.toThrow(/outside the allowed project root/);
+
+    await expect(
+      dispatchPlaywrightBrowserRpc({
+        runnerPage: fakePage as any,
+        projectRoot,
+        request: createRequest({
+          kind: 'locator',
+          method: 'setInputFiles',
+          args: [[allowedFile, outsideFile]],
+        }),
+        timeoutFallbackMs: 500,
+      }),
+    ).rejects.toThrow(/outside the allowed project root/);
+
+    await expect(
+      dispatchPlaywrightBrowserRpc({
+        runnerPage: fakePage as any,
+        projectRoot,
+        request: createRequest({
+          kind: 'locator',
+          method: 'setInputFiles',
+          args: [join(linkedOutsideDir, 'secret.txt')],
+        }),
+        timeoutFallbackMs: 500,
+      }),
+    ).rejects.toThrow(/outside the allowed project root/);
+
+    await expect(
+      dispatchPlaywrightBrowserRpc({
+        runnerPage: fakePage as any,
+        projectRoot,
+        request: createRequest({
+          kind: 'locator',
+          method: 'setInputFiles',
+          args: [
+            { name: 'a.txt', mimeType: 'text/plain', buffer: Buffer.from('a') },
+          ],
+        }),
+        timeoutFallbackMs: 500,
+      }),
+    ).rejects.toThrow(TypeError);
+
+    await expect(
+      dispatchPlaywrightBrowserRpc({
+        runnerPage: fakePage as any,
+        request: createRequest({
+          kind: 'locator',
+          method: 'setInputFiles',
+          args: ['sample.txt'],
+        }),
+        timeoutFallbackMs: 500,
+      }),
+    ).rejects.toThrow(/without a resolved project root/);
   });
 });

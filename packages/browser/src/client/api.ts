@@ -374,8 +374,6 @@ expect.extend({
           ? undefined
           : testCase,
       ),
-      snapshotUpdate:
-        window.__RSTEST_BROWSER_OPTIONS__?.snapshot.updateSnapshot,
       args: [
         screenshotName,
         { ...serializedOptions, mask: mask.map((item) => item.ir) },

@@ -23,6 +23,7 @@ import {
   compareScreenshotPixels,
 } from '../../screenshotSnapshots';
 import { createSerialTaskQueue } from '../../serialTaskQueue';
+import { resolveContainedPath } from '../../pathContainment';
 import { compilePlaywrightLocator } from './compileLocator';
 import { formatExpectError, serializeExpectedText } from './expectUtils';
 
@@ -778,10 +779,42 @@ const dispatchConfigMethod = async (
 // Public entry
 // ---------------------------------------------------------------------------
 
+const SET_INPUT_FILES_TYPE_ERROR =
+  'Locator.setInputFiles() only supports file path string or string[] in browser mode.';
+
+const resolveInputFilesArg = async (
+  filesArg: unknown,
+  projectRoot: string,
+): Promise<string | string[]> => {
+  const resolveInputFile = (filepath: string) =>
+    resolveContainedPath({
+      filepath,
+      baseRoot: projectRoot,
+      operation: 'Locator.setInputFiles()',
+    });
+
+  if (typeof filesArg === 'string') {
+    return resolveInputFile(filesArg);
+  }
+  if (!Array.isArray(filesArg)) {
+    throw new TypeError(SET_INPUT_FILES_TYPE_ERROR);
+  }
+
+  const validated: string[] = [];
+  for (const entry of filesArg) {
+    if (typeof entry !== 'string') {
+      throw new TypeError(SET_INPUT_FILES_TYPE_ERROR);
+    }
+    validated.push(await resolveInputFile(entry));
+  }
+  return validated;
+};
+
 export async function dispatchPlaywrightBrowserRpc({
   containerPage,
   runnerPage,
   request,
+  projectRoot,
   matchesScreenshotReference,
   isRequestCurrent,
   timeoutFallbackMs,
@@ -789,6 +822,7 @@ export async function dispatchPlaywrightBrowserRpc({
   containerPage?: Page;
   runnerPage?: Page;
   request: BrowserRpcRequest;
+  projectRoot?: string;
   matchesScreenshotReference?: (first: Buffer) => Promise<boolean>;
   isRequestCurrent?: () => boolean;
   timeoutFallbackMs: number;
@@ -1078,6 +1112,21 @@ export async function dispatchPlaywrightBrowserRpc({
       return await locator.dragTo(
         dragTarget,
         request.args[1] as Parameters<Locator['dragTo']>[1],
+      );
+    }
+    if (request.method === 'setInputFiles') {
+      if (!projectRoot) {
+        throw new Error(
+          'Cannot execute Locator.setInputFiles() without a resolved project root.',
+        );
+      }
+      const validatedFiles = await resolveInputFilesArg(
+        request.args[0],
+        projectRoot,
+      );
+      return await locator.setInputFiles(
+        validatedFiles,
+        request.args[1] as Parameters<Locator['setInputFiles']>[1],
       );
     }
     const target: any = locator as any;

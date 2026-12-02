@@ -33,7 +33,13 @@ import {
 import { projectKey as toProjectKey, suiteKey } from './core/treeNodeKey';
 import { forwardDispatchRpcRequest, readRunnerEnvelope } from './core/channel';
 import { createFrameLeaseTable } from './core/frames';
-import { createRunnerUrl, resolveRunnerBase } from './core/runtime';
+import {
+  createRunnerUrl,
+  getAllowedRunnerOrigins,
+  resolveRunnerBase,
+  resolveRunnerOrigin,
+  toRunnerHostConfig,
+} from './core/runtime';
 import { useRpc } from './hooks/useRpc';
 import type {
   BrowserDispatchRequest,
@@ -280,6 +286,11 @@ const BrowserRunner: React.FC<{
     options?.wsPort,
     handleReloadTestFile,
     containerId,
+    options?.wsToken,
+  );
+  const allowedRunnerOrigins = useMemo(
+    () => getAllowedRunnerOrigins(options),
+    [options.runnerUrl, options.projectRunnerUrls],
   );
 
   // Consolidated effect for handling testFiles changes
@@ -458,6 +469,9 @@ const BrowserRunner: React.FC<{
   // Handle messages from test runner iframes
   useEffect(() => {
     const listener = (event: MessageEvent) => {
+      if (!allowedRunnerOrigins.has(event.origin)) {
+        return;
+      }
       const envelope = readRunnerEnvelope(event);
       if (!envelope) {
         return;
@@ -502,6 +516,7 @@ const BrowserRunner: React.FC<{
           lease && lease.runId === dispatchRequest.runId
             ? lease.comparisons
             : undefined,
+          event.origin,
         );
         return;
       }
@@ -576,6 +591,7 @@ const BrowserRunner: React.FC<{
     window.addEventListener('message', listener);
     return () => window.removeEventListener('message', listener);
   }, [
+    allowedRunnerOrigins,
     markFileRunning,
     upsertCase,
     mapCaseStatus,
@@ -931,7 +947,7 @@ const BrowserRunner: React.FC<{
                       {
                         type: RSTEST_CONFIG_MESSAGE_TYPE,
                         payload: {
-                          ...options,
+                          ...toRunnerHostConfig(options),
                           testFile: fileInfo.testPath,
                           // Frames resolve their `(project, browser)` runtime
                           // row through both ids.
@@ -941,7 +957,7 @@ const BrowserRunner: React.FC<{
                           runId: currentLease.runId,
                         },
                       },
-                      '*',
+                      resolveRunnerOrigin(options, fileInfo.projectName),
                     );
                   };
 

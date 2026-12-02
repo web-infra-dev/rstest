@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { request as httpRequest } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from '@rstest/core';
@@ -26,6 +27,37 @@ async function getBrowserUiPages() {
     .flatMap((context) => context.pages())
     .filter((page) => page.url().startsWith('http://localhost:'));
 }
+
+const sendWsUpgrade = (
+  host: string,
+  port: number,
+  requestPath: string,
+  origin?: string,
+): Promise<number> =>
+  new Promise((resolve, reject) => {
+    const req = httpRequest({
+      host,
+      port,
+      path: requestPath,
+      headers: {
+        Connection: 'Upgrade',
+        Upgrade: 'websocket',
+        'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==',
+        'Sec-WebSocket-Version': '13',
+        ...(origin === undefined ? {} : { Origin: origin }),
+      },
+    });
+    req.once('upgrade', (res, socket) => {
+      socket.destroy();
+      resolve(res.statusCode ?? 101);
+    });
+    req.once('response', (res) => {
+      res.resume();
+      resolve(res.statusCode ?? 0);
+    });
+    req.once('error', reject);
+    req.end();
+  });
 
 async function getBrowserUiPage() {
   const pages = await getBrowserUiPages();
@@ -781,5 +813,243 @@ it('headed gamma', () => {
       }
     },
     90_000,
+  );
+
+  it.runIf(shouldRunHeadedBrowserTests)(
+    'enforces Origin and container session token on WebSocket and /__open-in-editor while stripping credentials from runner iframes',
+    async () => {
+      const { cli } = await runBrowserWatchCli('browser-react', {
+        args: ['-c', 'rstest.rerun.config.mts'],
+      });
+      try {
+        await cli.waitForStdout('Waiting for file changes...');
+        const page = await getBrowserUiPage();
+        const containerUrl = new URL(page.url());
+        const containerOrigin = containerUrl.origin;
+
+        const containerOptions = await page.evaluate(
+          () =>
+            (
+              window as unknown as {
+                __RSTEST_BROWSER_OPTIONS__?: {
+                  wsPort?: number;
+                  wsToken?: string;
+                };
+              }
+            ).__RSTEST_BROWSER_OPTIONS__,
+        );
+        expect(containerOptions?.wsPort).toBeGreaterThan(0);
+        expect(containerOptions?.wsToken?.length).toBeGreaterThanOrEqual(32);
+
+        const runnerFrame = page
+          .frames()
+          .find((frame) => frame.url().includes('/runner.html'));
+        expect(runnerFrame).toBeDefined();
+        const runnerOptions = await runnerFrame!.evaluate(
+          () =>
+            (
+              window as unknown as {
+                __RSTEST_BROWSER_OPTIONS__?: {
+                  wsPort?: number;
+                  wsToken?: string;
+                };
+              }
+            ).__RSTEST_BROWSER_OPTIONS__,
+        );
+        expect(runnerOptions?.wsPort).toBeUndefined();
+        expect(runnerOptions?.wsToken).toBeUndefined();
+
+        const wsPort = containerOptions!.wsPort!;
+        const wsToken = containerOptions!.wsToken!;
+        const host = containerUrl.hostname;
+        const authedWsPath = `/?containerId=probe&token=${encodeURIComponent(wsToken)}`;
+
+        expect(await sendWsUpgrade(host, wsPort, authedWsPath)).toBe(403);
+        expect(
+          await sendWsUpgrade(
+            host,
+            wsPort,
+            authedWsPath,
+            'https://evil.example',
+          ),
+        ).toBe(403);
+        expect(
+          await sendWsUpgrade(
+            host,
+            wsPort,
+            '/?containerId=probe',
+            containerOrigin,
+          ),
+        ).toBe(403);
+        expect(
+          await sendWsUpgrade(
+            host,
+            wsPort,
+            '/?containerId=probe&token=wrong-token',
+            containerOrigin,
+          ),
+        ).toBe(403);
+        expect(
+          await sendWsUpgrade(
+            host,
+            wsPort,
+            `${authedWsPath}&token=${encodeURIComponent(wsToken)}`,
+            containerOrigin,
+          ),
+        ).toBe(403);
+        expect(
+          await sendWsUpgrade(host, wsPort, authedWsPath, containerOrigin),
+        ).toBe(101);
+
+        const editorUrl = `${containerOrigin}/__open-in-editor`;
+        const validHeaders = {
+          Origin: containerOrigin,
+          'Sec-Fetch-Site': 'same-origin',
+          'X-Rstest-Token': wsToken,
+          'Content-Type': 'application/json',
+        };
+
+        const getRes = await fetch(`${editorUrl}?file=package.json`);
+        expect(getRes.status).toBe(405);
+        expect(getRes.headers.get('allow')).toBe('POST');
+
+        // Case-variant and wire-level dot-segment paths must also be intercepted
+        // before Rsbuild's built-in unauthenticated `launch-editor-middleware`.
+        expect(
+          (await fetch(`${containerOrigin}/__OPEN-IN-EDITOR?file=package.json`))
+            .status,
+        ).toBe(404);
+
+        const rawDotSegmentStatus = await new Promise<number>(
+          (resolve, reject) => {
+            const req = httpRequest(
+              {
+                host,
+                port: Number(containerUrl.port),
+                method: 'GET',
+                path: '/__open-in-editor/../foo?file=package.json',
+              },
+              (res) => {
+                res.resume();
+                resolve(res.statusCode ?? 0);
+              },
+            );
+            req.on('error', reject);
+            req.end();
+          },
+        );
+        expect(rawDotSegmentStatus).toBe(404);
+
+        expect(
+          (
+            await fetch(editorUrl, {
+              method: 'POST',
+              headers: validHeaders,
+              body: JSON.stringify({ file: 'a'.repeat(20 * 1024) }),
+            })
+          ).status,
+        ).toBe(413);
+
+        expect(
+          (
+            await fetch(editorUrl, {
+              method: 'POST',
+              headers: {
+                'X-Rstest-Token': wsToken,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({ file: 'package.json' }),
+            })
+          ).status,
+        ).toBe(403);
+
+        expect(
+          (
+            await fetch(editorUrl, {
+              method: 'POST',
+              headers: { ...validHeaders, Origin: 'https://evil.example' },
+              body: JSON.stringify({ file: 'package.json' }),
+            })
+          ).status,
+        ).toBe(403);
+
+        expect(
+          (
+            await fetch(editorUrl, {
+              method: 'POST',
+              headers: { ...validHeaders, 'Sec-Fetch-Site': 'cross-site' },
+              body: JSON.stringify({ file: 'package.json' }),
+            })
+          ).status,
+        ).toBe(403);
+
+        expect(
+          (
+            await fetch(editorUrl, {
+              method: 'POST',
+              headers: {
+                Origin: containerOrigin,
+                'Sec-Fetch-Site': 'same-origin',
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({ file: 'package.json' }),
+            })
+          ).status,
+        ).toBe(403);
+
+        expect(
+          (
+            await fetch(editorUrl, {
+              method: 'POST',
+              headers: { ...validHeaders, 'X-Rstest-Token': 'wrong-token' },
+              body: JSON.stringify({ file: 'package.json' }),
+            })
+          ).status,
+        ).toBe(403);
+
+        expect(
+          (
+            await fetch(editorUrl, {
+              method: 'POST',
+              headers: { ...validHeaders, 'Content-Type': 'text/plain' },
+              body: JSON.stringify({ file: 'package.json' }),
+            })
+          ).status,
+        ).toBe(415);
+
+        expect(
+          (
+            await fetch(editorUrl, {
+              method: 'POST',
+              headers: validHeaders,
+              body: JSON.stringify({ file: '../outside.ts' }),
+            })
+          ).status,
+        ).toBe(403);
+
+        expect(
+          (
+            await fetch(editorUrl, {
+              method: 'POST',
+              headers: validHeaders,
+              body: JSON.stringify({ file: 'does-not-exist.ts' }),
+            })
+          ).status,
+        ).toBe(400);
+
+        expect(
+          (
+            await fetch(editorUrl, {
+              method: 'POST',
+              headers: validHeaders,
+              body: JSON.stringify({ file: 'src' }),
+            })
+          ).status,
+        ).toBe(400);
+      } finally {
+        await killCliProcessTree(cli);
+      }
+    },
+    60_000,
   );
 });
