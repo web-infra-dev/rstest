@@ -1,4 +1,7 @@
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { pluginNodePolyfill } from '@rsbuild/plugin-node-polyfill';
 import { define } from 'rstack';
 import { rspack, type Rsbuild } from 'rstack/lib';
@@ -152,17 +155,43 @@ const jestMatchersDtsBanner = `declare global {
   }
 }`;
 
+/**
+ * Creates the temporary stub referenced by `tsconfig.dts-bundle.json` so API
+ * Extractor treats `@rstest/core` self-imports as external, then removes it.
+ * Remove once `rsbuild-plugin-dts` supports externalizing self-references.
+ */
+const externalSelfDtsStubPlugin: Rsbuild.RsbuildPlugin = {
+  name: 'rstest:external-self-dts-stub',
+  setup(api) {
+    const stubPath = fileURLToPath(
+      new URL('./.rstack/node_modules/stub.d.ts', import.meta.url),
+    );
+    const stubDir = dirname(stubPath);
+    const cleanup = () => rmSync(stubDir, { recursive: true, force: true });
+
+    api.onBeforeEnvironmentCompile(() => {
+      mkdirSync(stubDir, { recursive: true });
+      writeFileSync(stubPath, 'export {};\n');
+    });
+    api.onAfterBuild({ order: 'post', handler: cleanup });
+    api.onCloseBuild(cleanup);
+    api.onCloseDevServer(cleanup);
+  },
+};
+
 define.lib({
   plugins: [...publishCheckPlugins(), emitMergedLicense],
   lib: [
     {
       id: 'rstest',
       syntax: 'es2023',
+      plugins: enableSourceMap ? [] : [externalSelfDtsStubPlugin],
       dts: {
         isolated: true,
-        bundle: process.env.SOURCEMAP
+        bundle: enableSourceMap
           ? false
           : {
+              tsconfigPath: './tsconfig.dts-bundle.json',
               bundledPackages: [
                 '@sinonjs/fake-timers',
                 '@types/istanbul-reports',
@@ -397,7 +426,7 @@ define.lib({
         ],
       },
       watchOptions: {
-        ignored: /\.git/,
+        ignored: /[\\/](?:\.git|\.rstack|dist)(?:[\\/]|$)/,
       },
     },
   },
