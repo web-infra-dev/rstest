@@ -23,6 +23,26 @@ const make = (type: 'automock' | 'autospy') => {
   };
 };
 
+it.each(['automock', 'autospy'] as const)(
+  'preserves shared object references in %s when WeakMap methods are spied on',
+  (mode) => {
+    const { run } = make(mode);
+    const nested = { value: 1 };
+    const has = rs.spyOn(WeakMap.prototype, 'has').mockReturnValue(false);
+    const set = rs.spyOn(WeakMap.prototype, 'set');
+    try {
+      const result = run({ a: nested, b: nested });
+      const shared = result.a === result.b;
+      const calls = [has.mock.calls.length, set.mock.calls.length];
+      expect(shared).toBe(true);
+      expect(calls).toEqual([0, 0]);
+    } finally {
+      set.mockRestore();
+      has.mockRestore();
+    }
+  },
+);
+
 describe('mockObject automock', () => {
   it('empties arrays', () => {
     const { run } = make('automock');

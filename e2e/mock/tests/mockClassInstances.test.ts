@@ -96,21 +96,35 @@ it('preserves mocked properties of callable methods', () => {
   expect(request).toHaveBeenCalledTimes(1);
 });
 
-it('keeps instance method lookups private when WeakMap.get is mocked', () => {
-  const instance = new Adapter();
+it('keeps instance methods isolated when weak collection methods are mocked', () => {
   const get = rs.spyOn(WeakMap.prototype, 'get').mockReturnValue(undefined);
-  let result: string;
-  let lookups: number;
+  const has = rs.spyOn(WeakSet.prototype, 'has').mockReturnValue(false);
+  const add = rs.spyOn(WeakSet.prototype, 'add');
+  let results: string[];
+  let internalCalls: number[];
   try {
-    rs.mocked(instance.install).mockReturnValue('installed');
-    result = instance.install('adapter');
-    lookups = get.mock.calls.length;
+    const Service = rs.mockObject(
+      class {
+        read() {
+          return 'real';
+        }
+      },
+    );
+    const first = new Service();
+    const second = new Service();
+    rs.mocked(Service.prototype.read).mockReturnValue('default');
+    rs.mocked(first.read).mockReturnValue('first');
+    results = [second.read()];
+    second.read = () => 'second';
+    results.push(first.read(), second.read(), Service.prototype.read());
+    internalCalls = [get, has, add].map((spy) => spy.mock.calls.length);
   } finally {
+    add.mockRestore();
+    has.mockRestore();
     get.mockRestore();
   }
-  expect(result).toBe('installed');
-  expect(instance.install).toHaveBeenCalledWith('adapter');
-  expect(lookups).toBe(0);
+  expect(results).toEqual(['default', 'first', 'second', 'default']);
+  expect(internalCalls).toEqual([0, 0, 0]);
 });
 
 it('keeps mock helpers local when the original method is already mocked', () => {

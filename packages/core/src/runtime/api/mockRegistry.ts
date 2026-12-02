@@ -11,13 +11,21 @@ type TrackedMock = {
 const { add, delete: remove, values } = Set.prototype;
 const { push, pop, sort } = Array.prototype;
 
-// Mock bookkeeping must still use the original methods when a test spies on
-// WeakMap.prototype, including for maps created after the spy was installed.
+// Mock bookkeeping needs the original weak collection methods even for
+// collections created after a test installs a spy on the native prototype.
 export class MockWeakMap<K extends object, V> extends WeakMap<K, V> {}
 Object.defineProperties(MockWeakMap.prototype, {
   get: { value: WeakMap.prototype.get },
   set: { value: WeakMap.prototype.set },
+  has: { value: WeakMap.prototype.has },
   delete: { value: WeakMap.prototype.delete },
+});
+
+export class MockWeakSet<K extends object> extends WeakSet<K> {}
+Object.defineProperties(MockWeakSet.prototype, {
+  add: { value: WeakSet.prototype.add },
+  has: { value: WeakSet.prototype.has },
+  delete: { value: WeakSet.prototype.delete },
 });
 
 export type RealmMockFactory = (implementation: FunctionLike) => FunctionLike;

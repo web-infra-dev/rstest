@@ -1,5 +1,5 @@
 import type { FunctionLike, Mock } from '../../types';
-import { MockWeakMap } from './mockRegistry';
+import { MockWeakMap, MockWeakSet } from './mockRegistry';
 
 type Key = string | symbol;
 
@@ -209,7 +209,7 @@ function getPropertyDescriptor(
   prop: Key,
 ): PropertyDescriptor | undefined {
   let current = obj;
-  const visited = new WeakSet();
+  const visited = new MockWeakSet();
 
   while (current) {
     if (visited.has(current)) {
@@ -248,9 +248,9 @@ export function mockObject<T extends Record<Key, any>>(
   const isSpyMode = type === 'autospy';
 
   // Track processed object references to prevent infinite recursion from circular references
-  const processedRefs = new WeakMap();
-  const snapshotRefs = new WeakMap();
-  const classPrototypes = new WeakSet<object>();
+  const processedRefs = new MockWeakMap<object, object>();
+  const snapshotRefs = new MockWeakMap<object, PropertySnapshot>();
+  const classPrototypes = new MockWeakSet<object>();
 
   const snapshotProperties = (value: any): PropertySnapshot | undefined => {
     if (
