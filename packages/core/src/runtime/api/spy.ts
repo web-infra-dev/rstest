@@ -595,7 +595,10 @@ export const initSpy = (
           // The first method read can happen after a shared worker switches projects.
           const scope = { project: projectMocks(), global: getRuntimeGlobal() };
           const token = Object.freeze({});
-          Object.defineProperty(this, instanceKey, { value: token });
+          Object.defineProperty(this, instanceKey, {
+            configurable: true,
+            value: token,
+          });
           instanceFactories.set(token, (key, method) => {
             const parent = spyEntries.get(method);
             return parent

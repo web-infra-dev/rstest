@@ -45,6 +45,14 @@ it('keeps instance implementations and histories separate and tracks calls on th
   expect(b.install('reset')).toBeUndefined();
 });
 
+it('allows a proxy to expose only the string keys of a mocked instance', () => {
+  const instance = Object.assign(new Adapter(), { label: 'adapter' });
+  const proxy = new Proxy(instance, { ownKeys: Object.getOwnPropertyNames });
+
+  expect(Object.keys(proxy)).toEqual(['label']);
+  expect(proxy.install).toBe(instance.install);
+});
+
 it('preserves mocked properties of callable methods', () => {
   const a = new Client();
   const b = new Client();
