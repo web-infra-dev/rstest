@@ -105,6 +105,7 @@ exports[`rstest context > should generate rstest context correctly 1`] = `
   "snapshotFormat": {
     "printShadowRoot": false,
   },
+  "taskTitleValueFormatTruncate": 40,
   "teardownTimeout": 10000,
   "testEnvironment": {
     "name": "node",
@@ -226,6 +227,7 @@ exports[`rstest context > should generate rstest context correctly with multiple
     "printShadowRoot": false,
   },
   "source": {},
+  "taskTitleValueFormatTruncate": 40,
   "teardownTimeout": 10000,
   "testEnvironment": {
     "name": "node",
@@ -347,6 +349,7 @@ exports[`rstest context > should generate rstest context correctly with multiple
     "printShadowRoot": false,
   },
   "source": {},
+  "taskTitleValueFormatTruncate": 40,
   "teardownTimeout": 10000,
   "testEnvironment": {
     "name": "node",
