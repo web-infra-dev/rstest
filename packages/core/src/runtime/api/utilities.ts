@@ -437,6 +437,7 @@ const buildRstestUtilities = async (): Promise<{
     discardMockState,
     restoreAllSpies,
     createMockInstance,
+    getInstanceFactory,
     resetCallOrder,
   } = initSpy(() => fileContext().workerState.project, getRuntimeGlobal);
 
@@ -459,6 +460,7 @@ const buildRstestUtilities = async (): Promise<{
             RegExp: runtimeGlobal.RegExp,
           },
           createMockInstance,
+          getInstanceFactory,
           type: options?.spy ? 'autospy' : 'automock',
         },
         { value },

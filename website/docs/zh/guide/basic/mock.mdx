@@ -128,6 +128,8 @@ test('overrides one export', () => {
 });
 ```
 
+Rstest 自动 mock 一个类时，每个实例会单独记录方法调用。用 `rs.mocked(instance.method).mockReturnValue(value)` 可以为单个实例指定返回值。`Class.prototype.method` 上的 mock 提供默认实现，并记录所有实例对该方法的调用。
+
 ### 加载已注册的 mock
 
 当测试需要显式加载已注册的 mock（通过 `rs.mock` / `rs.doMock`、`rs.mockRequire` / `rs.doMockRequire` 或 `__mocks__` 文件注册），而不是通过 `import` 或 `require()` 加载时，可以使用 [rs.importMock()](/api/runtime-api/rstest/mock-modules#rsimportmock)（ESM）或 [rs.requireMock()](/api/runtime-api/rstest/mock-modules#rsrequiremock)（CommonJS）：
