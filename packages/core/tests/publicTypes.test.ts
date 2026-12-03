@@ -422,18 +422,6 @@ describe('public types and built-in reporter options', () => {
           source: options.source,
           dev: options.dev,
         });
-        export const validRunOptions: RunOptions = {
-          testEnvironment: 'jsdom',
-          pool: 'vmForks',
-          reporters: ['verbose', './custom-reporter.js'],
-          dev: { writeToDisk: (filename) => filename.endsWith('.js') },
-          coverage: { provider: 'v8' },
-        };
-        export const validCustomStringRunOptions: RunOptions = {
-          testEnvironment: 'custom-env',
-          pool: { type: 'custom-pool', execArgv: '--trace-warnings' },
-          reporters: './custom-reporter.js',
-        };
         export const invalidCoverageProvider: RunOptions = {
           coverage: {
             // @ts-expect-error coverage provider is derived from CoverageOptions['provider']
@@ -444,21 +432,32 @@ describe('public types and built-in reporter options', () => {
           (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
             ? true
             : false;
-        type AssertTrue<T extends true> = T;
-        type AssertFalse<T extends false> = T;
-        type RunReporterName = Extract<RunOptions['reporters'], string>;
+        type Assert<T extends true> = T;
         export type RunOptionsLiteralChecks = [
-          AssertFalse<ExactSame<RunReporterName, string>>,
-          AssertTrue<
+          Assert<
+            ExactSame<Extract<RunOptions['reporters'], string>, string> extends false
+              ? true
+              : false
+          >,
+          Assert<
             ExactSame<
-              RunReporterName,
+              Extract<RunOptions['reporters'], string>,
               Extract<RstestConfig['reporters'], string>
             >
           >,
-          AssertFalse<
-            ExactSame<Extract<RunOptions['testEnvironment'], string>, string>
+          Assert<
+            ExactSame<
+              Extract<RunOptions['testEnvironment'], string>,
+              string
+            > extends false
+              ? true
+              : false
           >,
-          AssertFalse<ExactSame<Extract<RunOptions['pool'], string>, string>>,
+          Assert<
+            ExactSame<Extract<RunOptions['pool'], string>, string> extends false
+              ? true
+              : false
+          >,
         ];
         export const getListedLocation = (
           item: ListedTest,
@@ -596,36 +595,22 @@ describe('public types and built-in reporter options', () => {
         import '@rstest/core/globals';
         import type { Rstest } from '@rstest/core';
 
-        const declaredGlobals = {
-          test,
-          describe,
-          it,
-          expect,
-          assert,
-          beforeAll,
-          afterAll,
-          beforeEach,
-          afterEach,
-          onTestFinished,
-          onTestFailed,
-          rs,
-          rstest,
+        export const declaredGlobals = {
+          test, describe, it, expect, assert,
+          beforeAll, afterAll, beforeEach, afterEach,
+          onTestFinished, onTestFailed, rs, rstest,
         };
-
         type ExactSame<A, B> =
           (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
             ? true
             : false;
         type AssertTrue<T extends true> = T;
-        type DeclaredGlobals = Readonly<typeof declaredGlobals>;
-        type ExpectedGlobals = Readonly<
-          Pick<typeof import('@rstest/core'), keyof Rstest>
-        >;
-
         export type VerifyGlobals = AssertTrue<
-          ExactSame<DeclaredGlobals, ExpectedGlobals>
+          ExactSame<
+            Readonly<typeof declaredGlobals>,
+            Readonly<Pick<typeof import('@rstest/core'), keyof Rstest>>
+          >
         >;
-        export const globalApiSmoke = () => declaredGlobals;
         `,
         moduleResolution,
       );

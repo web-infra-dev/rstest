@@ -3,9 +3,7 @@ import {
   GLOBAL_SETUP_MESSAGE_TAG,
   type GlobalSetupPayload,
   type GlobalSetupResponse,
-  type GlobalSetupResult,
-  type GlobalSetupResultByType,
-  type GlobalTeardownResult,
+  type GlobalSetupResults,
   isGlobalSetupRequest,
 } from '../../core/execution/globalSetupProtocol';
 import { getAssetText } from '../../utils/assetFiles';
@@ -81,7 +79,7 @@ function captureEnvChanges(): Record<string, string | undefined> {
 
 const runGlobalSetup = async (
   data: GlobalSetupPayload,
-): Promise<GlobalSetupResult> => {
+): Promise<GlobalSetupResults['setup']> => {
   try {
     applyRuntimeColors(data.color);
     if (data.entries.length === 0) {
@@ -160,9 +158,9 @@ const runGlobalSetup = async (
   }
 };
 
-const sendResponse = <T extends keyof GlobalSetupResultByType>(
+const sendResponse = <T extends keyof GlobalSetupResults>(
   id: number,
-  result: GlobalSetupResultByType[T],
+  result: GlobalSetupResults[T],
 ): void => {
   const response: GlobalSetupResponse<T> = {
     [GLOBAL_SETUP_MESSAGE_TAG]: true,
@@ -178,11 +176,9 @@ process.on('message', async (message: unknown) => {
   }
   try {
     if (message.type === 'setup') {
-      const result = await runGlobalSetup(message.payload);
-      sendResponse<'setup'>(message.id, result);
+      sendResponse<'setup'>(message.id, await runGlobalSetup(message.payload));
     } else {
-      const result = await runGlobalTeardown();
-      sendResponse<'teardown'>(message.id, result);
+      sendResponse<'teardown'>(message.id, await runGlobalTeardown());
     }
   } catch (error) {
     const errors = await formatTestError(error);
@@ -193,15 +189,14 @@ process.on('message', async (message: unknown) => {
         errors,
       });
     } else {
-      sendResponse<'teardown'>(message.id, {
-        success: false,
-        errors,
-      });
+      sendResponse<'teardown'>(message.id, { success: false, errors });
     }
   }
 });
 
-export const runGlobalTeardown = async (): Promise<GlobalTeardownResult> => {
+export const runGlobalTeardown = async (): Promise<
+  GlobalSetupResults['teardown']
+> => {
   const callbacks = [...teardownCallbacks];
   teardownCallbacks = [];
   let success = true;

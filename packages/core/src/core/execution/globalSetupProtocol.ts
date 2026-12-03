@@ -12,16 +12,17 @@ export type GlobalSetupPayload = {
   federation: boolean;
 };
 
-export type GlobalSetupResult = {
-  success: boolean;
-  hasTeardown: boolean;
-  envChanges?: Record<string, string | undefined>;
-  errors?: SerializedError[];
-};
-
-export type GlobalTeardownResult = {
-  success: boolean;
-  errors?: SerializedError[];
+export type GlobalSetupResults = {
+  setup: {
+    success: boolean;
+    hasTeardown: boolean;
+    envChanges?: Record<string, string | undefined>;
+    errors?: SerializedError[];
+  };
+  teardown: {
+    success: boolean;
+    errors?: SerializedError[];
+  };
 };
 
 export type GlobalSetupCall =
@@ -32,33 +33,24 @@ export type GlobalSetupRequest = GlobalSetupCall & {
   id: number;
 };
 
-export type GlobalSetupResultByType = {
-  setup: GlobalSetupResult;
-  teardown: GlobalTeardownResult;
-};
-
 export type GlobalSetupResponse<
-  T extends keyof GlobalSetupResultByType = keyof GlobalSetupResultByType,
+  T extends keyof GlobalSetupResults = keyof GlobalSetupResults,
 > = {
   [GLOBAL_SETUP_MESSAGE_TAG]: true;
   id: number;
-  result: GlobalSetupResultByType[T];
+  result: GlobalSetupResults[T];
 };
 
-const hasGlobalSetupTag = (
-  value: unknown,
-): value is Record<string, unknown> & { [GLOBAL_SETUP_MESSAGE_TAG]: true } =>
+const isTaggedMessage = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' &&
   value !== null &&
-  (value as { [GLOBAL_SETUP_MESSAGE_TAG]?: unknown })[
-    GLOBAL_SETUP_MESSAGE_TAG
-  ] === true;
+  (value as Record<string, unknown>)[GLOBAL_SETUP_MESSAGE_TAG] === true &&
+  typeof (value as Record<string, unknown>).id === 'number';
 
 export const isGlobalSetupRequest = (
   value: unknown,
 ): value is GlobalSetupRequest =>
-  hasGlobalSetupTag(value) &&
-  typeof value.id === 'number' &&
+  isTaggedMessage(value) &&
   (value.type === 'teardown' ||
     (value.type === 'setup' &&
       typeof value.payload === 'object' &&
@@ -67,8 +59,7 @@ export const isGlobalSetupRequest = (
 export const isGlobalSetupResponse = (
   value: unknown,
 ): value is GlobalSetupResponse =>
-  hasGlobalSetupTag(value) &&
-  typeof value.id === 'number' &&
+  isTaggedMessage(value) &&
   typeof value.result === 'object' &&
   value.result !== null &&
   typeof (value.result as { success?: unknown }).success === 'boolean';

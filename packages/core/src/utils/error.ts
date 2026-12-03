@@ -10,10 +10,6 @@ import { globalApis } from './constants';
 import { color, isDebug, logger } from './logger';
 import { formatTestPath } from './testFiles';
 
-// Non-enumerable marker so an `Error` reconstructed from a nameless `SerializedError`
-// keeps a valid string `error.name` while round-tripping back to `name: undefined`.
-const ABSENT_ERROR_NAME = Symbol('absentErrorName');
-
 const serializeError = (
   error: unknown,
   ancestors: ReadonlySet<object>,
@@ -22,14 +18,8 @@ const serializeError = (
     return { message: String(error) };
   }
   const value = error as Partial<SerializedError>;
-  const hasAbsentName =
-    (error as { [ABSENT_ERROR_NAME]?: boolean })[ABSENT_ERROR_NAME] === true;
   const serialized: SerializedError = {
-    name: hasAbsentName
-      ? undefined
-      : typeof value.name === 'string'
-        ? value.name
-        : undefined,
+    name: typeof value.name === 'string' ? value.name : undefined,
     message: value.message ?? String(error),
     stack: typeof value.stack === 'string' ? value.stack : undefined,
     diff: value.diff,
@@ -65,30 +55,20 @@ const serializeError = (
 export const toSerializedError = (error: unknown): SerializedError =>
   serializeError(error, new Set());
 
-const deserializeError = (
-  serialized: SerializedError,
-  ancestors: ReadonlySet<SerializedError>,
-): Error => {
+export const fromSerializedError = (serialized: SerializedError): Error => {
   const { cause, message, name, stack, ...extra } = serialized;
-  const nextCause =
-    cause && cause !== serialized && !ancestors.has(cause)
-      ? deserializeError(cause, new Set(ancestors).add(serialized))
-      : undefined;
   const error = new Error(
     message,
-    nextCause ? { cause: nextCause } : undefined,
+    cause && cause !== serialized
+      ? { cause: fromSerializedError(cause) }
+      : undefined,
   );
   if (name !== undefined) {
     error.name = name;
-  } else {
-    Object.defineProperty(error, ABSENT_ERROR_NAME, { value: true });
   }
   error.stack = stack;
   return Object.assign(error, extra);
 };
-
-export const fromSerializedError = (serialized: SerializedError): Error =>
-  deserializeError(serialized, new Set());
 
 const isRelativePath = (p: string): boolean => /^\.\.?\//.test(p);
 

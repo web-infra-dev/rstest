@@ -24,7 +24,7 @@ import {
   type GlobalSetupCall,
   type GlobalSetupRequest,
   type GlobalSetupResponse,
-  type GlobalSetupResultByType,
+  type GlobalSetupResults,
   isGlobalSetupResponse,
 } from './globalSetupProtocol';
 
@@ -136,7 +136,7 @@ export class GlobalSetupWorker {
 
   call<T extends GlobalSetupCall>(
     payload: T,
-  ): Promise<GlobalSetupResultByType[T['type']]> {
+  ): Promise<GlobalSetupResults[T['type']]> {
     const child = this.child;
     if (!child) {
       return Promise.reject(
@@ -144,29 +144,27 @@ export class GlobalSetupWorker {
       );
     }
     const id = ++this.nextId;
-    return new Promise<GlobalSetupResultByType[T['type']]>(
-      (resolve, reject) => {
-        this.pending.set(id, {
-          // Pending entries span both `setup` and `teardown`; response correlation is keyed by `id`.
-          resolve: resolve as (value: GlobalSetupResponse['result']) => void,
-          reject,
+    return new Promise<GlobalSetupResults[T['type']]>((resolve, reject) => {
+      this.pending.set(id, {
+        // Pending entries span both `setup` and `teardown`; response correlation is keyed by `id`.
+        resolve: resolve as (value: GlobalSetupResponse['result']) => void,
+        reject,
+      });
+      const request: GlobalSetupRequest = {
+        [GLOBAL_SETUP_MESSAGE_TAG]: true,
+        id,
+        ...payload,
+      };
+      try {
+        child.send(request, (error) => {
+          if (error) {
+            this.rejectPending(id, error);
+          }
         });
-        const request: GlobalSetupRequest = {
-          [GLOBAL_SETUP_MESSAGE_TAG]: true,
-          id,
-          ...payload,
-        };
-        try {
-          child.send(request, (error) => {
-            if (error) {
-              this.rejectPending(id, error);
-            }
-          });
-        } catch (err) {
-          this.rejectPending(id, isError(err) ? err : new Error(String(err)));
-        }
-      },
-    );
+      } catch (err) {
+        this.rejectPending(id, isError(err) ? err : new Error(String(err)));
+      }
+    });
   }
 
   async close(): Promise<void> {
