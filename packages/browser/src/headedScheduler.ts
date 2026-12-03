@@ -145,7 +145,12 @@ export const createHeadedScheduler = async ({
   watchSignals,
   setDispatchPageResolver,
 }: HeadedSchedulerDeps): Promise<HeadedLaneResult> => {
-  const { watchState, wss } = runtime;
+  const { watchState, wss, wsPort, wsToken } = runtime;
+  if (!wss || wsPort === undefined || !wsToken) {
+    throw new Error(
+      'Headed browser runtime requires an initialized WebSocket server.',
+    );
+  }
   const containerId = headedRow.instanceName;
   // A headed launch is pinned in the pool (never evicted, outside the headless
   // cap), so this lease is held until the runtime closes the pool and never
@@ -155,6 +160,8 @@ export const createHeadedScheduler = async ({
   const headedHostOptions: BrowserHostConfig = {
     ...hostOptions,
     containerId,
+    wsPort,
+    wsToken,
     projects: [toWireRow(headedRow)],
   };
   runtime.setContainerOptions(headedHostOptions, containerId);
@@ -577,7 +584,14 @@ export const createHeadedScheduler = async ({
           coverageError = toError(error);
         }
       }
-      const response = await dispatchRouter.dispatch(request);
+      const response = await dispatchRouter.dispatch({
+        ...request,
+        target: {
+          ...request.target,
+          sessionId: undefined,
+          projectName: headedRow.name,
+        },
+      });
       if (!isTerminal) {
         return response;
       }

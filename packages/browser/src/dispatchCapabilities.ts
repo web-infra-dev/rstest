@@ -47,7 +47,10 @@ type RunnerDispatchCallbacks = {
 type CreateHostDispatchRouterOptions = {
   routerOptions?: HostDispatchRouterOptions;
   runnerCallbacks: RunnerDispatchCallbacks;
-  runSnapshotRpc: (request: SnapshotRpcRequest) => Promise<unknown>;
+  runSnapshotRpc: (
+    request: SnapshotRpcRequest,
+    projectName?: string,
+  ) => Promise<unknown>;
   extensionHandlers?: Map<string, BrowserDispatchHandler>;
   onDuplicateNamespace?: (namespace: string) => void;
 };
@@ -85,11 +88,6 @@ const snapshotRequestBuilders: {
     method: 'saveSnapshotFile',
     args: args as SnapshotRpcMethodArgs['saveSnapshotFile'],
   }),
-  saveSnapshotBinaryFile: (id, args) => ({
-    id,
-    method: 'saveSnapshotBinaryFile',
-    args: args as SnapshotRpcMethodArgs['saveSnapshotBinaryFile'],
-  }),
   removeSnapshotFile: (id, args) => ({
     id,
     method: 'removeSnapshotFile',
@@ -100,12 +98,23 @@ const snapshotRequestBuilders: {
 const toSnapshotRpcRequest = (
   request: BrowserDispatchRequest,
 ): SnapshotRpcRequest | null => {
+  if (
+    !Object.prototype.hasOwnProperty.call(
+      snapshotRequestBuilders,
+      request.method,
+    )
+  ) {
+    return null;
+  }
+  if (!request.args || typeof request.args !== 'object') {
+    throw new Error(
+      `Invalid snapshot RPC arguments for method "${request.method}".`,
+    );
+  }
   const builder = snapshotRequestBuilders[
     request.method as SnapshotRpcMethod
-  ] as
-    | ((id: string, args: BrowserDispatchRequest['args']) => SnapshotRpcRequest)
-    | undefined;
-  return builder ? builder(request.requestId, request.args) : null;
+  ] as (id: string, args: BrowserDispatchRequest['args']) => SnapshotRpcRequest;
+  return builder(request.requestId, request.args);
 };
 
 export const createHostDispatchRouter = ({
@@ -167,9 +176,11 @@ export const createHostDispatchRouter = ({
     async (request: BrowserDispatchRequest) => {
       const snapshotRequest = toSnapshotRpcRequest(request);
       if (!snapshotRequest) {
-        return undefined;
+        throw new Error(`Unsupported snapshot RPC method: ${request.method}`);
       }
-      return runSnapshotRpc(snapshotRequest);
+      return request.target?.projectName !== undefined
+        ? runSnapshotRpc(snapshotRequest, request.target.projectName)
+        : runSnapshotRpc(snapshotRequest);
     },
   );
 

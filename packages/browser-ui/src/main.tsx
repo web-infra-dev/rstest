@@ -280,6 +280,7 @@ const BrowserRunner: React.FC<{
     options?.wsPort,
     handleReloadTestFile,
     containerId,
+    options?.wsToken,
   );
 
   // Consolidated effect for handling testFiles changes
@@ -927,11 +928,16 @@ const BrowserRunner: React.FC<{
                     if (currentLease.boot !== renderedBoot) {
                       return;
                     }
+                    const {
+                      wsPort: _wsPort,
+                      wsToken: _wsToken,
+                      ...runnerOptions
+                    } = options;
                     event.currentTarget.contentWindow?.postMessage(
                       {
                         type: RSTEST_CONFIG_MESSAGE_TYPE,
                         payload: {
-                          ...options,
+                          ...runnerOptions,
                           testFile: fileInfo.testPath,
                           // Frames resolve their `(project, browser)` runtime
                           // row through both ids.

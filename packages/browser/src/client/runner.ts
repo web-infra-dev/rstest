@@ -652,7 +652,9 @@ const run = async () => {
         distPath: testPath,
         snapshotOptions: {
           updateSnapshot: options.snapshot.updateSnapshot,
-          snapshotEnvironment: new BrowserSnapshotEnvironment(),
+          snapshotEnvironment: new BrowserSnapshotEnvironment(
+            projectRuntime.projectRoot,
+          ),
           snapshotFormat: runtimeConfig.snapshotFormat,
         },
       };
@@ -809,7 +811,9 @@ const run = async () => {
         distPath: testPath,
         snapshotOptions: {
           updateSnapshot: options.snapshot.updateSnapshot,
-          snapshotEnvironment: new BrowserSnapshotEnvironment(),
+          snapshotEnvironment: new BrowserSnapshotEnvironment(
+            projectRuntime.projectRoot,
+          ),
           snapshotFormat: runtimeConfig.snapshotFormat,
         },
       };

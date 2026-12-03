@@ -16,7 +16,7 @@ const createRunnerCallbacks = () => {
 };
 
 describe('dispatch capabilities', () => {
-  it('routes binary screenshot storage through the snapshot namespace', async () => {
+  it('routes allowed snapshot RPCs and rejects removed or unknown snapshot methods', async () => {
     const runSnapshotRpc = rstest.fn().mockResolvedValue('png-base64');
     const router = createHostDispatchRouter({
       runnerCallbacks: createRunnerCallbacks(),
@@ -28,16 +28,20 @@ describe('dispatch capabilities', () => {
       namespace: 'snapshot',
       method: 'readSnapshotBinaryFile',
       args: { filepath: '/tests/__screenshots__/reference.png' },
+      target: { projectName: 'web' },
     });
 
     expect(result.result).toBe('png-base64');
-    expect(runSnapshotRpc).toHaveBeenCalledWith({
-      id: 'screenshot-read-1',
-      method: 'readSnapshotBinaryFile',
-      args: { filepath: '/tests/__screenshots__/reference.png' },
-    });
+    expect(runSnapshotRpc).toHaveBeenCalledWith(
+      {
+        id: 'screenshot-read-1',
+        method: 'readSnapshotBinaryFile',
+        args: { filepath: '/tests/__screenshots__/reference.png' },
+      },
+      'web',
+    );
 
-    await router.dispatch({
+    const binarySaveResult = await router.dispatch({
       requestId: 'screenshot-save-1',
       namespace: 'snapshot',
       method: 'saveSnapshotBinaryFile',
@@ -46,14 +50,20 @@ describe('dispatch capabilities', () => {
         contentBase64: 'png-base64',
       },
     });
-    expect(runSnapshotRpc).toHaveBeenLastCalledWith({
-      id: 'screenshot-save-1',
-      method: 'saveSnapshotBinaryFile',
-      args: {
-        filepath: '/tests/__screenshots__/reference.png',
-        contentBase64: 'png-base64',
-      },
+    expect(binarySaveResult.error).toContain(
+      'Unsupported snapshot RPC method: saveSnapshotBinaryFile',
+    );
+
+    const protoResult = await router.dispatch({
+      requestId: 'proto-1',
+      namespace: 'snapshot',
+      method: 'toString',
+      args: {},
     });
+    expect(protoResult.error).toContain(
+      'Unsupported snapshot RPC method: toString',
+    );
+    expect(runSnapshotRpc).toHaveBeenCalledTimes(1);
   });
 
   it('should route runner lifecycle methods through runner namespace', async () => {

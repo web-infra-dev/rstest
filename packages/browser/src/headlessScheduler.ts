@@ -778,10 +778,10 @@ export const createHeadlessScheduler = async ({
           ...request,
           runToken: run.token,
           target: {
-            sessionId: session.id,
-            testFile: file.testPath,
-            projectName: file.projectName,
             ...request.target,
+            sessionId: session.id,
+            testFile: request.target?.testFile ?? file.testPath,
+            projectName: file.projectName,
           },
         });
       };

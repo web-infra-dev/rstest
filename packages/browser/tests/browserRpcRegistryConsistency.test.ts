@@ -172,7 +172,9 @@ describe('browser RPC registry consistency', () => {
             args:
               method === 'dragTo'
                 ? [{ steps: [{ type: 'locator', selector: '#target' }] }]
-                : [],
+                : method === 'setInputFiles'
+                  ? [[]]
+                  : [],
           }),
           timeoutFallbackMs: 500,
         }),
