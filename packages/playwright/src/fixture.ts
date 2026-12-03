@@ -1280,10 +1280,19 @@ type RstestTestAPI<ExtraContext> =
 
 type TestPropertyPolicy = 'chain' | 'condition' | 'each' | 'extend' | 'for';
 
-type PlaywrightChainKey =
-  'concurrent' | 'fails' | 'only' | 'sequential' | 'skip' | 'todo';
+type RstestChainTest = Omit<TestAPIs, 'extend'>;
 
-type PlaywrightConditionKey = 'runIf' | 'skipIf';
+type PlaywrightChainKey = {
+  [K in keyof TestAPIs]: TestAPIs[K] extends RstestChainTest ? K : never;
+}[keyof TestAPIs];
+
+type PlaywrightConditionKey = {
+  [K in keyof TestAPIs]: TestAPIs[K] extends (
+    condition: boolean,
+  ) => RstestChainTest
+    ? K
+    : never;
+}[keyof TestAPIs];
 
 type PlaywrightPropertyPolicyByKey = {
   [K in PlaywrightChainKey]: 'chain';
@@ -1523,7 +1532,7 @@ export type PlaywrightFixtures<
   ExtraContext,
 > = Fixtures<FixturesContext, ExtraContext>;
 
-type PlaywrightTestBase<ExtraContext> = Omit<
+export type PlaywrightTestBase<ExtraContext = PlaywrightFixture> = Omit<
   RstestTest<ExtraContext>,
   | 'each'
   | 'extend'
@@ -1754,7 +1763,6 @@ export type PlaywrightTest<
     timeout?: number,
   ) => void;
   describe: typeof rstestDescribe;
-  fail: PlaywrightTestBase<TestFixtures & FileFixtures & WorkerFixtures>;
 };
 
 const createPlaywrightTest = <ExtraContext>(

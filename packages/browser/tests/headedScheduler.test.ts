@@ -255,6 +255,7 @@ describe('createHeadedScheduler', () => {
     // failure neither wedged it nor displaced the fatal as the cycle outcome.
     await expect(schedulerResult).resolves.toMatchObject({ rawCoverage: [] });
     expect(fatalErrorRef.current?.message).toBe('fatal test failure');
+    expect(fatalErrorRef.current?.stack).toBeUndefined();
     expect(fatalErrorRef.current?.cause).toEqual(fatalCause);
   });
 });

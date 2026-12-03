@@ -45,11 +45,35 @@ function listMdx(dir) {
 }
 
 /**
+ * Match a CommonMark fenced code opening line (` ``` ` or ` ~~~ `).
+ * Per CommonMark §4.5, a backtick fence's info string cannot contain backticks,
+ * so a line starting with an inline code span (e.g. ```` ```foo``` ````) is not
+ * mistaken for an opening fence.
+ */
+function matchFenceOpen(line) {
+  const m = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
+  if (!m) {
+    return null;
+  }
+  const marker = m[1][0];
+  if (marker === '`' && m[2].includes('`')) {
+    return null;
+  }
+  return { marker, len: m[1].length };
+}
+
+/** Match a CommonMark closing fence line for an open fence. */
+function isFenceClose(line, fence) {
+  const m = /^\s*(`{3,}|~{3,})\s*$/.exec(line);
+  return m !== null && m[1][0] === fence.marker && m[1].length >= fence.len;
+}
+
+/**
  * Parse `**Type:**` blocks from a doc file. Each block is anchored to the
  * nearest preceding heading so en/zh entries can be compared position-free.
- * Supports the inline form (`- **Type:** \`...\``), the fenced form
- * (`- **Type:**` followed by a ```ts code block), and the list form
- * (`- **Type:**` followed by `-` bullet overloads).
+ * Supports bulleted (`- **Type:**`) and standalone (`**Type:**`) labels in
+ * inline (`**Type:** \`...\``), fenced (`**Type:**` followed by a code fence),
+ * and list (`**Type:**` followed by `-` bullet overloads) forms.
  */
 function parseTypeBlocks(file) {
   const lines = readFileSync(file, 'utf8').split('\n');
@@ -60,27 +84,20 @@ function parseTypeBlocks(file) {
   let labels = 0;
   let heading = '';
   let activeFence = null;
+  let unclosedFence = false;
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
 
-    const fenceMatch = /^\s*(`{3,}|~{3,})/.exec(line);
-    if (fenceMatch) {
-      const marker = fenceMatch[1][0];
-      const len = fenceMatch[1].length;
-      const isClosingFence = line.slice(fenceMatch[0].length).trim() === '';
-      if (activeFence === null) {
-        activeFence = { marker, len };
-      } else if (
-        isClosingFence &&
-        activeFence.marker === marker &&
-        len >= activeFence.len
-      ) {
+    if (activeFence !== null) {
+      if (isFenceClose(line, activeFence)) {
         activeFence = null;
       }
       continue;
     }
-    if (activeFence !== null) {
+    const openFence = matchFenceOpen(line);
+    if (openFence !== null) {
+      activeFence = openFence;
       continue;
     }
 
@@ -109,13 +126,18 @@ function parseTypeBlocks(file) {
     while (j < lines.length && lines[j].trim() === '') {
       j++;
     }
-    if (j < lines.length && lines[j].trim().startsWith('```')) {
-      // Fenced form: collect the next ``` block.
+    const typeFence = j < lines.length ? matchFenceOpen(lines[j]) : null;
+    if (typeFence !== null) {
+      // Fenced form: collect the next fenced code block.
       const body = [];
       j++;
-      while (j < lines.length && !lines[j].trim().startsWith('```')) {
+      while (j < lines.length && !isFenceClose(lines[j], typeFence)) {
         body.push(lines[j]);
         j++;
+      }
+      if (j >= lines.length) {
+        unclosedFence = true;
+        break;
       }
       blocks.push({ heading, signature: body.join('\n').trim() });
       i = j;
@@ -134,7 +156,11 @@ function parseTypeBlocks(file) {
     }
   }
 
-  return { blocks, labels };
+  return {
+    blocks,
+    labels,
+    unclosedFence: unclosedFence || activeFence !== null,
+  };
 }
 
 /** Drop surrounding backticks from an inline signature. */
@@ -231,6 +257,26 @@ for (const rel of pages) {
 
   const en = tryParse(enFile);
   const zh = tryParse(zhFile);
+
+  // Check unclosed fences before the zero-label early exit so an unclosed fence
+  // cannot silently swallow every `**Type:**` label in the rest of the file.
+  let hasUnclosedFence = false;
+  for (const [loc, parsed] of [
+    ['en', en],
+    ['zh', zh],
+  ]) {
+    if (parsed?.unclosedFence) {
+      hasUnclosedFence = true;
+      findings.push({
+        page: rel,
+        kind: 'unclosed-fence',
+        detail: `${loc}: unclosed fenced code block reached end of file`,
+      });
+    }
+  }
+  if (hasUnclosedFence) {
+    continue;
+  }
 
   // No Type labels on either side → nothing to compare.
   if ((en?.labels ?? 0) === 0 && (zh?.labels ?? 0) === 0) {

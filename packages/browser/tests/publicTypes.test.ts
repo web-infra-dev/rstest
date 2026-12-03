@@ -89,12 +89,7 @@ describe('@rstest/browser public types', () => {
       try {
         linkPackage(tmpDir, '@rstest/core', coreDir);
         linkPackage(tmpDir, '@rstest/browser', browserDir);
-        for (const pkg of [
-          '@rsbuild/core',
-          '@types/chai',
-          '@types/node',
-          'chai',
-        ]) {
+        for (const pkg of ['@rsbuild/core', '@types/chai', '@types/node']) {
           const target = [coreDir, repoRoot]
             .map((root) => join(root, 'node_modules', pkg))
             .find((candidate) => existsSync(candidate));

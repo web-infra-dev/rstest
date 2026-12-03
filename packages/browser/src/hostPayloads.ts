@@ -41,9 +41,9 @@ export const toFatalError = (payload: FatalPayload | undefined): Error => {
     payload?.message ?? 'Fatal browser error',
     payload?.cause !== undefined ? { cause: payload.cause } : undefined,
   );
-  if (payload?.stack) {
-    error.stack = payload.stack;
-  }
+  // Clear the host-side stack when the browser payload carries no stack so
+  // reporters never print an internal `@rstest/browser` frame as user code.
+  error.stack = payload?.stack || undefined;
   return error;
 };
 
