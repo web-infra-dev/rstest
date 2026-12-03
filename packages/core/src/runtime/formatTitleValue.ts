@@ -10,6 +10,8 @@ const REACT_ELEMENT = Symbol.for('react.element');
 const REACT_TRANSITIONAL_ELEMENT = Symbol.for('react.transitional.element');
 const CIRCULAR_SIGNAL = Symbol('circular');
 const BUDGET_SIGNAL = Symbol('budget');
+const DOM_NODE_CTOR_RE =
+  /^(?:(?:HTML|SVG)\w*)?Element$|^Text$|^Comment$|^DocumentFragment$/;
 
 const OMITTED_ERROR_KEYS = new Set([
   'name',
@@ -76,6 +78,43 @@ function usesObjectToString(value: object): boolean {
 
 function isTypedArray(value: object): value is ArrayLike<number | bigint> {
   return ArrayBuffer.isView(value) && 'length' in value;
+}
+
+function unboxJsonPrimitive(value: object): unknown {
+  if (value instanceof Number) return Number(value);
+  if (value instanceof String) return String(value);
+  if (value instanceof Boolean) return Boolean.prototype.valueOf.call(value);
+  // Cross-realm primitive wrappers (e.g. VM pool): check prototype constructor
+  // without reading Symbol.toStringTag or invoking arbitrary getters.
+  const proto = Object.getPrototypeOf(value);
+  const ctor = proto
+    ? Object.getOwnPropertyDescriptor(proto, 'constructor')?.value
+    : undefined;
+  const name = typeof ctor === 'function' ? ctor.name : '';
+  if (name === 'Number') {
+    try {
+      Number.prototype.valueOf.call(value);
+      return Number(value);
+    } catch {
+      return value;
+    }
+  }
+  if (name === 'String') {
+    try {
+      String.prototype.valueOf.call(value);
+      return String(value);
+    } catch {
+      return value;
+    }
+  }
+  if (name === 'Boolean') {
+    try {
+      return Boolean.prototype.valueOf.call(value);
+    } catch {
+      return value;
+    }
+  }
+  return value;
 }
 
 function formatBoundedValue(root: unknown): string {
@@ -165,6 +204,14 @@ function formatBoundedValue(root: unknown): string {
     return formatList(prefix, '{', '}', entries());
   };
 
+  const isDomNode = (obj: object): boolean => {
+    if (typeof Node === 'function' && obj instanceof Node) return true;
+    const name = ctorName(obj);
+    if (!name || !DOM_NODE_CTOR_RE.test(name)) return false;
+    const ownNodeType = Object.getOwnPropertyDescriptor(obj, 'nodeType');
+    return !ownNodeType || 'value' in ownNodeType;
+  };
+
   const formatSpecial = (obj: object): string | null => {
     try {
       const reactTag = Object.getOwnPropertyDescriptor(obj, '$$typeof')?.value;
@@ -183,6 +230,7 @@ function formatBoundedValue(root: unknown): string {
               : 'Element';
         return `<${truncateString(name, 64)} … />`;
       }
+      if (!isDomNode(obj)) return null;
       const node = obj as {
         nodeType?: unknown;
         tagName?: unknown;
@@ -190,17 +238,23 @@ function formatBoundedValue(root: unknown): string {
         childNodes?: { length: number };
         attributes?: { length: number };
       };
-      if (node.nodeType === 1 && typeof node.tagName === 'string') {
+      const nodeType = node.nodeType;
+      if (nodeType === 1 && typeof node.tagName === 'string') {
         const tag = node.tagName.toLowerCase();
         return node.childNodes?.length || node.attributes?.length
           ? `<${tag} … />`
           : `<${tag} />`;
       }
-      if (node.nodeType === 3) {
+      if (nodeType === 3) {
         return truncateString(String(node.nodeValue ?? ''), Math.max(1, chars));
       }
-      if (node.nodeType === 8) {
+      if (nodeType === 8) {
         return `<!--${truncateString(String(node.nodeValue ?? ''), Math.max(1, chars - 7))}-->`;
+      }
+      if (nodeType === 11) {
+        return node.childNodes?.length
+          ? '<DocumentFragment … />'
+          : '<DocumentFragment />';
       }
     } catch {
       return null;
@@ -240,22 +294,48 @@ function formatBoundedValue(root: unknown): string {
 
     let tag = '[object Object]';
     try {
-      tag = Object.prototype.toString.call(obj);
+      const ownTagDesc = Object.getOwnPropertyDescriptor(
+        obj,
+        Symbol.toStringTag,
+      );
+      if (!ownTagDesc || 'value' in ownTagDesc) {
+        tag = Object.prototype.toString.call(obj);
+      }
     } catch {
-      // Proxy toStringTag getter may throw.
+      // Proxy getOwnPropertyDescriptor / toStringTag trap may throw.
     }
 
-    if (tag === '[object Date]') {
-      const t = Date.prototype.getTime.call(obj);
-      return Number.isNaN(t)
-        ? 'Invalid Date'
-        : Date.prototype.toISOString.call(obj);
-    }
-    if (tag === '[object RegExp]') {
-      return truncateString(
-        RegExp.prototype.toString.call(obj),
-        Math.max(4, chars),
-      );
+    try {
+      if (tag === '[object Date]') {
+        const t = Date.prototype.getTime.call(obj);
+        return Number.isNaN(t)
+          ? 'Invalid Date'
+          : Date.prototype.toISOString.call(obj);
+      }
+      if (tag === '[object RegExp]') {
+        return truncateString(
+          RegExp.prototype.toString.call(obj),
+          Math.max(4, chars),
+        );
+      }
+      if (tag === '[object Number]') {
+        const n = Number.prototype.valueOf.call(obj);
+        return `[Number: ${Object.is(n, -0) ? '-0' : String(n)}]`;
+      }
+      if (tag === '[object Boolean]') {
+        return `[Boolean: ${String(Boolean.prototype.valueOf.call(obj))}]`;
+      }
+      if (tag === '[object BigInt]') {
+        return `[BigInt: ${truncateString(BigInt.prototype.valueOf.call(obj).toString(), Math.max(2, chars - 10))}n]`;
+      }
+      if (tag === '[object String]') {
+        return `[String: ${formatStringLiteral(String.prototype.valueOf.call(obj), Math.max(4, chars - 10))}]`;
+      }
+      if (tag === '[object URL]' && typeof URL === 'function') {
+        return `URL ${formatStringLiteral(URL.prototype.toString.call(obj), Math.max(4, chars - 4))}`;
+      }
+    } catch {
+      // Forged Symbol.toStringTag on a non-native object; fall through to properties.
     }
     if (
       tag === '[object Promise]' ||
@@ -263,13 +343,6 @@ function formatBoundedValue(root: unknown): string {
       tag === '[object WeakSet]'
     ) {
       return `${tag.slice(8, -1)}{…}`;
-    }
-    if (
-      tag === '[object URL]' &&
-      'href' in obj &&
-      typeof obj.href === 'string'
-    ) {
-      return `URL ${formatStringLiteral(obj.href, Math.max(4, chars - 4))}`;
     }
     if (depth > MAX_DEPTH) {
       return `[${ctorName(obj) || tag.slice(8, -1) || 'Object'}]`;
@@ -452,6 +525,9 @@ function formatBoundedJson(value: unknown): string {
       if (typeof toJSON === 'function') {
         return write(toJSON.call(input, key), key, false);
       }
+    }
+    if (input !== null && typeof input === 'object') {
+      input = unboxJsonPrimitive(input);
     }
     if (
       input === undefined ||

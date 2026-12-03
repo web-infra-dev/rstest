@@ -310,20 +310,60 @@ it('previews React elements and DOM-like nodes without traversing children', () 
   expect(childReads).toBe(0);
 
   let domReads = 0;
-  const fakeDom = {
-    nodeType: 1,
-    tagName: 'DIV',
-    attributes: { length: 0 },
-    childNodes: {
+  class HTMLDivElement {
+    nodeType = 1;
+    tagName = 'DIV';
+    attributes = { length: 0 };
+    childNodes = {
       length: 120,
       get 0() {
         domReads++;
         return null;
       },
-    },
-  };
-  expect(formatName('%o', [fakeDom], 0)).toBe('<div … />');
+    };
+  }
+  expect(formatName('%o', [new HTMLDivElement()], 0)).toBe('<div … />');
   expect(domReads).toBe(0);
+
+  let nodeTypeReads = 0;
+  const ordinaryWithNodeTypeGetter = {
+    get nodeType() {
+      nodeTypeReads++;
+      return 0;
+    },
+    value: 1,
+  };
+  for (const specifier of ['%o', '%O']) {
+    nodeTypeReads = 0;
+    expect(formatName(specifier, [ordinaryWithNodeTypeGetter], 0)).toBe(
+      '{ nodeType: [Getter], value: 1 }',
+    );
+    expect(nodeTypeReads).toBe(0);
+  }
+});
+
+it('unboxes boxed primitive wrappers in %j while keeping the serialization budget', () => {
+  expect(formatName('%j', [new Number(42)], 0)).toBe('42');
+  expect(formatName('%j', [new Number(Number.NaN)], 0)).toBe('null');
+  expect(formatName('%j', [new Boolean(false)], 0)).toBe('false');
+  expect(formatName('%j', [new String('abc')], 0)).toBe('"abc"');
+  expect(
+    formatName(
+      '%j',
+      [{ n: new Number(42), b: new Boolean(false), s: new String('abc') }],
+      0,
+    ),
+  ).toBe('{"n":42,"b":false,"s":"abc"}');
+
+  const giantBoxed = new String('a'.repeat(100_000));
+  const out = formatName('%j', [giantBoxed], 0);
+  expect(out.length).toBeLessThanOrEqual(500);
+  expect(out.startsWith('"aaaa')).toBe(true);
+  expect(out.endsWith('…')).toBe(true);
+
+  expect(formatName('%o', [new Number(42)], 0)).toBe('[Number: 42]');
+  expect(formatName('%o', [new Boolean(false)], 0)).toBe('[Boolean: false]');
+  expect(formatName('%o', [new String('abc')], 0)).toBe("[String: 'abc']");
 });
 
 it('handles nested arrays, custom array join, and bounded JSON previews', () => {
