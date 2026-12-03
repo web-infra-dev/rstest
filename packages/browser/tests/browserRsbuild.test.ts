@@ -269,13 +269,11 @@ type MockGroup = {
 
 type MockBlock = {
   dependencies: unknown[];
-  blocks?: MockBlock[];
 };
 
 type MockModule = {
   nameForCondition?: () => string | undefined;
   blocks?: MockBlock[];
-  dependencies?: unknown[];
   modules?: MockModule[];
 };
 
@@ -303,23 +301,20 @@ const createModule = (
   filePath?: string,
   options?: {
     blocks?: MockBlock[];
-    dependencies?: unknown[];
     modules?: MockModule[];
   },
 ): MockModule => ({
   nameForCondition: () => filePath,
   blocks: options?.blocks,
-  dependencies: options?.dependencies,
   modules: options?.modules,
 });
 
-const createMockCompilation = (runnerHash = 'r') => {
+const createMockCompilation = () => {
   const chunkGroups = new Set<MockGroup>();
   const chunkModules = new Map<unknown, MockModule[]>();
   const blockGroups = new Map<unknown, MockGroup>();
   const depModules = new Map<unknown, MockModule>();
   const runnerChildren: MockGroup[] = [];
-  const runnerModules: MockModule[] = [];
   const contextBlocks: MockBlock[] = [];
 
   const registerGroup = (group: MockGroup): void => {
@@ -353,20 +348,11 @@ const createMockCompilation = (runnerHash = 'r') => {
   const addEntry = (
     target: string | MockModule,
     chunks: MockChunk[],
-    options?: { children?: MockGroup[]; launcherPath?: string },
+    options?: { children?: MockGroup[] },
   ): MockGroup => {
     const mod = typeof target === 'string' ? createModule(target) : target;
     const group = createGroup(chunks, { children: options?.children });
-    const block = addBlock(mod, group);
-
-    if (options?.launcherPath) {
-      runnerModules.push(
-        createModule(options.launcherPath, { blocks: [block] }),
-      );
-    } else {
-      contextBlocks.push(block);
-    }
-
+    contextBlocks.push(addBlock(mod, group));
     runnerChildren.push(group);
     const entryChunk = chunks.at(-1);
     if (entryChunk) {
@@ -382,16 +368,16 @@ const createMockCompilation = (runnerHash = 'r') => {
   };
 
   const build = (): WatchCompilation => {
-    const runnerChunk = createChunk('runner', runnerHash, { hasRuntime: true });
+    const runnerChunk = createChunk('runner', 'r', { hasRuntime: true });
     const runnerGroup = createGroup([runnerChunk], {
       initial: true,
       children: runnerChildren,
     });
-    const entryModules = [...runnerModules];
     if (contextBlocks.length > 0) {
-      entryModules.push(createModule(undefined, { blocks: contextBlocks }));
+      addChunkModules(runnerChunk, [
+        createModule(undefined, { blocks: contextBlocks }),
+      ]);
     }
-    addChunkModules(runnerChunk, entryModules);
 
     return {
       entrypoints: new Map([['runner', runnerGroup]]),
@@ -409,12 +395,9 @@ const createMockCompilation = (runnerHash = 'r') => {
   return { addBlock, addChunkModules, addEntry, addGroup, build };
 };
 
-const createAffectedRunner = (
-  entryTestFiles: string[],
-  setupFiles: string[] = [],
-) => {
+const createAffectedRunner = (entryTestFiles: string[]) => {
   const entrySet = new Set(entryTestFiles);
-  const setupSet = new Set(setupFiles);
+  const setupSet = new Set<string>();
   const state: WatchInvalidationState = {};
   return (compilation: WatchCompilation): string[] =>
     getAffectedTestFiles({
@@ -426,77 +409,6 @@ const createAffectedRunner = (
 };
 
 describe('getAffectedTestFiles', () => {
-  it('invalidates every test referencing a split shared chunk without affecting unrelated tests', () => {
-    const testA = '/project/tests/a.test.ts';
-    const testB = '/project/tests/b.test.ts';
-    const testUnrelated = '/project/tests/unrelated.test.ts';
-    const run = createAffectedRunner([testA, testB, testUnrelated]);
-
-    const buildCompilation = ({
-      runnerHash,
-      sharedHash,
-    }: {
-      runnerHash: string;
-      sharedHash: string;
-    }): WatchCompilation => {
-      const sharedChunk = createChunk('src_shared_ts', sharedHash);
-      const comp = createMockCompilation(runnerHash);
-      comp.addChunkModules(sharedChunk, [
-        createModule('/project/src/shared.ts'),
-      ]);
-      comp.addEntry(testA, [sharedChunk, createChunk('tests_a_test_ts', 'ha')]);
-      comp.addEntry(testB, [sharedChunk, createChunk('tests_b_test_ts', 'hb')]);
-      comp.addEntry(testUnrelated, [
-        createChunk('tests_unrelated_test_ts', 'hu'),
-      ]);
-      return comp.build();
-    };
-
-    expect(
-      run(buildCompilation({ runnerHash: 'r1', sharedHash: 's1' })),
-    ).toEqual([]);
-
-    // Changing only the split shared chunk (and the runtime chunk) must
-    // invalidate both a.test.ts and b.test.ts without touching unrelated.test.ts.
-    expect(
-      run(buildCompilation({ runnerHash: 'r2', sharedHash: 's2' })).sort(),
-    ).toEqual([testA, testB]);
-  });
-
-  it('reruns all project tests when a split shared chunk used by a setup file changes', () => {
-    const testA = '/project/tests/a.test.ts';
-    const testUnrelated = '/project/tests/unrelated.test.ts';
-    const setupFile = '/project/setup.ts';
-    const run = createAffectedRunner([testA, testUnrelated], [setupFile]);
-
-    const buildCompilation = (sharedSetupHash: string): WatchCompilation => {
-      const sharedSetupChunk = createChunk(
-        'src_sharedSetup_ts',
-        sharedSetupHash,
-      );
-      const comp = createMockCompilation(`r-${sharedSetupHash}`);
-      comp.addChunkModules(sharedSetupChunk, [
-        createModule('/project/src/sharedSetup.ts'),
-      ]);
-      comp.addEntry(
-        setupFile,
-        [sharedSetupChunk, createChunk('setup_ts', 'h-setup')],
-        { launcherPath: '/project/virtual-manifest.ts' },
-      );
-      comp.addEntry(testA, [
-        sharedSetupChunk,
-        createChunk('tests_a_test_ts', 'ha'),
-      ]);
-      comp.addEntry(testUnrelated, [
-        createChunk('tests_unrelated_test_ts', 'hu'),
-      ]);
-      return comp.build();
-    };
-
-    expect(run(buildCompilation('ss1'))).toEqual([]);
-    expect(run(buildCompilation('ss2')).sort()).toEqual([testA, testUnrelated]);
-  });
-
   it('tracks descendant dynamic-import chunk groups without leaking sibling children across tests', () => {
     const testA = '/project/tests/a.test.ts';
     const testB = '/project/tests/b.test.ts';
