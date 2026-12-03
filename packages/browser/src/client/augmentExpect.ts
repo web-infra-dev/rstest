@@ -123,7 +123,7 @@ export type ToMatchScreenshotOptions = {
 };
 
 declare module '@rstest/core' {
-  interface Assertion<T> {
+  interface Assertion {
     toMatchScreenshot(options?: ToMatchScreenshotOptions): Promise<void>;
     toMatchScreenshot(
       name?: string,

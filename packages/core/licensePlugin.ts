@@ -1,12 +1,5 @@
 import { writeFile } from 'node:fs/promises';
 
-type WebpackLicensePluginCtor =
-  (typeof import('webpack-license-plugin'))['default'];
-
-type WebpackLicensePluginOptions = NonNullable<
-  ConstructorParameters<WebpackLicensePluginCtor>[0]
->;
-
 type PackageLicenseMeta = {
   name: string;
   license?: string | null;
