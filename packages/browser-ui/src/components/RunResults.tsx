@@ -111,8 +111,7 @@ export function RunResults({
               )}
               {selectedCase.location && file && (
                 <span className="font-mono">
-                  {toRelativePath(selectedCase.location.file || file, rootPath)}
-                  :{selectedCase.location.line}
+                  {toRelativePath(file, rootPath)}:{selectedCase.location.line}
                 </span>
               )}
             </>

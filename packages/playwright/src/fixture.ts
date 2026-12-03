@@ -1280,6 +1280,30 @@ type RstestTestAPI<ExtraContext> =
 
 type TestPropertyPolicy = 'chain' | 'condition' | 'each' | 'extend' | 'for';
 
+type RstestChainTest = Omit<TestAPIs, 'extend'>;
+
+type PlaywrightChainKey = {
+  [K in keyof TestAPIs]: TestAPIs[K] extends RstestChainTest ? K : never;
+}[keyof TestAPIs];
+
+type PlaywrightConditionKey = {
+  [K in keyof TestAPIs]: TestAPIs[K] extends (
+    condition: boolean,
+  ) => RstestChainTest
+    ? K
+    : never;
+}[keyof TestAPIs];
+
+type PlaywrightPropertyPolicyByKey = {
+  [K in PlaywrightChainKey]: 'chain';
+} & {
+  [K in PlaywrightConditionKey]: 'condition';
+} & {
+  each: 'each';
+  extend: 'extend';
+  for: 'for';
+};
+
 const TEST_PROPERTY_POLICIES: Partial<Record<string, TestPropertyPolicy>> = {
   concurrent: 'chain',
   each: 'each',
@@ -1292,7 +1316,8 @@ const TEST_PROPERTY_POLICIES: Partial<Record<string, TestPropertyPolicy>> = {
   skip: 'chain',
   skipIf: 'condition',
   todo: 'chain',
-} satisfies Record<keyof TestAPIs, TestPropertyPolicy>;
+} satisfies Record<keyof TestAPIs, TestPropertyPolicy> &
+  PlaywrightPropertyPolicyByKey;
 
 type CallableTest = (
   description: TestName,
@@ -1507,9 +1532,14 @@ export type PlaywrightFixtures<
   ExtraContext,
 > = Fixtures<FixturesContext, ExtraContext>;
 
-type PlaywrightTestBase<ExtraContext> = Omit<
+export type PlaywrightTestBase<ExtraContext = PlaywrightFixture> = Omit<
   RstestTest<ExtraContext>,
-  'each' | 'extend' | 'fail' | 'fails' | 'for'
+  | 'each'
+  | 'extend'
+  | 'fail'
+  | 'for'
+  | PlaywrightChainKey
+  | PlaywrightConditionKey
 > & {
   (
     description: TestName,
@@ -1523,8 +1553,13 @@ type PlaywrightTestBase<ExtraContext> = Omit<
   ): void;
   each: RstestTest<ExtraContext>['each'];
   fail: PlaywrightTestBase<ExtraContext>;
-  fails: PlaywrightTestBase<ExtraContext>;
   for: TestForFn<ExtraContext>;
+} & {
+  [K in PlaywrightChainKey]: PlaywrightTestBase<ExtraContext>;
+} & {
+  [K in PlaywrightConditionKey]: (
+    condition: boolean,
+  ) => PlaywrightTestBase<ExtraContext>;
 };
 
 type RstestAfterAll = typeof rstestAfterAll;
@@ -1728,7 +1763,6 @@ export type PlaywrightTest<
     timeout?: number,
   ) => void;
   describe: typeof rstestDescribe;
-  fail: PlaywrightTestBase<TestFixtures & FileFixtures & WorkerFixtures>;
 };
 
 const createPlaywrightTest = <ExtraContext>(

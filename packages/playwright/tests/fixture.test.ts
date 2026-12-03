@@ -609,6 +609,29 @@ const checkNamedFixtureTypes = (
 
   // @ts-expect-error file-scoped fixtures cannot be overridden
   fileFixtureTest.extend('fileValue', () => 1);
+
+  test.only.fail('chains fail after only', ({ request }) => {
+    void request;
+  });
+  test.concurrent.fail('chains fail after concurrent', ({ request }) => {
+    void request;
+  });
+  test.sequential.fail('chains fail after sequential', ({ request }) => {
+    void request;
+  });
+  test.skip.fail('chains fail after skip', ({ request }) => {
+    void request;
+  });
+  test.todo.fail('chains fail after todo');
+  test.runIf(true).fail('chains fail after runIf', ({ request }) => {
+    void request;
+  });
+  test.skipIf(false).fail('chains fail after skipIf', ({ request }) => {
+    void request;
+  });
+  test.fails.only.skipIf(false).fail('supports multi-step chains');
+  // @ts-expect-error extend is only available on top-level PlaywrightTest
+  void test.only.extend;
 };
 void checkNamedFixtureTypes;
 

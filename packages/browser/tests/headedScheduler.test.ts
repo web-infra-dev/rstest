@@ -176,7 +176,6 @@ describe('createHeadedScheduler', () => {
       router.register(DISPATCH_NAMESPACE_RUNNER, async (request) => {
         if (request.method === 'fatal') {
           const payload = request.args as FatalPayload;
-          fatalErrorRef.current = new Error(payload.message);
           await handleFatal(payload);
         }
       });
@@ -234,19 +233,29 @@ describe('createHeadedScheduler', () => {
       throw new Error('Expected headed RPC methods to be registered');
     }
 
+    const fatalCause = {
+      name: 'TypeError',
+      message: 'root cause',
+      stack: 'TypeError: root cause',
+    };
     const response = await hostMethods.dispatch({
       namespace: DISPATCH_NAMESPACE_RUNNER,
       method: 'fatal',
       requestId: 'req-fatal',
       runId,
-      args: { message: 'fatal test failure' },
+      args: { message: 'fatal test failure', cause: fatalCause },
     });
 
     expect(response).not.toMatchObject({ stale: true });
-    expect(handleFatal).toHaveBeenCalledWith({ message: 'fatal test failure' });
+    expect(handleFatal).toHaveBeenCalledWith({
+      message: 'fatal test failure',
+      cause: fatalCause,
+    });
     // The run settled (the scheduler's serial loop got released) and the take
     // failure neither wedged it nor displaced the fatal as the cycle outcome.
     await expect(schedulerResult).resolves.toMatchObject({ rawCoverage: [] });
     expect(fatalErrorRef.current?.message).toBe('fatal test failure');
+    expect(fatalErrorRef.current?.stack).toBeUndefined();
+    expect(fatalErrorRef.current?.cause).toEqual(fatalCause);
   });
 });

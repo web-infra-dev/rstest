@@ -2,6 +2,7 @@ import { describe, expect, it } from '@rstest/core';
 import type { InternalProjectContext } from '@rstest/core/internal/browser';
 import {
   createBrowserContextExcludeRegExp,
+  resolveViewport,
   shouldEnableBrowserHmr,
   toContextKey,
 } from '../src/browserRsbuild';
@@ -246,5 +247,14 @@ describe('browser config resolution', () => {
     );
     expect(exclude?.test('.dist/.fixtures/example.test.ts')).toBe(false);
     expect(exclude?.test('./src/.fixtures/example.test.ts')).toBe(false);
+  });
+
+  it('resolves exact viewport presets and rejects untrimmed or prototype keys', () => {
+    expect(resolveViewport('iPhoneSE')).toEqual({
+      width: 375,
+      height: 667,
+    });
+    expect(resolveViewport(' iPhoneSE ' as any)).toBeNull();
+    expect(resolveViewport('toString' as any)).toBeNull();
   });
 });
