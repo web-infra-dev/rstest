@@ -84,21 +84,25 @@ export type PromisifyAssertion<T> = Omit<
   [K in AssertionChainKeys | 'resolves' | 'rejects']: PromisifyAssertion<T>;
 } & ((type: string, message?: string) => Promise<Assertion<any>>);
 
+export type ExpectPollUnsupportedMatchers =
+  | 'matchSnapshot'
+  | 'toMatchSnapshot'
+  | 'toMatchInlineSnapshot'
+  | 'toThrowErrorMatchingSnapshot'
+  | 'toThrowErrorMatchingInlineSnapshot'
+  | 'throws'
+  | 'Throw'
+  | 'throw'
+  | 'toThrow'
+  | 'toThrowError';
+
 export type ExpectPollAssertion<T> = Omit<
   PromisifyAssertion<Awaited<T>>,
   | keyof Chai.LanguageChains
   | 'not'
   | 'rejects'
   | 'resolves'
-  | 'toThrow'
-  | 'toThrowError'
-  | 'throw'
-  | 'throws'
-  | 'matchSnapshot'
-  | 'toMatchSnapshot'
-  | 'toMatchInlineSnapshot'
-  | 'toThrowErrorMatchingSnapshot'
-  | 'toThrowErrorMatchingInlineSnapshot'
+  | ExpectPollUnsupportedMatchers
 > & {
   [K in keyof Chai.LanguageChains | 'not']: ExpectPollAssertion<T>;
 };

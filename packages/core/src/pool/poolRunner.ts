@@ -390,15 +390,32 @@ export class PoolRunner {
     // cleanup lives until the worker settles, long after this synchronous send.
     try {
       // Tasks are built eagerly; sample coverage only when a worker is ready.
-      task.options.knownCoverageStructures =
-        task.getKnownCoverageStructures?.();
-      this.worker.send({
-        type: kind,
-        taskId,
-        options: task.options,
-        memoryMetric:
-          this.memoryLimit === undefined ? undefined : this.memoryMetric,
-      });
+      const knownCoverageStructures = task.getKnownCoverageStructures?.();
+      const memoryMetric =
+        this.memoryLimit === undefined ? undefined : this.memoryMetric;
+      this.worker.send(
+        kind === 'run'
+          ? {
+              type: 'run',
+              taskId,
+              options: {
+                ...task.options,
+                knownCoverageStructures,
+                type: 'run',
+              },
+              memoryMetric,
+            }
+          : {
+              type: 'collect',
+              taskId,
+              options: {
+                ...task.options,
+                knownCoverageStructures,
+                type: 'collect',
+              },
+              memoryMetric,
+            },
+      );
     } catch (err) {
       reject(toError(err));
       this.currentTask = undefined;

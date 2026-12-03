@@ -5,6 +5,7 @@ import { describe, expect, it, onTestFinished, rs } from '@rstest/core';
 import { createListTestsError } from '../../src/api/listTestsError';
 import {
   formatStack,
+  fromSerializedError,
   parseErrorStacktrace,
   printError,
   stackIgnores,
@@ -230,6 +231,53 @@ describe('error helpers', () => {
 
     expect(error.message).toBe('operation failed');
     expect(error).not.toHaveProperty('cause');
+  });
+
+  it('round-trips SerializedError through fromSerializedError without leaking host stacks', () => {
+    const reconstructed = fromSerializedError({
+      message: 'globalSetup failed',
+      name: 'TypeError',
+      stack:
+        'TypeError: globalSetup failed\n    at setup (/project/setup.ts:2:1)',
+      fullStack: true,
+      cause: {
+        message: 'root cause',
+      },
+    });
+
+    expect(reconstructed).toBeInstanceOf(Error);
+    expect(reconstructed.cause).toBeInstanceOf(Error);
+    expect((reconstructed.cause as Error).name).toBe('Error');
+    expect(Object.hasOwn(reconstructed.cause as Error, 'name')).toBe(false);
+    expect(toSerializedError(reconstructed)).toEqual({
+      name: 'TypeError',
+      message: 'globalSetup failed',
+      stack:
+        'TypeError: globalSetup failed\n    at setup (/project/setup.ts:2:1)',
+      diff: undefined,
+      actual: undefined,
+      expected: undefined,
+      retryCount: undefined,
+      fullStack: true,
+      cause: {
+        name: undefined,
+        message: 'root cause',
+        stack: undefined,
+        diff: undefined,
+        actual: undefined,
+        expected: undefined,
+        retryCount: undefined,
+        fullStack: undefined,
+      },
+    });
+
+    const cyclic: { message: string; cause?: { message: string } } = {
+      message: 'loop',
+    };
+    cyclic.cause = cyclic;
+    const broken = fromSerializedError(cyclic);
+    expect(broken.message).toBe('loop');
+    expect(broken.cause).toBeUndefined();
   });
 
   it('keeps printing the cause chain after the vitest import hint', async () => {

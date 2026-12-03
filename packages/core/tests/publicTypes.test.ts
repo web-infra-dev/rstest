@@ -230,6 +230,12 @@ describe('public types and built-in reporter options', () => {
         await expect.poll(() => 1).to.toThrow();
         // @ts-expect-error toThrow is omitted on ExpectPollAssertion across .not chains
         await expect.poll(() => 1).to.not.toThrow();
+        // @ts-expect-error Throw is omitted on ExpectPollAssertion to match runtime poll rejection
+        await expect.poll(() => 1).Throw();
+        // @ts-expect-error Throw is omitted on ExpectPollAssertion across Chai chains
+        await expect.poll(() => 1).to.Throw();
+        // @ts-expect-error Throw is omitted on ExpectPollAssertion across .not chains
+        await expect.poll(() => 1).to.not.Throw();
       }
       export const cleanupRegistrars = {
         registerFileCleanup,
@@ -321,6 +327,7 @@ describe('public types and built-in reporter options', () => {
           type MergeReportsOptions,
           type NormalizedConfig,
           type ProjectContext,
+          type RstestConfig,
           type RstestContext,
           type RstestInstance,
           type RunCLIOptions,
@@ -415,6 +422,44 @@ describe('public types and built-in reporter options', () => {
           source: options.source,
           dev: options.dev,
         });
+        export const validRunOptions: RunOptions = {
+          testEnvironment: 'jsdom',
+          pool: 'vmForks',
+          reporters: ['verbose', './custom-reporter.js'],
+          dev: { writeToDisk: (filename) => filename.endsWith('.js') },
+          coverage: { provider: 'v8' },
+        };
+        export const validCustomStringRunOptions: RunOptions = {
+          testEnvironment: 'custom-env',
+          pool: { type: 'custom-pool', execArgv: '--trace-warnings' },
+          reporters: './custom-reporter.js',
+        };
+        export const invalidCoverageProvider: RunOptions = {
+          coverage: {
+            // @ts-expect-error coverage provider is derived from CoverageOptions['provider']
+            provider: 'invalid',
+          },
+        };
+        type ExactSame<A, B> =
+          (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
+            ? true
+            : false;
+        type AssertTrue<T extends true> = T;
+        type AssertFalse<T extends false> = T;
+        type RunReporterName = Extract<RunOptions['reporters'], string>;
+        export type RunOptionsLiteralChecks = [
+          AssertFalse<ExactSame<RunReporterName, string>>,
+          AssertTrue<
+            ExactSame<
+              RunReporterName,
+              Extract<RstestConfig['reporters'], string>
+            >
+          >,
+          AssertFalse<
+            ExactSame<Extract<RunOptions['testEnvironment'], string>, string>
+          >,
+          AssertFalse<ExactSame<Extract<RunOptions['pool'], string>, string>>,
+        ];
         export const getListedLocation = (
           item: ListedTest,
         ): TestLocation | undefined => item.location;
@@ -535,6 +580,52 @@ describe('public types and built-in reporter options', () => {
           void config.__nonExistentFlag;
           return config.__sharedAugmentationFlag;
         };
+        `,
+        moduleResolution,
+      );
+
+      expect(dts).not.toContain('/*elided*/');
+    },
+  );
+
+  it.for(moduleResolutions)(
+    'declares every Rstest runtime API in global scope via @rstest/core/globals under $moduleResolution',
+    async ({ moduleResolution }) => {
+      const dts = await emitDeclarations(
+        `
+        import '@rstest/core/globals';
+        import type { Rstest } from '@rstest/core';
+
+        const declaredGlobals = {
+          test,
+          describe,
+          it,
+          expect,
+          assert,
+          beforeAll,
+          afterAll,
+          beforeEach,
+          afterEach,
+          onTestFinished,
+          onTestFailed,
+          rs,
+          rstest,
+        };
+
+        type ExactSame<A, B> =
+          (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
+            ? true
+            : false;
+        type AssertTrue<T extends true> = T;
+        type DeclaredGlobals = Readonly<typeof declaredGlobals>;
+        type ExpectedGlobals = Readonly<
+          Pick<typeof import('@rstest/core'), keyof Rstest>
+        >;
+
+        export type VerifyGlobals = AssertTrue<
+          ExactSame<DeclaredGlobals, ExpectedGlobals>
+        >;
+        export const globalApiSmoke = () => declaredGlobals;
         `,
         moduleResolution,
       );

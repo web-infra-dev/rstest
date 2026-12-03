@@ -6,7 +6,10 @@ import {
   type InstallPackageOptions,
 } from '../utils/packageInstaller';
 
-export const CoverageProviderMap: Record<string, string> = {
+export const CoverageProviderMap: Record<
+  NonNullable<CoverageOptions['provider']>,
+  string
+> = {
   istanbul: '@rstest/coverage-istanbul',
   v8: '@rstest/coverage-v8',
 };
