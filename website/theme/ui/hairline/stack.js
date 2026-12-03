@@ -21,7 +21,6 @@ const {
   proj,
   rings,
   ringAt,
-  rrect,
   run,
   seg,
   spring,

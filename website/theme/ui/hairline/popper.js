@@ -42,7 +42,6 @@ const {
   register,
   ringAt,
   rings,
-  run,
   seg,
   solid,
   spring,
