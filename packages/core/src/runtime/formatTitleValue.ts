@@ -159,6 +159,7 @@ function formatBoundedValue(root: unknown): string {
   ) => {
     const parts: string[] = [];
     let truncated = false;
+    chars -= prefix.length + open.length + close.length;
     try {
       const iter = items[Symbol.iterator]();
       while (true) {
@@ -166,9 +167,12 @@ function formatBoundedValue(root: unknown): string {
           if (!iter.next().done) truncated = true;
           break;
         }
+        const before = chars;
         const next = iter.next();
         if (next.done) break;
-        chars -= next.value.length + 2;
+        const childSpent = before - chars;
+        const sepCost = parts.length > 0 ? 2 : 0;
+        chars -= Math.max(0, next.value.length + sepCost - childSpent);
         parts.push(next.value);
       }
     } catch {
@@ -206,10 +210,20 @@ function formatBoundedValue(root: unknown): string {
 
   const isDomNode = (obj: object): boolean => {
     if (typeof Node === 'function' && obj instanceof Node) return true;
-    const name = ctorName(obj);
-    if (!name || !DOM_NODE_CTOR_RE.test(name)) return false;
     const ownNodeType = Object.getOwnPropertyDescriptor(obj, 'nodeType');
-    return !ownNodeType || 'value' in ownNodeType;
+    if (ownNodeType && !('value' in ownNodeType)) return false;
+    let proto = Object.getPrototypeOf(obj);
+    while (proto && Object.getPrototypeOf(proto) !== null) {
+      const ctor = Object.getOwnPropertyDescriptor(proto, 'constructor')?.value;
+      if (
+        typeof ctor === 'function' &&
+        (ctor.name === 'Node' || DOM_NODE_CTOR_RE.test(ctor.name))
+      ) {
+        return true;
+      }
+      proto = Object.getPrototypeOf(proto);
+    }
+    return false;
   };
 
   const formatSpecial = (obj: object): string | null => {
@@ -472,7 +486,7 @@ function joinBoundedArray(root: unknown[]): string | undefined {
         const item = desc?.value;
         if (i > 0) {
           parts.push(',');
-          chars--;
+          if (--chars < 0) return undefined;
         }
         if (item == null) continue;
         if (Array.isArray(item)) {
@@ -504,6 +518,18 @@ function joinBoundedArray(root: unknown[]): string | undefined {
   return walk(root);
 }
 
+function joinBoundedTypedArray(view: ArrayLike<number | bigint>): string {
+  let out = '';
+  for (let i = 0; i < view.length; i++) {
+    const part = i > 0 ? `,${view[i]}` : String(view[i]);
+    if (out.length + part.length > MAX_TITLE_VALUE_LENGTH) {
+      return truncateString(out + part, MAX_TITLE_VALUE_LENGTH);
+    }
+    out += part;
+  }
+  return out;
+}
+
 function formatBoundedJson(value: unknown): string {
   let out = '';
   let steps = MAX_STEPS;
@@ -520,7 +546,13 @@ function formatBoundedJson(value: unknown): string {
     allowToJSON: boolean,
   ): boolean => {
     if (--steps < 0) throw BUDGET_SIGNAL;
-    if (allowToJSON && input !== null && typeof input === 'object') {
+    if (
+      allowToJSON &&
+      input !== null &&
+      (typeof input === 'object' ||
+        typeof input === 'function' ||
+        typeof input === 'bigint')
+    ) {
       const toJSON = (input as { toJSON?: unknown }).toJSON;
       if (typeof toJSON === 'function') {
         return write(toJSON.call(input, key), key, false);
@@ -571,13 +603,20 @@ function formatBoundedJson(value: unknown): string {
       }
       push('{');
       let wroteAny = false;
-      for (const prop of Object.keys(input)) {
+      for (const prop of Reflect.ownKeys(input)) {
+        if (typeof prop !== 'string') continue;
         if (--steps < 0) throw BUDGET_SIGNAL;
-        const val = (input as Record<string, unknown>)[prop];
+        const desc = Object.getOwnPropertyDescriptor(input, prop);
+        if (!desc?.enumerable) continue;
+        const val =
+          'value' in desc
+            ? desc.value
+            : (input as Record<string, unknown>)[prop];
         if (
           val === undefined ||
-          typeof val === 'function' ||
-          typeof val === 'symbol'
+          typeof val === 'symbol' ||
+          (typeof val === 'function' &&
+            typeof (val as { toJSON?: unknown }).toJSON !== 'function')
         ) {
           continue;
         }
@@ -656,6 +695,8 @@ export function formatTitleValue(specifier: string, value: unknown): string {
           const joined = joinBoundedArray(value);
           if (joined !== undefined) return joined;
         }
+      } else if (isTypedArray(value) && !Object.hasOwn(value, 'toString')) {
+        return joinBoundedTypedArray(value);
       } else if (specifier === '$' || !usesObjectToString(value)) {
         try {
           const coerced = value.toString();

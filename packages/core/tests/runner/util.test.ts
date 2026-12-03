@@ -414,6 +414,89 @@ it('handles hostile proxies gracefully', () => {
   expect(formatName('%o', [noOwnKeys], 0)).toBe('[ 1, 2 ]');
 });
 
+it('does not double-charge nested object budgets and keeps distinct sibling titles', () => {
+  const name = 'x'.repeat(255);
+  const passTitle = formatName('%o', [{ payload: { name }, ok: true }], 0);
+  const failTitle = formatName('%o', [{ payload: { name }, ok: false }], 0);
+  expect(passTitle).toBe(`{ payload: { name: '${name}' }, ok: true }`);
+  expect(failTitle).toBe(`{ payload: { name: '${name}' }, ok: false }`);
+  expect(passTitle).not.toBe(failTitle);
+});
+
+it('honors toJSON on functions and BigInt values in %j', () => {
+  const signedFn = Object.assign(() => {}, { toJSON: () => 'signed' });
+  expect(formatName('%j', [signedFn], 0)).toBe('"signed"');
+  expect(formatName('%j', [{ id: signedFn }], 0)).toBe('{"id":"signed"}');
+
+  const proto = BigInt.prototype as bigint & { toJSON?: () => string };
+  const prevToJson = Object.getOwnPropertyDescriptor(proto, 'toJSON');
+  Object.defineProperty(proto, 'toJSON', {
+    configurable: true,
+    writable: true,
+    value(this: bigint) {
+      return String(this);
+    },
+  });
+  try {
+    expect(formatName('%j', [42n], 0)).toBe('"42"');
+    expect(formatName('%j', [{ id: 42n }], 0)).toBe('{"id":"42"}');
+  } finally {
+    if (prevToJson) {
+      Object.defineProperty(proto, 'toJSON', prevToJson);
+    } else {
+      delete proto.toJSON;
+    }
+  }
+});
+
+it('bounds typed arrays in %s/$field, wide %j descriptor reads, and array join boundary', () => {
+  expect(formatName('%s', [new Uint8Array([1, 2, 3])], 0)).toBe('1,2,3');
+  expect(formatName('$b', { b: new Uint8Array([1, 2, 3]) }, 0)).toBe('1,2,3');
+
+  const bigBytes = new Uint8Array(1200);
+  const toStringSpy = rs.spyOn(Uint8Array.prototype, 'toString');
+  try {
+    for (const out of [
+      formatName('%s', [bigBytes], 0),
+      formatName('$b', { b: bigBytes }, 0),
+    ]) {
+      expect(out.length).toBeLessThanOrEqual(500);
+      expect(out.endsWith('…')).toBe(true);
+    }
+    expect(toStringSpy).not.toHaveBeenCalled();
+  } finally {
+    toStringSpy.mockRestore();
+  }
+
+  const wide = Object.fromEntries(
+    Array.from({ length: 1000 }, (_, i) => [`k${i}`, i]),
+  );
+  let inspected = 0;
+  const observed = new Proxy(wide, {
+    getOwnPropertyDescriptor(target, key) {
+      inspected++;
+      return Reflect.getOwnPropertyDescriptor(target, key);
+    },
+  });
+  const jsonTitle = formatName('%j', [observed], 0);
+  expect(jsonTitle.length).toBeLessThanOrEqual(500);
+  expect(inspected).toBeLessThan(150);
+
+  const exactPlusNull = ['x'.repeat(500), null];
+  expect(formatName('%s', [exactPlusNull], 0).length).toBeLessThanOrEqual(500);
+});
+
+it('recognizes cross-realm custom DOM elements via prototype chain without calling getters', () => {
+  class HTMLElement {}
+  class UserAvatar extends HTMLElement {
+    nodeType = 1;
+    tagName = 'USER-AVATAR';
+    attributes = { length: 1 };
+    childNodes = { length: 0 };
+  }
+  expect(formatName('%o', [new UserAvatar()], 0)).toBe('<user-avatar … />');
+});
+
 describe('formatTestError', () => {
   it('adds a hint for missing Istanbul coverage helpers', async () => {
     const error = (
