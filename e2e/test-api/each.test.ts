@@ -179,6 +179,21 @@ it.each([[growing]])('json array %j', () => {
   expect(expect.getState().currentTestName).toBe('json array [1]');
 });
 
+const jsonRow = {
+  first: {
+    toJSON() {
+      Object.defineProperty(jsonRow, 'second', { enumerable: false });
+      return 1;
+    },
+  },
+  second: 2,
+};
+it.for([jsonRow])('json keys %j', () => {
+  expect(expect.getState().currentTestName).toBe(
+    'json keys {"first":1,"second":2}',
+  );
+});
+
 const wideRow = Object.fromEntries(
   Array.from({ length: 100 }, (_, i) => [`k${i}`, i]),
 );

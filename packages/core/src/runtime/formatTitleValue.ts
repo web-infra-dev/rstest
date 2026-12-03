@@ -646,6 +646,7 @@ function joinBoundedTypedArray(view: ArrayLike<number | bigint>): string {
 function formatBoundedJson(value: unknown): string {
   let out = '';
   let steps = MAX_STEPS;
+  let remainingKeyChecks = MAX_STEPS;
   const seen = new Set<object>();
 
   const push = (chunk: string) => {
@@ -726,12 +727,21 @@ function formatBoundedJson(value: unknown): string {
         return true;
       }
       push('{');
+      // Snapshot enumerability before getters run. If the keys cannot all fit,
+      // leave room to inspect nested values in the prefix we actually serialize.
+      const keys = Object.getOwnPropertyNames(input);
+      const enumerableKeys: string[] = [];
+      const truncated = keys.length > remainingKeyChecks;
+      for (const key of keys) {
+        if (truncated && remainingKeyChecks <= enumerableKeys.length) break;
+        remainingKeyChecks--;
+        if (Object.prototype.propertyIsEnumerable.call(input, key)) {
+          enumerableKeys.push(key);
+        }
+      }
       let wroteAny = false;
-      for (const prop of Reflect.ownKeys(input)) {
-        if (typeof prop !== 'string') continue;
+      for (const prop of enumerableKeys) {
         if (--steps < 0) throw BUDGET_SIGNAL;
-        const desc = Object.getOwnPropertyDescriptor(input, prop);
-        if (!desc?.enumerable) continue;
         const val = unwrap((input as Record<string, unknown>)[prop], prop);
         if (
           val === undefined ||
@@ -746,6 +756,7 @@ function formatBoundedJson(value: unknown): string {
         write(val);
         wroteAny = true;
       }
+      if (truncated) throw BUDGET_SIGNAL;
       push('}');
       return true;
     } finally {

@@ -487,6 +487,33 @@ it('uses the initial array length when %j reads elements', () => {
   expect(formatName('%j', [growing], 0)).toBe('[1]');
 });
 
+it('selects enumerable JSON keys before reading their current values', () => {
+  const makeRow = () => {
+    const row = {
+      get first() {
+        Object.defineProperty(row, 'hiddenLater', {
+          enumerable: false,
+          value: 5,
+        });
+        Object.defineProperty(row, 'visibleLater', { enumerable: true });
+        return 1;
+      },
+      hiddenLater: 2,
+      visibleLater: 3,
+    };
+    Object.defineProperty(row, 'visibleLater', { enumerable: false });
+    return row;
+  };
+  expect(formatName('%j', [makeRow()], 0)).toBe(JSON.stringify(makeRow()));
+});
+
+it('keeps a short JSON title when most selected fields are omitted', () => {
+  const omitted = Object.fromEntries(
+    Array.from({ length: 150 }, (_, i) => [`k${i}`, undefined]),
+  );
+  expect(formatName('%j', [{ ...omitted, id: 1 }], 0)).toBe('{"id":1}');
+});
+
 it('bounds long JSON property names before escaping them', () => {
   const key = '"\n'.repeat(5_000);
   const row = { id: 1, [key]: true };
@@ -526,9 +553,10 @@ it('bounds typed arrays in %s/$field, wide %j descriptor reads, and array join b
     toStringSpy.mockRestore();
   }
 
-  const wide = Object.fromEntries(
-    Array.from({ length: 1000 }, (_, i) => [`k${i}`, i]),
-  );
+  const wide = {
+    first: { nested: true },
+    ...Object.fromEntries(Array.from({ length: 1000 }, (_, i) => [`k${i}`, i])),
+  };
   let inspected = 0;
   const observed = new Proxy(wide, {
     getOwnPropertyDescriptor(target, key) {
@@ -537,7 +565,7 @@ it('bounds typed arrays in %s/$field, wide %j descriptor reads, and array join b
     },
   });
   const jsonTitle = formatName('%j', [observed], 0);
-  expect(jsonTitle.length).toBeLessThanOrEqual(500);
+  expect(jsonTitle).toBe(JSON.stringify(wide).slice(0, 499) + '…');
   expect(inspected).toBeLessThan(150);
 
   const exactPlusNull = ['x'.repeat(500), null];
