@@ -1506,18 +1506,12 @@ importers:
       '@vitest/pretty-format':
         specifier: ^4.1.12
         version: 4.1.12
-      '@vitest/pretty-format-v5':
-        specifier: npm:@vitest/pretty-format@5.1.2
-        version: '@vitest/pretty-format@5.1.2'
       '@vitest/snapshot':
         specifier: ^4.1.12
         version: 4.1.12(patch_hash=20de7145b5c9117e508a72d66edf4d9077e833d40929bcb73a13e9c46a6f0e1f)
       '@vitest/utils':
         specifier: ^4.1.12
         version: 4.1.12
-      '@vitest/utils-v5':
-        specifier: npm:@vitest/utils@5.1.2
-        version: '@vitest/utils@5.1.2'
       birpc:
         specifier: ^4.2.0
         version: 4.2.0
@@ -4826,9 +4820,6 @@ packages:
   '@vitest/pretty-format@4.1.12':
     resolution: {integrity: sha512-XW9O8+Mxx4VpCtkYdMJLZQQwsVryP9wk7cPKDxtXFfwSak6yRh5+2fep/Y0XF/ElBvJHq8bcYdi6aeuai0opZA==}
 
-  '@vitest/pretty-format@5.1.2':
-    resolution: {integrity: sha512-aaeiHM63x1qrqbna6ojDhSc4IVZ7oTLPlpeqkkt2YwHTMo/uM6FhcCJiCeW75yFgn9i6yrUcIdZSRFv0YjqxTg==}
-
   '@vitest/snapshot@4.1.12':
     resolution: {integrity: sha512-ko1y1Qgb/slzQ9mr+b89Cuqud8WG1TKtsPD8r7ZUBdvVOGt85Af2HwCqHujrhwJq95hs/9RM7fcAPg57o1vlzw==}
 
@@ -4837,9 +4828,6 @@ packages:
 
   '@vitest/utils@4.1.12':
     resolution: {integrity: sha512-Q3awXrwOfEV+qc3WmO5ONyE0yO7Q1gQ9/oyHxGLZ/pl7N3NO/ZztqQwKLuwMkV+CA1JYSIeO3gkHnRDIo4AVaA==}
-
-  '@vitest/utils@5.1.2':
-    resolution: {integrity: sha512-SledZ6XVTrtJlEs3ecDbuFWddjmc4QFCs1biOOaLjZGn6EHRwZuTJxgRN8KjHEb6a79XRIEdH9BtbFFXVelQKQ==}
 
   '@vue/babel-helper-vue-transform-on@1.5.0':
     resolution: {integrity: sha512-0dAYkerNhhHutHZ34JtTl2czVQHUNWv6xEbkdF5W+Yrv5pCWsqjeORdOgbtW2I9gWlt+wBmVn+ttqN9ZxR5tzA==}
@@ -8216,8 +8204,8 @@ packages:
     resolution: {integrity: sha512-jBrmx4lYmaC9k/mgPbylxs7kBUxHtD8256up+HjLaDFfXScKJQyil+SWXSvhAtT7XHo+yTVlpB81PGmHP8oLSQ==}
     engines: {node: ^20.0.0 || >=22.0.0}
 
-  tinyrainbow@3.2.0:
-    resolution: {integrity: sha512-LgO3D9yZJjApUiuUfl9iFAwrtaX4+lok3wJIqttGoKCHlWUqHqbQpnxCf82L8FjgKsh4iGo78hqJwgL8F6To2A==}
+  tinyrainbow@3.1.0:
+    resolution: {integrity: sha512-Bf+ILmBgretUrdJxzXM0SgXLZ3XfiaUuOj/IKQHuTXip+05Xn+uyEYdVg0kYDipTBcLrCVyUzAPz7QmArb0mmw==}
     engines: {node: '>=14.0.0'}
 
   tinyspy@4.0.6:
@@ -11656,15 +11644,11 @@ snapshots:
       '@vitest/spy': 4.1.12
       '@vitest/utils': 4.1.12
       chai: 6.3.0(patch_hash=e786784dff4ca22e7f2e06d6867c27d38f48ddf883277741ddd777b873132600)
-      tinyrainbow: 3.2.0
+      tinyrainbow: 3.1.0
 
   '@vitest/pretty-format@4.1.12':
     dependencies:
-      tinyrainbow: 3.2.0
-
-  '@vitest/pretty-format@5.1.2':
-    dependencies:
-      tinyrainbow: 3.2.0
+      tinyrainbow: 3.1.0
 
   '@vitest/snapshot@4.1.12(patch_hash=20de7145b5c9117e508a72d66edf4d9077e833d40929bcb73a13e9c46a6f0e1f)':
     dependencies:
@@ -11679,13 +11663,7 @@ snapshots:
     dependencies:
       '@vitest/pretty-format': 4.1.12
       convert-source-map: 2.0.0
-      tinyrainbow: 3.2.0
-
-  '@vitest/utils@5.1.2':
-    dependencies:
-      '@vitest/pretty-format': 5.1.2
-      convert-source-map: 2.0.0
-      tinyrainbow: 3.2.0
+      tinyrainbow: 3.1.0
 
   '@vue/babel-helper-vue-transform-on@1.5.0': {}
 
@@ -15683,7 +15661,7 @@ snapshots:
 
   tinypool@2.2.0: {}
 
-  tinyrainbow@3.2.0: {}
+  tinyrainbow@3.1.0: {}
 
   tinyspy@4.0.6: {}
 

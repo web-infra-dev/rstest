@@ -182,6 +182,37 @@ it('bounds repeated reads when previewing a map with shared values', () => {
   expect(reads).toBeLessThan(100);
 });
 
+it('stops reading wide records once the title preview is full', () => {
+  for (const row of [{}, { [Symbol.toStringTag]: 'Schema' }]) {
+    let reads = 0;
+    for (let index = 0; index < 1000; index++) {
+      Object.defineProperty(row, `k${index}`, {
+        enumerable: true,
+        get() {
+          reads++;
+          return index;
+        },
+      });
+    }
+    const title = formatName('%o', [row], 0);
+    expect(reads).toBeLessThan(20);
+    expect(title).toContain('k0: 0');
+  }
+});
+
+it('previews wide BigInt typed arrays without collecting their properties', () => {
+  const values = new BigInt64Array(1000);
+  Object.defineProperty(values, 'extra', {
+    enumerable: true,
+    get() {
+      throw new Error('read past the preview');
+    },
+  });
+  const title = formatName('%o', [values], 0);
+  expect(title).toContain('BigInt64Array');
+  expect(title.length).toBeLessThanOrEqual(40);
+});
+
 it('abbreviates objects with repeated long string values', () => {
   const text = "'".repeat(100_000);
   const row = { id: 1, values: Array(20).fill(text) };
@@ -209,10 +240,24 @@ it('keeps short typed arrays and escaped strings compatible with existing titles
   expect(formatName('%o', ["it's"], 0)).toBe("'it\\'s'");
 });
 
-it('uses bounded previews for collections and keeps the legacy spelling at limit zero', () => {
-  const map = new Map([['key', { ok: true }]]);
-  expect(formatName('%o', [map], 0)).toBe("Map { 'key' => { ok: true } }");
-  expect(formatName('%o', [map], 0, 0)).toBe("Map{ 'key' => { ok: true } }");
+it('retains the original formatting of small built-in values and nested rows', () => {
+  const values = [
+    new Map([['key', { ok: true }]]),
+    new Set([1, 'a']),
+    new TypeError('oops'),
+    new URLSearchParams('a=1'),
+    new Date(NaN),
+    Object(1),
+    { [Symbol('id')]: 1 },
+    [['a'], ['b']],
+  ];
+  for (const value of values) {
+    for (const token of ['%s', '%o', '%O']) {
+      expect(formatName(token, [value], 0)).toBe(
+        formatName(token, [value], 0, 0),
+      );
+    }
+  }
 });
 
 it('joins short nested scalar arrays for %s at either title limit', () => {
@@ -221,6 +266,12 @@ it('joins short nested scalar arrays for %s at either title limit', () => {
   sparse[1] = 'b';
   for (const limit of [40, 0]) {
     expect(formatName('%s', [[shared, ['b']]], 0, limit)).toBe('a,b');
+    expect(() => formatName('%s', [[Symbol('id')]], 0, limit)).toThrow(
+      TypeError,
+    );
+    expect(formatName('$labels', { labels: [shared, ['b']] }, 0, limit)).toBe(
+      'a,b',
+    );
     expect(
       formatName(
         '%s',
@@ -263,7 +314,7 @@ it('previews collections backed by a proxy without requiring native internal slo
   expect(formatName('%o', [row], 0)).toBe('[ 1, 2 ]');
 });
 
-it('previews class fields, respects explicit labels and skips inherited inspectors', () => {
+it('keeps short class fields and explicit labels and skips inherited inspectors', () => {
   class Point {
     x = 1;
   }
@@ -278,13 +329,13 @@ it('previews class fields, respects explicit labels and skips inherited inspecto
     }
   }
   const label = new Label();
-  expect(formatName('%o', [label], 0)).toBe('Label { x: 1 }');
+  expect(formatName('%o', [label], 0)).toBe('Label{ x: 1 }');
   expect(formatName('%s', [label], 0)).toBe('explicit label');
   const point = new Point();
   for (const token of ['%s', '%o', '%O']) {
-    expect(formatName(token, [point], 0)).toBe('Point { x: 1 }');
+    expect(formatName(token, [point], 0)).toBe('Point{ x: 1 }');
   }
-  expect(formatName('%o', [{ point }], 0)).toBe('{ point: Point { x: 1 } }');
+  expect(formatName('%o', [{ point }], 0)).toBe('{ point: Point{ x: 1 } }');
   expect(formatName('%o', [new CustomPoint()], 0)).toContain('CustomPoint');
 });
 
