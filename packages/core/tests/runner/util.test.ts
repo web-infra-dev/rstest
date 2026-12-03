@@ -1,4 +1,5 @@
 import { format as nodeFormat } from 'node:util';
+import { runInNewContext } from 'node:vm';
 import {
   formatName,
   formatTestError,
@@ -454,7 +455,10 @@ it('bounds typed arrays in %s/$field, wide %j descriptor reads, and array join b
   expect(formatName('$b', { b: new Uint8Array([1, 2, 3]) }, 0)).toBe('1,2,3');
 
   const bigBytes = new Uint8Array(1200);
-  const toStringSpy = rs.spyOn(Uint8Array.prototype, 'toString');
+  const typedArrayProto = Object.getPrototypeOf(Uint8Array.prototype) as {
+    toString: () => string;
+  };
+  const toStringSpy = rs.spyOn(typedArrayProto, 'toString');
   try {
     for (const out of [
       formatName('%s', [bigBytes], 0),
@@ -495,6 +499,164 @@ it('recognizes cross-realm custom DOM elements via prototype chain without calli
     childNodes = { length: 0 };
   }
   expect(formatName('%o', [new UserAvatar()], 0)).toBe('<user-avatar … />');
+});
+
+it('preserves Buffer and subclass string conversion while bounding large Buffers', () => {
+  const small = Buffer.from('hello');
+  expect(formatName('%s', [small], 0)).toBe('hello');
+  expect(formatName('$data', { data: small }, 0)).toBe('hello');
+
+  const largeAscii = Buffer.alloc(10_000, 'a');
+  for (const out of [
+    formatName('%s', [largeAscii], 0),
+    formatName('$data', { data: largeAscii }, 0),
+  ]) {
+    expect(out.length).toBe(500);
+    expect(out.endsWith('…')).toBe(true);
+  }
+
+  const largeCjk = Buffer.from('中'.repeat(600));
+  const cjkOut = formatName('%s', [largeCjk], 0);
+  expect(cjkOut).toBe(`${'中'.repeat(499)}…`);
+
+  const exactCjk = Buffer.from('中'.repeat(500));
+  expect(formatName('%s', [exactCjk], 0)).toBe('中'.repeat(500));
+
+  const largeBufJson = formatName('%j', [Buffer.alloc(10_000)], 0);
+  expect(largeBufJson.startsWith('{"type":"Buffer","data":[0,0,')).toBe(true);
+  expect(largeBufJson.length).toBe(500);
+  expect(largeBufJson.endsWith('…')).toBe(true);
+
+  class CustomBytes extends Uint8Array {
+    override toString() {
+      return 'custom-bytes';
+    }
+  }
+  class CustomJoinedBytes extends Uint8Array {
+    override join() {
+      return 'joined-bytes';
+    }
+  }
+  class CustomArray extends Array<number> {
+    override toString() {
+      return 'custom-array';
+    }
+  }
+  class CustomJoinedArray extends Array<number> {
+    override join() {
+      return 'joined-array';
+    }
+  }
+  expect(formatName('%s', [new CustomBytes([1, 2])], 0)).toBe('custom-bytes');
+  expect(formatName('$v', { v: new CustomBytes([1, 2]) }, 0)).toBe(
+    'custom-bytes',
+  );
+  expect(formatName('%s', [new CustomJoinedBytes([1, 2])], 0)).toBe(
+    'joined-bytes',
+  );
+  expect(formatName('%s', [new CustomArray(1, 2)], 0)).toBe('custom-array');
+  expect(formatName('$v', { v: new CustomJoinedArray(1, 2) }, 0)).toBe(
+    'joined-array',
+  );
+});
+
+it('reads %j property values through Proxy get semantics and handles boxed BigInt and Proxies', () => {
+  let hiddenReads = 0;
+  const target: Record<string, unknown> = { value: 'raw' };
+  Object.defineProperty(target, 'hidden', {
+    enumerable: false,
+    get() {
+      hiddenReads++;
+      return 'secret';
+    },
+  });
+  const proxy = new Proxy(target, {
+    get(obj, key, receiver) {
+      if (key === 'value') return 'exposed';
+      return Reflect.get(obj, key, receiver);
+    },
+  });
+  expect(formatName('%j', [proxy], 0)).toBe('{"value":"exposed"}');
+  expect(hiddenReads).toBe(0);
+
+  let toJsonReads = 0;
+  const fn = () => {};
+  Object.defineProperty(fn, 'toJSON', {
+    get() {
+      toJsonReads++;
+      return () => 'once';
+    },
+  });
+  expect(formatName('%j', [{ fn }], 0)).toBe('{"fn":"once"}');
+  expect(toJsonReads).toBe(1);
+
+  expect(formatName('%j', [Object(42n)], 0)).toBe('[Circular]');
+  expect(formatName('%j', [runInNewContext('Object(42n)')], 0)).toBe(
+    '[Circular]',
+  );
+  expect(
+    formatName(
+      '%j',
+      [runInNewContext('class N extends Number {}; new N(7)')],
+      0,
+    ),
+  ).toBe('7');
+  expect(formatName('%j', [new Proxy(new Number(42), {})], 0)).toBe('{}');
+  expect(formatName('%j', [new Proxy(new String('abc'), {})], 0)).toBe(
+    '{"0":"a","1":"b","2":"c"}',
+  );
+
+  // Truncation at exact 500-char boundary still marks ellipsis.
+  const exactBudget = { a: 'x'.repeat(492), b: 1 };
+  const exactOut = formatName('%j', [exactBudget], 0);
+  expect(exactOut.length).toBeLessThanOrEqual(500);
+  expect(exactOut.endsWith('…')).toBe(true);
+});
+
+it('bounds non-enumerable keys, avoids formatting peeked items past MAX_ITEMS, and handles hostile Error tags', () => {
+  const nonEnumObj: Record<string, unknown> = {};
+  for (let i = 0; i < 400; i++) {
+    Object.defineProperty(nonEnumObj, `h${i}`, {
+      enumerable: false,
+      value: i,
+    });
+  }
+  let nonEnumInspected = 0;
+  const observedNonEnum = new Proxy(nonEnumObj, {
+    getOwnPropertyDescriptor(target, key) {
+      nonEnumInspected++;
+      return Reflect.getOwnPropertyDescriptor(target, key);
+    },
+  });
+  expect(formatName('%o', [observedNonEnum], 0)).toBe('{ … }');
+  expect(nonEnumInspected).toBeLessThan(300);
+
+  const wide = Object.fromEntries(
+    Array.from({ length: 25 }, (_, i) => [`k${i}`, { nested: i }]),
+  );
+  let nested20Inspected = 0;
+  wide.k20 = new Proxy(
+    { nested: 20 },
+    {
+      ownKeys(target) {
+        nested20Inspected++;
+        return Reflect.ownKeys(target);
+      },
+    },
+  );
+  const wideOut = formatName('%o', [wide], 0);
+  expect(wideOut.endsWith(', … }')).toBe(true);
+  expect(nested20Inspected).toBe(0);
+
+  const hostileError = {
+    [Symbol.toStringTag]: 'Error',
+    get message() {
+      throw new Error('boom');
+    },
+  };
+  expect(formatName('%o', [hostileError], 0)).toBe(
+    "Error { [Symbol(Symbol.toStringTag)]: 'Error' }",
+  );
 });
 
 describe('formatTestError', () => {

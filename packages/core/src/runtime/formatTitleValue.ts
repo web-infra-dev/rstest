@@ -76,43 +76,131 @@ function usesObjectToString(value: object): boolean {
   }
 }
 
+interface NodeBufferLike extends Uint8Array {
+  toString(encoding?: string, start?: number, end?: number): string;
+  toJSON?: unknown;
+}
+
+interface NodeBufferCtor {
+  isBuffer(value: unknown): value is NodeBufferLike;
+  prototype: { toString: unknown; toJSON: unknown };
+}
+
+function getBufferCtor(): NodeBufferCtor | undefined {
+  const ctor = (globalThis as { Buffer?: NodeBufferCtor }).Buffer;
+  return typeof ctor?.isBuffer === 'function' ? ctor : undefined;
+}
+
 function isTypedArray(value: object): value is ArrayLike<number | bigint> {
   return ArrayBuffer.isView(value) && 'length' in value;
 }
 
+function findPropertyOwner(obj: object, prop: PropertyKey): object | null {
+  let current: object | null = obj;
+  while (current) {
+    if (Object.hasOwn(current, prop)) return current;
+    current = Object.getPrototypeOf(current);
+  }
+  return null;
+}
+
+function usesDefaultArrayStringification(value: unknown[]): boolean {
+  try {
+    if (Symbol.toPrimitive in value) return false;
+    const toStringOwner = findPropertyOwner(value, 'toString');
+    const joinOwner = findPropertyOwner(value, 'join');
+    return (
+      toStringOwner !== null &&
+      Array.isArray(toStringOwner) &&
+      joinOwner === toStringOwner
+    );
+  } catch {
+    return false;
+  }
+}
+
+function usesDefaultTypedArrayStringification(value: object): boolean {
+  try {
+    if (Symbol.toPrimitive in value) return false;
+    const toStringOwner = findPropertyOwner(value, 'toString');
+    const joinOwner = findPropertyOwner(value, 'join');
+    if (!toStringOwner || joinOwner !== toStringOwner) return false;
+    const proto = Object.getPrototypeOf(toStringOwner);
+    if (!proto || Object.getPrototypeOf(proto) !== null) return false;
+    const ctor = Object.getOwnPropertyDescriptor(
+      toStringOwner,
+      'constructor',
+    )?.value;
+    return typeof ctor === 'function' && ctor.name === 'TypedArray';
+  } catch {
+    return false;
+  }
+}
+
+function formatBoundedBuffer(value: object): string | undefined {
+  const BufferCtor = getBufferCtor();
+  if (!BufferCtor?.isBuffer(value)) return undefined;
+  try {
+    if (
+      Symbol.toPrimitive in value ||
+      value.toString !== BufferCtor.prototype.toString
+    ) {
+      return undefined;
+    }
+    // UTF-8 uses at most 3 bytes per UTF-16 code unit (BMP) and 2 bytes per
+    // code unit for 4-byte supplementary characters, so (limit + 1) * 3 bytes
+    // always contains enough decoded code units before any split trailing byte.
+    const maxBytes = (MAX_TITLE_VALUE_LENGTH + 1) * 3;
+    const text =
+      value.byteLength > maxBytes
+        ? value.toString('utf8', 0, maxBytes)
+        : value.toString('utf8');
+    return truncateString(text, MAX_TITLE_VALUE_LENGTH);
+  } catch {
+    return undefined;
+  }
+}
+
 function unboxJsonPrimitive(value: object): unknown {
-  if (value instanceof Number) return Number(value);
-  if (value instanceof String) return String(value);
-  if (value instanceof Boolean) return Boolean.prototype.valueOf.call(value);
-  // Cross-realm primitive wrappers (e.g. VM pool): check prototype constructor
-  // without reading Symbol.toStringTag or invoking arbitrary getters.
-  const proto = Object.getPrototypeOf(value);
-  const ctor = proto
-    ? Object.getOwnPropertyDescriptor(proto, 'constructor')?.value
-    : undefined;
-  const name = typeof ctor === 'function' ? ctor.name : '';
-  if (name === 'Number') {
-    try {
-      Number.prototype.valueOf.call(value);
-      return Number(value);
-    } catch {
-      return value;
+  // Check prototype constructors (same-realm, cross-realm VM, and subclasses)
+  // without reading Symbol.toStringTag or invoking arbitrary getters, then
+  // verify the native internal slot via *.prototype.valueOf so Proxies and
+  // fake subclasses stay objects just like JSON.stringify.
+  let proto = Object.getPrototypeOf(value);
+  while (proto && Object.getPrototypeOf(proto) !== null) {
+    const ctor = Object.getOwnPropertyDescriptor(proto, 'constructor')?.value;
+    const name = typeof ctor === 'function' ? ctor.name : '';
+    if (name === 'Number') {
+      try {
+        Number.prototype.valueOf.call(value);
+        return Number(value);
+      } catch {
+        return value;
+      }
     }
-  }
-  if (name === 'String') {
-    try {
-      String.prototype.valueOf.call(value);
-      return String(value);
-    } catch {
-      return value;
+    if (name === 'String') {
+      try {
+        String.prototype.valueOf.call(value);
+        return String(value);
+      } catch {
+        return value;
+      }
     }
-  }
-  if (name === 'Boolean') {
-    try {
-      return Boolean.prototype.valueOf.call(value);
-    } catch {
-      return value;
+    if (name === 'Boolean') {
+      try {
+        return Boolean.prototype.valueOf.call(value);
+      } catch {
+        return value;
+      }
     }
+    if (name === 'BigInt') {
+      try {
+        return BigInt.prototype.valueOf.call(value);
+      } catch {
+        return value;
+      }
+    }
+    proto = Object.getPrototypeOf(proto);
   }
   return value;
 }
@@ -155,7 +243,7 @@ function formatBoundedValue(root: unknown): string {
     prefix: string,
     open: string,
     close: string,
-    items: Iterable<string>,
+    items: Iterable<() => string>,
   ) => {
     const parts: string[] = [];
     let truncated = false;
@@ -167,13 +255,14 @@ function formatBoundedValue(root: unknown): string {
           if (!iter.next().done) truncated = true;
           break;
         }
-        const before = chars;
         const next = iter.next();
         if (next.done) break;
+        const before = chars;
+        const item = next.value();
         const childSpent = before - chars;
         const sepCost = parts.length > 0 ? 2 : 0;
-        chars -= Math.max(0, next.value.length + sepCost - childSpent);
-        parts.push(next.value);
+        chars -= Math.max(0, item.length + sepCost - childSpent);
+        parts.push(item);
       }
     } catch {
       truncated = true;
@@ -196,13 +285,17 @@ function formatBoundedValue(root: unknown): string {
     } catch {
       return `${prefix}{ … }`;
     }
-    function* entries() {
+    function* entries(): Iterable<() => string> {
       for (const key of keys) {
         if (omitted && typeof key === 'string' && omitted.has(key)) continue;
+        if (steps <= 0) {
+          yield () => '…';
+          return;
+        }
+        steps--;
         const desc = Object.getOwnPropertyDescriptor(obj, key);
         if (!desc?.enumerable) continue;
-        steps--;
-        yield `${keyText(key)}: ${descValue(desc, depth)}`;
+        yield () => `${keyText(key)}: ${descValue(desc, depth)}`;
       }
     }
     return formatList(prefix, '{', '}', entries());
@@ -364,27 +457,43 @@ function formatBoundedValue(root: unknown): string {
 
     seen.add(obj);
     try {
-      if (tag === '[object Error]' || obj instanceof Error) {
-        const err = obj as Error;
-        const name = err.name || 'Error';
-        const msg = err.message
-          ? `: ${truncateString(err.message, Math.max(4, chars - name.length - 2))}`
-          : '';
+      let isError = tag === '[object Error]';
+      if (!isError) {
+        try {
+          isError = obj instanceof Error;
+        } catch {
+          // Proxy getPrototypeOf trap may throw.
+        }
+      }
+      if (isError) {
+        let name = 'Error';
+        let msg = '';
+        try {
+          const err = obj as { name?: unknown; message?: unknown };
+          if (err.name) name = truncateString(String(err.name), 64);
+          if (err.message) {
+            msg = `: ${truncateString(String(err.message), Math.max(4, chars - name.length - 2))}`;
+          }
+        } catch {
+          // Ignore hostile name/message getters on Error-tagged objects.
+        }
         const extra = formatProps(obj, '', depth, OMITTED_ERROR_KEYS);
         return extra === '{}' ? `${name}${msg}` : `${name}${msg} ${extra}`;
       }
 
       if (isTypedArray(obj)) {
         const view = obj;
-        const name =
-          typeof Buffer === 'function' && Buffer.isBuffer(obj)
-            ? 'Buffer'
-            : ctorName(obj) || tag.slice(8, -1);
-        function* items() {
+        const BufferCtor = getBufferCtor();
+        const name = BufferCtor?.isBuffer(obj)
+          ? 'Buffer'
+          : ctorName(obj) || tag.slice(8, -1);
+        function* items(): Iterable<() => string> {
           for (let i = 0; i < view.length; i++) {
-            steps--;
-            const raw = view[i]!;
-            yield typeof raw === 'bigint' ? `${raw}n` : String(raw);
+            yield () => {
+              steps--;
+              const raw = view[i]!;
+              return typeof raw === 'bigint' ? `${raw}n` : String(raw);
+            };
           }
         }
         return formatList(name, '[', ']', items());
@@ -392,11 +501,13 @@ function formatBoundedValue(root: unknown): string {
 
       if (Array.isArray(obj)) {
         const arr = obj;
-        function* items() {
+        function* items(): Iterable<() => string> {
           for (let i = 0; i < arr.length; i++) {
-            const desc = Object.getOwnPropertyDescriptor(arr, i);
-            steps--;
-            yield desc ? descValue(desc, depth) : '';
+            yield () => {
+              steps--;
+              const desc = Object.getOwnPropertyDescriptor(arr, i);
+              return desc ? descValue(desc, depth) : '';
+            };
           }
           try {
             for (const key of Reflect.ownKeys(arr)) {
@@ -406,10 +517,14 @@ function formatBoundedValue(root: unknown): string {
               ) {
                 continue;
               }
+              if (steps <= 0) {
+                yield () => '…';
+                return;
+              }
+              steps--;
               const desc = Object.getOwnPropertyDescriptor(arr, key);
               if (!desc?.enumerable) continue;
-              steps--;
-              yield `${keyText(key)}: ${descValue(desc, depth)}`;
+              yield () => `${keyText(key)}: ${descValue(desc, depth)}`;
             }
           } catch {
             // Ignore proxy ownKeys errors after indexed items are formatted.
@@ -420,18 +535,18 @@ function formatBoundedValue(root: unknown): string {
 
       if (tag === '[object Map]' || tag === '[object URLSearchParams]') {
         const prefix = tag === '[object Map]' ? 'Map' : 'URLSearchParams ';
-        function* entries() {
+        function* entries(): Iterable<() => string> {
           for (const [k, v] of obj as Iterable<[unknown, unknown]>) {
-            yield `${visit(k, depth + 1)} => ${visit(v, depth + 1)}`;
+            yield () => `${visit(k, depth + 1)} => ${visit(v, depth + 1)}`;
           }
         }
         return formatList(prefix, '{', '}', entries());
       }
 
       if (tag === '[object Set]') {
-        function* items() {
+        function* items(): Iterable<() => string> {
           for (const item of obj as Iterable<unknown>) {
-            yield visit(item, depth + 1);
+            yield () => visit(item, depth + 1);
           }
         }
         return formatList('Set', '{', '}', items());
@@ -439,13 +554,16 @@ function formatBoundedValue(root: unknown): string {
 
       if (tag === '[object Headers]' || tag === '[object FormData]') {
         const prefix = `${tag.slice(8, -1)} `;
-        function* entries() {
+        function* entries(): Iterable<() => string> {
           for (const [k, v] of obj as Iterable<[unknown, unknown]>) {
-            const text =
-              typeof v === 'string'
-                ? v
-                : String((v as { name?: unknown })?.name ?? v);
-            yield `${keyText(String(k))}: ${formatStringLiteral(text, Math.max(4, chars))}`;
+            yield () => {
+              steps--;
+              const text =
+                typeof v === 'string'
+                  ? v
+                  : String((v as { name?: unknown })?.name ?? v);
+              return `${keyText(String(k))}: ${formatStringLiteral(text, Math.max(4, chars))}`;
+            };
           }
         }
         return formatList(prefix, '{', '}', entries());
@@ -467,13 +585,7 @@ function joinBoundedArray(root: unknown[]): string | undefined {
   const seen = new Set<object>();
 
   const walk = (array: unknown[]): string | undefined => {
-    if (
-      seen.has(array) ||
-      !Array.isArray(Object.getPrototypeOf(array)) ||
-      Object.hasOwn(array, 'join') ||
-      Object.hasOwn(array, 'toString') ||
-      Symbol.toPrimitive in array
-    ) {
+    if (seen.has(array) || !usesDefaultArrayStringification(array)) {
       return undefined;
     }
     seen.add(array);
@@ -540,27 +652,37 @@ function formatBoundedJson(value: unknown): string {
     if (out.length > MAX_TITLE_VALUE_LENGTH) throw BUDGET_SIGNAL;
   };
 
-  const write = (
-    input: unknown,
-    key: string,
-    allowToJSON: boolean,
-  ): boolean => {
-    if (--steps < 0) throw BUDGET_SIGNAL;
+  const unwrap = (input: unknown, key: string): unknown => {
     if (
-      allowToJSON &&
       input !== null &&
       (typeof input === 'object' ||
         typeof input === 'function' ||
         typeof input === 'bigint')
     ) {
+      const BufferCtor = getBufferCtor();
+      if (
+        BufferCtor?.isBuffer(input) &&
+        input.byteLength > MAX_STEPS &&
+        input.toJSON === BufferCtor.prototype.toJSON
+      ) {
+        return {
+          type: 'Buffer',
+          data: Array.from(input.subarray(0, MAX_STEPS + 1)),
+        };
+      }
       const toJSON = (input as { toJSON?: unknown }).toJSON;
       if (typeof toJSON === 'function') {
-        return write(toJSON.call(input, key), key, false);
+        input = toJSON.call(input, key);
       }
     }
     if (input !== null && typeof input === 'object') {
       input = unboxJsonPrimitive(input);
     }
+    return input;
+  };
+
+  const write = (input: unknown): boolean => {
+    if (--steps < 0) throw BUDGET_SIGNAL;
     if (
       input === undefined ||
       typeof input === 'function' ||
@@ -596,7 +718,7 @@ function formatBoundedJson(value: unknown): string {
         push('[');
         for (let i = 0; i < input.length; i++) {
           if (i > 0) push(',');
-          if (!write(input[i], String(i), true)) push('null');
+          if (!write(unwrap(input[i], String(i)))) push('null');
         }
         push(']');
         return true;
@@ -608,22 +730,17 @@ function formatBoundedJson(value: unknown): string {
         if (--steps < 0) throw BUDGET_SIGNAL;
         const desc = Object.getOwnPropertyDescriptor(input, prop);
         if (!desc?.enumerable) continue;
-        const val =
-          'value' in desc
-            ? desc.value
-            : (input as Record<string, unknown>)[prop];
+        const val = unwrap((input as Record<string, unknown>)[prop], prop);
         if (
           val === undefined ||
-          typeof val === 'symbol' ||
-          (typeof val === 'function' &&
-            typeof (val as { toJSON?: unknown }).toJSON !== 'function')
+          typeof val === 'function' ||
+          typeof val === 'symbol'
         ) {
           continue;
         }
-        const checkpoint = out.length;
         push(`${wroteAny ? ',' : ''}${JSON.stringify(prop)}:`);
-        if (write(val, prop, true)) wroteAny = true;
-        else out = out.slice(0, checkpoint);
+        write(val);
+        wroteAny = true;
       }
       push('}');
       return true;
@@ -633,12 +750,10 @@ function formatBoundedJson(value: unknown): string {
   };
 
   try {
-    return write(value, '', true) ? out : 'undefined';
+    return write(unwrap(value, '')) ? out : 'undefined';
   } catch (error) {
     if (error === BUDGET_SIGNAL) {
-      return out.length >= MAX_TITLE_VALUE_LENGTH
-        ? truncateString(out, MAX_TITLE_VALUE_LENGTH)
-        : `${out}…`;
+      return truncateString(`${out}…`, MAX_TITLE_VALUE_LENGTH);
     }
     return '[Circular]';
   }
@@ -685,7 +800,7 @@ export function formatTitleValue(specifier: string, value: unknown): string {
         return truncateString(String(value), MAX_TITLE_VALUE_LENGTH);
       }
       if (Array.isArray(value)) {
-        if (Object.hasOwn(value, 'join') || Object.hasOwn(value, 'toString')) {
+        if (!usesDefaultArrayStringification(value)) {
           try {
             return truncateString(String(value), MAX_TITLE_VALUE_LENGTH);
           } catch {
@@ -695,8 +810,20 @@ export function formatTitleValue(specifier: string, value: unknown): string {
           const joined = joinBoundedArray(value);
           if (joined !== undefined) return joined;
         }
-      } else if (isTypedArray(value) && !Object.hasOwn(value, 'toString')) {
-        return joinBoundedTypedArray(value);
+      } else if (isTypedArray(value)) {
+        const bufferText = formatBoundedBuffer(value);
+        if (bufferText !== undefined) return bufferText;
+        if (usesDefaultTypedArrayStringification(value)) {
+          return joinBoundedTypedArray(value);
+        }
+        try {
+          const coerced = value.toString();
+          if (typeof coerced === 'string') {
+            return truncateString(coerced, MAX_TITLE_VALUE_LENGTH);
+          }
+        } catch {
+          // Fall through to bounded preview.
+        }
       } else if (specifier === '$' || !usesObjectToString(value)) {
         try {
           const coerced = value.toString();
