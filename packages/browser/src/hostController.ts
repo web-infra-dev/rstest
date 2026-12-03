@@ -39,6 +39,7 @@ import {
   type TestResult,
 } from '@rstest/core/internal/browser';
 import { basename, dirname, join, normalize } from 'pathe';
+import { assertPathWithinRoot } from './hostSecurity';
 import { getTestPathKey } from './pathUtils';
 import {
   createHostDispatchRouter,
@@ -834,7 +835,6 @@ export const runBrowserController = async (
     throw browserCoverageCapabilityError;
   }
 
-  const { wsPort } = runtime;
   // The v8 provider resolves per collector; under a v8 run validation
   // guarantees every launch is chromium, so the default launch names both.
   const defaultLaunch = runtime.launchSpecs[0]!;
@@ -880,6 +880,7 @@ export const runBrowserController = async (
   >();
   const initialSnapshotUpdate =
     options?.updateSnapshot ?? context.snapshotManager.options.updateSnapshot;
+  let currentUpdateSnapshot = initialSnapshotUpdate;
 
   const projectRunnerUrls = Object.fromEntries(
     [...runtime.projectServers].map(([name, server]) => [
@@ -897,9 +898,23 @@ export const runBrowserController = async (
     // Container origin (fallback). Per-project runner origins below.
     runnerUrl: containerRunnerUrl,
     projectRunnerUrls,
-    wsPort,
     debug: isDebug(),
     rpcTimeout: NO_RPC_TIMEOUT,
+  };
+  const projectRoots = new Map(
+    projectRuntimeConfigs.map((project) => [project.name, project.projectRoot]),
+  );
+  const resolveProjectRoot = (projectName?: string): string => {
+    if (projectName === undefined) {
+      return context.rootPath;
+    }
+    const projectRoot = projectRoots.get(projectName);
+    if (!projectRoot) {
+      throw new Error(
+        `Cannot resolve project root for unknown browser project: ${JSON.stringify(projectName)}`,
+      );
+    }
+    return projectRoot;
   };
 
   const browserProviderProjects: BrowserProviderProject[] = browserProjects.map(
@@ -1091,6 +1106,7 @@ export const runBrowserController = async (
       throw new Error('Browser container page is not initialized');
     }
 
+    const requestProjectRoot = resolveProjectRoot(request.projectName);
     const dispatch = (
       matchesScreenshotReference?: (first: Buffer) => Promise<boolean>,
     ) =>
@@ -1103,6 +1119,7 @@ export const runBrowserController = async (
               timeout: Math.max(1, screenshotDeadline - Date.now()),
             }
           : dispatchRequest,
+        projectRoot: requestProjectRoot,
         matchesScreenshotReference,
         isRequestCurrent: isRunCurrent,
         timeoutFallbackMs,
@@ -1146,25 +1163,30 @@ export const runBrowserController = async (
         ) {
           throw new Error('Invalid screenshot assertion ordinal.');
         }
+        const screenshotRoot = screenshotProject?.rootPath ?? context.rootPath;
         const outcome = await matchBrowserScreenshot({
           snapshotStore: {
             read: (filepath) =>
-              runSnapshotRpc({
-                id: `${request.id}:snapshot-read`,
-                method: 'readSnapshotBinaryFile',
-                args: { filepath },
-              }),
+              snapshotRpcMethods.readSnapshotBinaryFile(
+                filepath,
+                screenshotRoot,
+              ),
             save: (filepath, contentBase64, deadline) =>
               snapshotRpcMethods.saveSnapshotBinaryFile(
                 filepath,
                 contentBase64,
+                screenshotRoot,
                 deadline,
               ),
             remove: (filepath, deadline) =>
-              snapshotRpcMethods.removeSnapshotFile(filepath, deadline),
+              snapshotRpcMethods.removeSnapshotFile(
+                filepath,
+                screenshotRoot,
+                deadline,
+              ),
           },
           testPath: request.testPath,
-          rootPath: screenshotProject?.rootPath ?? context.rootPath,
+          rootPath: screenshotRoot,
           projectName: request.projectName,
           testName,
           // Reference paths differentiate per browser: the requesting page's
@@ -1178,7 +1200,7 @@ export const runBrowserController = async (
             return result;
           },
           includeComparison: Boolean(containerPage && !runnerPage),
-          updateSnapshot: request.snapshotUpdate ?? initialSnapshotUpdate,
+          updateSnapshot: currentUpdateSnapshot,
           options: screenshotOptions,
           deadline: screenshotDeadline,
           screenshotAssertionOrdinal,
@@ -1223,7 +1245,11 @@ export const runBrowserController = async (
   runtime.dispatchHandlers.set(
     DISPATCH_NAMESPACE_BROWSER,
     async (dispatchRequest) => {
-      const request = validateBrowserRpcRequest(dispatchRequest.args);
+      const validated = validateBrowserRpcRequest(dispatchRequest.args);
+      const request =
+        dispatchRequest.target?.projectName !== undefined
+          ? { ...validated, projectName: dispatchRequest.target.projectName }
+          : validated;
       return dispatchBrowserRpcRequest({
         request,
         target: dispatchRequest.target,
@@ -1313,37 +1339,81 @@ export const runBrowserController = async (
   };
 
   const snapshotRpcMethods = {
-    async resolveSnapshotPath(testPath: string): Promise<string> {
-      return resolveSnapshotPathDefault(
+    async resolveSnapshotPath(
+      testPath: string,
+      projectRoot: string,
+    ): Promise<string> {
+      const safeTestPath = await assertPathWithinRoot(
         testPath,
+        projectRoot,
+        'resolveSnapshotPath',
+      );
+      const resolved = resolveSnapshotPathDefault(
+        safeTestPath,
         context.normalizedConfig.resolveSnapshotPath,
       );
+      await assertPathWithinRoot(resolved, projectRoot, 'resolveSnapshotPath');
+      return resolved;
     },
-    async readSnapshotFile(filepath: string): Promise<string | null> {
+    async readSnapshotFile(
+      filepath: string,
+      projectRoot: string,
+    ): Promise<string | null> {
+      const safePath = await assertPathWithinRoot(
+        filepath,
+        projectRoot,
+        'readSnapshotFile',
+      );
       try {
-        return await fs.readFile(filepath, 'utf-8');
+        return await fs.readFile(safePath, 'utf-8');
       } catch {
         return null;
       }
     },
-    async readSnapshotBinaryFile(filepath: string): Promise<string | null> {
+    async readSnapshotBinaryFile(
+      filepath: string,
+      projectRoot: string,
+    ): Promise<string | null> {
+      const safePath = await assertPathWithinRoot(
+        filepath,
+        projectRoot,
+        'readSnapshotBinaryFile',
+      );
       try {
-        return (await fs.readFile(filepath)).toString('base64');
+        return (await fs.readFile(safePath)).toString('base64');
       } catch {
         return null;
       }
     },
-    async saveSnapshotFile(filepath: string, content: string): Promise<void> {
-      const dir = dirname(filepath);
+    async saveSnapshotFile(
+      filepath: string,
+      content: string,
+      projectRoot: string,
+    ): Promise<void> {
+      const safePath = await assertPathWithinRoot(
+        filepath,
+        projectRoot,
+        'saveSnapshotFile',
+      );
+      if (typeof content !== 'string') {
+        throw new Error('saveSnapshotFile expects string content.');
+      }
+      const dir = dirname(safePath);
       await fs.mkdir(dir, { recursive: true });
-      await fs.writeFile(filepath, content, 'utf-8');
+      await fs.writeFile(safePath, content, 'utf-8');
     },
     async saveSnapshotBinaryFile(
       filepath: string,
       contentBase64: string,
+      projectRoot: string,
       deadline?: number,
     ): Promise<void> {
-      const dir = dirname(filepath);
+      const safePath = await assertPathWithinRoot(
+        filepath,
+        projectRoot,
+        'saveSnapshotBinaryFile',
+      );
+      const dir = dirname(safePath);
       await fs.mkdir(dir, { recursive: true });
       if (deadline !== undefined && Date.now() >= deadline) {
         throw new Error(
@@ -1358,22 +1428,28 @@ export const runBrowserController = async (
             'Screenshot assertion exceeded the active test timeout.',
           );
         }
-        await fs.rename(temporaryPath, filepath);
+        await fs.rename(temporaryPath, safePath);
       } finally {
         await fs.rm(temporaryPath, { force: true });
       }
     },
     async removeSnapshotFile(
       filepath: string,
+      projectRoot: string,
       deadline?: number,
     ): Promise<void> {
+      const safePath = await assertPathWithinRoot(
+        filepath,
+        projectRoot,
+        'removeSnapshotFile',
+      );
       if (deadline !== undefined && Date.now() >= deadline) {
         throw new Error(
           'Screenshot assertion exceeded the active test timeout.',
         );
       }
       try {
-        await fs.unlink(filepath);
+        await fs.unlink(safePath);
       } catch {
         // ignore if file doesn't exist
       }
@@ -1559,32 +1635,55 @@ export const runBrowserController = async (
 
   function runSnapshotRpc<M extends SnapshotRpcMethod>(
     request: Extract<SnapshotRpcRequest, { method: M }>,
+    projectName?: string,
   ): Promise<SnapshotRpcMethodResult[M]>;
-  async function runSnapshotRpc(request: SnapshotRpcRequest): Promise<unknown> {
+  async function runSnapshotRpc(
+    request: SnapshotRpcRequest,
+    projectName?: string,
+  ): Promise<unknown> {
+    const projectRoot = resolveProjectRoot(projectName);
     switch (request.method) {
       case 'resolveSnapshotPath':
-        return snapshotRpcMethods.resolveSnapshotPath(request.args.testPath);
+        return snapshotRpcMethods.resolveSnapshotPath(
+          request.args.testPath,
+          projectRoot,
+        );
       case 'readSnapshotFile':
-        return snapshotRpcMethods.readSnapshotFile(request.args.filepath);
+        return snapshotRpcMethods.readSnapshotFile(
+          request.args.filepath,
+          projectRoot,
+        );
       case 'readSnapshotBinaryFile':
-        return snapshotRpcMethods.readSnapshotBinaryFile(request.args.filepath);
+        return snapshotRpcMethods.readSnapshotBinaryFile(
+          request.args.filepath,
+          projectRoot,
+        );
       case 'saveSnapshotFile':
+        if (currentUpdateSnapshot === 'none') {
+          throw new Error(
+            'Snapshot writes are disabled when updateSnapshot is "none".',
+          );
+        }
         return snapshotRpcMethods.saveSnapshotFile(
           request.args.filepath,
           request.args.content,
-        );
-      case 'saveSnapshotBinaryFile':
-        return snapshotRpcMethods.saveSnapshotBinaryFile(
-          request.args.filepath,
-          request.args.contentBase64,
+          projectRoot,
         );
       case 'removeSnapshotFile':
-        return snapshotRpcMethods.removeSnapshotFile(request.args.filepath);
+        if (currentUpdateSnapshot === 'none') {
+          throw new Error(
+            'Snapshot removals are disabled when updateSnapshot is "none".',
+          );
+        }
+        return snapshotRpcMethods.removeSnapshotFile(
+          request.args.filepath,
+          projectRoot,
+        );
       default: {
-        // Exhaustiveness guard: a new SnapshotRpcRequest method without a case
-        // here fails to compile rather than silently returning undefined.
         const _exhaustive: never = request;
-        return _exhaustive;
+        throw new Error(
+          `Unsupported snapshot RPC method: ${String((_exhaustive as { method?: unknown }).method)}`,
+        );
       }
     }
   }
@@ -1612,10 +1711,6 @@ export const runBrowserController = async (
       },
     });
   };
-
-  const projectRoots = new Map(
-    projectRuntimeConfigs.map((project) => [project.name, project.projectRoot]),
-  );
 
   const headlessRowNames = new Set(headlessRows.map((row) => row.name));
   const headlessAllTestFiles = allTestFiles.filter((file) =>
@@ -1703,6 +1798,9 @@ export const runBrowserController = async (
         collectProjectEntries: collectUnfilteredWatchEntries,
         filterWatchTestPaths,
         syncRuntimeConfig: syncLiveRuntimeConfig,
+        setUpdateSnapshot: (updateSnapshot) => {
+          currentUpdateSnapshot = updateSnapshot ?? initialSnapshotUpdate;
+        },
         logWatchReady: () => logWatchReadyMessage(context, enableCliShortcuts),
         hasMatchingTestPath,
         getFatalCompileError: () => fatalCompileError,

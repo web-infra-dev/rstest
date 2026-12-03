@@ -3,12 +3,17 @@ export const RECONNECT_DELAYS = [1000, 2000, 4000, 8000, 16_000, 30_000];
 export const createWebSocketUrl = (
   wsPort: number,
   containerId?: string,
+  wsToken?: string,
 ): string => {
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const base = `${protocol}//${window.location.hostname}:${wsPort}`;
-  return containerId
-    ? `${base}/?containerId=${encodeURIComponent(containerId)}`
-    : base;
+  const url = new URL(`${protocol}//${window.location.hostname}:${wsPort}`);
+  if (containerId) {
+    url.searchParams.set('containerId', containerId);
+  }
+  if (wsToken) {
+    url.searchParams.set('token', wsToken);
+  }
+  return url.toString();
 };
 
 /**

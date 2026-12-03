@@ -6,6 +6,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { FrameLocator, Locator, Page } from 'playwright';
 import { PNG } from 'pngjs';
+import { assertPathWithinRoot } from '../../hostSecurity';
 import { RSTEST_VIEWPORT_EVENT } from '../../protocol';
 import { parseViewportSize, type ViewportSize } from '../../viewport';
 import {
@@ -782,6 +783,7 @@ export async function dispatchPlaywrightBrowserRpc({
   containerPage,
   runnerPage,
   request,
+  projectRoot,
   matchesScreenshotReference,
   isRequestCurrent,
   timeoutFallbackMs,
@@ -789,6 +791,7 @@ export async function dispatchPlaywrightBrowserRpc({
   containerPage?: Page;
   runnerPage?: Page;
   request: BrowserRpcRequest;
+  projectRoot?: string;
   matchesScreenshotReference?: (first: Buffer) => Promise<boolean>;
   isRequestCurrent?: () => boolean;
   timeoutFallbackMs: number;
@@ -1079,6 +1082,44 @@ export async function dispatchPlaywrightBrowserRpc({
         dragTarget,
         request.args[1] as Parameters<Locator['dragTo']>[1],
       );
+    }
+    if (request.method === 'setInputFiles') {
+      const files = request.args[0];
+      const isStringArray =
+        Array.isArray(files) &&
+        files.every((value): value is string => typeof value === 'string');
+      if (typeof files !== 'string' && !isStringArray) {
+        throw new TypeError(
+          'Locator.setInputFiles() only supports file path string or string[] in browser mode.',
+        );
+      }
+      const options = request.args[1] as Parameters<
+        Locator['setInputFiles']
+      >[1];
+      if (isStringArray && files.length === 0) {
+        return await locator.setInputFiles([], options);
+      }
+      if (!projectRoot) {
+        throw new Error(
+          'Locator.setInputFiles() requires a project root to validate file paths.',
+        );
+      }
+      const validatedFiles = isStringArray
+        ? await Promise.all(
+            files.map((filepath) =>
+              assertPathWithinRoot(
+                filepath,
+                projectRoot,
+                'Locator.setInputFiles()',
+              ),
+            ),
+          )
+        : await assertPathWithinRoot(
+            files,
+            projectRoot,
+            'Locator.setInputFiles()',
+          );
+      return await locator.setInputFiles(validatedFiles, options);
     }
     const target: any = locator as any;
     return await target[request.method](...request.args);

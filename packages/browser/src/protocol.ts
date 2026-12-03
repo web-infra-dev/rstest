@@ -225,9 +225,14 @@ export type BrowserHostConfig = {
    */
   projectRunnerUrls?: Record<string, string>;
   /**
-   * WebSocket port for container RPC.
+   * WebSocket port for container RPC (headed container only).
    */
   wsPort?: number;
+  /**
+   * Session auth token for container WebSocket RPC and `/__open-in-editor`
+   * (headed container only).
+   */
+  wsToken?: string;
   /**
    * Container identity for headed mode. Each headed `(project, browser)` row
    * opens its own container window, so the UI tags its WebSocket URL with this

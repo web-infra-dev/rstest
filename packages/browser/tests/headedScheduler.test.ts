@@ -135,6 +135,9 @@ describe('createHeadedScheduler', () => {
         acquire: async () => ({ browser: {}, release: () => {} }),
       },
       containerServer: { port: 3000 },
+      wss: {},
+      wsPort: 4000,
+      wsToken: 'test-ws-token',
       setContainerOptions: () => {},
       rpcHub: {
         register: (_containerId: string, methods: HostRpcMethods) => {

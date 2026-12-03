@@ -48,6 +48,7 @@ type BrowserWatchCoordinatorDeps = {
   >;
   filterWatchTestPaths?: (testPaths: string[]) => string[];
   syncRuntimeConfig?: () => void;
+  setUpdateSnapshot?: (updateSnapshot: SnapshotUpdateState | undefined) => void;
   logWatchReady: () => void;
   hasMatchingTestPath: (
     testPaths: string[],
@@ -78,6 +79,7 @@ export const createBrowserWatchCoordinator = ({
   collectProjectEntries,
   filterWatchTestPaths,
   syncRuntimeConfig,
+  setUpdateSnapshot,
   logWatchReady,
   hasMatchingTestPath,
   getFatalCompileError,
@@ -389,44 +391,49 @@ export const createBrowserWatchCoordinator = ({
       const rerunStartTime = Date.now();
       fatalErrorRef.current = null;
       syncRuntimeConfig?.();
-      await watchState.awaitFailureScreenshotCleanups?.();
+      setUpdateSnapshot?.(updateSnapshot);
+      try {
+        await watchState.awaitFailureScreenshotCleanups?.();
 
-      const laneTasks: Promise<unknown[]>[] = [];
-      if (headlessLane && headlessPaths.length > 0) {
-        laneTasks.push(headlessLane.runScope(headlessPaths, updateSnapshot));
-      }
-      for (const lane of headedLanes) {
-        const lanePaths = headedPathsByContainer.get(lane.containerId)!;
-        if (lanePaths.length > 0) {
-          laneTasks.push(
-            lane.runScope(
-              lanePaths,
-              updateSnapshot,
-              testNamePatterns?.get(lane.containerId),
-            ),
-          );
+        const laneTasks: Promise<unknown[]>[] = [];
+        if (headlessLane && headlessPaths.length > 0) {
+          laneTasks.push(headlessLane.runScope(headlessPaths, updateSnapshot));
         }
-      }
-
-      let rerunError: Error | undefined;
-      const rawCoverage: unknown[] = [];
-      const settled = await Promise.allSettled(laneTasks);
-      for (const entry of settled) {
-        if (entry.status === 'fulfilled') {
-          rawCoverage.push(...entry.value);
-        } else if (!rerunError) {
-          rerunError = toError(entry.reason);
+        for (const lane of headedLanes) {
+          const lanePaths = headedPathsByContainer.get(lane.containerId)!;
+          if (lanePaths.length > 0) {
+            laneTasks.push(
+              lane.runScope(
+                lanePaths,
+                updateSnapshot,
+                testNamePatterns?.get(lane.containerId),
+              ),
+            );
+          }
         }
-      }
 
-      const unhandledError = rerunError ?? fatalErrorRef.current ?? undefined;
-      return buildRerunOutcome({
-        rerunTestPaths: testPaths,
-        executedFileKeys,
-        testTime: Math.max(0, Date.now() - rerunStartTime),
-        rawCoverage,
-        unhandledErrors: unhandledError ? [unhandledError] : undefined,
-      });
+        let rerunError: Error | undefined;
+        const rawCoverage: unknown[] = [];
+        const settled = await Promise.allSettled(laneTasks);
+        for (const entry of settled) {
+          if (entry.status === 'fulfilled') {
+            rawCoverage.push(...entry.value);
+          } else if (!rerunError) {
+            rerunError = toError(entry.reason);
+          }
+        }
+
+        const unhandledError = rerunError ?? fatalErrorRef.current ?? undefined;
+        return buildRerunOutcome({
+          rerunTestPaths: testPaths,
+          executedFileKeys,
+          testTime: Math.max(0, Date.now() - rerunStartTime),
+          rawCoverage,
+          unhandledErrors: unhandledError ? [unhandledError] : undefined,
+        });
+      } finally {
+        setUpdateSnapshot?.(undefined);
+      }
     },
     requestRerun: async (testPaths, updateSnapshot) => {
       if (testPaths && !hasMatchingTestPath(testPaths)) {
