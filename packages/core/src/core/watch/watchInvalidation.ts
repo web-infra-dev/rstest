@@ -1,10 +1,11 @@
 /**
- * Pure watch-invalidation policy shared by the node dev-compile pipeline
- * (`calcEntriesToRerun` in rsbuild.ts) and the browser watch plugin
- * (hostController). Callers translate their compiler stats into per-entry
- * chunk-hash snapshots; this module owns the diff and the
- * setup-change => rerun-all rule.
- * It also owns the default watchOptions.ignored set both pools apply.
+ * Pure chunk-hash watch-invalidation policy for the node dev-compile pipeline
+ * (`calcEntriesToRerun` in rsbuild.ts). Callers translate compiler stats into
+ * per-entry chunk-hash snapshots; this module owns the diff and the
+ * setup-change => rerun-all rule (`@rstest/browser` owns its own
+ * ModuleGraph-based watch invalidation).
+ * It also owns the default `watchOptions.ignored` set applied by both the node
+ * and browser dev compilers.
  *
  * Baselines are keyed per project/environment by the caller — one mutable
  * state handle per key, never one per executor — so sibling projects with

@@ -52,6 +52,7 @@ import {
   drainPendingBuildTime,
   drainPendingDeletedTestPaths,
   getBrowserProjects,
+  hasPendingAffectedTestFiles,
   type BrowserProjectServer,
   type BrowserProviderProject,
   buildBrowserRuntimeRows,
@@ -117,7 +118,10 @@ import {
   normalizeJavaScriptUrl,
   type SourceMapPayload,
 } from './sourceMap/sourceMapLoader';
-import { collectWatchTestFiles } from './watchRerunPlanner';
+import {
+  collectWatchTestFiles,
+  hasWatchFileSetChanged,
+} from './watchRerunPlanner';
 import {
   expandToRows,
   getMixedLaneConcurrency,
@@ -715,6 +719,17 @@ export const runBrowserController = async (
     });
 
   if (isWatchMode) {
+    // Reset per-initial-run watch buffers before launching the initial test
+    // cycle: startup additional-pass compiles inside `createBrowserRuntime`
+    // ran before any browser loaded a test, so they must not schedule a
+    // catch-up rerun, whereas any compile finishing while the initial test
+    // cycle executes will accumulate into these buffers and flush once watch
+    // hooks are armed.
+    watchState.hooksEnabled = false;
+    watchState.hasPendingInitialRunCompile = false;
+    watchState.pendingFatalCompileError = undefined;
+    watchState.pendingAffectedTestFiles.clear();
+    watchState.pendingBuildTimeMs = 0;
     watchState.lastTestFiles = collectWatchTestFiles(runtime.projectEntries);
     // Bind the runtime's long-lived watch plugins to THIS entry's trigger —
     // the runtime survives config-change restarts, this closure does not.
@@ -1828,12 +1843,63 @@ export const runBrowserController = async (
     void watchSignals.signalInvalidation([]);
   };
 
+  const flushInitialRunPendingChanges = (): void => {
+    if (signal?.aborted) {
+      return;
+    }
+
+    const pendingFatalError = watchState.pendingFatalCompileError;
+    watchState.pendingFatalCompileError = undefined;
+    if (pendingFatalError) {
+      watchState.signalFatalCompile?.(pendingFatalError);
+      return;
+    }
+
+    const hadInitialRunRebuild = watchState.hasPendingInitialRunCompile;
+    watchState.hasPendingInitialRunCompile = false;
+    if (hasPendingAffectedTestFiles(watchState)) {
+      void watchState.triggerRerun?.().catch((error: unknown) => {
+        watchState.signalFatalCompile?.(toError(error));
+      });
+      return;
+    }
+
+    if (!hadInitialRunRebuild) {
+      watchState.pendingBuildTimeMs = 0;
+      return;
+    }
+
+    // A post-baseline compile finished during the initial run with no affected
+    // existing tests (either a clean headed lazyCompilation activation or a
+    // test file added/deleted on disk). Only schedule a catch-up rerun if the
+    // disk test file set actually drifted from the initial run's snapshot.
+    void collectUnfilteredWatchEntries()
+      .then(async (entries) => {
+        if (signal?.aborted) {
+          return;
+        }
+        if (hasWatchFileSetChanged(entries, watchState.lastTestFiles)) {
+          await watchState.triggerRerun?.();
+          return;
+        }
+        if (!hasPendingAffectedTestFiles(watchState)) {
+          watchState.pendingBuildTimeMs = 0;
+        }
+      })
+      .catch((error: unknown) => {
+        watchState.signalFatalCompile?.(toError(error));
+      });
+  };
+
   // A fatal error the run reported outranks its results: it rides the returned
   // outcome into core's finalize, which raises the exit code from it.
   if (fatalErrorRef.current) {
     const errorResult = await failWithError(fatalErrorRef.current, async () => {
       await close?.();
     });
+    if (watchSession) {
+      flushInitialRunPendingChanges();
+    }
     return {
       ...errorResult,
       rawCoverage,
@@ -1844,6 +1910,9 @@ export const runBrowserController = async (
   }
 
   context.updateReporterResultState(reporterResults, caseResults);
+  if (watchSession) {
+    flushInitialRunPendingChanges();
+  }
 
   return {
     results: reporterResults,

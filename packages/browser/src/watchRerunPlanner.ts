@@ -93,6 +93,13 @@ export const collectWatchTestFiles = (
   );
 };
 
+export const hasWatchFileSetChanged = (
+  projectEntries: WatchPlannerProjectEntry[],
+  previousTestFiles: TestFileInfo[],
+): boolean =>
+  serializeTestFiles(collectWatchTestFiles(projectEntries)) !==
+  serializeTestFiles(normalizeTestFiles(previousTestFiles));
+
 export const planWatchRerun = ({
   projectEntries,
   previousTestFiles,

@@ -222,6 +222,67 @@ describe('slow test', () => {
     await deleteFixtureTarget(fs, fixturesTargetPath);
   }, 90_000);
 
+  it('picks up a dependency edit that compiles while the initial test run is still in progress', async () => {
+    const fixturesTargetPath = `${__dirname}/fixtures/fixtures-test-browser-watch-initial-run-edit`;
+
+    const { fs } = await prepareFixtures({
+      fixturesPath: `${__dirname}/fixtures/watch`,
+      fixturesTargetPath,
+    });
+
+    // Use two workers and an unrelated slow test so index.test.ts finishes on
+    // v1 while the initial test cycle is still running (`hooksEnabled` false).
+    fs.update(path.join(fixturesTargetPath, 'rstest.config.mts'), (content) =>
+      content
+        .replace('port: BROWSER_PORTS.watch,', 'port: 0,')
+        .replace(
+          'defineConfig({',
+          'defineConfig({\n  pool: { maxWorkers: 2 },',
+        ),
+    );
+    fs.delete(path.join(fixturesTargetPath, 'tests/another.test.ts'));
+    fs.create(
+      path.join(fixturesTargetPath, 'tests/slow.test.ts'),
+      `import { describe, expect, it } from '@rstest/core';
+
+describe('slow initial test', () => {
+  it('keeps the initial cycle open', async () => {
+    await new Promise((resolve) => setTimeout(resolve, 4000));
+    expect(true).toBe(true);
+  });
+});`,
+    );
+
+    const { cli } = await runBrowserWatchCliWithCwd(fixturesTargetPath);
+
+    try {
+      await cli.waitForStdout('✓ tests/index.test.ts');
+      expect(cli.stdout).not.toContain('Waiting for file changes...');
+
+      // Edit src/helper.ts during the initial run and confirm the recompile
+      // finishes before the initial run arms watch hooks.
+      fs.update(path.join(fixturesTargetPath, 'src/helper.ts'), (content) =>
+        content.replace("return 'hello'", "return 'world'"),
+      );
+      await cli.waitForStdout('[Watch] Affected test files:');
+      expect(cli.stdout).toMatch(
+        /\[Watch\] Affected test files:.*index\.test\.ts/,
+      );
+      expect(cli.stdout).not.toContain('Waiting for file changes...');
+
+      // Once the initial cycle completes, the queued edit must trigger a
+      // catch-up rerun of index.test.ts and observe `'world'` instead of
+      // staying stuck on v1.
+      await cli.waitForStdout('Re-running 1 affected test file(s)');
+      await cli.waitForStdout("expected 'world' to be 'hello'");
+      await cli.waitForStdout('Test Files 1 failed | 1 passed');
+      await cli.waitForStdout('Waiting for file changes...');
+    } finally {
+      await killCliProcessTree(cli);
+      await deleteFixtureTarget(fs, fixturesTargetPath);
+    }
+  }, 60_000);
+
   it('should not emit HMR fallback warning when setup files are eager compiled', async () => {
     const { cli } = await runBrowserWatchCli('browser-react');
 

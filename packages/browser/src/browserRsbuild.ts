@@ -215,9 +215,16 @@ type BrowserWatchState = {
   // identifiers.
   invalidation: Map<string, BrowserWatchInvalidationState>;
   // Affected files accumulated per project until a rerun drains them, so a
-  // compile finishing while another project's rerun is being planned cannot
-  // drop pending work.
+  // compile finishing while another project's rerun is being planned (or while
+  // the initial test run is still executing) cannot drop pending work.
   pendingAffectedTestFiles: Map<string, Set<string>>;
+  // True if a post-baseline compile finished while `hooksEnabled` was false
+  // (during the initial test run), so the coordinator knows to check for
+  // disk test-file additions/deletions once watch hooks are armed.
+  hasPendingInitialRunCompile: boolean;
+  // Fatal compile error observed after initial startup while `hooksEnabled`
+  // was still false, replayed once `signalFatalCompile` is bound.
+  pendingFatalCompileError?: Error;
   // Test files a file-set update retired, held until the next cycle's outcome
   // carries them: core prunes reporter state from the outcome, not from here.
   pendingDeletedTestFiles: TestFileInfo[];
@@ -235,10 +242,22 @@ const createBrowserWatchState = (): BrowserWatchState => ({
   headedContainers: new Map(),
   invalidation: new Map(),
   pendingAffectedTestFiles: new Map(),
+  hasPendingInitialRunCompile: false,
   pendingDeletedTestFiles: [],
   compileStartTimes: new Map(),
   pendingBuildTimeMs: 0,
 });
+
+export const hasPendingAffectedTestFiles = (
+  watchState: BrowserWatchState,
+): boolean => {
+  for (const files of watchState.pendingAffectedTestFiles.values()) {
+    if (files.size > 0) {
+      return true;
+    }
+  }
+  return false;
+};
 
 export const drainPendingDeletedTestPaths = (
   watchState: BrowserWatchState,
@@ -1819,6 +1838,19 @@ export const createBrowserRuntime = async ({
                       rspackConfig.lazyCompilation = enableHmr
                         ? createBrowserLazyCompilationConfig(setupFiles)
                         : false;
+                      if (enableHmr) {
+                        // Force watch-hostile optimizations off under
+                        // lazyCompilation: `usedExports` mutates shared-module
+                        // hashes on mid-session lazy activations (spurious
+                        // sibling reruns), and `concatenateModules` churns
+                        // `<root>|<hash>` module identities across lazy
+                        // boundaries.
+                        rspackConfig.optimization = {
+                          ...rspackConfig.optimization,
+                          usedExports: false,
+                          concatenateModules: false,
+                        };
+                      }
                       rspackConfig.plugins = rspackConfig.plugins || [];
                       rspackConfig.plugins.push(
                         new RstestBrowserRuntimePlugin(
@@ -1867,6 +1899,8 @@ export const createBrowserRuntime = async ({
                                 // Non-watch binds the callback after scheduling but keeps hooks disabled until teardown.
                                 if (watchState.hooksEnabled) {
                                   watchState.signalFatalCompile?.(error);
+                                } else {
+                                  watchState.pendingFatalCompileError ??= error;
                                 }
                               },
                             );
@@ -1930,19 +1964,14 @@ export const createBrowserRuntime = async ({
               const compileStart = watchState.compileStartTimes.get(
                 project.name,
               );
+              const compileDuration =
+                compileStart !== undefined
+                  ? Date.now() - compileStart
+                  : undefined;
               if (compileStart !== undefined) {
                 watchState.compileStartTimes.delete(project.name);
-                // Only change-triggered compiles feed the pending rerun's
-                // build phase (the initial build is the initial run's
-                // buildTime). Parallel project compiles overlap; the longest
-                // one bounds the rerun's build phase.
-                if (watchState.hooksEnabled) {
-                  watchState.pendingBuildTimeMs = Math.max(
-                    watchState.pendingBuildTimeMs,
-                    Date.now() - compileStart,
-                  );
-                }
               }
+              let hadBaseline = false;
               // Collect hashes even during initial build to establish baseline
               if (stats) {
                 // This compiler only ever holds this project's entries; keep
@@ -1969,6 +1998,7 @@ export const createBrowserRuntime = async ({
                   state = {};
                   watchState.invalidation.set(project.name, state);
                 }
+                hadBaseline = state.moduleDigests !== undefined;
 
                 const compilations =
                   'stats' in stats
@@ -1997,13 +2027,11 @@ export const createBrowserRuntime = async ({
                   }
                 }
 
-                // Only queue affected files once watch hooks are armed; initial
-                // startup/lazyCompilation passes advance the baseline only so
-                // they cannot pollute the first real watch rerun.
-                if (
-                  watchState.hooksEnabled &&
-                  outcome.affectedTestFiles.length > 0
-                ) {
+                // Preserve affected files from any post-baseline compile —
+                // including edits that land while the initial test run is still
+                // executing before `hooksEnabled` flips on. Pure startup
+                // lazyCompilation activations return `[]` and do not enqueue.
+                if (outcome.affectedTestFiles.length > 0) {
                   const pending =
                     watchState.pendingAffectedTestFiles.get(project.name) ??
                     new Set<string>();
@@ -2020,7 +2048,24 @@ export const createBrowserRuntime = async ({
                 }
               }
 
+              // Only post-baseline compiles feed the pending rerun's build
+              // phase (the initial build is the initial run's buildTime).
+              // Parallel project compiles overlap; the longest one bounds the
+              // rerun's build phase.
+              if (
+                compileDuration !== undefined &&
+                (watchState.hooksEnabled || hadBaseline)
+              ) {
+                watchState.pendingBuildTimeMs = Math.max(
+                  watchState.pendingBuildTimeMs,
+                  compileDuration,
+                );
+              }
+
               if (!watchState.hooksEnabled) {
+                if (hadBaseline) {
+                  watchState.hasPendingInitialRunCompile = true;
+                }
                 return;
               }
 
