@@ -106,7 +106,6 @@ function findPropertyOwner(obj: object, prop: PropertyKey): object | null {
 
 function usesDefaultArrayStringification(value: unknown[]): boolean {
   try {
-    if (Symbol.toPrimitive in value) return false;
     const toStringOwner = findPropertyOwner(value, 'toString');
     const joinOwner = findPropertyOwner(value, 'join');
     return (
@@ -121,7 +120,6 @@ function usesDefaultArrayStringification(value: unknown[]): boolean {
 
 function usesDefaultTypedArrayStringification(value: object): boolean {
   try {
-    if (Symbol.toPrimitive in value) return false;
     const toStringOwner = findPropertyOwner(value, 'toString');
     const joinOwner = findPropertyOwner(value, 'join');
     if (!toStringOwner || joinOwner !== toStringOwner) return false;
@@ -141,10 +139,7 @@ function formatBoundedBuffer(value: object): string | undefined {
   const BufferCtor = getBufferCtor();
   if (!BufferCtor?.isBuffer(value)) return undefined;
   try {
-    if (
-      Symbol.toPrimitive in value ||
-      value.toString !== BufferCtor.prototype.toString
-    ) {
+    if (value.toString !== BufferCtor.prototype.toString) {
       return undefined;
     }
     // UTF-8 uses at most 3 bytes per UTF-16 code unit (BMP) and 2 bytes per
@@ -585,7 +580,13 @@ function joinBoundedArray(root: unknown[]): string | undefined {
   const seen = new Set<object>();
 
   const walk = (array: unknown[]): string | undefined => {
-    if (seen.has(array) || !usesDefaultArrayStringification(array)) {
+    // Array#join coerces nested values, while the title calls the root's toString directly.
+    if (
+      seen.has(array) ||
+      (array !== root &&
+        (Symbol.toPrimitive in array ||
+          !usesDefaultArrayStringification(array)))
+    ) {
       return undefined;
     }
     seen.add(array);
@@ -652,6 +653,11 @@ function formatBoundedJson(value: unknown): string {
     if (out.length > MAX_TITLE_VALUE_LENGTH) throw BUDGET_SIGNAL;
   };
 
+  const pushString = (text: string) => {
+    const remaining = MAX_TITLE_VALUE_LENGTH - out.length;
+    push(JSON.stringify(text.slice(0, remaining + 1)));
+  };
+
   const unwrap = (input: unknown, key: string): unknown => {
     if (
       input !== null &&
@@ -699,12 +705,7 @@ function formatBoundedJson(value: unknown): string {
       return true;
     }
     if (typeof input === 'string') {
-      const remaining = MAX_TITLE_VALUE_LENGTH - out.length + 2;
-      if (input.length > remaining) {
-        push(JSON.stringify(input.slice(0, Math.max(1, remaining))));
-        throw BUDGET_SIGNAL;
-      }
-      push(JSON.stringify(input));
+      pushString(input);
       return true;
     }
     if (typeof input === 'bigint') {
@@ -716,7 +717,8 @@ function formatBoundedJson(value: unknown): string {
     try {
       if (Array.isArray(input)) {
         push('[');
-        for (let i = 0; i < input.length; i++) {
+        const length = input.length;
+        for (let i = 0; i < length; i++) {
           if (i > 0) push(',');
           if (!write(unwrap(input[i], String(i)))) push('null');
         }
@@ -738,7 +740,9 @@ function formatBoundedJson(value: unknown): string {
         ) {
           continue;
         }
-        push(`${wroteAny ? ',' : ''}${JSON.stringify(prop)}:`);
+        if (wroteAny) push(',');
+        pushString(prop);
+        push(':');
         write(val);
         wroteAny = true;
       }
@@ -800,15 +804,8 @@ export function formatTitleValue(specifier: string, value: unknown): string {
         return truncateString(String(value), MAX_TITLE_VALUE_LENGTH);
       }
       if (Array.isArray(value)) {
-        if (!usesDefaultArrayStringification(value)) {
-          try {
-            return truncateString(String(value), MAX_TITLE_VALUE_LENGTH);
-          } catch {
-            // Fall through to bounded preview.
-          }
-        } else {
-          const joined = joinBoundedArray(value);
-          if (joined !== undefined) return joined;
+        if (usesDefaultArrayStringification(value)) {
+          return joinBoundedArray(value) ?? formatBoundedValue(value);
         }
       } else if (isTypedArray(value)) {
         const bufferText = formatBoundedBuffer(value);
@@ -816,25 +813,27 @@ export function formatTitleValue(specifier: string, value: unknown): string {
         if (usesDefaultTypedArrayStringification(value)) {
           return joinBoundedTypedArray(value);
         }
-        try {
-          const coerced = value.toString();
-          if (typeof coerced === 'string') {
-            return truncateString(coerced, MAX_TITLE_VALUE_LENGTH);
-          }
-        } catch {
-          // Fall through to bounded preview.
-        }
-      } else if (specifier === '$' || !usesObjectToString(value)) {
-        try {
-          const coerced = value.toString();
-          if (typeof coerced === 'string') {
-            return truncateString(coerced, MAX_TITLE_VALUE_LENGTH);
-          }
-        } catch {
-          // Fall through to bounded preview when toString throws or is absent.
-        }
+      } else if (specifier === '%s' && usesObjectToString(value)) {
+        return formatBoundedValue(value);
       }
-      return formatBoundedValue(value);
+
+      let result: unknown;
+      try {
+        result = value.toString();
+      } catch {
+        return formatBoundedValue(value);
+      }
+      if (
+        (result !== null && typeof result === 'object') ||
+        typeof result === 'function'
+      ) {
+        return formatBoundedValue(value);
+      }
+      // Named fields accept a Symbol result via String(); %s uses implicit string conversion.
+      return truncateString(
+        specifier === '$' ? String(result) : `${result}`,
+        MAX_TITLE_VALUE_LENGTH,
+      );
     }
     default:
       return truncateString(String(value ?? ''), MAX_TITLE_VALUE_LENGTH);

@@ -159,6 +159,26 @@ it.each([longLabel])('label %s', (value) => {
   expect(expect.getState().currentTestName).toBe(`label ${longLabel}`);
 });
 
+const caseId = Object.assign([1], {
+  toString: () => 42,
+  [Symbol.toPrimitive]: () => 'other',
+});
+it.for([{ id: caseId }])('custom id $id', () => {
+  expect(expect.getState().currentTestName).toBe('custom id 42');
+});
+
+const growing: unknown[] = [
+  {
+    toJSON() {
+      growing.push(2);
+      return 1;
+    },
+  },
+];
+it.each([[growing]])('json array %j', () => {
+  expect(expect.getState().currentTestName).toBe('json array [1]');
+});
+
 const wideRow = Object.fromEntries(
   Array.from({ length: 100 }, (_, i) => [`k${i}`, i]),
 );

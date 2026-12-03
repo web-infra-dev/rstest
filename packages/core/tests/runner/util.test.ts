@@ -450,6 +450,60 @@ it('honors toJSON on functions and BigInt values in %j', () => {
   }
 });
 
+it('formats the primitive returned by toString for custom title values', () => {
+  for (const result of ['fallback', 42, false, null, undefined, 3n]) {
+    for (const value of [{}, [], new Uint8Array([1])]) {
+      Object.assign(value, {
+        toString: () => result,
+        [Symbol.toPrimitive]: () => 'other',
+      });
+      expect(formatName('%s', [value], 0)).toBe(String(result));
+      expect(formatName('$id', { id: value }, 0)).toBe(String(result));
+    }
+  }
+  const label = { toString: () => Symbol('label') };
+  expect(formatName('$id', { id: label }, 0)).toBe('Symbol(label)');
+  expect(() => formatName('%s', [label], 0)).toThrow(TypeError);
+});
+
+it('uses the initial array length when %j reads elements', () => {
+  const shrinking = [1, 2, 3];
+  Object.defineProperty(shrinking, 0, {
+    get() {
+      shrinking.length = 1;
+      return 1;
+    },
+  });
+  expect(formatName('%j', [shrinking], 0)).toBe('[1,null,null]');
+
+  const growing: unknown[] = [
+    {
+      toJSON() {
+        growing.push(2);
+        return 1;
+      },
+    },
+  ];
+  expect(formatName('%j', [growing], 0)).toBe('[1]');
+});
+
+it('bounds long JSON property names before escaping them', () => {
+  const key = '"\n'.repeat(5_000);
+  const row = { id: 1, [key]: true };
+  const expected = JSON.stringify(row).slice(0, 499) + '…';
+  const stringify = rs.spyOn(JSON, 'stringify');
+  try {
+    const title = formatName('%j', [row], 0);
+    const lengths = stringify.mock.calls.map(([value]) =>
+      typeof value === 'string' ? value.length : 0,
+    );
+    expect(title).toBe(expected);
+    expect(Math.max(...lengths)).toBeLessThanOrEqual(501);
+  } finally {
+    stringify.mockRestore();
+  }
+});
+
 it('bounds typed arrays in %s/$field, wide %j descriptor reads, and array join boundary', () => {
   expect(formatName('%s', [new Uint8Array([1, 2, 3])], 0)).toBe('1,2,3');
   expect(formatName('$b', { b: new Uint8Array([1, 2, 3]) }, 0)).toBe('1,2,3');
