@@ -194,10 +194,53 @@ it('stops reading wide records once the title preview is full', () => {
         },
       });
     }
-    const title = formatName('%o', [row], 0);
-    expect(reads).toBeLessThan(20);
-    expect(title).toContain('k0: 0');
+    let inspected = 0;
+    const observed = new Proxy(row, {
+      getOwnPropertyDescriptor(target, key) {
+        inspected++;
+        return Reflect.getOwnPropertyDescriptor(target, key);
+      },
+    });
+    const title = formatName('%o', [observed], 0);
+    expect(inspected).toBeLessThan(20);
+    expect(reads).toBe(0);
+    expect(title).toContain('k0: [Getter]');
+    expect(title).toContain(', … }');
   }
+});
+
+it('counts only omitted enumerable properties on small records', () => {
+  const row = Object.defineProperty(
+    { id: 1, label: 'x'.repeat(80), [Symbol('extra')]: true },
+    'hidden',
+    { value: true },
+  );
+  expect(formatName('%o', [row], 0)).toBe('{ id: 1, …(2) }');
+});
+
+it('preserves visible fields after long non-enumerable keys on wide records', () => {
+  const row = {};
+  for (let i = 0; i < 25; i++) {
+    Object.defineProperty(row, 'hidden'.repeat(10) + i, { value: i });
+  }
+  Object.assign(row, { id: 'a' });
+  expect(formatName('%o', [row], 0)).toBe("{ id: 'a' }");
+});
+
+it('shows accessor descriptors without reading the property', () => {
+  const row = {
+    get read() {
+      throw new Error('unexpected read');
+    },
+    set write(_value: string) {},
+    get both() {
+      throw new Error('unexpected read');
+    },
+    set both(_value: string) {},
+  };
+  expect(formatName('%o', [row], 0, 100)).toBe(
+    '{ read: [Getter], write: [Setter], both: [Getter/Setter] }',
+  );
 });
 
 it('previews wide BigInt typed arrays without collecting their properties', () => {
@@ -296,6 +339,42 @@ it('keeps distinct short values stored in internal slots visible', () => {
   ]) {
     expect(formatName('%o', [value], 0)).toBe(formatName('%o', [value], 0, 0));
   }
+});
+
+it('keeps native formatting for repeated short form fields', () => {
+  const form = new FormData();
+  form.append('id', 'a');
+  form.append('id', 'b');
+  for (const specifier of ['%s', '%o', '%O']) {
+    const original = formatName(specifier, [form], 0, 0);
+    expect(formatName(specifier, [form], 0)).toBe(
+      original.length > 40 ? original.slice(0, 39) + '…' : original,
+    );
+  }
+});
+
+it('stops iterating form fields when the preview is full', () => {
+  const form = new FormData();
+  let reads = 0;
+  Object.defineProperty(form, Symbol.iterator, {
+    *value() {
+      while (reads < 100) yield ['id', String(reads++)];
+    },
+  });
+  const name = formatName('%o', [form], 0);
+  expect(name).toContain("id: '0'");
+  expect(name).toContain('…');
+  expect(reads).toBeLessThan(5);
+});
+
+it('can list form rows whose iterator rejects the receiver', () => {
+  const form = new Proxy(new FormData(), {
+    get(target, key, receiver) {
+      if (key === Symbol.iterator) throw new TypeError('invalid receiver');
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  expect(formatName('%o', [form], 0)).toBe('FormData { … }');
 });
 
 it('previews collections backed by a proxy without requiring native internal slots', () => {

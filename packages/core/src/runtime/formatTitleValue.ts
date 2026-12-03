@@ -66,25 +66,54 @@ const recordPreview: NewPlugin = {
     const name = (typeof ctor === 'function' && ctor.name) || 'Object';
     if (depth >= config.maxDepth) return `[${name}]`;
     const prefix = name === 'Object' ? '' : `${name} `;
-    const keys = Reflect.ownKeys(value).filter((key) =>
-      Object.prototype.propertyIsEnumerable.call(value, key),
-    );
+    // Fetch collections store their fields in internal slots and expose them in iteration order.
+    const fields = isFetchCollection(value)
+      ? fetchTitleFields(value)
+      : Reflect.ownKeys(value);
+    // Count omissions only when checking every key fits within the preview width.
+    const countedKeys =
+      Array.isArray(fields) && fields.length <= config.maxWidth
+        ? fields.filter((key) =>
+            Object.prototype.propertyIsEnumerable.call(value, key),
+          )
+        : undefined;
     const parents = [...refs, value];
     const entries: string[] = [];
     let length = prefix.length + 4;
-    for (const key of keys) {
-      if (
-        entries.length >= config.maxWidth ||
-        length + (typeof key === 'string' ? key.length : 0) + 2 >
-          config.maxOutputLength
-      )
+    let truncated = false;
+    for (const field of countedKeys ?? fields) {
+      if (field === undefined || entries.length >= config.maxWidth) {
+        truncated = true;
         break;
+      }
+      const key = Array.isArray(field) ? field[0] : field;
+      const descriptor: PropertyDescriptor | undefined = Array.isArray(field)
+        ? { value: field[1], enumerable: true }
+        : Object.getOwnPropertyDescriptor(value, key);
+      if (!descriptor?.enumerable) continue;
+      if (
+        length + (typeof key === 'string' ? key.length : 0) + 2 >
+        config.maxOutputLength
+      ) {
+        truncated = true;
+        break;
+      }
       const keyText =
         typeof key === 'string' && /^[A-Z_]\w*$/i.test(key)
           ? key
           : print(key, config, indentation, depth + 1, parents);
-      const child = value[key];
-      let entry = `${keyText}: ${print(child, config, indentation, depth + 1, parents)}`;
+      const child = descriptor.value;
+      let text: string;
+      if ('value' in descriptor) {
+        text = print(child, config, indentation, depth + 1, parents);
+      } else {
+        text = descriptor.get
+          ? descriptor.set
+            ? '[Getter/Setter]'
+            : '[Getter]'
+          : '[Setter]';
+      }
+      let entry = `${keyText}: ${text}`;
       if (
         !entries.length &&
         length + entry.length > config.maxOutputLength &&
@@ -93,17 +122,44 @@ const recordPreview: NewPlugin = {
       ) {
         entry = `${keyText}: [${Object.prototype.toString.call(child).slice(8, -1)}]`;
       }
-      if (length + entry.length > config.maxOutputLength) break;
+      if (length + entry.length > config.maxOutputLength) {
+        truncated = true;
+        break;
+      }
       entries.push(entry);
       length += entry.length + 2;
     }
-    if (entries.length < keys.length)
-      entries.push(`…(${keys.length - entries.length})`);
+    if (truncated)
+      entries.push(
+        countedKeys ? `…(${countedKeys.length - entries.length})` : '…',
+      );
     return entries.length
       ? `${prefix}{ ${entries.join(', ')} }`
       : prefix + '{}';
   },
 };
+
+function isFetchCollection(
+  value: unknown,
+): value is Iterable<[string, string | File]> {
+  return (
+    (typeof Headers !== 'undefined' && value instanceof Headers) ||
+    (typeof FormData !== 'undefined' && value instanceof FormData)
+  );
+}
+
+function* fetchTitleFields(
+  collection: Iterable<[string, string | File]>,
+): Generator<[string, string] | undefined> {
+  try {
+    for (const [key, entry] of collection) {
+      yield [key, typeof entry === 'string' ? entry : entry.name];
+    }
+  } catch {
+    // A proxied collection can pass instanceof while its native iterator rejects the receiver.
+    yield undefined;
+  }
+}
 
 const titlePlugins: NewPlugin[] = [
   {
@@ -130,7 +186,39 @@ const titlePlugins: NewPlugin[] = [
   },
   reactTitlePlugin(plugins.ReactTestComponent),
   reactTitlePlugin(plugins.ReactElement),
-  plugins.DOMElement,
+  {
+    test: plugins.DOMElement.test,
+    serialize(
+      node: Element | DocumentFragment | CharacterData,
+      config,
+      indentation,
+      depth,
+      ...rest
+    ) {
+      let preview: object = node;
+      if (node.nodeType === 3 || node.nodeType === 8) {
+        preview = {
+          nodeType: node.nodeType,
+          data: (node.nodeValue ?? '').slice(0, config.maxOutputLength + 1),
+        };
+      } else if (depth < config.maxDepth) {
+        // v4 copies every child and attribute before printing an element.
+        const width =
+          node.childNodes.length +
+          ('attributes' in node
+            ? node.attributes.length + (node.shadowRoot?.children.length ?? 0)
+            : 0);
+        if (width > config.maxWidth) depth = config.maxDepth;
+      }
+      return plugins.DOMElement.serialize(
+        preview,
+        config,
+        indentation,
+        depth,
+        ...rest,
+      );
+    },
+  },
   plugins.DOMCollection,
   plugins.Immutable,
   plugins.AsymmetricMatcher,
@@ -292,16 +380,37 @@ function canFormatOriginal(value: object, limit: number): boolean {
       }
       return true;
     }
-    if (
+    const searchParams =
       SearchParams &&
       item instanceof SearchParams &&
-      Object.getPrototypeOf(item) === SearchParams.prototype
-    ) {
-      // Native params keep their entries in internal slots. A shim or an instance with
-      // an inspection hook can expose arbitrary state through its own properties.
-      if (Reflect.ownKeys(item).length) return false;
-      for (const [key, entry] of SearchParams.prototype.entries.call(item)) {
-        if (!fits(key) || !fits(entry)) return false;
+      Object.getPrototypeOf(item) === SearchParams.prototype;
+    // The native Node inspector groups repeated form fields according to the placeholder.
+    // Browsers use the bounded entry preview so short fields stay visible there too.
+    const nativeFetch =
+      (type === '[object Headers]' || type === '[object FormData]') &&
+      isFetchCollection(item) &&
+      Object.getPrototypeOf(item) ===
+        (type === '[object Headers]'
+          ? Headers.prototype
+          : FormData.prototype) &&
+      nodeInspect in item;
+    if (searchParams || nativeFetch) {
+      const ownKeys = Reflect.ownKeys(item);
+      if (
+        ownKeys.some(
+          (key) =>
+            searchParams ||
+            typeof key !== 'symbol' ||
+            [nodeInspect, chaiInspect, Symbol.iterator].includes(key),
+        )
+      )
+        return false;
+      const entries = searchParams
+        ? SearchParams.prototype.entries.call(item)
+        : item;
+      for (const [key, entry] of entries) {
+        if (typeof entry !== 'string' || !fits(key) || !fits(entry))
+          return false;
       }
       return true;
     }

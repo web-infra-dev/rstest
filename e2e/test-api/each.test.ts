@@ -167,6 +167,26 @@ it.each([[nestedLabels]])('joined labels %s', (labels) => {
   expect(labels).toBe(nestedLabels);
   expect(expect.getState().currentTestName).toBe('joined labels a,b');
 });
+const column = {
+  get value() {
+    throw new Error('column value is not loaded');
+  },
+};
+it.for([{ columns: [column] }])('columns $columns', () => {
+  expect(expect.getState().currentTestName).toContain('value: [Getter]');
+});
+
+for (const id of ['a', 'b']) {
+  const form = new FormData();
+  form.append('id', id);
+  it.each([
+    [new Headers({ 'x-id': id }), `Headers { 'x-id': '${id}' }`],
+    [form, `FormData { id: '${id}' }`],
+  ])('request %o', (_value, expected) => {
+    expect(expect.getState().currentTestName).toBe(`request ${expected}`);
+  });
+}
+
 const circularArray: unknown[] = [];
 circularArray.push(circularArray);
 
@@ -183,6 +203,15 @@ describe.each([circularMap, circularSet])('circular suite %# %s', () => {
   it('collects circular values', () => {
     expect(expect.getState().currentTestName).toContain('[Circular]');
   });
+});
+
+const wideRow = Object.fromEntries(
+  Array.from({ length: 100 }, (_, index) => [`k${index}`, index]),
+);
+it.for([wideRow])('wide row %o', () => {
+  expect(expect.getState().currentTestName).toBe(
+    'wide row { k0: 0, k1: 1, k2: 2, k3: 3, k4: 4, … }',
+  );
 });
 
 const step = { id: 'cases.addComment', schema: 'x'.repeat(100) };
