@@ -162,7 +162,9 @@ function unboxJsonPrimitive(value: object): unknown {
   // verify the native internal slot via *.prototype.valueOf so Proxies and
   // fake subclasses stay objects just like JSON.stringify.
   let proto = Object.getPrototypeOf(value);
-  while (proto && Object.getPrototypeOf(proto) !== null) {
+  for (let depth = 0; proto && depth < MAX_STEPS; depth++) {
+    const parent = Object.getPrototypeOf(proto);
+    if (parent === null) break;
     const ctor = Object.getOwnPropertyDescriptor(proto, 'constructor')?.value;
     const name = typeof ctor === 'function' ? ctor.name : '';
     if (name === 'Number') {
@@ -195,7 +197,7 @@ function unboxJsonPrimitive(value: object): unknown {
         return value;
       }
     }
-    proto = Object.getPrototypeOf(proto);
+    proto = parent;
   }
   return value;
 }

@@ -194,6 +194,25 @@ it.for([jsonRow])('json keys %j', () => {
   );
 });
 
+let inspectedBaseConstructor = false;
+let deepPrototype: object = new Proxy(
+  {},
+  {
+    getOwnPropertyDescriptor(target, key) {
+      if (key === 'constructor') inspectedBaseConstructor = true;
+      return Reflect.getOwnPropertyDescriptor(target, key);
+    },
+  },
+);
+for (let depth = 0; depth < 300; depth++) {
+  deepPrototype = Object.create(deepPrototype);
+}
+const deepRow = Object.assign(Object.create(deepPrototype), { id: 1 });
+it.for([deepRow])('deep prototype %j', () => {
+  expect(expect.getState().currentTestName).toBe('deep prototype {"id":1}');
+  expect(inspectedBaseConstructor).toBe(false);
+});
+
 const wideRow = Object.fromEntries(
   Array.from({ length: 100 }, (_, i) => [`k${i}`, i]),
 );
