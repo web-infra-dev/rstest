@@ -19,6 +19,14 @@ import { prepareAssetFilesForIPC } from '../../utils/assetFiles';
 import { getHostExecArgv } from '../../utils/workers';
 import { composeWorkerEnv } from '../environment/workerEnv';
 import { isError } from '../../utils/isError';
+import {
+  GLOBAL_SETUP_MESSAGE_TAG,
+  type GlobalSetupCall,
+  type GlobalSetupRequest,
+  type GlobalSetupResponse,
+  type GlobalSetupResults,
+  isGlobalSetupResponse,
+} from './globalSetupProtocol';
 
 /**
  * Runs setup once per project, only when the project has running tests.
@@ -43,35 +51,21 @@ export const GLOBAL_TEARDOWN_ERROR = 'Global teardown failed.';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
-type GlobalSetupResponse = {
-  __rstest_global_setup__: true;
-  id: number;
-  result: any;
-};
-
 type ForkWorker = (
   modulePath: string,
   args: string[],
   options: ForkOptions,
 ) => ChildProcess;
 
-const isGlobalSetupResponse = (
-  value: unknown,
-): value is GlobalSetupResponse => {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    (value as { __rstest_global_setup__?: unknown }).__rstest_global_setup__ ===
-      true
-  );
-};
-
 export class GlobalSetupWorker {
   private child: ChildProcess | undefined;
   private nextId = 0;
   private pending = new Map<
     number,
-    { resolve: (value: any) => void; reject: (err: Error) => void }
+    {
+      resolve: (value: GlobalSetupResponse['result']) => void;
+      reject: (err: Error) => void;
+    }
   >();
 
   constructor(
@@ -140,9 +134,9 @@ export class GlobalSetupWorker {
     this.child = child;
   }
 
-  call<T>(
-    payload: { type: 'setup'; payload: any } | { type: 'teardown' },
-  ): Promise<T> {
+  call<T extends GlobalSetupCall>(
+    payload: T,
+  ): Promise<GlobalSetupResults[T['type']]> {
     const child = this.child;
     if (!child) {
       return Promise.reject(
@@ -150,17 +144,23 @@ export class GlobalSetupWorker {
       );
     }
     const id = ++this.nextId;
-    return new Promise<T>((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
+    return new Promise<GlobalSetupResults[T['type']]>((resolve, reject) => {
+      this.pending.set(id, {
+        // Pending entries span both `setup` and `teardown`; response correlation is keyed by `id`.
+        resolve: resolve as (value: GlobalSetupResponse['result']) => void,
+        reject,
+      });
+      const request: GlobalSetupRequest = {
+        [GLOBAL_SETUP_MESSAGE_TAG]: true,
+        id,
+        ...payload,
+      };
       try {
-        child.send(
-          { __rstest_global_setup__: true, id, ...payload },
-          (error) => {
-            if (error) {
-              this.rejectPending(id, error);
-            }
-          },
-        );
+        child.send(request, (error) => {
+          if (error) {
+            this.rejectPending(id, error);
+          }
+        });
       } catch (err) {
         this.rejectPending(id, isError(err) ? err : new Error(String(err)));
       }
@@ -205,7 +205,7 @@ export async function runGlobalSetup(
   },
 ): Promise<{
   success: boolean;
-  errors?: any[];
+  errors?: SerializedError[];
   /**
    * Env change-set (including deletions as `undefined`) produced by the setup
    * worker. Surfaced so the core pre-cycle stage can forward browser projects'
@@ -217,12 +217,7 @@ export async function runGlobalSetup(
   const worker = new GlobalSetupWorker(env);
   worker.start();
 
-  const result = await worker.call<{
-    success: boolean;
-    hasTeardown?: boolean;
-    envChanges?: Record<string, string | undefined>;
-    errors?: SerializedError[];
-  }>({
+  const result = await worker.call({
     type: 'setup',
     payload: {
       color: resolveColorEnabled(env),
@@ -263,7 +258,7 @@ async function runWorkerTeardown(
   worker: GlobalSetupWorker,
 ): Promise<boolean> {
   try {
-    const result = await worker.call<{ success: boolean }>({
+    const result = await worker.call({
       type: 'teardown',
     });
     if (!result.success) {

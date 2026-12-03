@@ -2,6 +2,7 @@ import { isMainThread } from 'node:worker_threads';
 import {
   isWorkerRequestEnvelope,
   serializeError,
+  type WorkerMemoryReport,
   type WorkerRequest,
   type WorkerResponse,
   wrapWorkerResponse,
@@ -105,19 +106,20 @@ const handleStart = (request: Extract<WorkerRequest, { type: 'start' }>) => {
   send({ type: 'started', pid: process.pid });
 };
 
-type TaskKind = 'run' | 'collect';
-
-const RESPONSE_TYPE: Record<TaskKind, 'runFinished' | 'collectFinished'> = {
-  run: 'runFinished',
-  collect: 'collectFinished',
-};
+const sampleMemory = (
+  memoryMetric?: keyof WorkerMemoryReport,
+): WorkerMemoryReport | undefined =>
+  memoryMetric === 'heapUsed'
+    ? { heapUsed: process.memoryUsage().heapUsed }
+    : memoryMetric === 'rss'
+      ? { rss: process.memoryUsage.rss() }
+      : undefined;
 
 const runTask = async (
-  kind: TaskKind,
   request: Extract<WorkerRequest, { type: 'run' | 'collect' }>,
 ): Promise<void> => {
   try {
-    const result = await runInPool(request.options, {
+    const lifecycleHooks: NonNullable<Parameters<typeof runInPool>[1]> = {
       onTaskErrorHandlingChange: (active) => {
         taskHandlesErrors = active;
       },
@@ -140,18 +142,24 @@ const runTask = async (
       onTestEnvironmentFallback: (fallback) => {
         send({ type: 'testEnvironmentFallback', fallback });
       },
-    });
-    send({
-      type: RESPONSE_TYPE[kind],
-      taskId: request.taskId,
-      result: result as any,
-      memory:
-        request.memoryMetric === 'heapUsed'
-          ? { heapUsed: process.memoryUsage().heapUsed }
-          : request.memoryMetric === 'rss'
-            ? { rss: process.memoryUsage.rss() }
-            : undefined,
-    });
+    };
+    if (request.type === 'run') {
+      const result = await runInPool(request.options, lifecycleHooks);
+      send({
+        type: 'runFinished',
+        taskId: request.taskId,
+        result,
+        memory: sampleMemory(request.memoryMetric),
+      });
+    } else {
+      const result = await runInPool(request.options, lifecycleHooks);
+      send({
+        type: 'collectFinished',
+        taskId: request.taskId,
+        result,
+        memory: sampleMemory(request.memoryMetric),
+      });
+    }
   } catch (err) {
     // runInPool's own uncaughtException handler funnels per-test errors into
     // the result; reaching this catch means the worker's internal state is
@@ -201,10 +209,8 @@ channel.on((message: unknown) => {
       void cleanupWorker();
       break;
     case 'run':
-      void runTask('run', request);
-      break;
     case 'collect':
-      void runTask('collect', request);
+      void runTask(request);
       break;
   }
 });

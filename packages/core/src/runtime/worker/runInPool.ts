@@ -11,10 +11,12 @@ import type {
   RuntimeConfig,
   RunWorkerOptions,
   RawTestFileResult,
-  RawTestInfo,
   WorkerState,
 } from '../../types';
-import type { TestEnvironmentModuleFallback } from '../../pool/protocol';
+import type {
+  CollectTaskResult,
+  TestEnvironmentModuleFallback,
+} from '../../pool/protocol';
 import { getAssetText } from '../../utils/assetFiles';
 import {
   RSTEST_API_GLOBAL_KEY,
@@ -760,23 +762,29 @@ const loadFiles = async ({
   });
 };
 
-export const runInPool = async (
+type RunInPoolLifecycleHooks = FileCleanupHooks & {
+  onTaskErrorHandlingChange?: (active: boolean) => void;
+  onWorkerCleanupStart?: () => MaybePromise<void>;
+  onWorkerCleanupEnd?: (error?: unknown) => MaybePromise<void>;
+  onTestEnvironmentFallback?: (fallback: TestEnvironmentModuleFallback) => void;
+};
+
+export function runInPool(
+  options: RunWorkerOptions['options'] & { type: 'collect' },
+  lifecycleHooks?: RunInPoolLifecycleHooks,
+): Promise<CollectTaskResult>;
+export function runInPool(
+  options: RunWorkerOptions['options'] & { type: 'run' },
+  lifecycleHooks?: RunInPoolLifecycleHooks,
+): Promise<RawTestFileResult>;
+export function runInPool(
   options: RunWorkerOptions['options'],
-  lifecycleHooks: FileCleanupHooks & {
-    onTaskErrorHandlingChange?: (active: boolean) => void;
-    onWorkerCleanupStart?: () => MaybePromise<void>;
-    onWorkerCleanupEnd?: (error?: unknown) => MaybePromise<void>;
-    onTestEnvironmentFallback?: (
-      fallback: TestEnvironmentModuleFallback,
-    ) => void;
-  } = {},
-): Promise<
-  | {
-      tests: RawTestInfo[];
-      testPath: string;
-    }
-  | RawTestFileResult
-> => {
+  lifecycleHooks?: RunInPoolLifecycleHooks,
+): Promise<CollectTaskResult | RawTestFileResult>;
+export async function runInPool(
+  options: RunWorkerOptions['options'],
+  lifecycleHooks: RunInPoolLifecycleHooks = {},
+): Promise<CollectTaskResult | RawTestFileResult> {
   isTeardown = false;
   const {
     entryInfo: { distPath, runtimeDistPath, testPath },
@@ -924,14 +932,7 @@ export const runInPool = async (
   > | null = null;
 
   if (type === 'collect') {
-    let collectResult:
-      | {
-          project: string;
-          testPath: string;
-          tests: RawTestInfo[];
-          errors: Awaited<ReturnType<typeof formatTestError>>;
-        }
-      | undefined;
+    let collectResult: CollectTaskResult | undefined;
     try {
       const {
         rstestContext,
@@ -991,7 +992,7 @@ export const runInPool = async (
           const workerCleanupError = await cleanupWorkerFixtureScope();
           if (workerCleanupError && collectResult) {
             collectResult.errors = [
-              ...collectResult.errors,
+              ...(collectResult.errors ?? []),
               ...(await formatTestError(workerCleanupError)),
             ];
           }
@@ -1346,4 +1347,4 @@ export const runInPool = async (
       runResult.traceEvents = traceEvents;
     }
   }
-};
+}

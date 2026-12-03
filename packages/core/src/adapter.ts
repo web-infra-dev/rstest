@@ -8,6 +8,7 @@
 // ever deemed unwanted, relocate this module to a private (unpublished)
 // workspace package the adapters depend on, instead of core.
 import { dirname, isAbsolute, normalize, resolve } from 'node:path';
+import type { RstestPerformanceConfig } from './types';
 
 /**
  * Build target shape(s) accepted across adapters: a single target string
@@ -46,29 +47,9 @@ export const resolveCacheDependency = ({
 };
 
 /**
- * Structural shape of a bundler's `performance.buildCache`, kept structural so
- * core need not import each bundler's config type — the rsbuild and rslib
- * adapters pass their own (compatible) `buildCache` value.
- */
-type AdapterBuildCache =
-  | boolean
-  | {
-      buildDependencies?: string[];
-      cacheDirectory?: string;
-      cacheDigest?: Array<string | undefined>;
-    };
-
-/**
  * Normalized `performance.buildCache` that an adapter feeds to rstest.
  */
-export type BuildCacheOutput =
-  | boolean
-  | {
-      cacheDirectory?: string;
-      cacheDigest?: Array<string | undefined>;
-      buildDependencies?: string[];
-    }
-  | undefined;
+export type BuildCacheOutput = RstestPerformanceConfig['buildCache'];
 
 /**
  * Map a bundler's `performance.buildCache` to rstest's, resolving every
@@ -82,7 +63,7 @@ export const resolveBuildCache = ({
   configPath,
   root,
 }: {
-  buildCache?: AdapterBuildCache;
+  buildCache?: BuildCacheOutput;
   configPath?: string;
   root?: string;
 }): BuildCacheOutput => {

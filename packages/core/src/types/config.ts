@@ -779,7 +779,6 @@ export interface RstestConfig {
     | 'include'
     | 'exclude'
     | 'transformImport'
-    | 'assetsInclude'
   >;
 
   dev?: Pick<NonNullable<RsbuildConfig['dev']>, 'writeToDisk'>;
@@ -820,9 +819,7 @@ type OptionalKeys =
   | 'tools'
   | 'dev'
   | 'onConsoleLog'
-  | 'silent'
   | 'chaiConfig'
-  | 'hideSkippedTestFiles'
   | 'resolveSnapshotPath'
   | 'extends';
 

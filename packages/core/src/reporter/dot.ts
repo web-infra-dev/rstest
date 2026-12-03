@@ -4,6 +4,7 @@ import type {
   Reporter,
   RstestTestState,
   TestResult,
+  TestResultStatus,
   TestRunEndPayload,
   UserConsoleLog,
 } from '../types';
@@ -16,12 +17,9 @@ const DOT_BY_STATUS = {
   passed: '·',
   skipped: '-',
   todo: '*',
-} as const;
+} as const satisfies Record<TestResultStatus, string>;
 
-const COLOR_BY_STATUS: Record<
-  keyof typeof DOT_BY_STATUS,
-  (message: string) => string
-> = {
+const COLOR_BY_STATUS: Record<TestResultStatus, (message: string) => string> = {
   failed: color.red,
   passed: color.green,
   skipped: color.yellow,

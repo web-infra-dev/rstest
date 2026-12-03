@@ -322,21 +322,9 @@ export type MaybeMockedDeep<T> = T extends Constructor
       ? MockedObjectDeep<T>
       : T;
 
-export type MaybePartiallyMocked<T> = T extends Constructor
-  ? MockedClass<T>
-  : T extends MockProcedure
-    ? MockedFunction<T>
-    : T extends object
-      ? MockedObject<T>
-      : T;
+export type MaybePartiallyMocked<T> = Mocked<T>;
 
-export type MaybePartiallyMockedDeep<T> = T extends Constructor
-  ? MockedClassDeep<T>
-  : T extends MockProcedure
-    ? MockedFunctionDeep<T>
-    : T extends object
-      ? MockedObjectDeep<T>
-      : T;
+export type MaybePartiallyMockedDeep<T> = MaybeMockedDeep<T>;
 
 export type DisposableRstestUtilities = RstestUtilities & {
   /**
