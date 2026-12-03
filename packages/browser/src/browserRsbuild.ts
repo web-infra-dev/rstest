@@ -67,6 +67,7 @@ import { getBrowserProviderImplementation } from './providers';
 import { getHeadlessConcurrency } from './concurrency';
 import { encodeOpaqueValue } from './launchKey';
 import { createLaunchPool, type LaunchPool } from './launchPool';
+import { getTestPathKey } from './pathUtils';
 import { resolveBrowserViewportPreset } from './viewportPresets';
 import { collectWatchTestFiles } from './watchRerunPlanner';
 
@@ -669,106 +670,348 @@ export const createBrowserContextExcludeRegExp = (
   return new RegExp(`^(?:${sourceBranches.join('|')})$`);
 };
 
-type StatsModule = {
-  nameForCondition?: string;
-  children?: StatsModule[];
-};
-
-type StatsChunk = {
+type WatchChunk = {
   id?: string | number;
-  names?: string[];
+  name?: string;
+  files?: Iterable<string>;
   hash?: string;
-  files?: string[];
-  modules?: StatsModule[];
+  contentHash?: Record<string, string>;
+  hasRuntime(): boolean;
 };
 
-/**
- * Find test file path from chunk modules by matching against known entry files.
- */
-const findTestFileInModules = (
-  modules: StatsModule[] | undefined,
-  entryTestFiles: Set<string>,
-): string | null => {
-  if (!modules) return null;
+type WatchChunkGroup = {
+  chunks: Iterable<WatchChunk>;
+  childrenIterable: Iterable<WatchChunkGroup>;
+  isInitial(): boolean;
+};
 
-  for (const m of modules) {
-    if (m.nameForCondition) {
-      const normalizedPath = normalize(m.nameForCondition);
-      if (entryTestFiles.has(normalizedPath)) {
-        return normalizedPath;
-      }
-    }
-    if (m.children) {
-      const found = findTestFileInModules(m.children, entryTestFiles);
-      if (found) return found;
+type WatchAsyncBlock = {
+  dependencies: Iterable<unknown>;
+  blocks?: Iterable<WatchAsyncBlock>;
+};
+
+type WatchModule = {
+  nameForCondition?(): string | null | undefined;
+  blocks?: Iterable<WatchAsyncBlock>;
+  dependencies?: Iterable<unknown>;
+  modules?: Iterable<WatchModule>;
+};
+
+export type WatchCompilation = {
+  entrypoints: ReadonlyMap<string, { chunks: Iterable<WatchChunk> }>;
+  chunkGroups: Iterable<WatchChunkGroup>;
+  chunkGraph: {
+    getChunkModules(chunk: WatchChunk): Iterable<WatchModule>;
+    getBlockChunkGroup(block: WatchAsyncBlock): WatchChunkGroup | null;
+  };
+  moduleGraph: {
+    getModule(dependency: unknown): WatchModule | null;
+  };
+};
+
+const collectModulePathKeys = (
+  mod: WatchModule,
+  out: Set<string>,
+  visited: Set<WatchModule> = new Set(),
+): void => {
+  if (visited.has(mod)) {
+    return;
+  }
+  visited.add(mod);
+
+  const filePath = mod.nameForCondition?.();
+  if (filePath) {
+    out.add(getTestPathKey(filePath));
+  }
+
+  // ConcatenatedModule exposes its inner modules on `.modules`.
+  if (mod.modules) {
+    for (const inner of mod.modules) {
+      collectModulePathKeys(inner, out, visited);
     }
   }
-  return null;
 };
 
-/**
- * Get a stable identifier for a chunk.
- * Prefers chunk.id or chunk.names[0] over file paths for stability.
- */
-const getChunkKey = (chunk: StatsChunk): string | null => {
+const getChunkKey = (chunk: WatchChunk): string | null => {
   if (chunk.id != null) {
     return String(chunk.id);
   }
-  if (chunk.names && chunk.names.length > 0) {
-    return chunk.names[0]!;
+  if (chunk.name) {
+    return chunk.name;
   }
-  if (chunk.files && chunk.files.length > 0) {
-    return chunk.files[0]!;
+  for (const file of chunk.files ?? []) {
+    return file;
   }
   return null;
 };
 
+const getChunkDigest = (chunk: WatchChunk): string | null => {
+  // Include contentHash entries because extracted CSS edits can leave
+  // `chunk.hash` unchanged while changing `contentHash['css/mini-extract']`.
+  const contentHashEntries = chunk.contentHash
+    ? Object.entries(chunk.contentHash)
+        .filter(([, value]) => Boolean(value))
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    : [];
+
+  if (contentHashEntries.length === 0) {
+    return chunk.hash || null;
+  }
+
+  return `${chunk.hash ?? ''}|${contentHashEntries.map(([key, value]) => `${key}:${value}`).join(',')}`;
+};
+
+type RootGroupMaps = {
+  test: Map<string, Set<WatchChunkGroup>>;
+  setup: Map<string, Set<WatchChunkGroup>>;
+};
+
+type IndexedEntries = {
+  test: Map<string, string>;
+  setup: Map<string, string>;
+};
+
+const indexPathsByKey = (paths: Iterable<string>): Map<string, string> =>
+  new Map(Array.from(paths, (file) => [getTestPathKey(file), normalize(file)]));
+
+const addRootGroup = (
+  target: Map<string, Set<WatchChunkGroup>>,
+  entryPath: string,
+  group: WatchChunkGroup,
+): void => {
+  let groups = target.get(entryPath);
+  if (!groups) {
+    groups = new Set();
+    target.set(entryPath, groups);
+  }
+  groups.add(group);
+};
+
+const matchModuleToEntries = (
+  mod: WatchModule,
+  group: WatchChunkGroup,
+  indexed: IndexedEntries,
+  roots: RootGroupMaps,
+  skipExisting?: RootGroupMaps,
+): boolean => {
+  const keys = new Set<string>();
+  collectModulePathKeys(mod, keys);
+  let matched = false;
+
+  for (const key of keys) {
+    const testPath = indexed.test.get(key);
+    if (testPath && !skipExisting?.test.has(testPath)) {
+      addRootGroup(roots.test, testPath, group);
+      matched = true;
+    }
+    const setupPath = indexed.setup.get(key);
+    if (setupPath && !skipExisting?.setup.has(setupPath)) {
+      addRootGroup(roots.setup, setupPath, group);
+      matched = true;
+    }
+  }
+
+  return matched;
+};
+
+const visitEntryBlocks = (
+  blocks: Iterable<WatchAsyncBlock> | undefined,
+  compilation: WatchCompilation,
+  indexed: IndexedEntries,
+  roots: RootGroupMaps,
+  visitedBlocks: Set<WatchAsyncBlock>,
+): void => {
+  if (!blocks) {
+    return;
+  }
+
+  for (const block of blocks) {
+    if (visitedBlocks.has(block)) {
+      continue;
+    }
+    visitedBlocks.add(block);
+
+    const group = compilation.chunkGraph.getBlockChunkGroup(block);
+    if (group && !group.isInitial()) {
+      matchBlockTargets(
+        block,
+        group,
+        compilation,
+        indexed,
+        roots,
+        visitedBlocks,
+      );
+    }
+
+    visitEntryBlocks(block.blocks, compilation, indexed, roots, visitedBlocks);
+  }
+};
+
+const matchBlockTargets = (
+  block: WatchAsyncBlock,
+  group: WatchChunkGroup,
+  compilation: WatchCompilation,
+  indexed: IndexedEntries,
+  roots: RootGroupMaps,
+  visitedBlocks: Set<WatchAsyncBlock>,
+): void => {
+  for (const dep of block.dependencies) {
+    const target = compilation.moduleGraph.getModule(dep);
+    if (!target || matchModuleToEntries(target, group, indexed, roots)) {
+      continue;
+    }
+
+    // Unwrap lazyCompilation proxies (which have no nameForCondition) once
+    // activated so their resolved test/setup target maps cleanly.
+    if (target.nameForCondition?.()) {
+      continue;
+    }
+
+    visitEntryBlocks(target.blocks, compilation, indexed, roots, visitedBlocks);
+    for (const innerDep of target.dependencies ?? []) {
+      const innerTarget = compilation.moduleGraph.getModule(innerDep);
+      if (innerTarget) {
+        matchModuleToEntries(innerTarget, group, indexed, roots);
+      }
+    }
+  }
+};
+
+const collectCompilationRootGroups = (
+  compilation: WatchCompilation,
+  indexed: IndexedEntries,
+): RootGroupMaps => {
+  const roots: RootGroupMaps = { test: new Map(), setup: new Map() };
+  const visitedBlocks = new Set<WatchAsyncBlock>();
+
+  for (const entrypoint of compilation.entrypoints.values()) {
+    for (const chunk of entrypoint.chunks) {
+      for (const mod of compilation.chunkGraph.getChunkModules(chunk)) {
+        visitEntryBlocks(
+          mod.blocks,
+          compilation,
+          indexed,
+          roots,
+          visitedBlocks,
+        );
+      }
+    }
+  }
+
+  if (
+    roots.test.size >= indexed.test.size &&
+    roots.setup.size >= indexed.setup.size
+  ) {
+    return roots;
+  }
+
+  // Fallback for any compiled test/setup entry not directly launched from an
+  // entrypoint block (e.g. rewritten by a custom plugin).
+  const fallback: RootGroupMaps = { test: new Map(), setup: new Map() };
+  for (const group of compilation.chunkGroups) {
+    if (group.isInitial()) {
+      continue;
+    }
+    for (const chunk of group.chunks) {
+      if (chunk.hasRuntime()) {
+        continue;
+      }
+      for (const mod of compilation.chunkGraph.getChunkModules(chunk)) {
+        matchModuleToEntries(mod, group, indexed, fallback, roots);
+      }
+    }
+  }
+
+  for (const [entryPath, groups] of fallback.test) {
+    roots.test.set(entryPath, groups);
+  }
+  for (const [entryPath, groups] of fallback.setup) {
+    roots.setup.set(entryPath, groups);
+  }
+
+  return roots;
+};
+
+const recordReachableChunks = (
+  snapshot: EntryHashSnapshot,
+  entryPath: string,
+  rootGroups: Iterable<WatchChunkGroup>,
+  keyPrefix: string,
+): void => {
+  const visited = new Set<WatchChunkGroup>();
+  const stack = Array.from(rootGroups);
+  let record = snapshot.get(entryPath);
+
+  while (stack.length > 0) {
+    const group = stack.pop()!;
+    if (visited.has(group)) {
+      continue;
+    }
+    visited.add(group);
+
+    for (const chunk of group.chunks) {
+      // Skip runtime chunks (such as `runner`) whose hashes change on any
+      // async chunk rebuild regardless of whether this entry depends on it.
+      if (chunk.hasRuntime()) {
+        continue;
+      }
+      const chunkKey = getChunkKey(chunk);
+      const digest = getChunkDigest(chunk);
+      if (!chunkKey || !digest) {
+        continue;
+      }
+      record ??= {};
+      record[`${keyPrefix}${chunkKey}`] = digest;
+    }
+
+    for (const child of group.childrenIterable) {
+      if (!visited.has(child)) {
+        stack.push(child);
+      }
+    }
+  }
+
+  if (record) {
+    snapshot.set(entryPath, record);
+  }
+};
+
 /**
- * Fold one project compile's chunks into per-entry hash snapshots and apply
- * the shared watch-invalidation policy against that project's baseline.
- * Chunks are attributed to a test/setup file by scanning their modules; the
- * chunk.id/names key is only the hash-record key, never a cross-project one.
+ * Fold one project compile's chunk-group graph into per-entry chunk hash
+ * snapshots and apply the shared watch-invalidation policy against that
+ * project's baseline. Each test/setup entry records every non-runtime chunk
+ * reachable from its async chunk group (including split shared chunks and
+ * dynamic-import descendants), so edits to split modules invalidate every
+ * dependent entry without over-invalidating unrelated tests.
  */
-const getAffectedTestFiles = ({
-  chunks,
+export const getAffectedTestFiles = ({
+  compilations,
   entryTestFiles,
   setupFiles,
   state,
 }: {
-  chunks: StatsChunk[] | undefined;
+  compilations: readonly WatchCompilation[];
   entryTestFiles: Set<string>;
   setupFiles: Set<string>;
   state: WatchInvalidationState;
 }): string[] => {
+  const indexed: IndexedEntries = {
+    test: indexPathsByKey(entryTestFiles),
+    setup: indexPathsByKey(setupFiles),
+  };
+
   const entryHashes: EntryHashSnapshot = new Map();
   const setupHashes: EntryHashSnapshot = new Map();
 
-  const recordChunk = (
-    snapshot: EntryHashSnapshot,
-    entryPath: string,
-    chunkKey: string,
-    hash: string,
-  ) => {
-    const record = snapshot.get(entryPath) ?? {};
-    record[chunkKey] = hash;
-    snapshot.set(entryPath, record);
-  };
+  for (const [compilationIndex, compilation] of compilations.entries()) {
+    const roots = collectCompilationRootGroups(compilation, indexed);
+    const keyPrefix = compilations.length > 1 ? `${compilationIndex}:` : '';
 
-  for (const chunk of chunks || []) {
-    if (!chunk.hash) continue;
-
-    const chunkKey = getChunkKey(chunk);
-    if (!chunkKey) continue;
-
-    const testFile = findTestFileInModules(chunk.modules, entryTestFiles);
-    if (testFile) {
-      recordChunk(entryHashes, testFile, chunkKey, chunk.hash);
-      continue;
+    for (const [entryPath, rootGroups] of roots.test) {
+      recordReachableChunks(entryHashes, entryPath, rootGroups, keyPrefix);
     }
-
-    const setupFile = findTestFileInModules(chunk.modules, setupFiles);
-    if (setupFile) {
-      recordChunk(setupHashes, setupFile, chunkKey, chunk.hash);
+    for (const [entryPath, rootGroups] of roots.setup) {
+      recordReachableChunks(setupHashes, entryPath, rootGroups, keyPrefix);
     }
   }
 
@@ -2105,15 +2348,21 @@ export const createBrowserRuntime = async ({
                   watchState.invalidation.set(project.name, state);
                 }
 
-                const statsJson = stats.toJson({ all: true });
+                const compilations =
+                  'stats' in stats
+                    ? stats.stats.map((item) => item.compilation)
+                    : [stats.compilation];
                 const affected = getAffectedTestFiles({
-                  chunks: statsJson.chunks,
+                  compilations,
                   entryTestFiles,
                   setupFiles,
                   state,
                 });
 
-                if (affected.length > 0) {
+                // Only queue affected files once watch hooks are armed; initial
+                // startup/lazyCompilation passes advance the baseline only so
+                // they cannot pollute the first real watch rerun.
+                if (watchState.hooksEnabled && affected.length > 0) {
                   const pending =
                     watchState.pendingAffectedTestFiles.get(project.name) ??
                     new Set<string>();

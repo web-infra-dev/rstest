@@ -1,6 +1,6 @@
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { type prepareFixtures, runRstestCli } from '../scripts';
+import { prepareFixtures, runRstestCli } from '../scripts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -363,6 +363,154 @@ test('added watch test', () => {
   // them and the banner follows.
   await cli.waitForStdout('No browser test files remain after update.');
   await cli.waitForStdout('Waiting for file changes...');
+};
+
+export const prepareLargeSharedModuleWatchFixture = async ({
+  fixturesTargetPath,
+  headless,
+}: {
+  fixturesTargetPath: string;
+  headless: boolean;
+}) => {
+  const { fs } = await prepareFixtures({
+    fixturesPath: join(__dirname, 'fixtures/watch'),
+    fixturesTargetPath,
+  });
+
+  fs.delete(join(fixturesTargetPath, 'tests/index.test.ts'));
+  fs.delete(join(fixturesTargetPath, 'tests/another.test.ts'));
+  fs.delete(join(fixturesTargetPath, 'src/helper.ts'));
+
+  fs.update(
+    join(fixturesTargetPath, 'rstest.config.mts'),
+    `import { defineConfig } from '@rstest/core';
+
+export default defineConfig({
+  browser: {
+    enabled: true,
+    provider: 'playwright',
+    headless: ${headless},
+    port: 0,
+  },
+  include: ['tests/**/*.test.ts'],
+  setupFiles: ['./setup.ts'],
+});
+`,
+  );
+
+  const sharedPath = join(fixturesTargetPath, 'src/shared.ts');
+  const sharedSetupPath = join(fixturesTargetPath, 'src/sharedSetup.ts');
+  const unrelatedPath = join(fixturesTargetPath, 'tests/unrelated.test.ts');
+
+  fs.create(
+    sharedPath,
+    `export const PAYLOAD = "${'x'.repeat(25_000)}";
+
+export function getLabel(): string {
+  return \`\${PAYLOAD.length}:v1\`;
+}
+`,
+  );
+
+  fs.create(
+    join(fixturesTargetPath, 'src/mid.ts'),
+    `import { getLabel } from './shared';
+
+export function getMidLabel(): string {
+  return \`mid:\${getLabel()}\`;
+}
+`,
+  );
+
+  fs.create(
+    join(fixturesTargetPath, 'src/dynTarget.ts'),
+    `import { getLabel } from './shared';
+
+export function getDynamicLabel(): string {
+  return \`dyn:\${getLabel()}\`;
+}
+`,
+  );
+
+  fs.create(
+    sharedSetupPath,
+    `export const SETUP_PAYLOAD = "${'s'.repeat(25_000)}";
+
+export function getSetupLabel(): string {
+  return \`\${SETUP_PAYLOAD.length}:s1\`;
+}
+`,
+  );
+
+  fs.update(
+    join(fixturesTargetPath, 'setup.ts'),
+    `import { getSetupLabel } from './src/sharedSetup';
+
+(globalThis as { __sharedSetupLabel?: string }).__sharedSetupLabel =
+  getSetupLabel();
+`,
+  );
+
+  fs.create(
+    join(fixturesTargetPath, 'tests/a.test.ts'),
+    `import { expect, it } from '@rstest/core';
+import { getLabel } from '../src/shared';
+import { getSetupLabel } from '../src/sharedSetup';
+
+it('reads shared label in a', () => {
+  expect(getLabel()).toContain(':v1');
+  expect(getSetupLabel()).toContain(':s1');
+});
+`,
+  );
+
+  fs.create(
+    join(fixturesTargetPath, 'tests/b.test.ts'),
+    `import { expect, it } from '@rstest/core';
+import { getLabel } from '../src/shared';
+
+it('reads shared label in b', () => {
+  expect(getLabel()).toContain(':v1');
+});
+`,
+  );
+
+  fs.create(
+    join(fixturesTargetPath, 'tests/c.test.ts'),
+    `import { expect, it } from '@rstest/core';
+import { getMidLabel } from '../src/mid';
+
+it('reads transitive shared label in c', () => {
+  expect(getMidLabel()).toContain(':v1');
+});
+`,
+  );
+
+  fs.create(
+    join(fixturesTargetPath, 'tests/dyn.test.ts'),
+    `import { expect, it } from '@rstest/core';
+
+it('reads dynamically imported shared label', async () => {
+  const { getDynamicLabel } = await import('../src/dynTarget');
+  expect(getDynamicLabel()).toContain(':v1');
+});
+`,
+  );
+
+  fs.create(
+    unrelatedPath,
+    `import { expect, it } from '@rstest/core';
+
+it('stays independent of shared module', () => {
+  expect('unrelated:v1').toContain('unrelated');
+  expect(
+    (globalThis as { __sharedSetupLabel?: string }).__sharedSetupLabel,
+  ).toContain(':s1');
+});
+`,
+  );
+
+  return { fs, sharedPath, sharedSetupPath, unrelatedPath };
 };
 
 /**

@@ -5,6 +5,7 @@ import { prepareFixtures } from '../scripts';
 import {
   deleteFixtureTarget,
   killCliProcessTree,
+  prepareLargeSharedModuleWatchFixture,
   runBrowserWatchCli,
   runBrowserWatchCliWithCwd,
   runBrowserWatchCrud,
@@ -233,4 +234,66 @@ describe('slow test', () => {
 
     await killCliProcessTree(cli);
   }, 30_000);
+
+  it('re-runs affected test files when a large shared module (> 20KB) changes', async () => {
+    const fixturesTargetPath = `${__dirname}/fixtures/fixtures-test-browser-watch-shared-large-module`;
+    const { fs, sharedPath, sharedSetupPath } =
+      await prepareLargeSharedModuleWatchFixture({
+        fixturesTargetPath,
+        headless: true,
+      });
+
+    const { cli } = await runBrowserWatchCliWithCwd(fixturesTargetPath);
+
+    try {
+      await cli.waitForStdout('Test Files 5 passed');
+      await cli.waitForStdout('Waiting for file changes...');
+
+      // Edit the split shared module: direct (a, b), transitive (c), and
+      // dynamically-imported (dyn) dependents must all rerun, while unrelated
+      // must be skipped.
+      cli.resetStd();
+      fs.update(sharedPath, (content) => content.replace(':v1', ':v2'));
+
+      await cli.waitForStdout('Re-running 4 affected test file(s)');
+      expect(cli.stdout).toMatch(/\[Watch\] Affected test files:.*a\.test\.ts/);
+      expect(cli.stdout).toMatch(/\[Watch\] Affected test files:.*b\.test\.ts/);
+      expect(cli.stdout).toMatch(/\[Watch\] Affected test files:.*c\.test\.ts/);
+      expect(cli.stdout).toMatch(
+        /\[Watch\] Affected test files:.*dyn\.test\.ts/,
+      );
+      expect(cli.stdout).not.toMatch(
+        /\[Watch\] Affected test files:.*unrelated\.test\.ts/,
+      );
+      await cli.waitForStdout('Test Files 4 failed | 1 passed');
+      await cli.waitForStdout('Waiting for file changes...');
+
+      // Restore shared module: the same 4 files rerun and pass.
+      cli.resetStd();
+      fs.update(sharedPath, (content) => content.replace(':v2', ':v1'));
+
+      await cli.waitForStdout('Re-running 4 affected test file(s)');
+      expect(cli.stdout).not.toMatch(
+        /\[Watch\] Affected test files:.*unrelated\.test\.ts/,
+      );
+      await cli.waitForStdout('Test Files 5 passed');
+      await cli.waitForStdout('Waiting for file changes...');
+
+      // Edit the split shared module imported by setup.ts + a.test.ts: setup
+      // invalidation must trigger a full project rerun including unrelated.
+      cli.resetStd();
+      fs.update(sharedSetupPath, (content) => content.replace(':s1', ':s2'));
+
+      await cli.waitForStdout(
+        '[Watch] Setup file changed, re-running all test files of the project',
+      );
+      await cli.waitForStdout('Re-running 5 affected test file(s)');
+      await cli.waitForStdout('✗ tests/unrelated.test.ts');
+      await cli.waitForStdout('Test Files 2 failed | 3 passed');
+      await cli.waitForStdout('Waiting for file changes...');
+    } finally {
+      await killCliProcessTree(cli);
+      await deleteFixtureTarget(fs, fixturesTargetPath);
+    }
+  }, 60_000);
 });
