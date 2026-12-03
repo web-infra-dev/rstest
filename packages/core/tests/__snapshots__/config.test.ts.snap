@@ -110,7 +110,6 @@ exports[`mergeRstestConfig > should merge config correctly with default config 1
   "snapshotFormat": {
     "printShadowRoot": false,
   },
-  "taskTitleValueFormatTruncate": 40,
   "teardownTimeout": 10000,
   "testEnvironment": {
     "name": "node",

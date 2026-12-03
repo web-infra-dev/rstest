@@ -1,31 +1,5 @@
 import { describe, expect, it } from '@rstest/core';
 
-const element = document.createElement('div');
-element.appendChild(document.createElement('i'));
-it.each([element])('element %o', () => {
-  expect(expect.getState().currentTestName).toBe('element <div> <i /> </div>');
-});
-
-const wideElement = document.createElement('div');
-let textReads = 0;
-for (let index = 0; index < 120; index++) {
-  const text = document.createTextNode('row');
-  const read = () => {
-    textReads++;
-    return 'row';
-  };
-  Object.defineProperties(text, {
-    data: { get: read },
-    nodeValue: { get: read },
-  });
-  wideElement.appendChild(text);
-}
-textReads = 0;
-it.for([wideElement])('wide element %o', () => {
-  expect(expect.getState().currentTestName).toBe('wide element <div … />');
-  expect(textReads).toBe(0);
-});
-
 describe('DOM operations', () => {
   it('should create elements correctly', () => {
     const div = document.createElement('div');

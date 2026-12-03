@@ -13,7 +13,6 @@
   "include-source",
   "force-rerun-triggers",
   "test-name-pattern",
-  "task-title-value-format-truncate",
   "extends",
 
   "env",

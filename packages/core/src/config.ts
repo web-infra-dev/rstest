@@ -18,7 +18,6 @@ import {
   DEFAULT_CONFIG_NAME,
   DEFAULT_EXPECT_POLL_TIMEOUT,
   DEFAULT_TEST_TIMEOUT,
-  DEFAULT_TITLE_VALUE_LENGTH,
   formatRootStr,
   getOutputDistPathRoot,
   getTempRstestOutputDirGlob,
@@ -279,7 +278,6 @@ const createDefaultConfig = (): NormalizedConfig => ({
   resetMocks: false,
   restoreMocks: false,
   slowTestThreshold: 300,
-  taskTitleValueFormatTruncate: DEFAULT_TITLE_VALUE_LENGTH,
   unstubGlobals: false,
   unstubEnvs: false,
   maxConcurrency: 5,
@@ -364,15 +362,6 @@ export const withDefaultConfig = (
     createDefaultConfig(),
     config,
   ) as NormalizedConfig;
-
-  if (
-    !Number.isSafeInteger(merged.taskTitleValueFormatTruncate) ||
-    merged.taskTitleValueFormatTruncate < 0
-  ) {
-    throw new Error(
-      'taskTitleValueFormatTruncate must be a non-negative integer.',
-    );
-  }
 
   merged.setupFiles = castArray(merged.setupFiles);
   merged.globalSetup = castArray(merged.globalSetup);

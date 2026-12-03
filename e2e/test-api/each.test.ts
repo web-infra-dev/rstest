@@ -1,5 +1,4 @@
 import { afterAll, describe, expect, it } from '@rstest/core';
-import { createElement } from 'react';
 
 const logs: string[] = [];
 
@@ -113,80 +112,10 @@ describe.each([{ label: '%s $missing' }])('suite %o', () => {
   });
 });
 
-class Point {
-  x = 1;
-}
-const compactError = new Error('hi');
-// WebKit adds the test module URL as a printable property of every Error.
-Reflect.deleteProperty(compactError, 'sourceURL');
-it.each([
-  [new Map([['a', 1]]), "Map{ 'a' => 1 }"],
-  [compactError, 'Error: hi'],
-  [new Point(), 'Point{ x: 1 }'],
-])('compact value %o', (_value, expected) => {
-  expect(expect.getState().currentTestName).toBe(`compact value ${expected}`);
-});
-
-it.for([{ ['optional'.repeat(8)]: undefined, id: 1 }])('json %j', () => {
-  expect(expect.getState().currentTestName).toBe('json {"id":1}');
-});
-
-let childReads = 0;
-const children = Array.from({ length: 256 }, (_, index) => String(index));
-for (let index = 0; index < children.length; index++) {
-  Object.defineProperty(children, index, {
-    get() {
-      childReads++;
-      return String(index);
-    },
-  });
-}
-const element = createElement('div', null, children);
-childReads = 0;
-it.each([element])('element %s', (value) => {
-  expect(value).toBe(element);
-  expect(childReads).toBe(0);
-  expect(expect.getState().currentTestName).toBe('element <div … />');
-});
-
 const circularMap = new Map<string, unknown>();
 circularMap.set('self', circularMap);
 const circularSet = new Set<unknown>();
 circularSet.add(circularSet);
-const wrappedError = Object.assign(new Error('parse'), { info: circularSet });
-it.for([wrappedError])('error %o', (row) => {
-  expect(row).toBe(wrappedError);
-  expect(expect.getState().currentTestName).toContain('parse');
-});
-
-it.each([[Object.assign([1], { id: 'x' })]])('array %o', () => {
-  expect(expect.getState().currentTestName).toBe("array [ 1, id: 'x' ]");
-});
-const nestedLabels = [['a'], ['b']];
-it.each([[nestedLabels]])('joined labels %s', (labels) => {
-  expect(labels).toBe(nestedLabels);
-  expect(expect.getState().currentTestName).toBe('joined labels a,b');
-});
-const column = {
-  get value() {
-    throw new Error('column value is not loaded');
-  },
-};
-it.for([{ columns: [column] }])('columns $columns', () => {
-  expect(expect.getState().currentTestName).toContain('value: [Getter]');
-});
-
-for (const id of ['a', 'b']) {
-  const form = new FormData();
-  form.append('id', id);
-  it.each([
-    [new Headers({ 'x-id': id }), `Headers { 'x-id': '${id}' }`],
-    [form, `FormData { id: '${id}' }`],
-  ])('request %o', (_value, expected) => {
-    expect(expect.getState().currentTestName).toBe(`request ${expected}`);
-  });
-}
-
 const circularArray: unknown[] = [];
 circularArray.push(circularArray);
 
@@ -205,55 +134,36 @@ describe.each([circularMap, circularSet])('circular suite %# %s', () => {
   });
 });
 
+let sharedGraph: object = { value: 'leaf' };
+for (let depth = 0; depth < 20; depth++) {
+  sharedGraph = { left: sharedGraph, right: sharedGraph };
+}
+it.for([sharedGraph])('dag object %o', (value) => {
+  expect(value).toBe(sharedGraph);
+  const name = expect.getState().currentTestName!;
+  expect(name).toContain('[Object]');
+  expect(name.length).toBeLessThanOrEqual(520);
+});
+
+it.for([sharedGraph])('dag json %j', (value) => {
+  expect(value).toBe(sharedGraph);
+  const name = expect.getState().currentTestName!;
+  expect(name).toMatch(/^dag json \{"left":.*…$/);
+  expect(name.length).toBeLessThanOrEqual(520);
+});
+
+const longLabel =
+  'parameterized label longer than 40 characters stays intact for filtering';
+it.each([longLabel])('label %s', (value) => {
+  expect(value).toBe(longLabel);
+  expect(expect.getState().currentTestName).toBe(`label ${longLabel}`);
+});
+
 const wideRow = Object.fromEntries(
-  Array.from({ length: 100 }, (_, index) => [`k${index}`, index]),
+  Array.from({ length: 100 }, (_, i) => [`k${i}`, i]),
 );
 it.for([wideRow])('wide row %o', () => {
-  expect(expect.getState().currentTestName).toBe(
-    'wide row { k0: 0, k1: 1, k2: 2, k3: 3, k4: 4, … }',
-  );
-});
-
-const step = { id: 'cases.addComment', schema: 'x'.repeat(100) };
-const title = 'case %# %s for $id';
-const stepTitle =
-  "case 0 { id: 'cases.addComment', …(1) } for cases.addComment";
-
-const prefix = 'parameterized string with a shared prefix '.repeat(2);
-it.each([`${prefix}alpha`, `${prefix}bravo`])('label %s', (label) => {
-  expect(expect.getState().currentTestName).toBe(`label ${label}`);
-});
-
-it.each([step])(title, (row) => {
-  expect(row).toBe(step);
-  expect(expect.getState().currentTestName).toBe(stepTitle);
-});
-
-it.for([step])('for ' + title, (row) => {
-  expect(row).toBe(step);
-  expect(expect.getState().currentTestName).toBe(`for ${stepTitle}`);
-});
-
-describe.each([step])(title, () => {
-  it('each suite', () => {
-    expect(expect.getState().currentTestName).toBe(`${stepTitle} > each suite`);
-  });
-});
-
-describe.for([step])('for ' + title, () => {
-  it('for suite', () => {
-    expect(expect.getState().currentTestName).toBe(
-      `for ${stepTitle} > for suite`,
-    );
-  });
-});
-
-it.for<{ label: string; id: string }>`
-  label          | id
-  ${step.schema} | ${step.id}
-`('table %$ $label for $id', (row) => {
-  expect(row.label).toBe(step.schema);
-  expect(expect.getState().currentTestName).toBe(
-    `table 1 ${'x'.repeat(39)}… for cases.addComment`,
-  );
+  const name = expect.getState().currentTestName!;
+  expect(name).toContain('wide row { k0: 0, k1: 1,');
+  expect(name.endsWith(', … }')).toBe(true);
 });

@@ -358,7 +358,6 @@ export const SYNTHETIC_STACK_ERROR_MESSAGE = 'STACK_TRACE_ERROR';
 
 /** Default per-test timeout (ms). Single source for the config default and any
  * downstream fallback. */
-export const DEFAULT_TITLE_VALUE_LENGTH = 40;
 export const DEFAULT_TEST_TIMEOUT = 5_000;
 
 export const DEFAULT_BROWSER_TEST_TIMEOUT = 15_000;

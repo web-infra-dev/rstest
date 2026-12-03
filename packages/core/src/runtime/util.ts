@@ -1,7 +1,6 @@
 import { stringify } from '@vitest/utils/display';
-import { DEFAULT_TITLE_VALUE_LENGTH } from '../utils/constants';
-import { formatTitleValue } from './formatTitleValue';
 import type { SerializedError, Test, TestOptions } from '../types';
+import { formatTitleValue } from './formatTitleValue';
 
 /**
  * Resolve the overloaded trailing arguments of `test` / `it` / `test.each` /
@@ -207,11 +206,7 @@ export const formatTestError = (
   ancestors?: ReadonlySet<object>,
 ): Promise<SerializedError[]> => formatTestErrors([err], test, ancestors);
 
-const formatTemplate = (
-  template: string,
-  param: unknown,
-  limit: number,
-): string => {
+const formatTemplate = (template: string, param: unknown): string => {
   const isArrayRow = Array.isArray(param);
   const values = isArrayRow ? param : [param];
   let valueIndex = 0;
@@ -223,7 +218,7 @@ const formatTemplate = (
         return specifier;
       }
       const value = getValue(param, key);
-      return formatTitleValue('$', value, limit);
+      return formatTitleValue('$', value);
     }
 
     if (specifier === '%%') {
@@ -231,8 +226,7 @@ const formatTemplate = (
     }
 
     const value = values[valueIndex++];
-
-    return formatTitleValue(specifier, value, limit);
+    return formatTitleValue(specifier, value);
   });
 };
 
@@ -259,7 +253,6 @@ export const formatName = (
   template: string | RuntimeNameFunction,
   param: any[] | Record<string, any>,
   index: number,
-  limit: number = DEFAULT_TITLE_VALUE_LENGTH,
 ): string => {
   if (typeof template !== 'string') {
     return normalizeName(template);
@@ -278,7 +271,7 @@ export const formatName = (
       .replace(/__rstest_escaped_%__/g, '%%');
   }
 
-  return formatTemplate(templateStr, param, limit);
+  return formatTemplate(templateStr, param);
 };
 
 function getValue(source: any, path: string, defaultValue = undefined): any {

@@ -80,32 +80,3 @@ describe('browser mode - mixed node + browser run', () => {
     expect(output).not.toMatch(/Test Files/);
   });
 });
-
-describe('parameterized titles', () => {
-  it.each([
-    { limit: 8, value: 'abcdefg…' },
-    { limit: 0, value: 'abcdefghijklmnopqrstuvwxyz'.repeat(2) },
-  ])(
-    'applies a title value limit of $limit in Node and the browser',
-    async ({ limit, value }) => {
-      const { cli, expectExecSuccess } = await runBrowserCli('mixed', {
-        command: 'list',
-        args: ['-c', 'rstest.title-limit.config.mts', '--json'],
-        env: { TITLE_VALUE_LIMIT: String(limit) },
-      });
-      await expectExecSuccess();
-      const items = JSON.parse(cli.stdout.slice(cli.stdout.indexOf('[\n')));
-      const name = `suite ${value} > case ${value}`;
-      expect(items).toHaveLength(2);
-      expect(items).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ project: 'node', name }),
-          expect.objectContaining({
-            project: expect.stringContaining('browser'),
-            name,
-          }),
-        ]),
-      );
-    },
-  );
-});

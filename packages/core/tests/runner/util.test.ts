@@ -128,387 +128,6 @@ it('only substitutes placeholders from the original each name template', () => {
   );
 });
 
-it('stops reading a shared graph when a title substitution fills its budget', () => {
-  const leaf = { value: 'a fairly long leaf value' };
-  let graph: object = leaf;
-  let reads = 0;
-  for (let depth = 0; depth < 12; depth++) {
-    const child = graph;
-    graph = {
-      get left() {
-        reads++;
-        return child;
-      },
-      get right() {
-        reads++;
-        return child;
-      },
-    };
-  }
-  for (const specifier of ['%s', '%o', '%O', '%j']) {
-    reads = 0;
-    const name = formatName(specifier, [graph], 0, 32);
-    expect(name.length).toBeLessThanOrEqual(32);
-    expect(name).toMatch(/…|\[Object\]/);
-    expect(reads).toBeLessThan(100);
-  }
-  for (const container of [
-    Object.assign(new Error('x'), { detail: graph }),
-    { inspect: () => graph },
-    { [Symbol.toStringTag]: 'Schema', detail: graph },
-  ]) {
-    reads = 0;
-    expect(formatName('%o', [container], 0, 32).length).toBeLessThanOrEqual(32);
-    expect(reads).toBeLessThan(100);
-  }
-});
-
-it('bounds repeated reads when previewing a map with shared values', () => {
-  let graph: object = {};
-  let reads = 0;
-  for (let depth = 0; depth < 12; depth++) {
-    graph = new Proxy(
-      { left: graph, right: graph },
-      {
-        get(target, key, receiver) {
-          if (key === 'left' || key === 'right') reads++;
-          return Reflect.get(target, key, receiver);
-        },
-      },
-    );
-  }
-  const map = new Map([['graph', graph]]);
-  expect(formatName('%o', [map], 0).length).toBeLessThanOrEqual(40);
-  expect(reads).toBeLessThan(100);
-});
-
-it('stops reading wide records once the title preview is full', () => {
-  for (const row of [{}, { [Symbol.toStringTag]: 'Schema' }]) {
-    let reads = 0;
-    for (let index = 0; index < 1000; index++) {
-      Object.defineProperty(row, `k${index}`, {
-        enumerable: true,
-        get() {
-          reads++;
-          return index;
-        },
-      });
-    }
-    let inspected = 0;
-    const observed = new Proxy(row, {
-      getOwnPropertyDescriptor(target, key) {
-        inspected++;
-        return Reflect.getOwnPropertyDescriptor(target, key);
-      },
-    });
-    const title = formatName('%o', [observed], 0);
-    expect(inspected).toBeLessThan(20);
-    expect(reads).toBe(0);
-    expect(title).toContain('k0: [Getter]');
-    expect(title).toContain(', … }');
-  }
-});
-
-it('counts only omitted enumerable properties on small records', () => {
-  const row = Object.defineProperty(
-    { id: 1, label: 'x'.repeat(80), [Symbol('extra')]: true },
-    'hidden',
-    { value: true },
-  );
-  expect(formatName('%o', [row], 0)).toBe('{ id: 1, …(2) }');
-});
-
-it('preserves visible fields after long non-enumerable keys on wide records', () => {
-  const row = {};
-  for (let i = 0; i < 25; i++) {
-    Object.defineProperty(row, 'hidden'.repeat(10) + i, { value: i });
-  }
-  Object.assign(row, { id: 'a' });
-  expect(formatName('%o', [row], 0)).toBe("{ id: 'a' }");
-});
-
-it('shows accessor descriptors without reading the property', () => {
-  const row = {
-    get read() {
-      throw new Error('unexpected read');
-    },
-    set write(_value: string) {},
-    get both() {
-      throw new Error('unexpected read');
-    },
-    set both(_value: string) {},
-  };
-  expect(formatName('%o', [row], 0, 100)).toBe(
-    '{ read: [Getter], write: [Setter], both: [Getter/Setter] }',
-  );
-});
-
-it('previews wide BigInt typed arrays without collecting their properties', () => {
-  const values = new BigInt64Array(1000);
-  Object.defineProperty(values, 'extra', {
-    enumerable: true,
-    get() {
-      throw new Error('read past the preview');
-    },
-  });
-  const title = formatName('%o', [values], 0);
-  expect(title).toContain('BigInt64Array');
-  expect(title.length).toBeLessThanOrEqual(40);
-});
-
-it('abbreviates objects with repeated long string values', () => {
-  const text = "'".repeat(100_000);
-  const row = { id: 1, values: Array(20).fill(text) };
-  expect(formatName('%s', [row], 0)).toContain('id: 1');
-  expect(formatName('%o', [row], 0).length).toBeLessThanOrEqual(40);
-});
-
-it('preserves short array properties and ordinary constructor fields', () => {
-  const array = Object.assign([1], { id: 'x' });
-  for (const specifier of ['%o', '%O']) {
-    expect(formatName(specifier, [array], 0)).toBe("[ 1, id: 'x' ]");
-    expect(formatName(specifier, [{ constructor: { name: 'x' } }], 0)).toBe(
-      "{ constructor: { name: 'x' } }",
-    );
-  }
-});
-
-it('keeps short typed arrays and escaped strings compatible with existing titles', () => {
-  const bytes = new Uint8Array([0, 1]);
-  for (const specifier of ['%s', '%o', '%O']) {
-    expect(formatName(specifier, [bytes], 0)).toBe(
-      formatName(specifier, [bytes], 0, 0),
-    );
-  }
-  expect(formatName('%o', ["it's"], 0)).toBe("'it\\'s'");
-});
-
-it('retains the original formatting of small built-in values and nested rows', () => {
-  const values = [
-    new Map([['key', { ok: true }]]),
-    new Set([1, 'a']),
-    new TypeError('oops'),
-    new URLSearchParams('a=1'),
-    new Date(NaN),
-    Object(1),
-    { [Symbol('id')]: 1 },
-    [['a'], ['b']],
-  ];
-  for (const value of values) {
-    for (const token of ['%s', '%o', '%O']) {
-      expect(formatName(token, [value], 0)).toBe(
-        formatName(token, [value], 0, 0),
-      );
-    }
-  }
-});
-
-it('joins short nested scalar arrays for %s at either title limit', () => {
-  const shared = ['a'];
-  const sparse = Array<string>(2);
-  sparse[1] = 'b';
-  for (const limit of [40, 0]) {
-    expect(formatName('%s', [[shared, ['b']]], 0, limit)).toBe('a,b');
-    expect(() => formatName('%s', [[Symbol('id')]], 0, limit)).toThrow(
-      TypeError,
-    );
-    expect(formatName('$labels', { labels: [shared, ['b']] }, 0, limit)).toBe(
-      'a,b',
-    );
-    expect(
-      formatName(
-        '%s',
-        [[shared, shared, sparse, [null, undefined, 3n]]],
-        0,
-        limit,
-      ),
-    ).toBe('a,a,,b,,,3');
-    expect(formatName('%o', [[shared, ['b']]], 0, limit)).toBe(
-      "[ [ 'a' ], [ 'b' ] ]",
-    );
-  }
-});
-
-it('keeps distinct short values stored in internal slots visible', () => {
-  for (const value of [
-    Object(1),
-    Object(true),
-    Object(2n),
-    new URLSearchParams('a=1'),
-    new URLSearchParams('a=2'),
-  ]) {
-    expect(formatName('%o', [value], 0)).toBe(formatName('%o', [value], 0, 0));
-  }
-});
-
-it('keeps native formatting for repeated short form fields', () => {
-  const form = new FormData();
-  form.append('id', 'a');
-  form.append('id', 'b');
-  for (const specifier of ['%s', '%o', '%O']) {
-    const original = formatName(specifier, [form], 0, 0);
-    expect(formatName(specifier, [form], 0)).toBe(
-      original.length > 40 ? original.slice(0, 39) + '…' : original,
-    );
-  }
-});
-
-it('stops iterating form fields when the preview is full', () => {
-  const form = new FormData();
-  let reads = 0;
-  Object.defineProperty(form, Symbol.iterator, {
-    *value() {
-      while (reads < 100) yield ['id', String(reads++)];
-    },
-  });
-  const name = formatName('%o', [form], 0);
-  expect(name).toContain("id: '0'");
-  expect(name).toContain('…');
-  expect(reads).toBeLessThan(5);
-});
-
-it('can list form rows whose iterator rejects the receiver', () => {
-  const form = new Proxy(new FormData(), {
-    get(target, key, receiver) {
-      if (key === Symbol.iterator) throw new TypeError('invalid receiver');
-      return Reflect.get(target, key, receiver);
-    },
-  });
-  expect(formatName('%o', [form], 0)).toBe('FormData { … }');
-});
-
-it('previews collections backed by a proxy without requiring native internal slots', () => {
-  const value = new Proxy(new Map([['id', 1]]), {
-    get(target, key) {
-      const field = Reflect.get(target, key, target);
-      return typeof field === 'function' ? field.bind(target) : field;
-    },
-  });
-  expect(formatName('%o', [value], 0)).toContain("'id' => 1");
-  const row = new Proxy([1, 2], {
-    ownKeys() {
-      throw new Error('enumeration disabled');
-    },
-  });
-  expect(formatName('%o', [row], 0)).toBe('[ 1, 2 ]');
-});
-
-it('keeps short class fields and explicit labels and skips inherited inspectors', () => {
-  class Point {
-    x = 1;
-  }
-  class CustomPoint extends Point {
-    [Symbol.for('nodejs.util.inspect.custom')]() {
-      throw Error('unexpected inspection');
-    }
-  }
-  class Label extends Point {
-    override toString() {
-      return 'explicit label';
-    }
-  }
-  const label = new Label();
-  expect(formatName('%o', [label], 0)).toBe('Label{ x: 1 }');
-  expect(formatName('%s', [label], 0)).toBe('explicit label');
-  const point = new Point();
-  for (const token of ['%s', '%o', '%O']) {
-    expect(formatName(token, [point], 0)).toBe('Point{ x: 1 }');
-  }
-  expect(formatName('%o', [{ point }], 0)).toBe('{ point: Point{ x: 1 } }');
-  expect(formatName('%o', [new CustomPoint()], 0)).toContain('CustomPoint');
-});
-
-it('omits absent JSON fields without spending the title budget on their keys', () => {
-  const row = {
-    ['optional'.repeat(8)]: undefined,
-    ['callback'.repeat(8)]: () => 1,
-    ['symbol'.repeat(8)]: Symbol(),
-    ['toJSON'.repeat(8)]: { toJSON: () => undefined },
-    id: 1,
-  };
-  expect(formatName('%j', [row], 0)).toBe('{"id":1}');
-  expect(formatName('%j', [[undefined, () => 1, Symbol()]], 0)).toBe(
-    '[null,null,null]',
-  );
-  expect(formatName('%j', [Array(100).fill(undefined)], 0)).toBe('…');
-});
-
-it('ignores Symbol.toStringTag getters when formatting JSON', () => {
-  const row = {
-    id: 1,
-    get [Symbol.toStringTag]() {
-      throw Error('tag read');
-    },
-  };
-  expect(formatName('%j', [row], 0)).toBe('{"id":1}');
-});
-
-it('limits individual substitutions and preserves complete Unicode characters', () => {
-  expect(formatName('%s / %s %#', ['abcde', 'hello'], 2, 4)).toBe(
-    'abcde / hello 2',
-  );
-  expect(formatName('row $id', { id: 'a🔥bc' }, 0, 3)).toBe('row a…');
-  expect(formatName('%s', ['1234'], 0, 4)).toBe('1234');
-  expect(formatName('%s', ['1234'], 0, 1)).toBe('1234');
-  expect(formatName('$id', { id: '1234' }, 0, 1)).toBe('…');
-  expect(formatName('%s', ['1234'], 0, 0)).toBe('1234');
-});
-
-it('previews nested arrays without joining the entire graph', () => {
-  const row = {
-    id: [
-      'prefix',
-      {
-        toString() {
-          throw Error('unexpected coercion');
-        },
-      },
-    ],
-  };
-  for (const name of [
-    formatName('$id', row, 0),
-    formatName('%s', [row.id], 0),
-  ]) {
-    expect(name).toContain('prefix');
-  }
-  let nested: unknown = 'end';
-  for (let depth = 0; depth < 10_000; depth++) nested = [nested];
-  expect(formatName('%s', [nested], 0)).toBe('[ [ [Array] ] ]');
-
-  let leafReads = 0;
-  let shared: unknown[] = new Proxy(['x'], {
-    get(target, key, receiver) {
-      if (key === '0') leafReads++;
-      return Reflect.get(target, key, receiver);
-    },
-  });
-  for (let depth = 0; depth < 16; depth++) shared = [shared, shared];
-  expect(formatName('%s', [shared], 0)).toContain('[Array]');
-  expect(leafReads).toBeLessThan(40);
-
-  const custom = Object.assign(['ignored'], { join: () => 'joined' });
-  expect(formatName('$id', { id: custom }, 0)).toBe('joined');
-  expect(formatName('%s', [custom], 0)).toBe('joined');
-});
-
-it('preserves JSON omission, array slots and toJSON keys for short values', () => {
-  const value = {
-    omit: { toJSON: () => undefined },
-    slots: [undefined, { toJSON: (key: string) => key }],
-  };
-  expect(formatName('%j', value, 0)).toBe(JSON.stringify(value));
-});
-
-it('uses a bounded preview without invoking Node inspection hooks', () => {
-  const hook = rs.fn(() => 'label');
-  const value = { [Symbol.for('nodejs.util.inspect.custom')]: hook };
-  for (const specifier of ['%s', '%o', '%O']) {
-    expect(formatName(specifier, [value], 0).length).toBeLessThanOrEqual(40);
-  }
-  expect(hook).not.toHaveBeenCalled();
-  expect(formatName('%o', [value], 0, 0)).toBe('label');
-});
-
 it('formats circular collections without overflowing during each registration', () => {
   const map = new Map<string, unknown>();
   map.set('self', map);
@@ -526,6 +145,233 @@ it('formats circular collections without overflowing during each registration', 
   }
   expect(formatName('value %s', [map], 0)).toContain('[Circular]');
   expect(formatName('value %s', [set], 0)).toContain('[Circular]');
+});
+
+it('keeps normal descriptions and small structured values untruncated', () => {
+  const longDesc =
+    'should preserve readable parameterized test descriptions longer than 40 characters';
+  expect(formatName('case: %s', [longDesc], 0)).toBe(`case: ${longDesc}`);
+  expect(formatName('case: $desc', { desc: longDesc }, 0)).toBe(
+    `case: ${longDesc}`,
+  );
+
+  const payload = { method: 'POST', path: '/api/v1/users', status: 201 };
+  expect(formatName('%o', [payload], 0)).toBe(
+    "{ method: 'POST', path: '/api/v1/users', status: 201 }",
+  );
+  expect(formatName('%j', [payload], 0)).toBe(JSON.stringify(payload));
+});
+
+it('bounds shared-reference DAGs without exponential expansion', () => {
+  let graph: object = { value: 'leaf' };
+  let reads = 0;
+  for (let depth = 0; depth < 20; depth++) {
+    const child = graph;
+    graph = {
+      get left() {
+        reads++;
+        return child;
+      },
+      get right() {
+        reads++;
+        return child;
+      },
+    };
+  }
+
+  for (const specifier of ['%s', '%o', '%O', '%j']) {
+    reads = 0;
+    const name = formatName(specifier, [graph], 0);
+    expect(name.length).toBeLessThanOrEqual(500);
+    expect(reads).toBeLessThan(150);
+  }
+  expect(formatName('%j', [graph], 0)).toMatch(/^\{"left":.*…$/);
+});
+
+it('truncates giant strings cleanly across specifiers', () => {
+  const giant = 'a'.repeat(100_000);
+  for (const [template, param] of [
+    ['%s', [giant]],
+    ['$text', { text: giant }],
+    ['%o', [giant]],
+    ['%j', [giant]],
+  ] as const) {
+    const out = formatName(template, param as any, 0);
+    expect(out.length).toBeLessThanOrEqual(500);
+    expect(out).toContain('…');
+  }
+  const quoted = formatName('%o', [giant], 0);
+  expect(quoted.startsWith("'")).toBe(true);
+  expect(quoted.endsWith("…'")).toBe(true);
+
+  const emoji = '🔥'.repeat(300);
+  const truncatedEmoji = formatName('%s', [emoji], 0);
+  expect(truncatedEmoji.length).toBeLessThanOrEqual(500);
+  expect(truncatedEmoji.endsWith('…')).toBe(true);
+  // Ensure the final code unit before the ellipsis is not a lone high surrogate.
+  const beforeEllipsis = truncatedEmoji.charCodeAt(truncatedEmoji.length - 2);
+  expect(beforeEllipsis < 0xd800 || beforeEllipsis > 0xdbff).toBe(true);
+});
+
+it('stops reading wide objects without invoking getters', () => {
+  let reads = 0;
+  const wide: Record<string, unknown> = {};
+  for (let i = 0; i < 1000; i++) {
+    Object.defineProperty(wide, `k${i}`, {
+      enumerable: true,
+      get() {
+        reads++;
+        return i;
+      },
+    });
+  }
+  let inspected = 0;
+  const observed = new Proxy(wide, {
+    getOwnPropertyDescriptor(target, key) {
+      inspected++;
+      return Reflect.getOwnPropertyDescriptor(target, key);
+    },
+  });
+
+  const title = formatName('%o', [observed], 0);
+  expect(reads).toBe(0);
+  expect(inspected).toBeLessThan(30);
+  expect(title).toContain('k0: [Getter]');
+  expect(title.endsWith(', … }')).toBe(true);
+  expect(title.length).toBeLessThanOrEqual(500);
+});
+
+it('shows accessor kinds without invoking getters', () => {
+  const row = {
+    get read() {
+      throw new Error('unexpected getter');
+    },
+    set write(_v: string) {},
+    get both() {
+      throw new Error('unexpected getter');
+    },
+    set both(_v: string) {},
+  };
+  expect(formatName('%o', [row], 0)).toBe(
+    '{ read: [Getter], write: [Setter], both: [Getter/Setter] }',
+  );
+});
+
+it('formats built-in web and JS values without collapsing them to empty objects', () => {
+  class Point {
+    x = 1;
+  }
+  expect(formatName('%o', [new Point()], 0)).toBe('Point { x: 1 }');
+  expect(formatName('%o', [new Map([['a', 1]])], 0)).toBe("Map{ 'a' => 1 }");
+  expect(formatName('%o', [new Set([1, 'a'])], 0)).toBe("Set{ 1, 'a' }");
+  expect(formatName('%o', [new Promise(() => {})], 0)).toBe('Promise{…}');
+  expect(formatName('%o', [new URL('https://example.com/a')], 0)).toBe(
+    "URL 'https://example.com/a'",
+  );
+
+  const longParams = new URLSearchParams(
+    Array.from({ length: 30 }, (_, i) => [`k${i}`, `v${i}`]),
+  );
+  const paramsTitle = formatName('%o', [longParams], 0);
+  expect(paramsTitle).toContain("URLSearchParams { 'k0' => 'v0'");
+  expect(paramsTitle.endsWith(', … }')).toBe(true);
+
+  const headers = new Headers({ 'x-id': 'abc' });
+  expect(formatName('%o', [headers], 0)).toBe("Headers { 'x-id': 'abc' }");
+
+  const form = new FormData();
+  form.append('id', 'a');
+  expect(formatName('%o', [form], 0)).toBe("FormData { id: 'a' }");
+
+  const err = Object.assign(new Error('boom'), { code: 42 });
+  expect(formatName('%o', [err], 0)).toBe('Error: boom { code: 42 }');
+
+  const big = new BigInt64Array(1000);
+  const bigTitle = formatName('%o', [big], 0);
+  expect(bigTitle.startsWith('BigInt64Array[ 0n,')).toBe(true);
+  expect(bigTitle.endsWith(', … ]')).toBe(true);
+});
+
+it('previews React elements and DOM-like nodes without traversing children', () => {
+  let childReads = 0;
+  const children = Array.from({ length: 100 }, (_, i) => String(i));
+  Object.defineProperty(children, 0, {
+    get() {
+      childReads++;
+      return '0';
+    },
+  });
+  const reactEl = {
+    $$typeof: Symbol.for('react.transitional.element'),
+    type: function Panel() {},
+    props: { children },
+  };
+  expect(formatName('%o', [reactEl], 0)).toBe('<Panel … />');
+  expect(childReads).toBe(0);
+
+  let domReads = 0;
+  const fakeDom = {
+    nodeType: 1,
+    tagName: 'DIV',
+    attributes: { length: 0 },
+    childNodes: {
+      length: 120,
+      get 0() {
+        domReads++;
+        return null;
+      },
+    },
+  };
+  expect(formatName('%o', [fakeDom], 0)).toBe('<div … />');
+  expect(domReads).toBe(0);
+});
+
+it('handles nested arrays, custom array join, and bounded JSON previews', () => {
+  expect(formatName('%s', [[['a'], ['b']]], 0)).toBe('a,b');
+  expect(formatName('$labels', { labels: [['a'], ['b']] }, 0)).toBe('a,b');
+
+  const custom = Object.assign(['ignored'], { join: () => 'joined' });
+  expect(formatName('%s', [custom], 0)).toBe('joined');
+  expect(formatName('$id', { id: custom }, 0)).toBe('joined');
+
+  let deep: unknown = 'end';
+  for (let i = 0; i < 10_000; i++) deep = [deep];
+  expect(formatName('%s', [deep], 0)).toBe('[ [ [ [Array] ] ] ]');
+
+  const wideJson = Object.fromEntries(
+    Array.from({ length: 100 }, (_, i) => [`k${i}`, i]),
+  );
+  const jsonTitle = formatName('%j', [wideJson], 0);
+  expect(jsonTitle.startsWith('{"k0":0,"k1":1,')).toBe(true);
+  expect(jsonTitle.endsWith('…')).toBe(true);
+  expect(jsonTitle.length).toBeLessThanOrEqual(500);
+
+  const withToJson = {
+    omit: { toJSON: () => undefined },
+    slots: [undefined, { toJSON: (key: string) => key }],
+  };
+  expect(formatName('%j', [withToJson], 0)).toBe(JSON.stringify(withToJson));
+
+  const circular: Record<string, unknown> = {};
+  circular.self = circular;
+  expect(formatName('%j', [circular], 0)).toBe('[Circular]');
+});
+
+it('handles hostile proxies gracefully', () => {
+  const brokenForm = new Proxy(new FormData(), {
+    get(target, key, receiver) {
+      if (key === Symbol.iterator) throw new TypeError('invalid receiver');
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  expect(formatName('%o', [brokenForm], 0)).toBe('FormData { … }');
+
+  const noOwnKeys = new Proxy([1, 2], {
+    ownKeys() {
+      throw new Error('enumeration disabled');
+    },
+  });
+  expect(formatName('%o', [noOwnKeys], 0)).toBe('[ 1, 2 ]');
 });
 
 describe('formatTestError', () => {

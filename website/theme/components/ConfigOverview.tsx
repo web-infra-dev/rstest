@@ -28,7 +28,6 @@ const OVERVIEW_GROUPS: BasicGroup[] = [
       'includeSource',
       'forceRerunTriggers',
       'testNamePattern',
-      'taskTitleValueFormatTruncate',
       'extends',
     ],
   },
