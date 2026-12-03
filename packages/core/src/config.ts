@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module';
-import type { LoadConfigOptions, LoadConfigResult } from '@rsbuild/core';
+import type { LoadConfigResult } from '@rsbuild/core';
 import deepmerge from 'deepmerge';
 import { isAbsolute, resolve } from 'pathe';
 import { isCI } from 'std-env';
@@ -50,7 +50,7 @@ export async function loadConfig({
   cwd?: string;
   path?: string;
   envMode?: string;
-  configLoader?: LoadConfigOptions['loader'];
+  configLoader?: 'auto' | 'jiti' | 'native';
 } = {}): Promise<LoadConfigResult<RstestConfig>> {
   const rsbuild = await import('@rsbuild/core');
   const result = await rsbuild.loadConfig<RstestConfig>({

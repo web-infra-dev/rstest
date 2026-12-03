@@ -1,8 +1,8 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import type { LoadConfigOptions, LoadConfigResult } from '@rsbuild/core';
+import type { LoadConfigResult } from '@rsbuild/core';
 import { basename, dirname, resolve } from 'pathe';
 import { type GlobOptions, glob, isDynamicPattern } from 'tinyglobby';
-import type { RunOptions } from '../api/types';
+import type { CreateRstestOptions, RunOptions } from '../api/types';
 import {
   loadConfig,
   mergeForceRerunTriggers,
@@ -23,7 +23,7 @@ import {
 export type CommonOptions = Omit<RunOptions, 'filters'> & {
   root?: string;
   config?: string;
-  configLoader?: LoadConfigOptions['loader'];
+  configLoader?: CreateRstestOptions['configLoader'];
   teardownTimeout?: RstestConfig['teardownTimeout'];
 };
 
