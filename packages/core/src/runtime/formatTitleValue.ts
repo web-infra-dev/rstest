@@ -67,10 +67,12 @@ function usesObjectToString(value: object): boolean {
       return true;
     }
     let proto = Object.getPrototypeOf(value);
-    while (proto && Object.getPrototypeOf(proto)) {
-      proto = Object.getPrototypeOf(proto);
+    for (let depth = 0; proto && depth < MAX_STEPS; depth++) {
+      const parent = Object.getPrototypeOf(proto);
+      if (parent === null) return method === proto.toString;
+      proto = parent;
     }
-    return method === proto?.toString;
+    return false;
   } catch {
     return true;
   }
@@ -95,23 +97,31 @@ function isTypedArray(value: object): value is ArrayLike<number | bigint> {
   return ArrayBuffer.isView(value) && 'length' in value;
 }
 
-function findPropertyOwner(obj: object, prop: PropertyKey): object | null {
-  let current: object | null = obj;
-  while (current) {
-    if (Object.hasOwn(current, prop)) return current;
+// null means the chain ended; undefined means deeper methods are unknown.
+function findInPrototypeChain(
+  current: object | null,
+  matches: (proto: object) => boolean,
+): object | null | undefined {
+  for (let depth = 0; current && depth < MAX_STEPS; depth++) {
+    if (matches(current)) return current;
     current = Object.getPrototypeOf(current);
   }
-  return null;
+  return current === null ? null : undefined;
+}
+
+function findPropertyOwner(obj: object, prop: PropertyKey) {
+  return findInPrototypeChain(obj, (proto) => Object.hasOwn(proto, prop));
 }
 
 function usesDefaultArrayStringification(value: unknown[]): boolean {
   try {
     const toStringOwner = findPropertyOwner(value, 'toString');
-    const joinOwner = findPropertyOwner(value, 'join');
+    // An unknown method may be the native join; keep the preview bounded.
+    if (toStringOwner === undefined) return true;
     return (
       toStringOwner !== null &&
       Array.isArray(toStringOwner) &&
-      joinOwner === toStringOwner
+      findPropertyOwner(value, 'join') === toStringOwner
     );
   } catch {
     return false;
@@ -121,8 +131,10 @@ function usesDefaultArrayStringification(value: unknown[]): boolean {
 function usesDefaultTypedArrayStringification(value: object): boolean {
   try {
     const toStringOwner = findPropertyOwner(value, 'toString');
-    const joinOwner = findPropertyOwner(value, 'join');
-    if (!toStringOwner || joinOwner !== toStringOwner) return false;
+    if (toStringOwner === undefined) return true;
+    if (!toStringOwner || findPropertyOwner(value, 'join') !== toStringOwner) {
+      return false;
+    }
     const proto = Object.getPrototypeOf(toStringOwner);
     if (!proto || Object.getPrototypeOf(proto) !== null) return false;
     const ctor = Object.getOwnPropertyDescriptor(
@@ -299,21 +311,24 @@ function formatBoundedValue(root: unknown): string {
   };
 
   const isDomNode = (obj: object): boolean => {
-    if (typeof Node === 'function' && obj instanceof Node) return true;
+    const nodePrototype = typeof Node === 'function' ? Node.prototype : null;
     const ownNodeType = Object.getOwnPropertyDescriptor(obj, 'nodeType');
-    if (ownNodeType && !('value' in ownNodeType)) return false;
-    let proto = Object.getPrototypeOf(obj);
-    while (proto && Object.getPrototypeOf(proto) !== null) {
-      const ctor = Object.getOwnPropertyDescriptor(proto, 'constructor')?.value;
-      if (
-        typeof ctor === 'function' &&
-        (ctor.name === 'Node' || DOM_NODE_CTOR_RE.test(ctor.name))
-      ) {
-        return true;
-      }
-      proto = Object.getPrototypeOf(proto);
-    }
-    return false;
+    const checkName = !ownNodeType || 'value' in ownNodeType;
+    return Boolean(
+      findInPrototypeChain(Object.getPrototypeOf(obj), (proto) => {
+        if (proto === nodePrototype) return true;
+        if (!checkName) return false;
+        const ctor = Object.getOwnPropertyDescriptor(
+          proto,
+          'constructor',
+        )?.value;
+        return (
+          typeof ctor === 'function' &&
+          (ctor.name === 'Node' || DOM_NODE_CTOR_RE.test(ctor.name)) &&
+          Object.getPrototypeOf(proto) !== null
+        );
+      }),
+    );
   };
 
   const formatSpecial = (obj: object): string | null => {
@@ -457,7 +472,12 @@ function formatBoundedValue(root: unknown): string {
       let isError = tag === '[object Error]';
       if (!isError) {
         try {
-          isError = obj instanceof Error;
+          isError = Boolean(
+            findInPrototypeChain(
+              Object.getPrototypeOf(obj),
+              (proto) => proto === Error.prototype,
+            ),
+          );
         } catch {
           // Proxy getPrototypeOf trap may throw.
         }

@@ -213,6 +213,29 @@ it.for([deepRow])('deep prototype %j', () => {
   expect(inspectedBaseConstructor).toBe(false);
 });
 
+for (const [value, placeholder, expected] of [
+  [['item'], '%s', 'item'],
+  [Object.assign([1], { toString: () => 'array-id' }), '%s', 'array-id'],
+  [{ toString: () => 'object-id' }, '%s', 'object-id'],
+  [{ id: 1 }, '%o', '{ id: 1 }'],
+] as const) {
+  let reachedBase = false;
+  let proto: object = new Proxy(Object.create(Object.getPrototypeOf(value)), {
+    getPrototypeOf(target) {
+      reachedBase = true;
+      return Reflect.getPrototypeOf(target);
+    },
+  });
+  for (let depth = 0; depth < 300; depth++) proto = Object.create(proto);
+  Object.setPrototypeOf(value, proto);
+  it.for<[object]>([[value]])(`deep prototype ${placeholder}`, () => {
+    expect(expect.getState().currentTestName).toBe(
+      `deep prototype ${expected}`,
+    );
+    expect(reachedBase).toBe(false);
+  });
+}
+
 const wideRow = Object.fromEntries(
   Array.from({ length: 100 }, (_, i) => [`k${i}`, i]),
 );
