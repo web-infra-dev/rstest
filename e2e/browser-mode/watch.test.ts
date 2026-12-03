@@ -296,4 +296,194 @@ describe('slow test', () => {
       await deleteFixtureTarget(fs, fixturesTargetPath);
     }
   }, 60_000);
+
+  it('tracks Web Worker, CSS @import, and source.preEntry module-graph reachability in watch mode', async () => {
+    const fixturesTargetPath = `${__dirname}/fixtures/fixtures-test-browser-watch-module-graph`;
+
+    const { fs } = await prepareFixtures({
+      fixturesPath: `${__dirname}/fixtures/watch`,
+      fixturesTargetPath,
+    });
+
+    fs.delete(path.join(fixturesTargetPath, 'tests/index.test.ts'));
+    fs.delete(path.join(fixturesTargetPath, 'tests/another.test.ts'));
+    fs.delete(path.join(fixturesTargetPath, 'src/helper.ts'));
+
+    fs.update(
+      path.join(fixturesTargetPath, 'rstest.config.mts'),
+      `import { defineConfig } from '@rstest/core';
+
+export default defineConfig({
+  browser: {
+    enabled: true,
+    provider: 'playwright',
+    headless: true,
+    port: 0,
+  },
+  source: {
+    preEntry: ['./src/preEntry.ts'],
+  },
+  include: ['tests/**/*.test.ts'],
+});
+`,
+    );
+
+    const preHelperPath = path.join(fixturesTargetPath, 'src/preHelper.ts');
+    const tokensCssPath = path.join(fixturesTargetPath, 'src/tokens.css');
+    const workerHelperPath = path.join(
+      fixturesTargetPath,
+      'src/workerHelper.ts',
+    );
+
+    fs.create(preHelperPath, `export const preVersion = 'pre:v1';\n`);
+    fs.create(
+      path.join(fixturesTargetPath, 'src/preEntry.ts'),
+      `import { preVersion } from './preHelper';
+
+(globalThis as { __preEntryVersion?: string }).__preEntryVersion = preVersion;
+`,
+    );
+
+    fs.create(tokensCssPath, `:root { --shared-color: rgb(1, 2, 3); }\n`);
+    fs.create(
+      path.join(fixturesTargetPath, 'src/shared.css'),
+      `@import './tokens.css';
+/* ${'c'.repeat(25_000)} */
+.shared-swatch {
+  color: var(--shared-color);
+}
+`,
+    );
+
+    fs.create(workerHelperPath, `export const workerVersion = 'worker:v1';\n`);
+    fs.create(
+      path.join(fixturesTargetPath, 'src/worker.ts'),
+      `import { workerVersion } from './workerHelper';
+
+self.onmessage = () => {
+  self.postMessage(workerVersion);
+};
+`,
+    );
+
+    const cssTestCode = (
+      name: string,
+    ) => `import { expect, it } from '@rstest/core';
+import '../src/shared.css';
+
+it('reads shared CSS token in ${name}', () => {
+  const el = document.createElement('div');
+  el.className = 'shared-swatch';
+  document.body.appendChild(el);
+  expect(getComputedStyle(el).color).toBe('rgb(1, 2, 3)');
+  el.remove();
+});
+`;
+
+    fs.create(
+      path.join(fixturesTargetPath, 'tests/cssA.test.ts'),
+      cssTestCode('a'),
+    );
+    fs.create(
+      path.join(fixturesTargetPath, 'tests/cssB.test.ts'),
+      cssTestCode('b'),
+    );
+
+    fs.create(
+      path.join(fixturesTargetPath, 'tests/worker.test.ts'),
+      `import { expect, it } from '@rstest/core';
+
+it('receives message from bundled Web Worker', async () => {
+  const worker = new Worker(new URL('../src/worker.ts', import.meta.url));
+  try {
+    const reply = await new Promise<string>((resolve, reject) => {
+      worker.onmessage = (event) => resolve(String(event.data));
+      worker.onerror = (event) => reject(event.error ?? new Error(event.message));
+      worker.postMessage('ping');
+    });
+    expect(reply).toBe('worker:v1');
+  } finally {
+    worker.terminate();
+  }
+});
+`,
+    );
+
+    fs.create(
+      path.join(fixturesTargetPath, 'tests/unrelated.test.ts'),
+      `import { expect, it } from '@rstest/core';
+
+it('observes preEntry global without importing CSS or worker', () => {
+  expect(
+    (globalThis as { __preEntryVersion?: string }).__preEntryVersion,
+  ).toBe('pre:v1');
+});
+`,
+    );
+
+    const { cli } = await runBrowserWatchCliWithCwd(fixturesTargetPath);
+
+    try {
+      await cli.waitForStdout('Test Files 4 passed');
+      await cli.waitForStdout('Waiting for file changes...');
+
+      // 1. Edit Web Worker helper (lives in a separate runtime chunk): only
+      // worker.test.ts must rerun.
+      cli.resetStd();
+      fs.update(workerHelperPath, (content) =>
+        content.replace('worker:v1', 'worker:v2'),
+      );
+
+      await cli.waitForStdout('Re-running 1 affected test file(s)');
+      expect(cli.stdout).toMatch(
+        /\[Watch\] Affected test files:.*worker\.test\.ts/,
+      );
+      expect(cli.stdout).not.toMatch(
+        /\[Watch\] Affected test files:.*unrelated\.test\.ts/,
+      );
+      await cli.waitForStdout('Test Files 1 failed | 3 passed');
+      await cli.waitForStdout('Waiting for file changes...');
+
+      // 2. Edit CSS @import leaf used by shared.css (> 25KB): only cssA and
+      // cssB must rerun.
+      cli.resetStd();
+      fs.update(tokensCssPath, (content) =>
+        content.replace('rgb(1, 2, 3)', 'rgb(4, 5, 6)'),
+      );
+
+      await cli.waitForStdout('Re-running 2 affected test file(s)');
+      expect(cli.stdout).toMatch(
+        /\[Watch\] Affected test files:.*cssA\.test\.ts/,
+      );
+      expect(cli.stdout).toMatch(
+        /\[Watch\] Affected test files:.*cssB\.test\.ts/,
+      );
+      expect(cli.stdout).not.toMatch(
+        /\[Watch\] Affected test files:.*worker\.test\.ts/,
+      );
+      expect(cli.stdout).not.toMatch(
+        /\[Watch\] Affected test files:.*unrelated\.test\.ts/,
+      );
+      await cli.waitForStdout('Test Files 3 failed | 1 passed');
+      await cli.waitForStdout('Waiting for file changes...');
+
+      // 3. Edit transitive dependency of source.preEntry (lives in runner
+      // entrypoint runtime chunk): all 4 test files must rerun.
+      cli.resetStd();
+      fs.update(preHelperPath, (content) =>
+        content.replace('pre:v1', 'pre:v2'),
+      );
+
+      await cli.waitForStdout(
+        '[Watch] Pre-entry file changed, re-running all test files of the project',
+      );
+      await cli.waitForStdout('Re-running 4 affected test file(s)');
+      await cli.waitForStdout('✗ tests/unrelated.test.ts');
+      await cli.waitForStdout('Test Files 4 failed');
+      await cli.waitForStdout('Waiting for file changes...');
+    } finally {
+      await killCliProcessTree(cli);
+      await deleteFixtureTarget(fs, fixturesTargetPath);
+    }
+  }, 60_000);
 });
