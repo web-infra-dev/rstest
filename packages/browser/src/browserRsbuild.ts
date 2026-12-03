@@ -1270,15 +1270,23 @@ const handleOpenInEditor = async (
 
   const chunks: Buffer[] = [];
   let total = 0;
-  for await (const chunk of req) {
-    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-    total += buffer.length;
-    if (total > MAX_OPEN_IN_EDITOR_BODY_BYTES) {
-      res.statusCode = 413;
-      res.end('Payload Too Large');
-      return;
+  try {
+    for await (const chunk of req) {
+      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      total += buffer.length;
+      if (total > MAX_OPEN_IN_EDITOR_BODY_BYTES) {
+        res.statusCode = 413;
+        res.end('Payload Too Large');
+        return;
+      }
+      chunks.push(buffer);
     }
-    chunks.push(buffer);
+  } catch {
+    if (!res.writableEnded) {
+      if (!res.headersSent) res.statusCode = 400;
+      res.end('Request aborted');
+    }
+    return;
   }
 
   let body: unknown;
@@ -2189,7 +2197,17 @@ export const createBrowserRuntime = async ({
           wsToken &&
           pathname === '/__open-in-editor'
         ) {
-          void handleOpenInEditor(req, res, context.rootPath, wsToken);
+          void handleOpenInEditor(req, res, context.rootPath, wsToken).catch(
+            (error) => {
+              logger.debug(
+                `[Browser UI] /__open-in-editor request failed: ${String(error)}`,
+              );
+              if (!res.writableEnded) {
+                if (!res.headersSent) res.statusCode = 500;
+                res.end('Internal Server Error');
+              }
+            },
+          );
           return;
         }
         res.statusCode = 404;
