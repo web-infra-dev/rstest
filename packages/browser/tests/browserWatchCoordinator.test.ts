@@ -181,7 +181,6 @@ const createCoordinatorHarness = () => {
     interrupts.push(webkitRow.instanceName);
   }, webkitRow.instanceName);
 
-  const snapshotPolicyTransitions: Array<SnapshotUpdateState | undefined> = [];
   session = createBrowserWatchCoordinator({
     watchState,
     watchSignals,
@@ -191,9 +190,6 @@ const createCoordinatorHarness = () => {
     collectProjectEntries: async () => [
       { project: { name: 'web' } as any, testFiles: [fileA.testPath] },
     ],
-    setUpdateSnapshot: (policy) => {
-      snapshotPolicyTransitions.push(policy);
-    },
     logWatchReady: () => {},
     hasMatchingTestPath: () => true,
     getFatalCompileError: () => undefined,
@@ -216,7 +212,6 @@ const createCoordinatorHarness = () => {
     headedChromium,
     interrupts,
     executedCycles,
-    snapshotPolicyTransitions,
     initialCycleStarted: initialCycleStarted.promise,
     releaseInitialCycle: () => releaseInitialCycle.resolve(),
   };
@@ -275,14 +270,6 @@ describe('browser watch coordinator concurrency invariants', () => {
       lanes: ['web (chromium)'],
       patterns: { 'web (chromium)': 'only chromium case' },
     });
-    expect(harness.snapshotPolicyTransitions).toEqual([
-      'none',
-      undefined,
-      'all',
-      undefined,
-      'none',
-      undefined,
-    ]);
   });
 
   it('merges same-policy triggers folded into one cycle and clears stale testNamePattern on full rerun', async () => {

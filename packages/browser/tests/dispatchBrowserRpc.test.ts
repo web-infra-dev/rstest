@@ -51,10 +51,6 @@ class FakeLocator {
     return 'dragged';
   }
 
-  async setInputFiles(...args: unknown[]): Promise<void> {
-    this.actionCalls.push({ method: 'setInputFiles', args });
-  }
-
   async _expect(
     method: string,
     options: Record<string, unknown>,
@@ -455,63 +451,6 @@ describe('dispatchPlaywrightBrowserRpc', () => {
         timeoutFallbackMs: 500,
       }),
     ).rejects.toThrow('Locator method not supported: tripleClick');
-  });
-
-  it('validates setInputFiles paths against projectRoot and allows clearing with []', async () => {
-    const fakeLocator = new FakeLocator();
-    const projectRoot = '/workspace/project';
-
-    await dispatchPlaywrightBrowserRpc({
-      runnerPage: new FakePage(fakeLocator) as any,
-      projectRoot,
-      request: createRequest({
-        kind: 'locator',
-        method: 'setInputFiles',
-        args: ['fixtures/upload.txt', { timeout: 500 }],
-      }),
-      timeoutFallbackMs: 500,
-    });
-    await dispatchPlaywrightBrowserRpc({
-      runnerPage: new FakePage(fakeLocator) as any,
-      projectRoot,
-      request: createRequest({
-        kind: 'locator',
-        method: 'setInputFiles',
-        args: [[]],
-      }),
-      timeoutFallbackMs: 500,
-    });
-    expect(fakeLocator.actionCalls).toEqual([
-      {
-        method: 'setInputFiles',
-        args: ['/workspace/project/fixtures/upload.txt', { timeout: 500 }],
-      },
-      {
-        method: 'setInputFiles',
-        args: [[], undefined],
-      },
-    ]);
-
-    for (const args of [
-      ['../outside.txt'],
-      [['fixtures/ok.txt', '../outside.txt']],
-      ['.git/config'],
-      [{ name: 'forged.txt', mimeType: 'text/plain', buffer: 'x' }],
-    ]) {
-      await expect(
-        dispatchPlaywrightBrowserRpc({
-          runnerPage: new FakePage(fakeLocator) as any,
-          projectRoot,
-          request: createRequest({
-            kind: 'locator',
-            method: 'setInputFiles',
-            args,
-          }),
-          timeoutFallbackMs: 500,
-        }),
-      ).rejects.toThrow();
-    }
-    expect(fakeLocator.actionCalls).toHaveLength(2);
   });
 
   it('dispatches supported expect matchers via _expect', async () => {

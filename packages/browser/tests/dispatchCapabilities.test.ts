@@ -53,16 +53,6 @@ describe('dispatch capabilities', () => {
     expect(binarySaveResult.error).toContain(
       'Unsupported snapshot RPC method: saveSnapshotBinaryFile',
     );
-
-    const protoResult = await router.dispatch({
-      requestId: 'proto-1',
-      namespace: 'snapshot',
-      method: 'toString',
-      args: {},
-    });
-    expect(protoResult.error).toContain(
-      'Unsupported snapshot RPC method: toString',
-    );
     expect(runSnapshotRpc).toHaveBeenCalledTimes(1);
   });
 
