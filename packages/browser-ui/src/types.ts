@@ -23,6 +23,7 @@ import type {
 export type TestSelection = { file: string; caseId?: string };
 
 export type TestErrors = NonNullable<RawTestResult['errors']>;
+export type TestLocation = NonNullable<RawTestInfo['location']>;
 
 export type TestFileReadyPayload = {
   testPath: string;

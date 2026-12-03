@@ -60,10 +60,14 @@ export const BROWSER_VIEWPORT_PRESET_DIMENSIONS: Record<
   NestHubMax: { width: 1280, height: 800 },
 };
 
+const BROWSER_VIEWPORT_PRESET_ID_SET: ReadonlySet<string> = new Set(
+  BROWSER_VIEWPORT_PRESET_IDS,
+);
+
 export const resolveBrowserViewportPreset = (
   presetId: string,
 ): BrowserViewportSize | null => {
-  const size =
-    BROWSER_VIEWPORT_PRESET_DIMENSIONS[presetId as BrowserViewportPresetId];
-  return size ?? null;
+  return BROWSER_VIEWPORT_PRESET_ID_SET.has(presetId)
+    ? BROWSER_VIEWPORT_PRESET_DIMENSIONS[presetId as BrowserViewportPresetId]
+    : null;
 };

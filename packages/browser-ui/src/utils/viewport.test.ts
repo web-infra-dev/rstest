@@ -31,7 +31,17 @@ describe('selectionFromConfig', () => {
     });
   });
 
-  it('falls back to full for non-positive / non-finite dimensions', () => {
+  it('decodes exact preset ids and rejects untrimmed or unknown strings', () => {
+    expect(selectionFromConfig('iPhoneSE')).toEqual({
+      mode: 'preset',
+      preset: 'iPhoneSE',
+      orientation: 'portrait',
+    });
+    expect(selectionFromConfig(' iPhoneSE ' as any)).toEqual({ mode: 'full' });
+    expect(selectionFromConfig('toString' as any)).toEqual({ mode: 'full' });
+  });
+
+  it('falls back to full for non-positive / non-finite / non-number dimensions', () => {
     expect(selectionFromConfig({ width: 0, height: 600 })).toEqual({
       mode: 'full',
     });
@@ -44,5 +54,8 @@ describe('selectionFromConfig', () => {
     expect(
       selectionFromConfig({ width: Number.POSITIVE_INFINITY, height: 600 }),
     ).toEqual({ mode: 'full' });
+    expect(selectionFromConfig({ width: '800', height: '600' } as any)).toEqual(
+      { mode: 'full' },
+    );
   });
 });

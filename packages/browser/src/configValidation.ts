@@ -101,11 +101,10 @@ const validateViewport = (viewport: unknown): void => {
   }
 
   if (typeof viewport === 'string') {
-    const presetId = viewport.trim();
-    if (!presetId) {
+    if (!viewport.trim()) {
       throw new Error('browser.viewport must be a non-empty preset id.');
     }
-    if (!resolveBrowserViewportPreset(presetId)) {
+    if (!resolveBrowserViewportPreset(viewport)) {
       throw new Error(
         `browser.viewport must be a valid preset id. Received: ${viewport}`,
       );

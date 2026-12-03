@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-// Extract every `**Type:**` / `**类型：**` signature block from the API doc
+// Extract every `**Type:**` / `**类型：**` signature block from the docs
 // pages and check that the English and Chinese pages declare structurally
 // identical signatures — only the label and translated `//` comments may
 // differ. This is the DETERMINISTIC half of the `api-doc-sync` skill: en/zh
@@ -10,9 +10,10 @@
 //
 // Usage:
 //   node check-type-blocks.mjs [docsRoot]
-//     docsRoot defaults to website/docs. Scans the union of <root>/en/api and
-//     <root>/zh/api pages so a one-sided edit (a zh-only page, or a `**类型：**`
-//     block added where the en page has none) cannot slip past the guard.
+//     docsRoot defaults to website/docs. Scans the union of <root>/en and
+//     <root>/zh pages (api/, config/, integration/, etc.) so a one-sided edit
+//     (a zh-only page, or a `**类型：**` block added where the en page has
+//     none) cannot slip past the guard.
 //   node check-type-blocks.mjs --json [docsRoot]
 //     Emit machine-readable JSON instead of the human report.
 //
@@ -27,7 +28,7 @@ const args = argv.slice(2);
 const asJson = args.includes('--json');
 const docsRoot = args.find((a) => !a.startsWith('--')) ?? 'website/docs';
 
-const LABEL_RE = /^\s*-\s*\*\*(?:Type:|类型：)\*\*\s*(.*)$/;
+const LABEL_RE = /^\s*(?:-\s*)?\*\*(?:Type:|类型：)\*\*\s*(.*)$/;
 
 /** Recursively list `.mdx` files under `dir`. */
 function listMdx(dir) {
@@ -58,9 +59,30 @@ function parseTypeBlocks(file) {
   // recognize, which must fail loudly instead of being silently under-counted.
   let labels = 0;
   let heading = '';
+  let activeFence = null;
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
+
+    const fenceMatch = /^\s*(`{3,}|~{3,})/.exec(line);
+    if (fenceMatch) {
+      const marker = fenceMatch[1][0];
+      const len = fenceMatch[1].length;
+      const isClosingFence = line.slice(fenceMatch[0].length).trim() === '';
+      if (activeFence === null) {
+        activeFence = { marker, len };
+      } else if (
+        isClosingFence &&
+        activeFence.marker === marker &&
+        len >= activeFence.len
+      ) {
+        activeFence = null;
+      }
+      continue;
+    }
+    if (activeFence !== null) {
+      continue;
+    }
 
     const headingMatch = /^#{1,6}\s+(.*)$/.exec(line);
     if (headingMatch) {
@@ -140,12 +162,18 @@ function tryParse(file) {
 }
 
 /**
- * Normalize a heading for en/zh comparison. Headings are API names that should
- * be identical across locales, but legitimately differ in punctuation width and
- * spacing (`expect.element (Browser Mode)` vs `expect.element（Browser Mode）`),
- * so fold fullwidth forms via NFKC and drop whitespace before comparing.
+ * Normalize a heading for en/zh comparison. Headings with an explicit Rspress
+ * anchor (`\{#some-id}` or `{#some-id}`) carry a locale-invariant identity even
+ * when prose is translated. Otherwise headings are API/option names that only
+ * legitimately differ in punctuation width and spacing
+ * (`expect.element (Browser Mode)` vs `expect.element（Browser Mode）`), so fold
+ * fullwidth forms via NFKC and drop whitespace before comparing.
  */
 function normalizeHeading(heading) {
+  const explicitAnchor = /(?:\\)?\{#([^}]+)\}\s*$/.exec(heading);
+  if (explicitAnchor) {
+    return `#${explicitAnchor[1].trim()}`;
+  }
   return heading.normalize('NFKC').replace(/\s+/g, '');
 }
 
@@ -180,8 +208,8 @@ function normalizeForCompare(signature) {
     .join('\n');
 }
 
-const enRoot = join(docsRoot, 'en', 'api');
-const zhRoot = join(docsRoot, 'zh', 'api');
+const enRoot = join(docsRoot, 'en');
+const zhRoot = join(docsRoot, 'zh');
 
 // A missing root means a bad docsRoot or wrong cwd — fail loudly rather than
 // scanning an empty union and reporting a vacuous "in sync" that disables the
@@ -289,7 +317,7 @@ if (asJson) {
 }
 
 stdout.write(
-  `Scanned ${blockCount} **Type:** block(s) across ${pagesWithTypes} en/zh API page(s) in ${relative(cwd(), docsRoot) || docsRoot}.\n`,
+  `Scanned ${blockCount} **Type:** block(s) across ${pagesWithTypes} en/zh doc page(s) in ${relative(cwd(), docsRoot) || docsRoot}.\n`,
 );
 
 if (findings.length === 0) {

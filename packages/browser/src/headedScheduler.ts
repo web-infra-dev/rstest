@@ -17,7 +17,7 @@ import { ContainerRpcHub, type HostRpcMethods } from './containerRpc';
 import type { HostDispatchRouter } from './dispatchRouter';
 import { createHeadedRunRegistry } from './headedRunRegistry';
 import { createSerialTaskQueue } from './serialTaskQueue';
-import { type FatalPayload, toError } from './hostPayloads';
+import { type FatalPayload, toError, toFatalError } from './hostPayloads';
 import type {
   BrowserDispatchRequest,
   BrowserHostConfig,
@@ -616,11 +616,7 @@ export const createHeadedScheduler = async ({
         // survive. The cycle still fails through `fatalErrorRef`, which the
         // routed handler just set.
         const payload = request.args as FatalPayload | undefined;
-        const error = new Error(payload?.message ?? 'Fatal browser error');
-        if (payload?.stack) {
-          error.stack = payload.stack;
-        }
-        runs.reject(runId, error);
+        runs.reject(runId, toFatalError(payload));
       }
       return response;
     },

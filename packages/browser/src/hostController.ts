@@ -111,6 +111,7 @@ import {
   type TestSuiteResultPayload,
   type TestSuiteStartPayload,
   toError,
+  toFatalError,
 } from './hostPayloads';
 import {
   loadSourceMapWithCache,
@@ -1628,9 +1629,7 @@ export const runBrowserController = async (
   // outcome on both commands, so the exit code keeps a single writer:
   // `finalizeRunCycle`.
   const handleFatal = async (payload: FatalPayload): Promise<void> => {
-    const error = new Error(payload.message);
-    error.stack = payload.stack;
-    fatalErrorRef.current = error;
+    fatalErrorRef.current = toFatalError(payload);
   };
 
   function runSnapshotRpc<M extends SnapshotRpcMethod>(

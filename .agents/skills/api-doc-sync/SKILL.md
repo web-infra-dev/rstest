@@ -7,7 +7,7 @@ metadata:
 
 # API doc signature sync
 
-The `**Type:**` / `**类型：**` blocks in `website/docs/{en,zh}/api/**` are
+The `**Type:**` / `**类型：**` blocks in `website/docs/{en,zh}/**` are
 **hand-written, curated copies** of real exported types — there is no
 generation and no compiler check behind them, so they can be wrong the moment
 they are authored, not only when the type later changes. This skill catches
@@ -24,11 +24,11 @@ both: it grounds every documented signature in the actual source type and the
 - A public type in `packages/core/src/types/` (e.g. `api.ts`, `config.ts`,
   `mock.ts`, `runner.ts`) or `packages/core/src/api/types.ts` changed.
 - A `**Type:**` / `**类型：**` block, or the prose describing a type's fields,
-  was edited in `website/docs/**/api/**`.
+  was edited in `website/docs/{en,zh}/**`.
 - Reviewing a PR that touches either side.
 
-Scope: every page with a `**Type:**` block — `api/runtime-api/**` and
-`api/javascript-api/**`, both `en` and `zh`.
+Scope: every page with a `**Type:**` block across `website/docs/{en,zh}/`
+(`api/**`, `config/**`, `integration/**`).
 
 ## Procedure
 

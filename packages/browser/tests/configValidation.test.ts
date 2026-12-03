@@ -166,6 +166,24 @@ describe('browser config validation errors', () => {
     expect(() => validateBrowserConfig(makeContext([badPreset]))).toThrow(
       /browser\.viewport must be a valid preset id/,
     );
+
+    for (const invalidPreset of [' iPhoneSE ', 'toString']) {
+      const invalidPresetProject = makeProject('c', {
+        enabled: true,
+        instances: [
+          {
+            browserName: 'chromium',
+            headless: true,
+            screenshotFailures: false,
+            providerOptions: {},
+            viewport: invalidPreset,
+          },
+        ],
+      });
+      expect(() =>
+        validateBrowserConfig(makeContext([invalidPresetProject])),
+      ).toThrow(/browser\.viewport must be a valid preset id/);
+    }
   });
 
   it('accepts multiple headed (project, browser) pairs in one run', () => {
