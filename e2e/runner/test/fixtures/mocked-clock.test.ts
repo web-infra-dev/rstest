@@ -1,6 +1,8 @@
 import { afterAll, it, rs } from '@rstest/core';
 
-afterAll(() => rs.restoreAllMocks());
+afterAll(() => {
+  rs.restoreAllMocks();
+});
 
 it('changes the wall clock while the case runs', async () => {
   rs.spyOn(Date, 'now').mockReturnValue(0);
