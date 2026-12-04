@@ -83,8 +83,6 @@
         // coverage/checkThresholds.ts uses picomatch but is only reachable via
         // nested dynamic imports that knip cannot fully trace
         "src/coverage/checkThresholds.ts",
-        // Webpack license plugin used by rstack.config.mts
-        "licensePlugin.ts",
         // Fixtures loaded by path at runtime, not imported by tests.
         "tests/**/fixtures/**",
       ],

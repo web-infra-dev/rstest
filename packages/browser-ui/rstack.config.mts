@@ -2,13 +2,14 @@ import { resolve } from 'node:path';
 import { pluginReact } from '@rsbuild/plugin-react';
 import { pluginSvgr } from '@rsbuild/plugin-svgr';
 import { define } from 'rstack';
+import { pluginRawLicense } from '../../scripts/licensePlugin.ts';
 
 const root = import.meta.dirname;
 
 const isDev = process.argv.includes('dev');
 
 define.app({
-  plugins: [pluginReact(), pluginSvgr()],
+  plugins: [pluginReact(), pluginSvgr(), pluginRawLicense()],
   server: {
     port: 7392,
   },
