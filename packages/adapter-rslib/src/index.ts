@@ -1,6 +1,6 @@
 import { isAbsolute, join, normalize } from 'node:path';
 import { loadConfig, type RslibConfig, mergeRslibConfig } from '@rslib/core';
-import type { ExtendConfig, ExtendConfigFn } from '@rstest/core';
+import type { ExtendConfigFn } from '@rstest/core';
 import {
   applyModifyConfig,
   resolveBuildCache,
@@ -131,7 +131,7 @@ export function withRslibConfig(
     } = finalLibConfig.source || {};
 
     // Convert rslib config to rstest config
-    const rstestConfig = {
+    return {
       // Copy over compatible configurations
       root: finalLibConfig.root,
       name: libId,
@@ -174,15 +174,13 @@ export function withRslibConfig(
         rspack,
         swc,
         bundlerChain,
-      } as ExtendConfig['tools'],
+      },
 
       // rslib builds libraries, which are Node-first: only an explicit `web`
       // target maps to a browser env, everything else (including no target)
       // defaults to `node`. This is the inverse of the rsbuild/rspack adapters'
       // `resolveTestEnvironmentFromTarget` default, so this rule stays local.
       testEnvironment: target === 'web' ? 'happy-dom' : 'node',
-    } as ExtendConfig;
-
-    return rstestConfig;
+    };
   };
 }

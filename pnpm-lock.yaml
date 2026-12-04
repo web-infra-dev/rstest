@@ -1424,6 +1424,9 @@ importers:
       '@rsbuild/plugin-svgr':
         specifier: 'catalog:'
         version: 2.0.6(@rsbuild/core@2.3.8(@module-federation/runtime-tools@2.9.3))(@rspack/core@2.3.6(@module-federation/runtime-tools@2.9.3)(@swc/helpers@0.5.24))(supports-color@8.1.1)(typescript@6.0.3)
+      '@rstest/core':
+        specifier: workspace:*
+        version: link:../core
       '@tailwindcss/postcss':
         specifier: ^4.3.5
         version: 4.3.5
@@ -1589,6 +1592,9 @@ importers:
 
   packages/coverage-istanbul:
     dependencies:
+      '@types/istanbul-lib-coverage':
+        specifier: ^2.0.6
+        version: 2.0.6
       istanbul-lib-coverage:
         specifier: ^3.2.2
         version: 3.2.2
@@ -1611,9 +1617,6 @@ importers:
       '@rstest/tsconfig':
         specifier: workspace:*
         version: link:../../scripts/tsconfig
-      '@types/istanbul-lib-coverage':
-        specifier: ^2.0.6
-        version: 2.0.6
       '@types/istanbul-lib-report':
         specifier: ^3.0.3
         version: 3.0.3
@@ -1647,6 +1650,9 @@ importers:
       '@swc-next/walker':
         specifier: 0.5.0
         version: 0.5.0
+      '@types/istanbul-lib-coverage':
+        specifier: ^2.0.6
+        version: 2.0.6
       istanbul-lib-coverage:
         specifier: ^3.2.2
         version: 3.2.2
@@ -1669,9 +1675,6 @@ importers:
       '@rstest/tsconfig':
         specifier: workspace:*
         version: link:../../scripts/tsconfig
-      '@types/istanbul-lib-coverage':
-        specifier: ^2.0.6
-        version: 2.0.6
       '@types/istanbul-lib-report':
         specifier: ^3.0.3
         version: 3.0.3

@@ -1,44 +1,23 @@
+import type { DevicePreset } from '@rstest/core/internal/browser';
+
 /**
  * Runtime source of truth for browser viewport presets.
  *
- * IMPORTANT: Keep this list/map in sync with `DevicePreset` typing in
- * `@rstest/core` (`packages/core/src/types/config.ts`) so `defineConfig`
- * autocomplete and runtime validation stay consistent.
+ * Keyed by `DevicePreset` from `@rstest/core` so `defineConfig` autocomplete
+ * and runtime dimensions stay locked together at compile time.
  *
  * Upstream source of truth for ids/dimensions is the Chrome DevTools emulated
  * device list — mirror each device's `screen.vertical` `{ width, height }`:
  * https://github.com/ChromeDevTools/devtools-frontend/blob/main/front_end/models/emulation/EmulatedDevices.ts
  * Last verified in sync (all 17): 2026-04-22, devtools-frontend commit abaac05e.
  */
-export const BROWSER_VIEWPORT_PRESET_IDS = [
-  'iPhoneSE',
-  'iPhoneXR',
-  'iPhone12Pro',
-  'iPhone14ProMax',
-  'Pixel7',
-  'SamsungGalaxyS8Plus',
-  'SamsungGalaxyS20Ultra',
-  'iPadMini',
-  'iPadAir',
-  'iPadPro',
-  'SurfacePro7',
-  'SurfaceDuo',
-  'GalaxyZFold5',
-  'AsusZenbookFold',
-  'SamsungGalaxyA51A71',
-  'NestHub',
-  'NestHubMax',
-] as const;
-
-type BrowserViewportPresetId = (typeof BROWSER_VIEWPORT_PRESET_IDS)[number];
-
 type BrowserViewportSize = {
   width: number;
   height: number;
 };
 
 export const BROWSER_VIEWPORT_PRESET_DIMENSIONS: Record<
-  BrowserViewportPresetId,
+  DevicePreset,
   BrowserViewportSize
 > = {
   iPhoneSE: { width: 375, height: 667 },
@@ -60,6 +39,10 @@ export const BROWSER_VIEWPORT_PRESET_DIMENSIONS: Record<
   NestHubMax: { width: 1280, height: 800 },
 };
 
+export const BROWSER_VIEWPORT_PRESET_IDS: readonly DevicePreset[] = Object.keys(
+  BROWSER_VIEWPORT_PRESET_DIMENSIONS,
+) as DevicePreset[];
+
 const BROWSER_VIEWPORT_PRESET_ID_SET: ReadonlySet<string> = new Set(
   BROWSER_VIEWPORT_PRESET_IDS,
 );
@@ -68,6 +51,6 @@ export const resolveBrowserViewportPreset = (
   presetId: string,
 ): BrowserViewportSize | null => {
   return BROWSER_VIEWPORT_PRESET_ID_SET.has(presetId)
-    ? BROWSER_VIEWPORT_PRESET_DIMENSIONS[presetId as BrowserViewportPresetId]
+    ? BROWSER_VIEWPORT_PRESET_DIMENSIONS[presetId as DevicePreset]
     : null;
 };
