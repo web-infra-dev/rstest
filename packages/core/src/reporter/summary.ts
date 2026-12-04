@@ -145,10 +145,14 @@ export const TestFileSummaryLabel: string = color.gray(
 export const TestSummaryLabel: string = color.gray('Tests'.padStart(11));
 export const DurationLabel: string = color.gray('Duration'.padStart(11));
 
+export const formatInterruptedRun = (signal: NodeJS.Signals): string =>
+  `Test run interrupted (${signal}).`;
+
 export const printSummaryLog = ({
   results,
   snapshotSummary,
   duration,
+  interruptedBy,
   showPrebundleTime = false,
   summary,
   rootPath,
@@ -156,19 +160,37 @@ export const printSummaryLog = ({
   results: TestFileResult[];
   snapshotSummary: SnapshotSummary;
   duration: Duration;
+  interruptedBy?: NodeJS.Signals;
   showPrebundleTime?: boolean;
   summary: { tests: TestFileSummary };
   rootPath: string;
 }): void => {
   logger.log('');
+  if (interruptedBy) {
+    logger.log(color.yellow(formatInterruptedRun(interruptedBy)));
+    if (!results.length && !summary.tests.total) return;
+    logger.log('');
+    logger.log(' Partial results');
+  }
   printSnapshotSummaryLog(snapshotSummary, rootPath);
-  logger.log(
-    `${TestFileSummaryLabel} ${formatStatusCounts(getFileSummary(results), 'ansi')}`,
-  );
-  logger.log(
-    `${TestSummaryLabel} ${formatStatusCounts(summary.tests, 'ansi')}`,
-  );
+  if (!interruptedBy || results.length) {
+    logger.log(
+      `${TestFileSummaryLabel} ${formatStatusCounts(getFileSummary(results), 'ansi')}`,
+    );
+  }
+  if (!interruptedBy || summary.tests.total) {
+    logger.log(
+      `${TestSummaryLabel} ${formatStatusCounts(summary.tests, 'ansi')}`,
+    );
+  }
 
+  if (interruptedBy) {
+    logger.log(
+      `${color.gray('Elapsed'.padStart(11))} ${prettyTime(duration.totalTime)}`,
+    );
+    logger.log('');
+    return;
+  }
   const buildTime = showPrebundleTime
     ? formatBuildTime(duration)
     : prettyTime(duration.buildTime);

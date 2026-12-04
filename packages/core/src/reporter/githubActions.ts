@@ -14,7 +14,7 @@ import type {
 import { logger, prettyTime, TEST_DELIMITER } from '../utils';
 import { formatStack } from '../utils/error';
 import { isFlakyResult } from '../utils/testSummary';
-import { formatStatusCounts } from './summary';
+import { formatInterruptedRun, formatStatusCounts } from './summary';
 import {
   buildPackageManagerReproCommand,
   collectFailures,
@@ -99,6 +99,7 @@ export class GithubActionsReporter {
     getSourcemap,
     unhandledErrors,
     status,
+    interruptedBy,
     summary,
   }: TestRunEndPayload): Promise<void> {
     const failures = collectFailures({
@@ -168,6 +169,7 @@ export class GithubActionsReporter {
           getSourcemap,
           unhandledErrors,
           status,
+          interruptedBy,
           summary,
           maxCharsPerField: this.summaryMaxCharsPerField,
         }),
@@ -310,6 +312,7 @@ async function renderStepSummary({
   unhandledErrors,
   maxCharsPerField,
   status,
+  interruptedBy,
   summary,
 }: {
   results: TestFileResult[];
@@ -322,6 +325,7 @@ async function renderStepSummary({
   unhandledErrors: SerializedError[];
   maxCharsPerField: number;
   status: TestRunEndPayload['status'];
+  interruptedBy?: NodeJS.Signals;
   summary: TestRunEndPayload['summary'];
 }): Promise<string> {
   const { parseErrorStacktrace } = await import('../utils/error');
@@ -331,7 +335,13 @@ async function renderStepSummary({
   const flakyTests = collectFlakyTests(testResults);
   const hasFlakyTests = summary.tests.flaky > 0;
   const isSuccess = status === 'passed';
-  const reportIcon = isSuccess ? (hasFlakyTests ? '⚠️' : '✅') : '❌';
+  const reportIcon = interruptedBy
+    ? '⏹️'
+    : isSuccess
+      ? hasFlakyTests
+        ? '⚠️'
+        : '✅'
+      : '❌';
   const projectLabel = getStepSummaryProjectLabel({
     reportName,
     results,
@@ -349,25 +359,34 @@ async function renderStepSummary({
   lines.push(`# ${reportTitle}`);
   lines.push(`> Under path: \`${displayPath || ROOT_PATH_PLACEHOLDER}\``);
   lines.push('');
-  pushHeading(lines, 2, 'Summary');
-
-  lines.push('| | Result |');
-  lines.push('| :-- | :-- |');
-  lines.push(
-    `| **Test Files** | ${escapeMarkdownTableCell(formatStatusCounts(getFileSummary(results), 'plain'))} |`,
-  );
-  lines.push(
-    `| **Tests** | ${escapeMarkdownTableCell(formatStatusCounts(summary.tests, 'plain'))} |`,
-  );
-  lines.push(
-    `| **Duration** | ${prettyTime(duration.totalTime)} (build ${formatBuildTime(duration)}, tests ${prettyTime(duration.testTime)}) |`,
-  );
-  if (hasFlakyTests) {
-    lines.push(
-      `| **Flaky Tests** | ${formatFlakyTestCount(summary.tests.flaky)} |`,
-    );
+  if (interruptedBy) {
+    lines.push(formatInterruptedRun(interruptedBy), '');
   }
-  lines.push('');
+  if (!interruptedBy || results.length || summary.tests.total) {
+    pushHeading(lines, 2, interruptedBy ? 'Partial results' : 'Summary');
+    lines.push('| | Result |', '| :-- | :-- |');
+    if (!interruptedBy || results.length) {
+      lines.push(
+        `| **Test Files** | ${escapeMarkdownTableCell(formatStatusCounts(getFileSummary(results), 'plain'))} |`,
+      );
+    }
+    if (!interruptedBy || summary.tests.total) {
+      lines.push(
+        `| **Tests** | ${escapeMarkdownTableCell(formatStatusCounts(summary.tests, 'plain'))} |`,
+      );
+    }
+    lines.push(
+      interruptedBy
+        ? `| **Elapsed** | ${prettyTime(duration.totalTime)} |`
+        : `| **Duration** | ${prettyTime(duration.totalTime)} (build ${formatBuildTime(duration)}, tests ${prettyTime(duration.testTime)}) |`,
+    );
+    if (hasFlakyTests) {
+      lines.push(
+        `| **Flaky Tests** | ${formatFlakyTestCount(summary.tests.flaky)} |`,
+      );
+    }
+    lines.push('');
+  }
 
   if (flakyTests.length > 0) {
     pushHeading(lines, 2, 'Flaky Tests');
@@ -396,7 +415,7 @@ async function renderStepSummary({
     lines.push('');
   }
 
-  if (!isSuccess) {
+  if (failures.length || unhandledErrors.length) {
     pushHeading(lines, 2, 'Failures');
 
     for (let index = 0; index < (unhandledErrors?.length ?? 0); index += 1) {

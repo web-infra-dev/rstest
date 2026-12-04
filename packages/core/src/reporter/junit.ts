@@ -12,6 +12,34 @@ import type {
 } from '../types';
 import { logger } from '../utils';
 import { formatStack, parseErrorStacktrace } from '../utils/error';
+import { getFileSummary } from '../utils/testSummary';
+import { reporterFileKey } from './utils';
+
+type JUnitFile =
+  TestFileResult | Pick<TestFileResult, 'relativeTestPath' | 'results'>;
+
+function getInterruptedRunFiles(
+  results: TestFileResult[],
+  testResults: TestResult[],
+): JUnitFile[] {
+  const files = new Map<string, JUnitFile>();
+  for (const file of results) {
+    files.set(reporterFileKey(file.project, file.testPath), file);
+  }
+  for (const test of testResults) {
+    const key = reporterFileKey(test.project, test.testPath);
+    const file = files.get(key);
+    if (!file) {
+      files.set(key, {
+        relativeTestPath: test.relativeTestPath,
+        results: [test],
+      });
+    } else if (!('summary' in file)) {
+      file.results.push(test);
+    }
+  }
+  return Array.from(files.values());
+}
 
 interface JUnitTestCase {
   name: string;
@@ -151,7 +179,7 @@ export class JUnitReporter implements Reporter {
   }
 
   private async createJUnitTestSuite(
-    fileResult: TestFileResult,
+    fileResult: JUnitFile,
     getSourcemap: GetSourcemap,
   ): Promise<JUnitTestSuite> {
     const testCases = await Promise.all(
@@ -163,8 +191,9 @@ export class JUnitReporter implements Reporter {
     // A file that fails outside of its tests (it throws while loading, or a
     // `beforeAll` / `afterAll` hook fails) has no failed test case to carry the
     // error, so report it as an errored test case named after the file.
+    const completedFile = 'summary' in fileResult ? fileResult : undefined;
     const fileErrors =
-      fileResult.status === 'failed' ? (fileResult.errors ?? []) : [];
+      completedFile?.status === 'failed' ? (completedFile.errors ?? []) : [];
     const errors = fileErrors.length > 0 ? 1 : 0;
 
     if (errors) {
@@ -179,13 +208,15 @@ export class JUnitReporter implements Reporter {
       });
     }
 
+    const summary =
+      completedFile?.summary ?? getFileSummary(fileResult.results);
     return {
       name: fileResult.relativeTestPath,
-      tests: fileResult.summary.total + errors,
-      failures: fileResult.summary.failed,
+      tests: summary.total + errors,
+      failures: summary.failed,
       errors,
-      skipped: fileResult.summary.skipped + fileResult.summary.todo,
-      time: (fileResult.duration ?? 0) / 1000,
+      skipped: summary.skipped + summary.todo,
+      time: (completedFile?.duration ?? 0) / 1000,
       timestamp: new Date().toISOString(),
       testcases: testCases,
     };
@@ -258,13 +289,18 @@ export class JUnitReporter implements Reporter {
 
   async onTestRunEnd({
     results,
+    testResults,
+    interruptedBy,
     summary,
     duration,
     getSourcemap,
     unhandledErrors,
   }: TestRunEndPayload): Promise<void> {
+    const files = interruptedBy
+      ? getInterruptedRunFiles(results, testResults)
+      : results;
     const testSuites = await Promise.all(
-      results.map(async (fileResult) =>
+      files.map((fileResult) =>
         this.createJUnitTestSuite(fileResult, getSourcemap),
       ),
     );
