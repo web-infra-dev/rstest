@@ -3,7 +3,9 @@ import type {
   BrowserName,
   BrowserViewport,
   CoverageMapData,
+  CoverageOptions,
   NormalizedConfig,
+  Reporter,
   RstestConfig,
   SnapshotSummary,
   TaskMeta,
@@ -16,6 +18,7 @@ import type { LoadProjectConfig } from '../projectLoader';
 
 export type {
   CoverageMapData,
+  Reporter,
   SnapshotSummary,
   TaskMeta,
   TestResultStatus,
@@ -27,6 +30,7 @@ export type {
   BrowserInstanceConfig,
   BrowserName,
   BrowserViewport,
+  CoverageOptions,
   NormalizedConfig,
   RstestConfig,
   TestLocation,
@@ -72,7 +76,6 @@ type ConfigCoverage = NonNullable<RstestConfig['coverage']>;
 type ConfigPool = NonNullable<RstestConfig['pool']>;
 type ConfigPoolType = Extract<ConfigPool, string> | (string & {});
 type ConfigPoolOptions = Exclude<ConfigPool, string>;
-type ConfigReporterName = Extract<RstestConfig['reporters'], string>;
 
 /** @experimental Subject to change until 1.0.0. */
 export interface RunOptions {
@@ -145,7 +148,7 @@ export interface RunOptions {
   hideSkippedTests?: RstestConfig['hideSkippedTests'];
   hideSkippedTestFiles?: RstestConfig['hideSkippedTestFiles'];
   includeTaskLocation?: RstestConfig['includeTaskLocation'];
-  reporters?: ConfigReporterName | ConfigReporterName[];
+  reporters?: RstestConfig['reporters'];
   onlyFailures?: RstestConfig['onlyFailures'];
   // build
   source?: Pick<NonNullable<RstestConfig['source']>, 'tsconfigPath'>;
@@ -173,7 +176,9 @@ export interface RunOptions {
         include?: string | ConfigCoverage['include'];
         changed?: ConfigCoverage['changed'];
         exclude?: string | ConfigCoverage['exclude'];
-        reporters?: string | string[];
+        reporters?:
+          | NonNullable<CoverageOptions['reporters']>[number]
+          | NonNullable<CoverageOptions['reporters']>;
         reportsDirectory?: ConfigCoverage['reportsDirectory'];
         reportOnFailure?: ConfigCoverage['reportOnFailure'] | string;
         clean?: ConfigCoverage['clean'] | string;
@@ -181,12 +186,103 @@ export interface RunOptions {
 }
 
 /** @experimental Subject to change until 1.0.0. */
+export interface WatchCoverageOptions {
+  /** Enable or disable coverage collection. Defaults to `true` when an options object is passed. */
+  enabled?: boolean;
+  /**
+   * Coverage provider (`'v8'` supports zero-restart hot toggling in Node and
+   * Chromium Browser Mode; `'istanbul'` requires compile-time instrumentation
+   * from session start).
+   */
+  provider?: 'istanbul' | 'v8';
+  include?: string[];
+  exclude?: string[];
+  reporters?:
+    | NonNullable<CoverageOptions['reporters']>[number]
+    | NonNullable<CoverageOptions['reporters']>;
+  reportsDirectory?: string;
+  reportOnFailure?: boolean;
+  allowExternal?: boolean;
+  clean?: boolean;
+}
+
+/** @experimental Subject to change until 1.0.0. */
 export interface WatchOptions {
   onResult?: (result: TestRunResult & { rerunTestPaths: string[] }) => void;
+  /**
+   * Whether to execute the initial test suite before `watch()` resolves.
+   * Set to `false` to boot a warm, idle session without running tests until
+   * explicitly triggered or a watched file changes.
+   * @default true
+   */
+  initialRun?: boolean;
+  /**
+   * Whether file changes automatically trigger test reruns.
+   * Set to `false` to keep compilers and watchers warm without running tests on
+   * save; toggle at runtime via `watcher.setAutoRun()`.
+   * @default true
+   */
+  autoRun?: boolean;
+}
+
+/** @experimental Subject to change until 1.0.0. */
+export interface WatchRerunOptions {
+  /**
+   * File filter patterns for this rerun only (same matching rules as
+   * `RunOptions.filters`). Does not persist to subsequent watch cycles.
+   */
+  filters?: string[];
+  /**
+   * Restrict this rerun to matching projects (same matching rules as
+   * `RunOptions.project`). Does not persist to subsequent watch cycles.
+   */
+  project?: string[];
+  /**
+   * Run only tests matching this pattern for this rerun only.
+   * Does not persist to subsequent watch cycles.
+   */
+  testNamePattern?: RegExp | string;
+  /**
+   * Override snapshot update behavior for this rerun only (`true` updates
+   * snapshots, `false` disables updates). Does not persist to subsequent cycles.
+   */
+  update?: boolean;
+  /**
+   * Override coverage collection for this rerun only. Does not persist to
+   * subsequent watch cycles.
+   */
+  coverage?: boolean | WatchCoverageOptions;
 }
 
 /** @experimental Subject to change until 1.0.0. */
 export interface RstestWatcher {
+  /** Whether file changes currently trigger automatic test reruns. */
+  readonly autoRun: boolean;
+  /** Whether coverage collection is currently enabled for this watch session. */
+  readonly coverageEnabled: boolean;
+  /**
+   * Run a targeted or full cycle on the warm watch session and resolve with
+   * that cycle's result. Scoped options apply only to this rerun and never leak
+   * into subsequent watch cycles.
+   */
+  rerun(
+    options?: WatchRerunOptions,
+  ): Promise<TestRunResult & { rerunTestPaths: string[] }>;
+  /**
+   * Gracefully cancel the currently running cycle without closing the watch
+   * session. Resolves once in-flight work has unwound and released its slots.
+   */
+  cancel(): Promise<void>;
+  /**
+   * Enable or disable automatic test reruns on file changes while keeping
+   * incremental compilers and module graphs warm.
+   */
+  setAutoRun(enabled: boolean): void;
+  /**
+   * Dynamically enable, disable, or reconfigure coverage collection for the
+   * watch session.
+   */
+  setCoverage(coverage: boolean | WatchCoverageOptions): Promise<void>;
   /**
    * Closes the watch session. Idempotent: repeated calls observe the same
    * result. Rejects if `globalSetup` teardown fails.

@@ -27,6 +27,8 @@ import type {
   RstestTestState,
   TestFileResult,
   TestResult,
+  WatchSessionController,
+  WatchSessionOptions,
 } from '../types';
 import type { PackageInstallerConfirm } from '../utils/packageInstaller';
 import type { TraceOutput } from '../utils/trace';
@@ -117,6 +119,8 @@ export class Rstest implements InternalContext {
   > = [];
   public packageInstallerConfirm?: PackageInstallerConfirm;
   public closeWatchSession?: () => Promise<void>;
+  public watchSession?: WatchSessionController;
+  public watchOptions?: WatchSessionOptions;
   public onFatalWatchFailure?: (error: Error) => void;
   public openReporterRun?: () => Promise<Error | undefined>;
   public reporters: Reporter[] = [];

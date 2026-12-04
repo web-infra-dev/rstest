@@ -147,14 +147,18 @@ export const resolveRunStatus = ({
   exitCode,
   summary,
   unhandledErrors,
+  cancelled,
 }: Pick<TestRunEndPayload, 'summary' | 'unhandledErrors'> & {
   exitCode: number;
+  cancelled?: boolean;
 }): TestRunEndPayload['status'] =>
-  unhandledErrors.length
-    ? 'error'
-    : exitCode !== 0 || summary.files.failed > 0
-      ? 'failed'
-      : 'passed';
+  cancelled
+    ? 'cancelled'
+    : unhandledErrors.length
+      ? 'error'
+      : exitCode !== 0 || summary.files.failed > 0
+        ? 'failed'
+        : 'passed';
 
 export const notifyReportersOnTestRunEnd = async ({
   context,
@@ -265,6 +269,7 @@ export async function finalizeRunCycle(
     mode,
     isWatchMode,
     isInterrupted = () => false,
+    cancelled = false,
     reportersStarted = true,
     coverageProvider,
     reportOnFailure,
@@ -275,6 +280,8 @@ export async function finalizeRunCycle(
     mode: 'all' | 'on-demand';
     isWatchMode: boolean;
     isInterrupted?: () => boolean;
+    /** Whether this cycle was explicitly cancelled via programmatic watch cancel. */
+    cancelled?: boolean;
     /**
      * Whether `onTestRunStart` fired for this cycle. False finalizes state
      * without `onTestRunEnd` or a coverage report: a run cancelled before it
@@ -313,11 +320,13 @@ export async function finalizeRunCycle(
     ...(await drainReporterHooks(context)),
   ];
 
+  const isAborted = () => cancelled || isInterrupted();
+
   // Coverage flows through the outcome contract: merge every executor's istanbul
   // `map` into the run's map, then resolve the concatenated v8 `raw` batches.
   // Each executor owns its own per-file merge (node in the pool, browser at
   // outcome assembly), so nothing is read off individual results here.
-  const mergedCoverageMap = isInterrupted()
+  const mergedCoverageMap = isAborted()
     ? undefined
     : coverageProvider?.createCoverageMap();
   for (const outcome of outcomes) {
@@ -342,7 +351,7 @@ export async function finalizeRunCycle(
 
   const rawCoverageResults = outcomes.flatMap((o) => o.coverage?.raw ?? []);
   await resolveAndMergeRawCoverage({
-    coverageProvider: isInterrupted() ? null : coverageProvider,
+    coverageProvider: isAborted() ? null : coverageProvider,
     mergedCoverageMap,
     rawCoverageResults,
     resolveOptions: {
@@ -364,17 +373,17 @@ export async function finalizeRunCycle(
 
   // Only a scope the user chose says so; a rebuild's empty scope is not a run
   // (see `InternalContext.openReporterRun`).
-  if (!isInterrupted() && noTestsDiscovered && mode === 'all') {
+  if (!isAborted() && noTestsDiscovered && mode === 'all') {
     reportNoTestFiles({ context });
   }
 
-  if (isFailure) {
+  if (!cancelled && isFailure) {
     context.exitCode.raise(1);
   }
 
   // Only a dispatched payload can hand coverage to reporters.
   const collectedCoverage =
-    !isInterrupted() && reportersStarted && mergedCoverageMap
+    !isAborted() && reportersStarted && mergedCoverageMap
       ? cloneCoverageMapData(mergedCoverageMap)
       : undefined;
 
@@ -391,7 +400,7 @@ export async function finalizeRunCycle(
     // backfill, reports, and thresholds belong to the merge-reports process
     // that sees the complete coverage map rather than to every partial shard.
     if (
-      !isInterrupted() &&
+      !isAborted() &&
       reportersStarted &&
       coverageProvider &&
       !defersCoverageReport &&
@@ -401,7 +410,7 @@ export async function finalizeRunCycle(
       await runLifecycleStep(
         'coverage report generation',
         async () =>
-          !isInterrupted() &&
+          !isAborted() &&
           generateCoverage(
             context,
             mergedCoverageMap!,
@@ -431,6 +440,7 @@ export async function finalizeRunCycle(
             exitCode: context.exitCode.current,
             summary,
             unhandledErrors,
+            cancelled,
           }),
           coverage: collectedCoverage,
           duration,
@@ -447,7 +457,7 @@ export async function finalizeRunCycle(
     throw finalizeError;
   }
 
-  if (!isInterrupted() && isFailure) {
+  if (!isAborted() && isFailure) {
     const bail = context.normalizedConfig.bail;
     if (bail && context.stateManager.getCountOfFailedTests() >= bail) {
       logger.log(

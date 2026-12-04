@@ -38,6 +38,7 @@ const createQueuedWatchDriver = (
   runCycle: (
     fileFilters: string[],
     updateSnapshot: SnapshotUpdateState,
+    signal: AbortSignal,
   ) => Promise<void>,
   sessionUpdateSnapshot: SnapshotUpdateState = 'none',
 ) => {
@@ -45,12 +46,15 @@ const createQueuedWatchDriver = (
     updateSnapshot: SnapshotUpdateState;
     fileFilters: string[];
     isOpen: boolean;
+    cancelGeneration: number;
     cycle: Promise<void>;
   };
   let tail: Promise<void> = Promise.resolve();
   let queued: Pending | undefined;
+  let cancelGeneration = 0;
+  let activeAbort: AbortController | undefined;
 
-  return ({
+  const enqueue = ({
     fileFilters = [],
     updateSnapshot,
   }: {
@@ -58,7 +62,11 @@ const createQueuedWatchDriver = (
     updateSnapshot?: SnapshotUpdateState;
   }) => {
     const resolvedPolicy = updateSnapshot ?? sessionUpdateSnapshot;
-    if (queued?.isOpen && queued.updateSnapshot === resolvedPolicy) {
+    if (
+      queued?.isOpen &&
+      queued.cancelGeneration === cancelGeneration &&
+      queued.updateSnapshot === resolvedPolicy
+    ) {
       queued.fileFilters = [
         ...new Set([...queued.fileFilters, ...fileFilters]),
       ];
@@ -68,16 +76,41 @@ const createQueuedWatchDriver = (
       updateSnapshot: resolvedPolicy,
       fileFilters: [...fileFilters],
       isOpen: true,
+      cancelGeneration,
       cycle: Promise.resolve(),
     };
-    entry.cycle = tail.then(() => {
+    entry.cycle = tail.then(async () => {
       entry.isOpen = false;
-      return runCycle(entry.fileFilters, entry.updateSnapshot);
+      if (entry.cancelGeneration < cancelGeneration) {
+        return;
+      }
+      const abortController = new AbortController();
+      activeAbort = abortController;
+      try {
+        await runCycle(
+          entry.fileFilters,
+          entry.updateSnapshot,
+          abortController.signal,
+        );
+      } finally {
+        if (activeAbort === abortController) {
+          activeAbort = undefined;
+        }
+      }
     });
     queued = entry;
     tail = entry.cycle.catch(() => {});
     return entry.cycle;
   };
+
+  const cancel = async () => {
+    cancelGeneration += 1;
+    const drain = tail;
+    activeAbort?.abort();
+    await drain;
+  };
+
+  return { enqueue, cancel };
 };
 
 const flushTurn = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -94,6 +127,7 @@ const createCoordinatorHarness = () => {
   const watchState = {
     lastTestFiles: [fileA],
     hooksEnabled: true,
+    autoRun: true,
     headedContainers: new Map(),
     invalidation: new Map(),
     pendingAffectedTestFiles: new Map(),
@@ -112,16 +146,29 @@ const createCoordinatorHarness = () => {
   const releaseInitialCycle = Promise.withResolvers<void>();
   const initialCycleStarted = Promise.withResolvers<void>();
   let isFirstCycle = true;
+  let cancelCount = 0;
 
   const headlessLane: HeadlessLaneResult = {
     testTime: 0,
-    runScope: rstest.fn(async () => {
-      currentCycleRecord?.lanes.push('web (firefox)');
-      if (isFirstCycle) {
-        initialCycleStarted.resolve();
-        await releaseInitialCycle.promise;
-      }
-      return [];
+    runScope: rstest.fn(
+      async (
+        _testPaths: string[],
+        _updateSnapshot: SnapshotUpdateState,
+        rowFilter?: (row: BrowserProjectRuntime) => boolean,
+      ) => {
+        if (!rowFilter || rowFilter(firefoxRow)) {
+          currentCycleRecord?.lanes.push('web (firefox)');
+        }
+        if (isFirstCycle) {
+          initialCycleStarted.resolve();
+          await releaseInitialCycle.promise;
+        }
+        return [];
+      },
+    ),
+    cancelActiveRun: rstest.fn(async () => {
+      cancelCount += 1;
+      releaseInitialCycle.resolve();
     }),
   };
 
@@ -145,6 +192,9 @@ const createCoordinatorHarness = () => {
           return [];
         },
       ),
+      cancelActiveRun: rstest.fn(async () => {
+        cancelCount += 1;
+      }),
       syncFileSet: async () => {},
       setUiRerunHandler: (handler) => {
         uiRerun = handler;
@@ -161,14 +211,20 @@ const createCoordinatorHarness = () => {
   const headedWebkit = makeHeadedLane(webkitRow);
 
   let session!: ReturnType<typeof createBrowserWatchCoordinator>;
-  const watchSignals = createWatchSignals(
-    createQueuedWatchDriver(async (fileFilters, updateSnapshot) => {
+  const queuedDriver = createQueuedWatchDriver(
+    async (fileFilters, updateSnapshot, signal) => {
       currentCycleRecord = { updateSnapshot, lanes: [], patterns: {} };
       executedCycles.push(currentCycleRecord);
-      await session.runCycle(fileFilters, updateSnapshot);
+      await session.runCycle({
+        testPaths: fileFilters,
+        updateSnapshot,
+        fromInvalidation: true,
+        signal,
+      });
       isFirstCycle = false;
-    }),
+    },
   );
+  const watchSignals = createWatchSignals(queuedDriver.enqueue);
 
   const interrupts: string[] = [];
   watchSignals.addInterrupt(() => {
@@ -182,6 +238,7 @@ const createCoordinatorHarness = () => {
   }, webkitRow.instanceName);
 
   session = createBrowserWatchCoordinator({
+    rootPath: '/root',
     watchState,
     watchSignals,
     headlessLane,
@@ -209,9 +266,14 @@ const createCoordinatorHarness = () => {
   return {
     fileA,
     session,
+    watchState,
+    watchSignals,
     headedChromium,
+    headlessLane,
     interrupts,
     executedCycles,
+    cancelActiveCycle: queuedDriver.cancel,
+    getCancelCount: () => cancelCount,
     initialCycleStarted: initialCycleStarted.promise,
     releaseInitialCycle: () => releaseInitialCycle.resolve(),
   };
@@ -235,7 +297,7 @@ describe('browser watch coordinator concurrency invariants', () => {
       'all',
     );
     await flushTurn();
-    // Full-scope rerun interrupts every lane.
+    // Full-scope CLI rerun interrupts every lane.
     expect(harness.interrupts).toEqual([
       'headless',
       'web (chromium)',
@@ -282,7 +344,7 @@ describe('browser watch coordinator concurrency invariants', () => {
     await harness.initialCycleStarted;
 
     // Queue a UI single-test rerun (`updateSnapshot: 'none'`), then fold a
-    // full-scope rerun with the same policy into the open queued cycle.
+    // full-scope `requestRerun` with the same policy into the open queued cycle.
     const uiTrigger = harness.headedChromium.triggerUiRerun(
       harness.fileA,
       'only one test',
@@ -304,6 +366,41 @@ describe('browser watch coordinator concurrency invariants', () => {
       updateSnapshot: 'none',
       lanes: ['web (firefox)', 'web (chromium)', 'web (webkit)'],
       patterns: { 'web (chromium)': undefined, 'web (webkit)': undefined },
+    });
+  });
+
+  it('cancels active lanes once via AbortSignal and preserves scopes queued after cancellation', async () => {
+    const harness = createCoordinatorHarness();
+
+    // Start Cycle 0 and queue Cycle 1 (all lanes) behind it.
+    const cycle0 = harness.session.requestRerun(
+      [harness.fileA.testPath],
+      'none',
+    );
+    await harness.initialCycleStarted;
+    const droppedCycle1 = harness.session.requestRerun(
+      [harness.fileA.testPath],
+      'all',
+    );
+    await flushTurn();
+
+    // Cancel Cycle 0 + drop Cycle 1, then immediately queue a post-cancel UI rerun
+    // targeting chromium only while cancellation is unwinding.
+    const cancelling = harness.cancelActiveCycle();
+    const postCancelUi = harness.headedChromium.triggerUiRerun(
+      harness.fileA,
+      'post cancel pattern',
+    );
+    await Promise.all([cancelling, cycle0, droppedCycle1, postCancelUi]);
+
+    // Each of the 3 lanes was cancelled once (no double cancel).
+    expect(harness.getCancelCount()).toBe(3);
+    // Cycle 1 was dropped, and Cycle 2 retained its chromium-only target & pattern!
+    expect(harness.executedCycles).toHaveLength(2);
+    expect(harness.executedCycles[1]).toEqual({
+      updateSnapshot: 'none',
+      lanes: ['web (chromium)'],
+      patterns: { 'web (chromium)': 'post cancel pattern' },
     });
   });
 });

@@ -934,3 +934,100 @@ describe('createWatchShortcutHandlers arming', () => {
     expect(closed).toBe(1);
   });
 });
+
+describe('programmatic watch cycle controls', () => {
+  it('cancels an active cycle via AbortSignal, drops earlier-queued cycles, and runs follow-up reruns', async () => {
+    const context = createContext();
+    const reporterEvents: string[] = [];
+    context.reporters = [
+      {
+        onTestRunStart() {
+          reporterEvents.push('start');
+        },
+        onTestRunEnd(payload) {
+          reporterEvents.push(`end:${payload.status}`);
+        },
+      },
+    ];
+    const driver = createDriver(context);
+
+    let abortCalls = 0;
+    let firstCycleStartedResolve!: () => void;
+    const firstCycleStarted = new Promise<void>((resolve) => {
+      firstCycleStartedResolve = resolve;
+    });
+    let afterRunCalls = 0;
+
+    const executor: TestExecutor = {
+      name: 'node',
+      projects: [],
+      init: async () => {},
+      close: async () => {},
+      runCycle: async (options) => {
+        await options.onSelected?.([
+          { testPath: '/slow.test.ts', project: 'node-a' },
+        ]);
+        if (options.buildId === 1) {
+          firstCycleStartedResolve();
+          await new Promise<void>((resolve) => {
+            options.signal?.addEventListener(
+              'abort',
+              () => {
+                abortCalls += 1;
+                resolve();
+              },
+              { once: true },
+            );
+          });
+          return emptyOutcome();
+        }
+        return {
+          ...emptyOutcome(),
+          testPaths: ['/fast.test.ts'],
+        };
+      },
+    };
+
+    const settledInfos: Array<{
+      reportersStarted: boolean;
+      cancelled: boolean;
+      closed: boolean;
+    }> = [];
+
+    const first = driver.runExecutorsCycle([executor], {
+      mode: 'all',
+      afterRun: () => {
+        afterRunCalls += 1;
+      },
+      onCycleSettled: (info) => settledInfos.push(info),
+    });
+    const queuedDropped = driver.runExecutorsCycle([executor], {
+      mode: 'all',
+      onCycleSettled: (info) => settledInfos.push(info),
+    });
+
+    await firstCycleStarted;
+    await driver.cancelActiveRuns();
+    await Promise.all([first, queuedDropped]);
+
+    expect(abortCalls).toBe(1);
+    expect(afterRunCalls).toBe(1);
+    expect(reporterEvents).toEqual(['start', 'end:cancelled']);
+    expect(settledInfos).toEqual([
+      { reportersStarted: true, cancelled: true, closed: false },
+      { reportersStarted: false, cancelled: true, closed: false },
+    ]);
+
+    // Session remains healthy for subsequent reruns.
+    await driver.runExecutorsCycle([executor], {
+      mode: 'all',
+      onCycleSettled: (info) => settledInfos.push(info),
+    });
+    expect(reporterEvents).toEqual([
+      'start',
+      'end:cancelled',
+      'start',
+      'end:passed',
+    ]);
+  });
+});

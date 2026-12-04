@@ -190,6 +190,8 @@ type HeadedContainerState = {
 type BrowserWatchState = {
   lastTestFiles: TestFileInfo[];
   hooksEnabled: boolean;
+  /** Whether file-change dev compiles should automatically dispatch reruns. */
+  autoRun: boolean;
   /**
    * The rerun trigger of the CURRENT controller entry. The watch plugins below
    * live as long as the compilers (one runtime, many controller entries after
@@ -244,6 +246,7 @@ type BrowserWatchState = {
 const createBrowserWatchState = (): BrowserWatchState => ({
   lastTestFiles: [],
   hooksEnabled: false,
+  autoRun: true,
   headedContainers: new Map(),
   invalidation: new Map(),
   pendingAffectedTestFiles: new Map(),
@@ -324,6 +327,8 @@ export type BrowserRuntime = {
   rpcHub?: ContainerRpcHub;
   projectEntries: BrowserProjectEntries[];
   watchState: BrowserWatchState;
+  /** Wait for any in-flight per-project dev builds to settle. */
+  waitForBuilds: () => Promise<void>;
 };
 
 export const resolveViewport = (
@@ -1409,6 +1414,7 @@ export const createBrowserRuntime = async ({
       dispatchHandlers,
       projectEntries,
       watchState,
+      waitForBuilds: async () => {},
     };
   };
 
@@ -1959,7 +1965,7 @@ export const createBrowserRuntime = async ({
           setup(api) {
             api.onBeforeDevCompile(() => {
               watchState.compileStartTimes.set(project.name, Date.now());
-              if (!watchState.hooksEnabled) {
+              if (!watchState.hooksEnabled || !watchState.autoRun) {
                 return;
               }
               logger.log(color.cyan('\nFile changed, re-running tests...\n'));
@@ -2016,6 +2022,7 @@ export const createBrowserRuntime = async ({
               // rerun's build phase.
               if (
                 compileDuration !== undefined &&
+                watchState.autoRun &&
                 (watchState.hooksEnabled || hadBaseline)
               ) {
                 watchState.pendingBuildTimeMs = Math.max(
@@ -2066,7 +2073,10 @@ export const createBrowserRuntime = async ({
                 // Preserve affected files from any post-baseline compile —
                 // including edits that land while the initial test run is still
                 // executing before `hooksEnabled` flips on.
-                if (outcome.affectedTestFiles.length > 0) {
+                if (
+                  outcome.affectedTestFiles.length > 0 &&
+                  watchState.autoRun
+                ) {
                   const pending =
                     watchState.pendingAffectedTestFiles.get(project.name) ??
                     new Set<string>();
@@ -2083,8 +2093,12 @@ export const createBrowserRuntime = async ({
                 }
               }
 
-              if (!watchState.hooksEnabled) {
-                if (hadBaseline) {
+              if (!watchState.hooksEnabled || !watchState.autoRun) {
+                if (
+                  !watchState.hooksEnabled &&
+                  hadBaseline &&
+                  watchState.autoRun
+                ) {
                   watchState.hasPendingInitialRunCompile = true;
                 }
                 return;
@@ -2307,12 +2321,15 @@ export const createBrowserRuntime = async ({
       logger.debug(`[Browser UI] WebSocket server started on port ${wsPort}`);
     }
 
-    let generation;
-    do {
-      generation = buildGeneration;
-      await Promise.all(waitForBuilds.map((waitForBuild) => waitForBuild()));
-      // A finished project can rebuild while another project is still starting.
-    } while (generation !== buildGeneration);
+    const waitForAllBuilds = async (): Promise<void> => {
+      let generation: number;
+      do {
+        generation = buildGeneration;
+        await Promise.all(waitForBuilds.map((waitForBuild) => waitForBuild()));
+        // A finished project can rebuild while another project is still starting.
+      } while (generation !== buildGeneration);
+    };
+    await waitForAllBuilds();
     return {
       projectServers,
       containerServer,
@@ -2326,6 +2343,7 @@ export const createBrowserRuntime = async ({
       wss,
       projectEntries,
       watchState,
+      waitForBuilds: waitForAllBuilds,
     };
   } catch (error) {
     await closeAllProjectServers(projectServers.values());

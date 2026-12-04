@@ -15,7 +15,9 @@ import type {
 } from '../../types/coverage';
 import {
   color,
+  filterFiles,
   logger,
+  matchesProjectFilter,
   toError,
   toSelectedTestFile,
   type TraceRun,
@@ -181,6 +183,11 @@ export type NodeExecutor = TestExecutor &
      * reject an invalid node project before browser globalSetup mutates state.
      */
     validateRunDependencies(): Promise<void>;
+    /**
+     * Advance the watch invalidation baseline without executing any tests.
+     * Used for idle startup (`initialRun: false`) and paused auto-run compiles.
+     */
+    syncWatchBaseline(): Promise<void>;
   };
 
 /**
@@ -197,6 +204,10 @@ type CreateNodeExecutorOptions = {
   getPlan: () => ProjectPlan;
   /** The single run-scoped provider, or null when coverage produces none. */
   coverageProvider: CoverageProvider | null;
+  /** Optional live getter for dynamic watch coverage toggling. */
+  getCoverageProvider?: () => CoverageProvider | null;
+  /** Whether automatic file-change invalidations should run tests. */
+  isAutoRunEnabled?: () => boolean;
   isWatchMode: boolean;
   /** Returns the cycle's active trace buffer (reallocated by core each cycle). */
   getTraceRun: () => TraceRun;
@@ -209,7 +220,9 @@ export function createNodeExecutor(
     setupFileState,
     globTestSourceEntries,
     getPlan,
-    coverageProvider,
+    coverageProvider: initialCoverageProvider,
+    getCoverageProvider = () => initialCoverageProvider,
+    isAutoRunEnabled = () => true,
     isWatchMode,
     getTraceRun,
     timer,
@@ -224,6 +237,7 @@ export function createNodeExecutor(
         getRsbuildStats: (options: {
           environmentName: string;
           fileFilters?: string[];
+          updateInvalidation?: boolean;
         }) => Promise<RsbuildStats>;
         closeServer: () => Promise<void>;
         pool: Awaited<ReturnType<typeof createPool>>;
@@ -334,11 +348,34 @@ export function createNodeExecutor(
     }
   };
 
+  const syncWatchBaseline = async (): Promise<void> => {
+    const { getRsbuildStats } = await ensureRunResources();
+    const { nodeProjectsToRun: projects } = getPlan();
+    await Promise.all(
+      projects.map((p) =>
+        getRsbuildStats({
+          environmentName: p.environmentName,
+          updateInvalidation: true,
+        }),
+      ),
+    );
+    pendingBuildTime = undefined;
+  };
+
   const runCycle = async (
     opts: ExecutorRunCycleOptions,
   ): Promise<ExecutorCycleOutcome> => {
-    const { buildId, mode, fileFilters, fromInvalidation, updateSnapshot } =
-      opts;
+    const {
+      buildId,
+      mode,
+      fileFilters,
+      rawFileFilters,
+      projectFilter,
+      signal,
+      fromInvalidation,
+      updateSnapshot,
+    } = opts;
+    const coverageProvider = getCoverageProvider();
     const runTimer = !isWatchMode && !opts.onSelected ? timer : undefined;
     // Consume-once, and only by a cycle a rebuild triggered: a shortcut-driven
     // rerun compiles nothing, so it reports its own span and leaves a published
@@ -350,8 +387,53 @@ export function createNodeExecutor(
       pendingBuildTime = undefined;
     }
     const cycleStart = Date.now();
+    if (
+      isWatchMode &&
+      fromInvalidation &&
+      mode === 'on-demand' &&
+      !isAutoRunEnabled()
+    ) {
+      try {
+        await syncWatchBaseline();
+      } catch (error) {
+        if (error instanceof CompileFailedError) {
+          return {
+            results: [],
+            testResults: [],
+            errors: [error.error],
+            failure: 'fatal',
+            testPaths: [],
+            duration: {
+              buildTime: rebuildTime ?? Date.now() - cycleStart,
+              testTime: 0,
+            },
+          };
+        }
+        throw error;
+      }
+      return {
+        results: [],
+        testResults: [],
+        errors: [],
+        testPaths: [],
+        duration: {
+          buildTime: 0,
+          testTime: 0,
+        },
+      };
+    }
     const { getRsbuildStats, pool } = await ensureRunResources();
-    const { nodeProjectsToRun: projects } = getPlan();
+    const allNodeProjects = getPlan().nodeProjectsToRun;
+    const projects = projectFilter
+      ? allNodeProjects.filter((p) =>
+          matchesProjectFilter(p.name, projectFilter),
+        )
+      : allNodeProjects;
+    const updateInvalidation = Boolean(
+      fromInvalidation ||
+      mode === 'on-demand' ||
+      (fileFilters === undefined && !projectFilter),
+    );
 
     let testStart: number | undefined;
     const currentEntries: EntryInfo[] = [];
@@ -419,6 +501,14 @@ export function createNodeExecutor(
     const projectFailures = new Set<unknown>();
     const runProjects = async () => {
       const pendingPlans = projects.map(async (p) => {
+        const projectFileFilters =
+          rawFileFilters && fileFilters !== undefined
+            ? filterFiles(
+                Object.values(await globTestSourceEntries(p.environmentName)),
+                fileFilters,
+                rootPath,
+              )
+            : fileFilters;
         const {
           assetNames,
           entries,
@@ -435,7 +525,8 @@ export function createNodeExecutor(
           () =>
             getRsbuildStats({
               environmentName: p.environmentName,
-              fileFilters,
+              fileFilters: projectFileFilters,
+              updateInvalidation,
             }),
           { project: p.name, testPath: '<project>' },
         );
@@ -553,6 +644,7 @@ export function createNodeExecutor(
                 : undefined,
             onTraceEvents: traceRun.onEvents,
             traceSpan: span,
+            signal,
           });
 
           return {
@@ -631,7 +723,7 @@ export function createNodeExecutor(
       );
 
       // A run-start hook can yield to cancellation before setup or workers begin.
-      if (runStartFailure || didClose) return;
+      if (runStartFailure || didClose || signal?.aborted) return;
       if (projectPlans.some(({ finalEntries }) => finalEntries.length)) {
         runTimer?.startTests();
       }
@@ -645,6 +737,9 @@ export function createNodeExecutor(
       if (error instanceof CompileFailedError) return error;
       throw error;
     });
+    if (signal?.aborted) {
+      await pool.drainStoppingRunners();
+    }
     if (!returns || returns instanceof CompileFailedError) {
       const compileFailed = returns instanceof CompileFailedError;
       return {
@@ -660,11 +755,13 @@ export function createNodeExecutor(
       };
     }
 
-    const workerCleanupErrors = !isWatchMode
-      ? await pool.cleanupWorkerFixtures()
-      : context.normalizedConfig.isolate === false
-        ? await pool.drainWorkerStopErrors()
-        : [];
+    const workerCleanupErrors = signal?.aborted
+      ? []
+      : !isWatchMode
+        ? await pool.cleanupWorkerFixtures()
+        : context.normalizedConfig.isolate === false
+          ? await pool.drainWorkerStopErrors()
+          : [];
 
     await writeBundleCoverageResults(
       rootPath,
@@ -687,6 +784,7 @@ export function createNodeExecutor(
       bail > 0 && context.stateManager.getCountOfFailedTests() >= bail;
     if (
       !interrupted &&
+      !signal?.aborted &&
       !didClose &&
       !context.normalizedConfig.testNamePattern &&
       !bailAborted &&
@@ -851,5 +949,6 @@ export function createNodeExecutor(
     // triggers this lazily instead.
     ensureRunResources,
     validateRunDependencies,
+    syncWatchBaseline,
   };
 }

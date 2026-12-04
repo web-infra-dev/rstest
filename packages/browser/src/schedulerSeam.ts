@@ -26,18 +26,32 @@ import type { BrowserProviderPage } from './providers';
  * no work never signals, so a scope matching none of this host's files produces
  * no cycle and no cycle output.
  */
+export type BrowserWatchRunCycleOptions = {
+  testPaths?: string[];
+  updateSnapshot: SnapshotUpdateState;
+  onSelected?: ExecutorRunCycleOptions['onSelected'];
+  fromInvalidation?: boolean;
+  rawFileFilters?: boolean;
+  projectFilter?: string[];
+  signal?: AbortSignal;
+};
+
 export type BrowserWatchSession = {
-  /** Execute the scope the last trigger resolved, as one cycle outcome. */
+  /** Execute one watch cycle (invalidation-scoped or programmatic), as one cycle outcome. */
   runCycle: (
-    testPaths: string[],
-    updateSnapshot: SnapshotUpdateState,
-    onSelected?: ExecutorRunCycleOptions['onSelected'],
+    options: BrowserWatchRunCycleOptions,
   ) => Promise<ExecutorCycleOutcome>;
-  /** Explicit path-scoped rerun request (a CLI shortcut's browser fanout). */
+  /**
+   * Schedule a rerun for `testPaths` (all test files when omitted), reconciling
+   * against the host's watch file-set diff before signalling core. Resolves
+   * once the resulting cycle (if any) has completed.
+   */
   requestRerun: (
     testPaths?: string[],
     updateSnapshot?: SnapshotUpdateState,
   ) => Promise<void>;
+  /** Toggle automatic file-change reruns while keeping compilers warm. */
+  setAutoRun: (enabled: boolean) => void;
 };
 
 export type BrowserV8CoverageRuntime = {
@@ -60,7 +74,9 @@ export type HeadlessLaneResult = {
   runScope: (
     testPaths: string[],
     updateSnapshot: SnapshotUpdateState,
+    rowFilter?: (row: BrowserProjectRuntime) => boolean,
   ) => Promise<unknown[]>;
+  cancelActiveRun: () => Promise<void>;
   close?: () => Promise<void>;
 };
 
@@ -78,6 +94,7 @@ export type HeadedLaneResult = {
     updateSnapshot: SnapshotUpdateState,
     testNamePatterns?: Map<string, string>,
   ) => Promise<unknown[]>;
+  cancelActiveRun: () => Promise<void>;
   syncFileSet: (allCurrentTestFiles: readonly TestFileInfo[]) => Promise<void>;
   setUiRerunHandler: (
     handler: (file: TestFileInfo, testNamePattern?: string) => Promise<void>,

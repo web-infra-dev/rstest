@@ -1,9 +1,15 @@
+import { computeSummary } from '../reporter/utils';
 import type { InternalContext, Reporter } from '../types';
 import type { TestRunResult, WatchOptions } from './types';
+
+export type WatchTestRunResult = TestRunResult & { rerunTestPaths: string[] };
 
 export type ResultReporter = {
   reporter: Reporter;
   nextResult(): Promise<TestRunResult>;
+  clearLastResult(): void;
+  consumeLastResult(): WatchTestRunResult | undefined;
+  createCancelledResult(): WatchTestRunResult;
 };
 
 export function createResultReporter(
@@ -11,6 +17,7 @@ export function createResultReporter(
   { onResult }: Pick<WatchOptions, 'onResult'> = {},
 ): ResultReporter {
   let captured: TestRunResult | undefined;
+  let lastResult: WatchTestRunResult | undefined;
   let resolveResult: ((result: TestRunResult) => void) | undefined;
 
   const removeCycleEndListener = context.exitCode.onCycleEnd(() => {
@@ -30,13 +37,16 @@ export function createResultReporter(
       ...(trace && { trace }),
     };
     captured = undefined;
+    const watchResult: WatchTestRunResult = {
+      ...result,
+      rerunTestPaths: result.rerunTestPaths ?? [],
+    };
+    lastResult = watchResult;
     resolveResult?.(result);
     resolveResult = undefined;
     if (onResult) {
       try {
-        Promise.resolve(
-          onResult({ ...result, rerunTestPaths: result.rerunTestPaths! }),
-        ).catch(() => {});
+        Promise.resolve(onResult(watchResult)).catch(() => {});
       } catch {
         // A host callback cannot interrupt or close the watch session, whether
         // it throws synchronously or rejects asynchronously.
@@ -57,6 +67,7 @@ export function createResultReporter(
       },
       onExit() {
         captured = undefined;
+        lastResult = undefined;
         resolveResult = undefined;
         removeCycleEndListener();
       },
@@ -65,5 +76,29 @@ export function createResultReporter(
       new Promise<TestRunResult>((resolve) => {
         resolveResult = resolve;
       }),
+    clearLastResult: () => {
+      lastResult = undefined;
+    },
+    consumeLastResult: () => {
+      const result = lastResult;
+      lastResult = undefined;
+      return result;
+    },
+    createCancelledResult: () => {
+      const results = [...context.reporterResults.results];
+      const testResults = [...context.reporterResults.testResults];
+      const trace = context.getTraceOutput?.();
+      return {
+        status: 'cancelled',
+        results,
+        testResults,
+        summary: computeSummary(results),
+        duration: { totalTime: 0, buildTime: 0, testTime: 0 },
+        snapshotSummary: context.snapshotManager.summary,
+        unhandledErrors: [],
+        rerunTestPaths: [],
+        ...(trace && { trace }),
+      };
+    },
   };
 }

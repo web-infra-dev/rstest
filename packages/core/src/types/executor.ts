@@ -22,6 +22,22 @@ export interface ExecutorRunCycleOptions {
   mode: 'all' | 'on-demand';
   fileFilters?: string[];
   /**
+   * When true, `fileFilters` carries raw filter patterns (same grammar as
+   * `RunOptions.filters`) rather than pre-resolved file paths.
+   */
+  rawFileFilters?: boolean;
+  /**
+   * Per-cycle project filter (project names, wildcards, negations, or browser
+   * instance names). Applies only to this cycle without mutating session state.
+   */
+  projectFilter?: string[];
+  /**
+   * Per-cycle cancellation signal for session-preserving cycle cancel.
+   * Aborting this signal terminates in-flight tasks without tearing down the
+   * executor's long-lived servers or pools.
+   */
+  signal?: AbortSignal;
+  /**
    * Watch only: whether this cycle was queued by the executor's own invalidation
    * signal rather than by a CLI shortcut or the session's initial trigger. It is
    * how a transport recognizes the cycle its last signal asked for among the
