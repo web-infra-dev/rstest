@@ -22,6 +22,8 @@ import { RsbuildDocBadge } from '@components/RsbuildDocBadge';
 
 直接修改 [Rspack](https://rspack.rs/zh/config/index) 配置，支持传入配置对象（通过 `rspack-merge` 合并）或函数（原地修改或返回新配置）。
 
+Rstest 在 Node.js 和浏览器环境中默认使用 `'rspack'` 运行时模式。将 `tools.rspack.experiments.runtimeMode` 设置为 `'webpack'` 即可使用 webpack 运行时。
+
 ## tools.swc <RsbuildDocBadge path="/config/tools/swc" text="tools.swc" />
 
 - **类型：** `ConfigChain<Rspack.SwcLoaderOptions>`
