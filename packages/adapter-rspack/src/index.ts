@@ -10,6 +10,7 @@ import type {
 import type { ExtendConfig, ExtendConfigFn } from '@rstest/core';
 import {
   applyModifyConfig,
+  type BuildCacheOutput,
   resolveCacheDependency,
   resolveTestEnvironmentFromTarget,
 } from '@rstest/core/internal/adapter';
@@ -22,14 +23,6 @@ type PersistentRspackCacheConfig = Extract<
   RspackCacheConfig,
   { type: 'persistent' }
 >;
-type BuildCacheOutput =
-  | boolean
-  | {
-      cacheDirectory?: string;
-      cacheDigest?: Array<string | undefined>;
-      buildDependencies?: string[];
-    }
-  | undefined;
 type CacheOutput = {
   buildCache: BuildCacheOutput;
   cacheLocation?: string;

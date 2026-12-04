@@ -53,7 +53,7 @@ export function toRstestConfig({
     transformImport,
   } = finalBuildConfig.source || {};
 
-  const rstestConfig = {
+  return {
     root: finalBuildConfig.root,
     name: environmentName,
     forceRerunTriggers: configPath ? [normalize(configPath)] : undefined,
@@ -92,9 +92,7 @@ export function toRstestConfig({
       rspack,
       swc,
       bundlerChain,
-    } as ExtendConfig['tools'],
+    },
     testEnvironment: resolveTestEnvironmentFromTarget(target),
-  } as ExtendConfig;
-
-  return rstestConfig;
+  };
 }
