@@ -24,8 +24,7 @@ import {
 import type { CurrentTaskInfo, RawUserConsoleLog } from '../../types';
 import { prettyTime } from '../../utils/helper';
 import { color } from '../../utils/logger';
-
-const RealDate = Date;
+import { monotonicNow } from '../realTimers';
 
 /**
  * Colorize a console level label for terminal output. Shared by the node
@@ -59,7 +58,7 @@ const nullWritable = new NullWritable();
 
 type LogCounters = Record<string, number>;
 
-type LogTimers = Record<string, Date>;
+type LogTimers = Record<string, number>;
 
 export function createCustomConsole({
   onConsoleLog,
@@ -206,15 +205,14 @@ export function createCustomConsole({
         return;
       }
 
-      this._timers[label] = new RealDate();
+      this._timers[label] = monotonicNow();
     }
 
     override timeEnd(label = 'default'): void {
       const startTime = this._timers[label];
 
       if (startTime != null) {
-        const endTime = RealDate.now();
-        const time = endTime - startTime.getTime();
+        const time = monotonicNow() - startTime;
         this._log('time', format(`${label}: ${prettyTime(time)}`));
         Reflect.deleteProperty(this._timers, label);
       }
@@ -224,8 +222,7 @@ export function createCustomConsole({
       const startTime = this._timers[label];
 
       if (startTime != null) {
-        const endTime = new RealDate();
-        const time = endTime.getTime() - startTime.getTime();
+        const time = monotonicNow() - startTime;
         this._log('time', format(`${label}: ${prettyTime(time)}`, ...data));
       }
     }

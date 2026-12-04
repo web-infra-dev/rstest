@@ -34,7 +34,7 @@ import {
   toNativePath,
 } from '../../utils/helper';
 import { createExpect, getGlobalExpect, resetExpectState } from '../api/expect';
-import { getRealNow } from '../realTimers';
+import { getRealNow, monotonicNow } from '../realTimers';
 import { formatTestError, formatTestErrors, TestSkipError } from '../util';
 import type { TaskContext } from '../worker/taskContext';
 import type { FileCleanupHooks } from './index';
@@ -56,7 +56,6 @@ import {
   wrapTimeout,
 } from './task';
 
-const monotonicNow = performance.now.bind(performance);
 const RealAbortController = AbortController;
 
 /**
