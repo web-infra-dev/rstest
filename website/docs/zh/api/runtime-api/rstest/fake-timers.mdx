@@ -202,11 +202,13 @@ rs.jumpTimersByTime(5000);
 expect(cb).toHaveBeenCalledTimes(1);
 ```
 
-## rs.setTickMode
+## rs.setTimerTickMode
 
-<ApiMeta addedVersion="0.11.0" />
+<ApiMeta addedVersion="1.0.0" />
 
-- **别名：** `rstest.setTickMode`
+如果使用的是 0.11.0 引入的 `rs.setTickMode`，升级时只需修改方法名，参数保持不变。
+
+- **别名：** `rstest.setTimerTickMode`
 - **类型：** `(mode: { mode: 'manual' | 'nextAsync' } | { mode: 'interval'; delta?: number }) => RstestUtilities`
 
 配置 fake timers 自动推进时间的方式：
@@ -217,7 +219,7 @@ expect(cb).toHaveBeenCalledTimes(1);
 
 ```ts
 rs.useFakeTimers();
-rs.setTickMode({ mode: 'nextAsync' });
+rs.setTimerTickMode({ mode: 'nextAsync' });
 
 await new Promise((resolve) => setTimeout(resolve, 1000));
 ```

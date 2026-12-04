@@ -215,6 +215,21 @@ Rstest 提供了与 Vitest 兼容的 API。将 `vitest` 的导入替换为 `@rst
 
 完整工具 API 请参考 [Rstest APIs](/api/runtime-api/)。
 
+### 假时钟推进模式
+
+启用 fake timers 后，调用 [`rs.setTimerTickMode`](/api/runtime-api/rstest/fake-timers#rssettimertickmode) 时用对象指定时钟推进模式。
+
+```diff
+- vi.setTimerTickMode('nextTimerAsync')
++ rs.setTimerTickMode({ mode: 'nextAsync' })
+
+- vi.setTimerTickMode('interval', 10)
++ rs.setTimerTickMode({ mode: 'interval', delta: 10 })
+
+- vi.setTimerTickMode('manual')
++ rs.setTimerTickMode({ mode: 'manual' })
+```
+
 ### 全局 API
 
 启用 [`globals: true`](/config/test/globals) 后，Rstest 会将 `rs` 和 `rstest` 挂载到全局对象上，用于替代 Vitest 的全局 `vi` 和 `vitest`。建议统一使用 `rs`，以与显式导入风格保持一致，并在 `tsconfig.json` 的 `compilerOptions.types` 中添加 `@rstest/core/globals` 以获得 TypeScript 类型支持。

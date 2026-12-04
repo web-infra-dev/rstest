@@ -264,7 +264,7 @@ describe('fake timers API', () => {
     rs.useRealTimers();
   });
 
-  it('setTickMode supports nextAsync auto ticking', async () => {
+  it('setTimerTickMode supports nextAsync auto ticking', async () => {
     const rs = await createUtilities();
     rs.useFakeTimers({ now: 0 });
 
@@ -272,7 +272,7 @@ describe('fake timers API', () => {
       setTimeout(() => resolve(Date.now()), 1000);
     });
 
-    rs.setTickMode({ mode: 'nextAsync' });
+    rs.setTimerTickMode({ mode: 'nextAsync' });
 
     await expect(result).resolves.toBe(1000);
 
@@ -282,7 +282,7 @@ describe('fake timers API', () => {
   it('restores tick mode after scoped fake timers dispose', async () => {
     const rs = await createUtilities();
     rs.useFakeTimers({ now: 0 });
-    rs.setTickMode({ mode: 'nextAsync' });
+    rs.setTimerTickMode({ mode: 'nextAsync' });
 
     const scoped = rs.useFakeTimers({ now: 100 });
     scoped[Symbol.dispose]?.();
