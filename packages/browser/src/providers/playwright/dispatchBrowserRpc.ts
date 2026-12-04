@@ -6,6 +6,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { FrameLocator, Locator, Page } from 'playwright';
 import { PNG } from 'pngjs';
+import type { ToMatchScreenshotOptions } from '../../client/augmentExpect';
 import { assertPathWithinRoot } from '../../hostSecurity';
 import { RSTEST_VIEWPORT_EVENT } from '../../protocol';
 import { parseViewportSize, type ViewportSize } from '../../viewport';
@@ -28,6 +29,21 @@ import { compilePlaywrightLocator } from './compileLocator';
 import { formatExpectError, serializeExpectedText } from './expectUtils';
 
 const MIN_SCREENSHOT_STABILITY_TIMEOUT = 100;
+const SUPPORTED_SCREENSHOT_OPTIONS: ReadonlySet<string> = new Set(
+  Object.keys({
+    threshold: true,
+    maxDiffPixels: true,
+    maxDiffPixelRatio: true,
+    stabilityTimeout: true,
+    mask: true,
+    maskColor: true,
+    fullPage: true,
+    style: true,
+    caret: true,
+    scale: true,
+    omitBackground: true,
+  } satisfies Record<keyof ToMatchScreenshotOptions, true>),
+);
 const keyboardQueues = new WeakMap<
   Page,
   ReturnType<typeof createSerialTaskQueue>
@@ -339,21 +355,8 @@ const readScreenshotOptions = async (
     throw new Error('toMatchScreenshot options must be an object.');
   }
   const options = { ...(value as Record<string, unknown>) };
-  const supportedOptions = new Set([
-    'threshold',
-    'maxDiffPixels',
-    'maxDiffPixelRatio',
-    'stabilityTimeout',
-    'mask',
-    'maskColor',
-    'fullPage',
-    'style',
-    'caret',
-    'scale',
-    'omitBackground',
-  ]);
   const unsupportedOption = Object.keys(options).find(
-    (key) => !supportedOptions.has(key),
+    (key) => !SUPPORTED_SCREENSHOT_OPTIONS.has(key),
   );
   if (unsupportedOption) {
     throw new Error(

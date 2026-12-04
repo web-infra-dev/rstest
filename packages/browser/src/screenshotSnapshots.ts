@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import type { BrowserExpectConfig } from '@rstest/core';
+import type { SnapshotUpdateState } from '@vitest/snapshot';
 import pixelmatch from 'pixelmatch';
 import {
   basename,
@@ -10,7 +12,6 @@ import {
   resolve,
 } from 'pathe';
 import { PNG } from 'pngjs';
-import type { SnapshotUpdateState } from '@vitest/snapshot';
 import type { ScreenshotComparison } from './protocol';
 import { createRegionDiff } from './screenshotDiff';
 import type { ScreenshotMatchOutcome } from './rpcProtocol';
@@ -25,26 +26,21 @@ export class ScreenshotMismatchError extends Error {
   }
 }
 
-export type ScreenshotMatchOptions = {
-  threshold?: number;
-  maxDiffPixels?: number;
-  maxDiffPixelRatio?: number;
-  stabilityTimeout?: number;
-  maskColor?: string;
-  style?: string;
-  caret?: 'hide' | 'initial';
-  scale?: 'css' | 'device';
-  omitBackground?: boolean;
-};
+type BrowserScreenshotConfig = NonNullable<
+  BrowserExpectConfig['toMatchScreenshot']
+>;
 
-export type ScreenshotPathOptions = {
-  testFilePath: string;
-  projectName: string;
-  testName: string;
-  browserName: 'chromium' | 'firefox' | 'webkit';
-  platform: string;
-  screenshotAssertionOrdinal?: number;
-};
+export type ScreenshotMatchOptions = NonNullable<
+  BrowserScreenshotConfig['comparatorOptions']
+> &
+  Omit<
+    BrowserScreenshotConfig,
+    'comparatorOptions' | 'screenshotDirectory' | 'resolveScreenshotPath'
+  >;
+
+export type ScreenshotPathOptions = Parameters<
+  NonNullable<BrowserScreenshotConfig['resolveScreenshotPath']>
+>[0];
 
 const screenshotNameByteLimit = 240;
 const isWindowsReservedName = (name: string): boolean =>
