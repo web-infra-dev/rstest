@@ -187,7 +187,7 @@ import type {
 - `Reporter` / `ReporterContext`：自定义 Reporter 接口及其构造函数上下文（`{ rootPath, config }`）。
 - `TestFileInfo` / `TestSuiteInfo` / `TestCaseInfo` / `TestInfo`：传给 Reporter 开始与就绪钩子的任务信息。
 - `TestResult` / `TestFileResult` / `TestResultStatus`：用例、套件和文件级的执行结果，以及状态联合类型（`'skipped' | 'passed' | 'failed' | 'todo'`）。
-- `TestRunStartPayload` / `TestRunEndPayload` / `TestRunStatus` / `TestRunSummary`：运行级钩子参数、运行状态（`'passed' | 'failed' | 'error'`）及统计汇总。
+- `TestRunStartPayload` / `TestRunEndPayload` / `TestRunStatus` / `TestRunSummary`：运行级钩子参数、运行状态（`'passed' | 'failed' | 'error' | 'cancelled'`）及统计汇总。
 - `Duration` / `SerializedError` / `UserConsoleLog`：各阶段耗时、可 JSON 序列化的错误对象和捕获的标准输出日志。
 - `SnapshotSummary` / `CoverageMapData`：快照汇总与 Istanbul 覆盖率映射类型。
 

@@ -10,6 +10,7 @@ import {
   type ListCommandResult,
   type TestFileResult,
 } from '@rstest/core/internal/browser';
+import { validateBrowserCoverageConfig } from './configValidation';
 import { listBrowserTests, runBrowserController } from './hostController';
 import type { BrowserWatchSession } from './schedulerSeam';
 import { cleanupWatchRuntime } from './watchRuntime';
@@ -41,6 +42,8 @@ export async function createBrowserExecutor(
   const {
     projects,
     coverageProvider,
+    getCoverageProvider = () => coverageProvider,
+    autoRun = true,
     shardedEntries,
     freezeShardedEntries,
     filesOnly,
@@ -48,6 +51,7 @@ export async function createBrowserExecutor(
     appliedModifyRstestConfigEnvironments,
   } = options;
   const isWatchMode = context.command === 'watch';
+  let currentAutoRun = autoRun;
   let deferredClose: (() => Promise<void>) | undefined;
   const abortController = new AbortController();
   // A close racing a launching cycle sees no deferredClose yet and would leak
@@ -68,7 +72,7 @@ export async function createBrowserExecutor(
     }
     const map = buildBrowserCoverageMap(
       result.results as TestFileResult[],
-      coverageProvider,
+      getCoverageProvider(),
     );
     return {
       results: result.results,
@@ -106,13 +110,18 @@ export async function createBrowserExecutor(
       opts: ExecutorRunCycleOptions,
     ): Promise<ExecutorCycleOutcome> {
       if (watchSession) {
-        // A watch rerun: the host's trigger already resolved the scope and
-        // handed it over as the invalidation hint, which core passes back here.
-        const cycle = watchSession.runCycle(
-          opts.fileFilters ?? [],
-          opts.updateSnapshot,
-          opts.onSelected,
-        );
+        // A watch rerun: invalidations carry the host-resolved scope, while
+        // programmatic reruns resolve their own scope without draining
+        // queued invalidation scopes.
+        const cycle = watchSession.runCycle({
+          testPaths: opts.fileFilters,
+          updateSnapshot: opts.updateSnapshot,
+          onSelected: opts.onSelected,
+          fromInvalidation: opts.fromInvalidation,
+          rawFileFilters: opts.rawFileFilters,
+          projectFilter: opts.projectFilter,
+          signal: opts.signal,
+        });
         inFlightCycle = cycle;
         try {
           return await cycle;
@@ -132,6 +141,8 @@ export async function createBrowserExecutor(
         onSelected: opts.onSelected,
         env: opts.env,
         updateSnapshot: opts.updateSnapshot,
+        autoRun: currentAutoRun,
+        getCoverageProvider,
         onInvalidate: isWatchMode
           ? (hint) => invalidationCallback?.(hint)
           : undefined,
@@ -147,6 +158,43 @@ export async function createBrowserExecutor(
       } finally {
         inFlightCycle = undefined;
       }
+    },
+    async prepareWatch(opts): Promise<void> {
+      if (watchSession) {
+        return;
+      }
+      const cycle = runBrowserController(context, {
+        projects,
+        shardedEntries,
+        freezeShardedEntries,
+        allowEmptyRun: true,
+        appliedModifyRstestConfigEnvironments,
+        signal: abortController.signal,
+        env: opts?.env,
+        skipInitialRun: true,
+        autoRun: currentAutoRun,
+        getCoverageProvider,
+        onInvalidate: isWatchMode
+          ? (hint) => invalidationCallback?.(hint)
+          : undefined,
+      });
+      inFlightCycle = cycle;
+      try {
+        const result = await cycle;
+        watchSession = result?.watchSession;
+        if (result?.unhandledErrors?.length) {
+          throw result.unhandledErrors[0];
+        }
+      } finally {
+        inFlightCycle = undefined;
+      }
+    },
+    setAutoRun(enabled: boolean): void {
+      currentAutoRun = enabled;
+      watchSession?.setAutoRun(enabled);
+    },
+    validateCoverage(coverage, provider, projectFilter): void {
+      validateBrowserCoverageConfig(context, coverage, provider, projectFilter);
     },
     onInvalidate(cb: ExecutorInvalidationCallback): void {
       invalidationCallback = cb;

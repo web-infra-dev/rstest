@@ -106,6 +106,17 @@ export interface BrowserTestRunOptions {
    * there.
    */
   updateSnapshot?: SnapshotUpdateState;
+  /**
+   * Watch only: boot the persistent runtime and watch coordinator without
+   * running the initial test suite (and without launching headless browsers
+   * until the first rerun).
+   */
+  skipInitialRun?: boolean;
+  /**
+   * Watch only: initial auto-run state for file-change triggers. Defaults to
+   * `true`.
+   */
+  autoRun?: boolean;
 }
 
 /**

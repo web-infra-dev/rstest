@@ -730,4 +730,24 @@ describe('default reporter selection', () => {
     expect(isGithubActions()).toBe(false);
     expect(getDefaultReporters()).toEqual(['default']);
   });
+
+  it('preserves custom Reporter class instances through mergeRstestConfig', () => {
+    class StreamingReporter {
+      events: string[] = [];
+      onTestRunStart() {
+        this.events.push('start');
+      }
+    }
+    const instance = new StreamingReporter();
+    const merged = mergeRstestConfig(
+      { reporters: ['default'] },
+      { reporters: [instance] },
+    );
+
+    expect(Array.isArray(merged.reporters)).toBe(true);
+    expect((merged.reporters as unknown[])[0]).toBe(instance);
+    expect((merged.reporters as unknown[])[0]).toBeInstanceOf(
+      StreamingReporter,
+    );
+  });
 });

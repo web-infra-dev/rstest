@@ -17,6 +17,7 @@ import {
 } from '../../utils';
 import { logWatchReadyMessage, type setupCliShortcuts } from './cliShortcuts';
 import {
+  createRunStartBarrier,
   finalizeRunCycle,
   notifyReportersOnTestRunStart,
   runLifecycleStep,
@@ -56,9 +57,17 @@ import {
 export type WatchCycleTrigger =
   'invalidation' | 'run-all' | 'run-failed' | 'update-snapshot';
 
+export type WatchCycleSettledInfo = {
+  reportersStarted: boolean;
+  cancelled: boolean;
+  closed: boolean;
+};
+
 export type WatchCycleOptions = {
   mode?: 'all' | 'on-demand';
   fileFilters?: string[];
+  rawFileFilters?: boolean;
+  projectFilter?: string[];
   trigger?: WatchCycleTrigger;
   outcome?: ExecutorCycleOutcome;
   /**
@@ -77,14 +86,43 @@ export type WatchCycleOptions = {
    * same context-local overlay at dispatch.
    */
   env?: Record<string, string | undefined>;
+  /** Serialized pre-cycle hook (applies one-shot programmatic overrides). */
+  beforeRun?: () => Promise<void> | void;
+  /** Serialized post-cycle hook (restores one-shot programmatic overrides). */
+  afterRun?: () => Promise<void> | void;
+  /** Called synchronously inside the serial queue once the cycle settles. */
+  onCycleSettled?: (info: WatchCycleSettledInfo) => void;
 };
 
 /**
  * The one place a watch cycle happens, for every executor and every trigger
- * (dev rebuild, HMR, CLI shortcut, in-page rerun button).
+ * (dev rebuild, HMR, CLI shortcut, in-page rerun button, programmatic API).
  */
 export interface WatchCycleDriver {
   runCycle(executor: TestExecutor, options?: WatchCycleOptions): Promise<void>;
+  /**
+   * Run one unified serialized cycle across zero, one, or multiple executors
+   * (used by programmatic `watcher.rerun()` so mixed Node + Browser sessions
+   * produce a single coherent `TestRunResult` and one reporter run).
+   */
+  runExecutorsCycle(
+    executors: TestExecutor[],
+    options?: WatchCycleOptions,
+  ): Promise<void>;
+  /**
+   * Cancel the active cycle (and drop any earlier-queued cycles) without
+   * tearing down the session. Resolves once the cancelled work has unwound.
+   */
+  cancelActiveRuns(): Promise<void>;
+  /**
+   * Run a maintenance task (baseline sync, coverage toggle) inside the same
+   * serial queue so it never races an in-flight cycle.
+   */
+  runSerialized<T>(fn: () => Promise<T>): Promise<T>;
+  /**
+   * Mark executors as settled past startup (used by `initialRun: false` idle boot).
+   */
+  markSettled(executors: TestExecutor[]): void;
   /**
    * Await node startup, whose first cycle is started by a compiler callback.
    * Browser startup awaits runCycle directly.
@@ -124,6 +162,7 @@ type PendingCycle = {
    * a later trigger queued its own has no way to express closing that one.
    */
   isOpen: boolean;
+  cancelGeneration: number;
 };
 
 /**
@@ -168,12 +207,14 @@ const canFold = (
   queued.trigger === incoming.trigger &&
   queued.mode === incoming.mode &&
   queued.updateSnapshot === incoming.updateSnapshot &&
-  !!queued.fileFilters === !!incoming.fileFilters;
+  !!queued.fileFilters === !!incoming.fileFilters &&
+  Boolean(queued.rawFileFilters) === Boolean(incoming.rawFileFilters);
 
 export function createWatchCycleDriver({
   timer,
   context,
-  coverageProvider,
+  coverageProvider = null,
+  getCoverageProvider = () => coverageProvider,
   traceController,
   getTraceRun,
   setTraceRun,
@@ -182,7 +223,8 @@ export function createWatchCycleDriver({
 }: {
   timer: RunTimer;
   context: Rstest;
-  coverageProvider: CoverageProvider | null;
+  coverageProvider?: CoverageProvider | null;
+  getCoverageProvider?: () => CoverageProvider | null;
   traceController: TraceController;
   getTraceRun: () => TraceRun;
   setTraceRun: (traceRun: TraceRun) => void;
@@ -199,6 +241,13 @@ export function createWatchCycleDriver({
   isSessionClosing: () => boolean;
 }): WatchCycleDriver {
   let buildId = 0;
+  let cancelGeneration = 0;
+  let activeCycle:
+    | {
+        abortController: AbortController;
+        cancelled: boolean;
+      }
+    | undefined;
   // The session's configured value, read before any cycle can run. A cycle
   // without an explicit update policy keeps this value even while `u` briefly
   // changes the live snapshot manager option for compatibility with node runs.
@@ -242,20 +291,45 @@ export function createWatchCycleDriver({
     return first;
   };
 
-  const runOne = async (
-    executor: TestExecutor,
-    {
-      options: {
-        mode = 'all',
-        fileFilters,
-        trigger,
-        updateSnapshot,
-        env,
-        outcome: suppliedOutcome,
-      },
-    }: PendingCycle,
+  const emptyCycleOutcome = (): ExecutorCycleOutcome => ({
+    results: [],
+    testResults: [],
+    errors: [],
+    testPaths: [],
+    duration: { buildTime: 0, testTime: 0 },
+  });
+
+  const executeCycle = async (
+    executors: TestExecutor[],
+    entry: PendingCycle,
   ): Promise<void> => {
+    const {
+      mode = 'all',
+      fileFilters,
+      rawFileFilters,
+      projectFilter,
+      trigger,
+      updateSnapshot,
+      env,
+      outcome: suppliedOutcome,
+      beforeRun,
+      afterRun,
+      onCycleSettled,
+    } = entry.options;
     if (isSessionClosing()) {
+      onCycleSettled?.({
+        reportersStarted: false,
+        cancelled: false,
+        closed: true,
+      });
+      return;
+    }
+    if (entry.cancelGeneration < cancelGeneration) {
+      onCycleSettled?.({
+        reportersStarted: false,
+        cancelled: true,
+        closed: false,
+      });
       return;
     }
     // One id per cycle across all executors: consumers only require it to move
@@ -264,13 +338,16 @@ export function createWatchCycleDriver({
     buildId += 1;
     // What a first cycle skips is the snapshot half only; see
     // `prepareWatchCycleState` for why the two halves part ways there.
-    const isFirstCycle = !settled.has(executor);
+    const isFirstCycle =
+      executors.length > 0 &&
+      executors.every((executor) => !settled.has(executor));
     // In mixed watch the browser starts after the node cycle has finished.
     const initialTimer = isFirstCycle
       ? buildId === 1
         ? timer
         : new RunTimer()
       : undefined;
+    const cycleStart = Date.now();
     prepareWatchCycleState(context, { isFirstCycle });
     // The run opens lazily — see `InternalContext.openReporterRun`. A rebuild
     // that reaches no test then opens nothing and leaves the screen as it was.
@@ -290,72 +367,182 @@ export function createWatchCycleDriver({
         return failure;
       })());
     context.openReporterRun = openRun;
+    const abortController = new AbortController();
+    const currentCycle = {
+      abortController,
+      cancelled: false,
+    };
+    activeCycle = currentCycle;
+    let settledNotified = false;
+    const notifySettled = (info: WatchCycleSettledInfo): void => {
+      if (settledNotified) return;
+      settledNotified = true;
+      onCycleSettled?.(info);
+    };
+    let didBeforeRun = false;
     try {
+      await beforeRun?.();
+      didBeforeRun = true;
       const onSelected = async (files: SelectedTestFile[]) => {
         selectedFiles = files;
+        if (currentCycle.cancelled || abortController.signal.aborted) {
+          return undefined;
+        }
         const failure =
           files.length || mode === 'all' ? await openRun() : undefined;
         if (files.length && !failure) initialTimer?.startTests();
         return failure;
       };
-      let outcome: ExecutorCycleOutcome;
-      try {
-        outcome =
-          suppliedOutcome ??
-          (await executor.runCycle({
+      let outcomes: ExecutorCycleOutcome[];
+      if (suppliedOutcome) {
+        outcomes = [suppliedOutcome];
+      } else if (executors.length === 0) {
+        await onSelected([]);
+        outcomes = [];
+      } else if (executors.length === 1) {
+        const executor = executors[0]!;
+        let outcome: ExecutorCycleOutcome;
+        try {
+          outcome = await executor.runCycle({
             buildId,
             mode,
             fileFilters,
+            rawFileFilters,
+            projectFilter,
+            signal: abortController.signal,
             fromInvalidation: trigger === 'invalidation',
             updateSnapshot,
             env,
             onTraceEvents,
             onSelected,
-          }));
-      } catch (error) {
-        outcome = cycleFailureOutcome([toError(error)]);
+          });
+        } catch (error) {
+          outcome = abortController.signal.aborted
+            ? emptyCycleOutcome()
+            : cycleFailureOutcome([toError(error)]);
+        }
+        outcomes = [outcome];
+      } else {
+        const selections = createRunStartBarrier(executors.length, onSelected);
+        const settledCycles = await Promise.allSettled(
+          executors.map(async (executor, index) => {
+            try {
+              return await executor.runCycle({
+                buildId,
+                mode,
+                fileFilters,
+                rawFileFilters,
+                projectFilter,
+                signal: abortController.signal,
+                fromInvalidation: trigger === 'invalidation',
+                updateSnapshot,
+                env,
+                onTraceEvents,
+                onSelected: selections[index],
+              });
+            } finally {
+              await selections[index]?.([]);
+            }
+          }),
+        );
+        outcomes = settledCycles.map((cycle) => {
+          if (cycle.status === 'fulfilled') return cycle.value;
+          return abortController.signal.aborted
+            ? emptyCycleOutcome()
+            : cycleFailureOutcome([toError(cycle.reason)]);
+        });
       }
+
       if (isSessionClosing()) {
+        notifySettled({
+          reportersStarted: false,
+          cancelled: false,
+          closed: true,
+        });
         return;
       }
+
+      const wasCancelled =
+        currentCycle.cancelled || abortController.signal.aborted;
       // A cycle that ran nothing may still have something to report: an
-      // error, or a retired file the summary must stop counting.
+      // error, or a retired file the summary must stop counting. A cancelled
+      // cycle never opens a new reporter run if it had not opened one yet.
       if (
-        mode === 'all' ||
-        outcome.results.length ||
-        outcome.errors.length ||
-        outcome.deletedTestPaths?.length
+        !wasCancelled &&
+        (mode === 'all' ||
+          outcomes.some(
+            (outcome) =>
+              outcome.results.length ||
+              outcome.errors.length ||
+              outcome.deletedTestPaths?.length,
+          ))
       ) {
         await openRun();
       }
       let sessionEndingError: Error | undefined;
-      if (runStartFailure && isFirstCycle) {
-        // The failure is already recorded for the run; the first cycle only
-        // ends the session with it, without adding it to the outcome again.
-        sessionEndingError = runStartFailure;
-      } else if (outcome.failure === 'fatal') {
-        sessionEndingError = outcome.errors[0];
-      } else if (isFirstCycle && outcome.failure === 'setup') {
-        sessionEndingError =
-          outcome.errors.length === 1
-            ? outcome.errors[0]
-            : new AggregateError(outcome.errors, 'Run setup failed');
+      if (!wasCancelled) {
+        const fatalOutcome = outcomes.find((o) => o.failure === 'fatal');
+        const setupOutcomes = outcomes.filter((o) => o.failure === 'setup');
+        if (runStartFailure && isFirstCycle) {
+          // The failure is already recorded for the run; the first cycle only
+          // ends the session with it, without adding it to the outcome again.
+          sessionEndingError = runStartFailure;
+        } else if (fatalOutcome) {
+          sessionEndingError = fatalOutcome.errors[0];
+        } else if (isFirstCycle && setupOutcomes.length > 0) {
+          const setupErrors = setupOutcomes.flatMap((o) => o.errors);
+          sessionEndingError =
+            setupErrors.length === 1
+              ? setupErrors[0]
+              : new AggregateError(setupErrors, 'Run setup failed');
+        }
       }
+      const duration =
+        initialTimer?.finish() ??
+        (outcomes.length === 1
+          ? {
+              ...outcomes[0]!.duration,
+              totalTime:
+                outcomes[0]!.duration.buildTime +
+                outcomes[0]!.duration.testTime,
+            }
+          : (() => {
+              const buildTime = Math.max(
+                0,
+                ...outcomes.map((o) => o.duration.buildTime),
+              );
+              const testTime = Math.max(
+                0,
+                ...outcomes.map((o) => o.duration.testTime),
+              );
+              return {
+                buildTime,
+                testTime,
+                totalTime: Math.max(
+                  Date.now() - cycleStart,
+                  buildTime + testTime,
+                ),
+              };
+            })());
       await finalizeRunCycle(context, {
-        outcomes: [outcome],
-        duration: initialTimer?.finish() ?? {
-          ...outcome.duration,
-          totalTime: outcome.duration.buildTime + outcome.duration.testTime,
-        },
+        outcomes,
+        duration,
         mode,
         isWatchMode: true,
+        isInterrupted: () => isSessionClosing(),
+        cancelled: wasCancelled,
         reportersStarted: runOpened !== undefined,
-        coverageProvider,
+        coverageProvider: getCoverageProvider(),
         reportOnFailure: context.normalizedConfig.coverage.reportOnFailure,
         traceRun: getTraceRun(),
       });
       setTraceRun(traceController.beginRun());
       context.exitCode.finishCycle();
+      notifySettled({
+        reportersStarted: runOpened !== undefined,
+        cancelled: wasCancelled,
+        closed: false,
+      });
       if (sessionEndingError && !isFirstCycle) {
         try {
           await context.closeWatchSession?.();
@@ -368,15 +555,23 @@ export function createWatchCycleDriver({
         return;
       }
       // A cycle that opened no run leaves the screen as it was, banner included.
-      if (runOpened) {
+      if (runOpened && !wasCancelled) {
         logWatchReadyMessage(context, enableCliShortcuts);
       }
     } finally {
+      if (activeCycle === currentCycle) {
+        activeCycle = undefined;
+      }
+      if (didBeforeRun) {
+        await afterRun?.();
+      }
       // In `finally`, so a startup that failed still counts as past startup —
       // see {@link WatchCycleDriver.hasSettledCycle}. The caller keeps the
       // rejection; what must not happen is a rerun key gated on a cycle that
       // will never come back.
-      settled.add(executor);
+      for (const executor of executors) {
+        settled.add(executor);
+      }
     }
   };
 
@@ -390,7 +585,11 @@ export function createWatchCycleDriver({
       // appending a second one. Union, never latest-wins: the folded cycle must
       // still cover every file the burst asked for.
       const queued = pending.get(executor);
-      if (queued?.isOpen && canFold(queued.options, resolved)) {
+      if (
+        queued?.isOpen &&
+        queued.cancelGeneration === cancelGeneration &&
+        canFold(queued.options, resolved)
+      ) {
         const { fileFilters } = queued.options;
         if (fileFilters && resolved.fileFilters) {
           queued.options.fileFilters = [
@@ -405,13 +604,14 @@ export function createWatchCycleDriver({
         options: resolved,
         cycle: undefined as never,
         isOpen: true,
+        cancelGeneration,
       };
       entry.cycle = tail.then(() => {
         // Closed before the run, not after: from here the options are frozen,
         // so a trigger arriving mid-cycle queues its own cycle instead of
         // folding into one that has already read its scope.
         entry.isOpen = false;
-        return runOne(executor, entry);
+        return executeCycle([executor], entry);
       });
       if (!pending.has(executor)) firstCycle(executor).resolve(entry.cycle);
       pending.set(executor, entry);
@@ -419,6 +619,41 @@ export function createWatchCycleDriver({
       // the next trigger, which would wedge the session.
       tail = entry.cycle.catch(() => {});
       return entry.cycle;
+    },
+    runExecutorsCycle(executors, options = {}) {
+      const resolved = {
+        ...options,
+        updateSnapshot: options.updateSnapshot ?? sessionUpdateSnapshot,
+      };
+      const entry: PendingCycle = {
+        options: resolved,
+        cycle: undefined as never,
+        isOpen: false,
+        cancelGeneration,
+      };
+      entry.cycle = tail.then(() => executeCycle(executors, entry));
+      tail = entry.cycle.catch(() => {});
+      return entry.cycle;
+    },
+    async cancelActiveRuns() {
+      cancelGeneration += 1;
+      const drainTarget = tail;
+      const running = activeCycle;
+      if (running) {
+        running.cancelled = true;
+        running.abortController.abort();
+      }
+      await drainTarget;
+    },
+    runSerialized<T>(fn: () => Promise<T>): Promise<T> {
+      const next = tail.then(() => fn());
+      tail = next.catch(() => {});
+      return next;
+    },
+    markSettled(executors) {
+      for (const executor of executors) {
+        settled.add(executor);
+      }
     },
     firstCycle: (executor) => firstCycle(executor).promise,
     hasSettledCycle: (executors) =>

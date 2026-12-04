@@ -21,6 +21,8 @@ export type PoolTask = {
   loadAssets?: () => Promise<
     NonNullable<RunWorkerOptions['options']['assets']>
   >;
+  /** Cycle-scoped abort signal; cancels this task without closing the pool. */
+  signal?: AbortSignal;
 };
 
 export type PoolOptions = {

@@ -206,6 +206,15 @@ export class PoolRunner {
    */
   stop(options?: { force?: boolean }): Promise<void> {
     this.stopRequested = true;
+    // Unblock an in-flight start handshake immediately on forced cancellation
+    // rather than waiting for `WORKER_START_TIMEOUT_MS` behind `runOperation`.
+    if (
+      options?.force &&
+      this.state === 'STARTING' &&
+      this.worker.hasLiveChild()
+    ) {
+      void this.worker.stop({ force: true }).catch(() => undefined);
+    }
     return this.runOperation(async () => {
       switch (this.state) {
         case 'STOPPED':

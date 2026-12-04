@@ -182,6 +182,11 @@ export const mergeRstestConfig = (...configs: RstestConfig[]): RstestConfig => {
       ...config,
       // Plain-merged below instead of via mergeRsbuildConfig; see plainDeepMerge.
       browser: undefined,
+      // Reporters can contain custom Reporter class instances that must keep identity.
+      reporters: undefined,
+      coverage: config.coverage
+        ? { ...config.coverage, reporters: undefined }
+        : undefined,
       exclude: Array.isArray(config.exclude)
         ? {
             patterns: config.exclude,
@@ -205,10 +210,10 @@ export const mergeRstestConfig = (...configs: RstestConfig[]): RstestConfig => {
     merged.include = config.include ?? merged.include;
     merged.forceRerunTriggers =
       config.forceRerunTriggers ?? merged.forceRerunTriggers;
-    merged.reporters = config.reporters ?? merged.reporters;
+    merged.reporters = config.reporters ?? result.reporters;
     if (merged.coverage) {
       merged.coverage.reporters =
-        config.coverage?.reporters ?? merged.coverage?.reporters;
+        config.coverage?.reporters ?? result.coverage?.reporters;
     }
 
     return merged;

@@ -1,19 +1,36 @@
+import { isAbsolute, resolve } from 'pathe';
 import { BlobReporter } from '../reporter/blob';
 import { exitReporters } from '../reporter';
 import {
   cleanCoverageReports,
+  createCoverageProvider,
   createCoverageProviderWithLog,
   ensureCoverageProviderInstalled,
+  getVirtualSetupCoverageExcludes,
 } from '../coverage';
-import type { TestExecutor } from '../types';
+import type {
+  CoverageProvider,
+  InternalProjectContext,
+  NormalizedCoverageOptions,
+  TestExecutor,
+  WatchCoverageUpdate,
+  WatchRerunRequest,
+  WatchSessionController,
+} from '../types';
 import {
+  castArray,
   color,
   createTraceController,
+  formatRootStr,
   getForceRerunTriggerMessage,
   logger,
+  matchesProjectFilter,
   toError,
   type TraceEvent,
 } from '../utils';
+import { getReportedProjects } from './browser/browserInstances';
+import { CompileFailedError } from './build/rsbuild';
+import { normalizeRunnerFilters } from './execution/buildRunner';
 import {
   finalizeRunCycle,
   createRunStartBarrier,
@@ -44,10 +61,10 @@ import { RunTimer } from './execution/runTimer';
 import { createTestPlanner } from './execution/planner';
 import type { Rstest } from './rstest';
 import {
+  type WatchTarget,
   createWatchCycleDriver,
   createWatchShortcutHandlers,
   createWatchTeardown,
-  type WatchTarget,
 } from './watch/watchSession';
 
 export async function runTests(context: Rstest): Promise<void> {
@@ -175,6 +192,11 @@ export async function runTests(context: Rstest): Promise<void> {
     }
   }
 
+  let activeCoverageProvider: CoverageProvider | null = coverageProvider;
+  const getCoverageProvider = (): CoverageProvider | null =>
+    activeCoverageProvider;
+  let autoRun = context.watchOptions?.autoRun ?? true;
+
   // The cold-start gate, followed rather than re-decided here: the planner
   // brings up no node build for a run with zero node projects, so that run
   // constructs no node executor and pays for no node Rsbuild instance.
@@ -188,6 +210,8 @@ export async function runTests(context: Rstest): Promise<void> {
         timer,
         getPlan: planner.getPlan,
         coverageProvider,
+        getCoverageProvider,
+        isAutoRunEnabled: () => autoRun,
         isWatchMode,
         getTraceRun: () => activeTraceRun,
       })
@@ -195,6 +219,7 @@ export async function runTests(context: Rstest): Promise<void> {
   await nodeExecutor?.init();
 
   const isEmptyRun = !hasNodeTestsToRun && !hasBrowserTestsToRun;
+  const initialRun = context.watchOptions?.initialRun ?? true;
 
   // `hasNodeTestsToRun` implies the planner brought up a node build, so this is
   // the single handle every node-side gate below reads — carrying the narrowing
@@ -204,7 +229,7 @@ export async function runTests(context: Rstest): Promise<void> {
   // ===================================================================
   // Non-watch: one executor loop, one finalize, one close exit path.
   // ===================================================================
-  if (!isWatchMode || isEmptyRun) {
+  if (!isWatchMode || (isEmptyRun && initialRun)) {
     // Start the node resources (dev server, env-dependency validation, pool)
     // BEFORE constructing the browser executor, so an early node dependency
     // failure (e.g. missing `jsdom`) never leaves a browser host mid-launch —
@@ -451,7 +476,17 @@ export async function runTests(context: Rstest): Promise<void> {
   // every signal is one queued cycle + finalize — a node rebuild landing during
   // a browser rerun waits instead of interleaving on the shared `stateManager`.
   // ===================================================================
+  if (
+    isEmptyRun &&
+    browserProjects.length &&
+    !planner.hasValidatedBrowserConfig()
+  ) {
+    await validateBrowserRunConfig(context, browserProjects);
+  }
   const enableCliShortcuts = isCliShortcutsEnabled(context);
+  const istanbulInstrumentedAtBoot =
+    context.normalizedConfig.coverage.enabled &&
+    context.normalizedConfig.coverage.provider === 'istanbul';
   // Constructed (not launched) below so its invalidation subscriber, the shared
   // teardown, and the stdin owner — all three closing over it — are in place
   // before either side's first cycle. Loading it can fail on a version mismatch,
@@ -465,7 +500,7 @@ export async function runTests(context: Rstest): Promise<void> {
   const watchDriver = createWatchCycleDriver({
     timer,
     context,
-    coverageProvider,
+    getCoverageProvider,
     traceController,
     getTraceRun: () => activeTraceRun,
     setTraceRun: (traceRun) => {
@@ -480,8 +515,12 @@ export async function runTests(context: Rstest): Promise<void> {
     browserExecutor = await loadBrowserExecutor(
       context,
       browserProjectsToRun,
-      coverageProvider,
-      planner.getExecutorRunOptions(browserProjectsToRun),
+      activeCoverageProvider,
+      {
+        ...planner.getExecutorRunOptions(browserProjectsToRun),
+        getCoverageProvider,
+        autoRun,
+      },
     );
     await browserExecutor.init();
     const executor = browserExecutor;
@@ -498,6 +537,9 @@ export async function runTests(context: Rstest): Promise<void> {
     );
   }
 
+  // Startup CLI filters live on `context.fileFilters`; keep them as patterns so
+  // files created while watching still match until `p` replaces the selection
+  // (or `a` clears both).
   let nodeFileFilterPatterns = context.fileFilters;
   let nodeFileFilters =
     nodeFileFilterPatterns !== undefined
@@ -555,6 +597,7 @@ export async function runTests(context: Rstest): Promise<void> {
   context.closeWatchSession = closeWatchSession;
   watchTeardown.addCleanup(() => {
     context.closeWatchSession = undefined;
+    context.watchSession = undefined;
   });
   const closeActiveWatchSession = () =>
     context.closeWatchSession?.() ?? closeWatchSession();
@@ -593,6 +636,313 @@ export async function runTests(context: Rstest): Promise<void> {
     watchTeardown.addCleanup(closeCliShortcuts);
   }
 
+  const collectVirtualSetupExcludes = (): string[] =>
+    Array.from(
+      new Set([
+        ...getVirtualSetupCoverageExcludes(context.normalizedConfig.coverage),
+        ...context.projects.flatMap((project) =>
+          getVirtualSetupCoverageExcludes(project.normalizedConfig.coverage),
+        ),
+        ...planner
+          .getPlan()
+          .projects.flatMap((project) =>
+            getVirtualSetupCoverageExcludes(project.normalizedConfig.coverage),
+          ),
+      ]),
+    );
+
+  const buildNextCoverageOptions = (
+    update: WatchCoverageUpdate,
+    current: NormalizedCoverageOptions,
+  ): NormalizedCoverageOptions => {
+    if (typeof update === 'boolean') {
+      return { ...current, enabled: update };
+    }
+    const next: NormalizedCoverageOptions = {
+      ...current,
+      enabled: update.enabled ?? true,
+    };
+    if (update.provider !== undefined) {
+      next.provider = update.provider;
+    }
+    if (update.include !== undefined) {
+      next.include = [...update.include];
+    }
+    if (update.exclude !== undefined) {
+      next.exclude = Array.from(
+        new Set([...update.exclude, ...collectVirtualSetupExcludes()]),
+      );
+    }
+    if (update.reporters !== undefined) {
+      next.reporters = castArray(
+        update.reporters,
+      ) as NormalizedCoverageOptions['reporters'];
+    }
+    if (update.reportsDirectory !== undefined) {
+      const formattedDir = formatRootStr(update.reportsDirectory, rootPath);
+      next.reportsDirectory = isAbsolute(formattedDir)
+        ? formattedDir
+        : resolve(rootPath, formattedDir);
+    }
+    if (update.reportOnFailure !== undefined) {
+      next.reportOnFailure = update.reportOnFailure;
+    }
+    if (update.allowExternal !== undefined) {
+      next.allowExternal = update.allowExternal;
+    }
+    if (update.clean !== undefined) {
+      next.clean = update.clean;
+    }
+    return next;
+  };
+
+  const prepareWatchCoverageState = async (
+    update: WatchCoverageUpdate,
+    base: NormalizedCoverageOptions,
+    {
+      validateBrowser = true,
+      projectFilter,
+    }: { validateBrowser?: boolean; projectFilter?: string[] } = {},
+  ): Promise<{
+    coverage: NormalizedCoverageOptions;
+    provider: CoverageProvider | null;
+  }> => {
+    const nextCoverage = buildNextCoverageOptions(update, base);
+    if (!nextCoverage.enabled) {
+      return { coverage: nextCoverage, provider: null };
+    }
+    if (nextCoverage.provider === 'istanbul' && !istanbulInstrumentedAtBoot) {
+      throw new Error(
+        "Cannot enable 'istanbul' coverage dynamically in a watch session that started without Istanbul instrumentation. Start watch() with `coverage: { enabled: true, provider: 'istanbul' }`, or switch to `provider: 'v8'` for zero-restart coverage toggling.",
+      );
+    }
+    await ensureCoverageProviderInstalled(nextCoverage, rootPath, {
+      confirm: context.packageInstallerConfirm,
+    });
+    const nextProvider = await createCoverageProvider(nextCoverage, rootPath);
+    if (validateBrowser && browserExecutor) {
+      browserExecutor.validateCoverage?.(
+        nextCoverage,
+        nextProvider,
+        projectFilter,
+      );
+    }
+    return { coverage: nextCoverage, provider: nextProvider };
+  };
+
+  const applyWatchCoverageState = (
+    nextCoverage: NormalizedCoverageOptions,
+    nextProvider: CoverageProvider | null,
+  ): void => {
+    context.normalizedConfig.coverage = nextCoverage;
+    for (const project of context.projects) {
+      project.normalizedConfig.coverage = nextCoverage;
+    }
+    for (const project of planner.getPlan().projects) {
+      project.normalizedConfig.coverage = nextCoverage;
+    }
+    activeCoverageProvider = nextProvider;
+  };
+
+  const selectExecutorsForRerun = (
+    options?: WatchRerunRequest,
+  ): TestExecutor[] => {
+    const projectFilter = options?.project;
+    if (projectFilter === undefined) {
+      return [
+        ...(nodeExecutorToRun ? [nodeExecutorToRun] : []),
+        ...(browserExecutor ? [browserExecutor] : []),
+      ];
+    }
+    const nodeMatched =
+      nodeExecutorToRun?.projects.some((project) =>
+        matchesProjectFilter(project.name, projectFilter),
+      ) ?? false;
+    const browserReported = browserExecutor
+      ? getReportedProjects(browserExecutor.projects)
+      : [];
+    const browserMatched = browserReported.some(({ name, project }) =>
+      matchesProjectFilter([project.name, name], projectFilter),
+    );
+    if (!nodeMatched && !browserMatched) {
+      const available = [
+        ...(nodeExecutorToRun?.projects.map((p) => p.name) ?? []),
+        ...browserReported.map(({ name }) => name),
+      ];
+      throw new Error(
+        `No matching projects found in watch session for project filter ${JSON.stringify(projectFilter)}. Available projects: ${available.join(', ') || '<none>'}.`,
+      );
+    }
+    return [
+      ...(nodeMatched && nodeExecutorToRun ? [nodeExecutorToRun] : []),
+      ...(browserMatched && browserExecutor ? [browserExecutor] : []),
+    ];
+  };
+
+  const watchSessionController: WatchSessionController = {
+    get autoRun() {
+      return autoRun;
+    },
+    get coverageEnabled() {
+      return context.normalizedConfig.coverage.enabled;
+    },
+    async rerun<T>(
+      options: WatchRerunRequest | undefined,
+      capture: {
+        clearResult: () => void;
+        consumeResult: () => T | undefined;
+        createCancelledResult: () => T;
+      },
+    ): Promise<T> {
+      if (watchTeardown.isClosing()) {
+        throw new Error('Watch session is closed.');
+      }
+      const selectedExecutors = selectExecutorsForRerun(options);
+      const normalizedFilters =
+        options?.filters !== undefined
+          ? normalizeRunnerFilters(options.filters)
+          : undefined;
+      const updateSnapshot =
+        options?.update === true
+          ? 'all'
+          : options?.update === false
+            ? 'none'
+            : undefined;
+
+      let prevUpdateSnapshot:
+        typeof context.snapshotManager.options.updateSnapshot | undefined;
+      let prevRootTestNamePattern: RegExp | string | undefined;
+      let prevProjectTestNamePatterns:
+        | Array<[InternalProjectContext, RegExp | string | undefined]>
+        | undefined;
+      let prevCoverage: NormalizedCoverageOptions | undefined;
+      let prevCoverageProvider: CoverageProvider | null | undefined;
+
+      let settledInfo:
+        | { reportersStarted: boolean; cancelled: boolean; closed: boolean }
+        | undefined;
+      let capturedResult: T | undefined;
+
+      await watchDriver.runExecutorsCycle(selectedExecutors, {
+        mode: 'all',
+        fileFilters: normalizedFilters ?? context.fileFilters,
+        rawFileFilters:
+          normalizedFilters !== undefined || context.fileFilters !== undefined,
+        projectFilter: options?.project,
+        updateSnapshot,
+        beforeRun: async () => {
+          capture.clearResult();
+          if (options?.coverage !== undefined) {
+            const prepared = await prepareWatchCoverageState(
+              options.coverage,
+              context.normalizedConfig.coverage,
+              {
+                validateBrowser: Boolean(
+                  browserExecutor &&
+                  selectedExecutors.includes(browserExecutor),
+                ),
+                projectFilter: options.project,
+              },
+            );
+            prevCoverage = context.normalizedConfig.coverage;
+            prevCoverageProvider = activeCoverageProvider;
+            if (prepared.coverage.enabled && prepared.coverage.clean) {
+              cleanCoverageReports(prepared.coverage);
+            }
+            applyWatchCoverageState(prepared.coverage, prepared.provider);
+          }
+          if (options?.testNamePattern !== undefined) {
+            prevRootTestNamePattern = context.normalizedConfig.testNamePattern;
+            const seen = new Set(context.projects);
+            const allProjects = [
+              ...context.projects,
+              ...planner.getPlan().projects.filter((p) => !seen.has(p)),
+            ];
+            prevProjectTestNamePatterns = allProjects.map((project) => [
+              project,
+              project.normalizedConfig.testNamePattern,
+            ]);
+            context.normalizedConfig.testNamePattern = options.testNamePattern;
+            for (const project of allProjects) {
+              project.normalizedConfig.testNamePattern =
+                options.testNamePattern;
+            }
+          }
+          if (updateSnapshot !== undefined) {
+            prevUpdateSnapshot = context.snapshotManager.options.updateSnapshot;
+            context.snapshotManager.options.updateSnapshot = updateSnapshot;
+          }
+        },
+        afterRun: () => {
+          if (prevUpdateSnapshot !== undefined) {
+            context.snapshotManager.options.updateSnapshot = prevUpdateSnapshot;
+            prevUpdateSnapshot = undefined;
+          }
+          if (prevProjectTestNamePatterns !== undefined) {
+            context.normalizedConfig.testNamePattern = prevRootTestNamePattern;
+            for (const [project, pattern] of prevProjectTestNamePatterns) {
+              project.normalizedConfig.testNamePattern = pattern;
+            }
+            prevRootTestNamePattern = undefined;
+            prevProjectTestNamePatterns = undefined;
+          }
+          if (prevCoverage !== undefined) {
+            applyWatchCoverageState(prevCoverage, prevCoverageProvider ?? null);
+            prevCoverage = undefined;
+            prevCoverageProvider = undefined;
+          }
+        },
+        onCycleSettled: (info) => {
+          settledInfo = info;
+          if (info.reportersStarted) {
+            capturedResult = capture.consumeResult();
+          }
+        },
+      });
+
+      if (settledInfo?.closed || watchTeardown.isClosing()) {
+        throw new Error('Watch session is closed.');
+      }
+      if (capturedResult !== undefined) {
+        return capturedResult;
+      }
+      if (settledInfo?.cancelled) {
+        return capture.createCancelledResult();
+      }
+      throw new Error('Watch rerun did not produce a test run result.');
+    },
+    cancel: () => watchDriver.cancelActiveRuns(),
+    setAutoRun(enabled: boolean) {
+      autoRun = enabled;
+      browserExecutor?.setAutoRun?.(enabled);
+    },
+    async setCoverage(update: WatchCoverageUpdate) {
+      if (watchTeardown.isClosing()) {
+        throw new Error('Watch session is closed.');
+      }
+      await watchDriver.runSerialized(async () => {
+        if (watchTeardown.isClosing()) {
+          throw new Error('Watch session is closed.');
+        }
+        const current = context.normalizedConfig.coverage;
+        const prepared = await prepareWatchCoverageState(update, current, {
+          validateBrowser: true,
+        });
+        if (
+          prepared.coverage.enabled &&
+          prepared.coverage.clean &&
+          (!current.enabled ||
+            current.reportsDirectory !== prepared.coverage.reportsDirectory)
+        ) {
+          cleanCoverageReports(prepared.coverage);
+        }
+        applyWatchCoverageState(prepared.coverage, prepared.provider);
+      });
+    },
+    close: closeActiveWatchSession,
+  };
+  context.watchSession = watchSessionController;
+
   // Carried only by the initial browser cycle: that cycle is the host launch,
   // and the host stores the change-set for the session, so a rerun's options
   // never need it (the executor drops them).
@@ -620,9 +970,15 @@ export async function runTests(context: Rstest): Promise<void> {
         }),
       );
       if (stage.errors.length) {
-        await watchDriver.runCycle(browserExecutor, {
-          outcome: cycleFailureOutcome(stage.errors),
-        });
+        if (initialRun) {
+          await watchDriver.runCycle(browserExecutor, {
+            outcome: cycleFailureOutcome(stage.errors),
+          });
+        } else {
+          throw stage.errors.length === 1
+            ? stage.errors[0]
+            : new AggregateError(stage.errors, 'Run setup failed');
+        }
       }
       if (watchTeardown.isClosing()) {
         await closeWatchSession();
@@ -632,7 +988,56 @@ export async function runTests(context: Rstest): Promise<void> {
     }
 
     if (nodeExecutorToRun) {
+      let resolveInitialBuild: (() => void) | undefined;
+      let rejectInitialBuild: ((error: unknown) => void) | undefined;
+      const initialBuildReady = !initialRun
+        ? new Promise<void>((resolve, reject) => {
+            resolveInitialBuild = resolve;
+            rejectInitialBuild = reject;
+          })
+        : undefined;
+      void initialBuildReady?.catch(() => {});
+
       nodeExecutorToRun.onInvalidate(async ({ isFirstBuild }) => {
+        if (isFirstBuild && !initialRun) {
+          try {
+            await nodeExecutorToRun.syncWatchBaseline();
+            resolveInitialBuild?.();
+          } catch (error) {
+            const normalized =
+              error instanceof CompileFailedError ? error.error : error;
+            rejectInitialBuild?.(normalized);
+            throw normalized;
+          }
+          return;
+        }
+        if (!isFirstBuild && !autoRun) {
+          let fatalCompileError: Error | undefined;
+          await watchDriver.runSerialized(async () => {
+            if (watchTeardown.isClosing()) {
+              return;
+            }
+            try {
+              await nodeExecutorToRun.syncWatchBaseline();
+            } catch (error) {
+              if (error instanceof CompileFailedError) {
+                fatalCompileError = error.error;
+                return;
+              }
+              throw error;
+            }
+          });
+          if (fatalCompileError && !watchTeardown.isClosing()) {
+            await watchDriver.runCycle(nodeExecutorToRun, {
+              mode: 'on-demand',
+              outcome: {
+                ...cycleFailureOutcome([fatalCompileError]),
+                failure: 'fatal',
+              },
+            });
+          }
+          return;
+        }
         if (nodeFileFilterPatterns !== undefined) {
           nodeFileFilters = await planner.globTestEntries(
             nodeFileFilterPatterns,
@@ -645,9 +1050,14 @@ export async function runTests(context: Rstest): Promise<void> {
         });
       });
       // Start node resources after subscribing, then await the first cycle
-      // dispatched by the compiler callback.
+      // dispatched by the compiler callback (or baseline readiness when idle).
       await nodeExecutorToRun.ensureRunResources();
-      await watchDriver.firstCycle(nodeExecutorToRun);
+      if (initialRun) {
+        await watchDriver.firstCycle(nodeExecutorToRun);
+      } else {
+        await initialBuildReady;
+        watchDriver.markSettled([nodeExecutorToRun]);
+      }
       if (watchTeardown.isClosing()) {
         await closeWatchSession();
         return;
@@ -657,10 +1067,17 @@ export async function runTests(context: Rstest): Promise<void> {
     if (browserExecutor) {
       // Launch only after node startup succeeds, so a rejected node session
       // cannot leave a browser host running.
-      await watchDriver.runCycle(browserExecutor, {
-        mode: 'all',
-        env: browserWatchEnv,
-      });
+      if (initialRun) {
+        await watchDriver.runCycle(browserExecutor, {
+          mode: 'all',
+          env: browserWatchEnv,
+        });
+      } else {
+        await browserExecutor.prepareWatch?.({
+          env: browserWatchEnv,
+        });
+        watchDriver.markSettled([browserExecutor]);
+      }
     }
   } catch (error) {
     // A close already under way owns the exit; re-throwing its victim's

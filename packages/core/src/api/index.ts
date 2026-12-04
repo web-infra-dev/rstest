@@ -2,7 +2,8 @@
  * Programmatic Node API for running Rstest in-process.
  *
  * @experimental The programmatic API surface (`createRstest`,
- * `RstestInstance`, `RunOptions`, `WatchOptions`, `ListedTest`,
+ * `RstestInstance`, `RstestWatcher`, `RunOptions`, `WatchOptions`,
+ * `WatchRerunOptions`, `WatchCoverageOptions`, `ListedTest`,
  * `TestRunResult`, `TestRunStatus`, and `ListTestsError`) is subject to change
  * until 1.0.0.
  */

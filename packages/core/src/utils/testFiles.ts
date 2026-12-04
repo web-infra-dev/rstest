@@ -115,6 +115,40 @@ export const filterFiles = (
   });
 };
 
+const compileProjectPattern = (
+  pattern: string,
+): { isNeg: boolean; exact: RegExp; regex: RegExp } => {
+  // Cast wildcard to RegExp, e.g. @rstest/*, !@rstest/core
+  const isNeg = pattern.startsWith('!');
+  const escaped = (isNeg ? pattern.slice(1) : pattern)
+    .split('*')
+    .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))
+    .join('.*');
+  return {
+    isNeg,
+    exact: new RegExp(`^${escaped}$`),
+    regex: new RegExp(isNeg ? `^(?!${escaped}$)` : `^${escaped}$`),
+  };
+};
+
+/**
+ * Match a project (and optionally its reported browser instance name, such as
+ * `"web (chromium)"`) against `RunOptions.project` / `WatchRerunOptions.project`
+ * patterns. Negated patterns reject if either name matches the negated target.
+ */
+export const matchesProjectFilter = (
+  names: string | readonly string[],
+  patterns: readonly string[],
+): boolean => {
+  const candidates = castArray(names as string | string[]);
+  const compiled = patterns.map(compileProjectPattern);
+  return compiled.some(({ isNeg, exact, regex }) =>
+    isNeg
+      ? candidates.every((name) => !exact.test(name))
+      : candidates.some((name) => regex.test(name)),
+  );
+};
+
 export const filterProjects = (
   projects: Project[],
   options: {
@@ -122,19 +156,9 @@ export const filterProjects = (
   },
 ): Project[] => {
   if (options.project) {
-    const regexes = castArray(options.project).map((pattern) => {
-      // cast wildcard to RegExp, eg. @rstest/*, !@rstest/core
-      const isNeg = pattern.startsWith('!');
-
-      const escaped = (isNeg ? pattern.slice(1) : pattern)
-        .split('*')
-        .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))
-        .join('.*');
-      return new RegExp(isNeg ? `^(?!${escaped}$)` : `^${escaped}$`);
-    });
-
+    const patterns = castArray(options.project);
     return projects.filter((proj) =>
-      regexes.some((re) => re.test(proj.config.name!)),
+      matchesProjectFilter(proj.config.name!, patterns),
     );
   }
 

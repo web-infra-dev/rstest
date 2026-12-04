@@ -98,7 +98,7 @@ interface TestRunStartPayload {
 - **类型：**
 
 ```ts
-type TestRunStatus = 'passed' | 'failed' | 'error';
+type TestRunStatus = 'passed' | 'failed' | 'error' | 'cancelled';
 
 interface TestRunEndPayload {
   status: TestRunStatus;

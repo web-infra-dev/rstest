@@ -7,6 +7,7 @@ import type {
 import {
   browserValidatedIgnoredKeys,
   validateBrowserConfig,
+  validateBrowserCoverageConfig,
 } from '../src/configValidation';
 
 describe('browser config validation lockstep', () => {
@@ -267,5 +268,82 @@ describe('browser config validation errors', () => {
       makeProject('node', { enabled: false }),
     ]);
     expect(() => validateBrowserConfig(context)).not.toThrow();
+  });
+
+  it('validates dynamic watch coverage updates with validateBrowserCoverageConfig', () => {
+    const chromiumContext = makeContext([
+      makeProject('web', { enabled: true }),
+    ]);
+    const firefoxContext = makeContext([
+      makeProject('web', {
+        enabled: true,
+        instances: [
+          {
+            browserName: 'firefox',
+            headless: true,
+            screenshotFailures: false,
+            providerOptions: {},
+          },
+        ],
+      }),
+    ]);
+
+    const enabledV8 = { enabled: true, provider: 'v8' } as any;
+    const disabledV8 = { enabled: false, provider: 'v8' } as any;
+
+    expect(() =>
+      validateBrowserCoverageConfig(chromiumContext, disabledV8, null),
+    ).not.toThrow();
+    expect(() =>
+      validateBrowserCoverageConfig(chromiumContext, enabledV8, {
+        supportsBrowserCoverage: true,
+      } as any),
+    ).not.toThrow();
+    expect(() =>
+      validateBrowserCoverageConfig(chromiumContext, enabledV8, {
+        supportsBrowserCoverage: false,
+      } as any),
+    ).toThrow(/does not support Chromium Browser Mode coverage/);
+    expect(() =>
+      validateBrowserCoverageConfig(firefoxContext, enabledV8, {
+        supportsBrowserCoverage: true,
+      } as any),
+    ).toThrow(/Coverage provider 'v8' in browser mode requires Chromium/);
+
+    const mixedInstancesContext = makeContext([
+      makeProject('web', {
+        enabled: true,
+        instances: [
+          {
+            browserName: 'chromium',
+            headless: true,
+            screenshotFailures: false,
+            providerOptions: {},
+          },
+          {
+            browserName: 'firefox',
+            headless: true,
+            screenshotFailures: false,
+            providerOptions: {},
+          },
+        ],
+      }),
+    ]);
+    expect(() =>
+      validateBrowserCoverageConfig(
+        mixedInstancesContext,
+        enabledV8,
+        { supportsBrowserCoverage: true } as any,
+        ['web (chromium)'],
+      ),
+    ).not.toThrow();
+    expect(() =>
+      validateBrowserCoverageConfig(
+        mixedInstancesContext,
+        enabledV8,
+        { supportsBrowserCoverage: true } as any,
+        ['web (firefox)'],
+      ),
+    ).toThrow(/Coverage provider 'v8' in browser mode requires Chromium/);
   });
 });

@@ -7,7 +7,10 @@ import type {
   InternalProjectContext,
   TestExecutor,
 } from '../../types';
-import type { CoverageProvider } from '../../types/coverage';
+import type {
+  CoverageProvider,
+  NormalizedCoverageOptions,
+} from '../../types/coverage';
 import { color } from '../../utils';
 
 export type { BrowserTestRunOptions, BrowserTestRunResult } from '../../types';
@@ -31,6 +34,10 @@ export type BrowserExecutorRunOptions = Pick<
 export interface BrowserExecutorLoadOptions extends BrowserExecutorRunOptions {
   /** The planner's discovery boot already validated the post-hook config. */
   configAlreadyValidated?: boolean;
+  /** Live getter for dynamic watch coverage toggling. */
+  getCoverageProvider?: () => CoverageProvider | null;
+  /** Initial watch auto-run state. */
+  autoRun?: boolean;
 }
 
 /**
@@ -42,6 +49,8 @@ export interface BrowserExecutorLoadOptions extends BrowserExecutorRunOptions {
 export interface CreateBrowserExecutorOptions extends BrowserExecutorRunOptions {
   projects: InternalProjectContext[];
   coverageProvider: CoverageProvider | null;
+  getCoverageProvider?: () => CoverageProvider | null;
+  autoRun?: boolean;
 }
 
 /**
@@ -51,7 +60,20 @@ export interface CreateBrowserExecutorOptions extends BrowserExecutorRunOptions 
  * through them).
  */
 export type BrowserTestExecutor = TestExecutor &
-  Required<Pick<TestExecutor, 'collect' | 'onInvalidate' | 'requestRerun'>>;
+  Required<Pick<TestExecutor, 'collect' | 'onInvalidate' | 'requestRerun'>> & {
+    /** Boot the warm watch runtime without running initial tests. */
+    prepareWatch?(options?: {
+      env?: Record<string, string | undefined>;
+    }): Promise<void>;
+    /** Toggle automatic file-change reruns while keeping compilers warm. */
+    setAutoRun?(enabled: boolean): void;
+    /** Validate dynamic coverage configuration against configured browser instances. */
+    validateCoverage?(
+      coverage: NormalizedCoverageOptions,
+      provider: CoverageProvider | null,
+      projectFilter?: string[],
+    ): void;
+  };
 
 /**
  * Core-owned contract for the `@rstest/browser/internal` host module.

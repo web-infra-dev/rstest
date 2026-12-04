@@ -9,6 +9,7 @@ import type {
   NormalizedProjectConfig,
   RstestConfig,
 } from './config';
+import type { CoverageOptions } from './coverage';
 import type { Reporter } from './reporter';
 import type {
   SerializedError,
@@ -70,6 +71,52 @@ export type RstestTestState = {
   getTestModules: () => TestFileResult[];
   /** Get the test files paths. return `undefined` in watch mode. */
   getTestFiles: () => string[] | undefined;
+};
+
+export type WatchCoverageUpdate =
+  | boolean
+  | {
+      enabled?: boolean;
+      provider?: 'istanbul' | 'v8';
+      include?: string[];
+      exclude?: string[];
+      reporters?:
+        | NonNullable<CoverageOptions['reporters']>[number]
+        | NonNullable<CoverageOptions['reporters']>;
+      reportsDirectory?: string;
+      reportOnFailure?: boolean;
+      allowExternal?: boolean;
+      clean?: boolean;
+    };
+
+export type WatchRerunRequest = {
+  filters?: string[];
+  project?: string[];
+  testNamePattern?: RegExp | string;
+  update?: boolean;
+  coverage?: WatchCoverageUpdate;
+};
+
+export type WatchSessionController = {
+  readonly autoRun: boolean;
+  readonly coverageEnabled: boolean;
+  rerun<T>(
+    options: WatchRerunRequest | undefined,
+    capture: {
+      clearResult: () => void;
+      consumeResult: () => T | undefined;
+      createCancelledResult: () => T;
+    },
+  ): Promise<T>;
+  cancel(): Promise<void>;
+  setAutoRun(enabled: boolean): void;
+  setCoverage(coverage: WatchCoverageUpdate): Promise<void>;
+  close(): Promise<void>;
+};
+
+export type WatchSessionOptions = {
+  initialRun?: boolean;
+  autoRun?: boolean;
 };
 
 export type InternalContext = {
@@ -143,6 +190,10 @@ export type InternalContext = {
   packageInstallerConfirm?: PackageInstallerConfirm;
   /** Active watch-session closer for programmatic hosts. */
   closeWatchSession?: () => Promise<void>;
+  /** Active watch-session control handle for programmatic hosts. */
+  watchSession?: WatchSessionController;
+  /** Watch startup options passed by programmatic `watch()`. */
+  watchOptions?: WatchSessionOptions;
   /** CLI-owned exit handler for a fatal cycle after watch startup. */
   onFatalWatchFailure?: (error: Error) => void;
   /**

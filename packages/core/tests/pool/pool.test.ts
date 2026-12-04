@@ -1,6 +1,6 @@
 import type { ChildProcess } from 'node:child_process';
 import { resolve } from 'pathe';
-import { Pool } from '../../src/pool/pool';
+import { Pool, PoolCycleCancelledError } from '../../src/pool/pool';
 import { PoolRunner } from '../../src/pool/poolRunner';
 import {
   type Envelope,
@@ -684,6 +684,47 @@ describe('Pool - worker-id slot', () => {
       expect((r2 as any)._workerId).toBe(1);
     } finally {
       await poolB.close();
+    }
+  });
+
+  it('cancels an active and queued task via AbortSignal while keeping the pool reusable', async () => {
+    const pool = new Pool(createPoolOptions({ maxWorkers: 1, isolate: true }));
+    try {
+      const controller = new AbortController();
+      const slowTask = createTask('run', {
+        __testMode: 'slow',
+        __delayMs: 30_000,
+      });
+      slowTask.signal = controller.signal;
+
+      const queuedTask = createTask('run', {
+        __testMode: 'slow',
+        __delayMs: 30_000,
+      });
+      queuedTask.signal = controller.signal;
+
+      const activePromise = pool.runTest(slowTask);
+      const queuedPromise = pool.runTest(queuedTask);
+
+      // Give the first task a moment to spawn and start executing in the worker.
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      controller.abort();
+
+      const [activeErr, queuedErr] = await Promise.all([
+        expectRejection(activePromise),
+        expectRejection(queuedPromise),
+      ]);
+      expect(activeErr).toBeInstanceOf(PoolCycleCancelledError);
+      expect(queuedErr).toBeInstanceOf(PoolCycleCancelledError);
+
+      await pool.drainStoppingRunners();
+      expect(pool.closing).toBe(false);
+
+      // The pool remains healthy and immediately serves the next task.
+      const followUp = await pool.runTest(createTask());
+      expect(followUp.status).toBe('passed');
+    } finally {
+      await pool.close();
     }
   });
 });

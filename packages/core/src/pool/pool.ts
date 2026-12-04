@@ -11,6 +11,13 @@ import { isError } from '../utils/isError';
 /** Attempts per file when fork workers are killed by SIGKILL; the last runs alone. */
 export const MAX_OOM_ATTEMPTS = 3;
 
+export class PoolCycleCancelledError extends Error {
+  constructor() {
+    super('[rstest-pool]: cycle cancelled');
+    this.name = 'PoolCycleCancelledError';
+  }
+}
+
 /**
  * Deliberately minimal scheduler — matches the prior tinypool behavior:
  *   - one task per worker at a time (concurrentTasksPerWorker=1)
@@ -112,6 +119,10 @@ export class Pool {
     return this.workerStopErrors.splice(0);
   }
 
+  async drainStoppingRunners(): Promise<void> {
+    await Promise.all([...this.stoppingPromises]);
+  }
+
   async collectTests(task: PoolTask): Promise<CollectTaskResult> {
     return this.dispatch(task, 'collect') as Promise<CollectTaskResult>;
   }
@@ -123,44 +134,104 @@ export class Pool {
     if (this.isClosing || this.isClosed) {
       throw new Error('[rstest-pool]: pool is closed');
     }
+    const { signal } = task;
+    if (signal?.aborted) {
+      throw new PoolCycleCancelledError();
+    }
 
-    let pendingRunner = this.acquireRunner(task, 1);
-    for (let attempt = 1; ; attempt++) {
-      let runner: PoolRunner | undefined;
-      let started = false;
-      try {
-        runner = await pendingRunner;
-        await runner.start();
-        started = true;
-        let assets = await task.loadAssets?.();
-        const pendingResult = runner[op === 'run' ? 'runTest' : 'collectTests'](
-          {
+    let activeRunner: PoolRunner | undefined;
+    let activeWaiterReject: ((error: Error) => void) | undefined;
+    const onAbort = (): void => {
+      if (activeWaiterReject) {
+        const reject = activeWaiterReject;
+        activeWaiterReject = undefined;
+        const idx = this.slotWaiters.findIndex((w) => w.reject === reject);
+        if (idx !== -1) {
+          this.slotWaiters.splice(idx, 1);
+        }
+        reject(new PoolCycleCancelledError());
+      }
+      if (activeRunner) {
+        void activeRunner.stop({ force: true }).catch(() => undefined);
+      }
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+
+    const acquire = (attempt: number): Promise<PoolRunner> =>
+      this.acquireRunner(task, attempt, {
+        onEnqueue: (reject) => {
+          activeWaiterReject = reject;
+        },
+        onAcquire: (resolvedRunner) => {
+          activeWaiterReject = undefined;
+          activeRunner = resolvedRunner;
+          if (signal?.aborted) {
+            void resolvedRunner.stop({ force: true }).catch(() => undefined);
+          }
+        },
+        onReject: () => {
+          activeWaiterReject = undefined;
+        },
+      });
+
+    try {
+      let pendingRunner = acquire(1);
+      for (let attempt = 1; ; attempt++) {
+        let runner: PoolRunner | undefined;
+        let started = false;
+        try {
+          runner = await pendingRunner;
+          if (signal?.aborted) {
+            throw new PoolCycleCancelledError();
+          }
+          await runner.start();
+          if (signal?.aborted) {
+            throw new PoolCycleCancelledError();
+          }
+          started = true;
+          let assets = await task.loadAssets?.();
+          if (signal?.aborted) {
+            throw new PoolCycleCancelledError();
+          }
+          const pendingResult = runner[
+            op === 'run' ? 'runTest' : 'collectTests'
+          ]({
             ...task,
             options: { ...task.options, assets: assets ?? task.options.assets },
-          },
-        );
-        // IPC has taken ownership; the pending attempt must not retain bytes.
-        assets = undefined;
-        const result = await pendingResult;
-        if (++this.successes >= this.ceiling) {
-          this.ceiling = Math.min(this.options.maxWorkers, this.ceiling + 1);
-          this.successes = 0;
+          });
+          // IPC has taken ownership; the pending attempt must not retain bytes.
+          assets = undefined;
+          const result = await pendingResult;
+          if (++this.successes >= this.ceiling) {
+            this.ceiling = Math.min(this.options.maxWorkers, this.ceiling + 1);
+            this.successes = 0;
+          }
+          return result;
+        } catch (error) {
+          if (signal?.aborted) {
+            throw new PoolCycleCancelledError();
+          }
+          if (!(error instanceof WorkerOomKillError) || this.isClosing)
+            throw error;
+          if (attempt === MAX_OOM_ATTEMPTS) {
+            throw new WorkerOomKillError(
+              `Worker killed by SIGKILL even when running alone after ${MAX_OOM_ATTEMPTS} attempts (likely out of memory)`,
+            );
+          }
+          task.onRetry?.(attempt, this.ceiling);
+          // Reserve the retry's place before releasing the killed runner's slot.
+          pendingRunner = acquire(attempt + 1);
+        } finally {
+          if (runner) {
+            if (activeRunner === runner) {
+              activeRunner = undefined;
+            }
+            this.releaseRunner(runner, !started || Boolean(signal?.aborted));
+          }
         }
-        return result;
-      } catch (error) {
-        if (!(error instanceof WorkerOomKillError) || this.isClosing)
-          throw error;
-        if (attempt === MAX_OOM_ATTEMPTS) {
-          throw new WorkerOomKillError(
-            `Worker killed by SIGKILL even when running alone after ${MAX_OOM_ATTEMPTS} attempts (likely out of memory)`,
-          );
-        }
-        task.onRetry?.(attempt, this.ceiling);
-        // Reserve the retry's place before releasing the killed runner's slot.
-        pendingRunner = this.acquireRunner(task, attempt + 1);
-      } finally {
-        if (runner) this.releaseRunner(runner, !started);
       }
+    } finally {
+      signal?.removeEventListener('abort', onAbort);
     }
   }
 
@@ -171,14 +242,31 @@ export class Pool {
    * perf-sorted enqueue order; do not introduce an `await` before the waiter
    * is queued without revisiting it.
    */
-  private acquireRunner(task: PoolTask, attempt: number): Promise<PoolRunner> {
+  private acquireRunner(
+    task: PoolTask,
+    attempt: number,
+    hooks?: {
+      onEnqueue?: (reject: (error: Error) => void) => void;
+      onAcquire?: (runner: PoolRunner) => void;
+      onReject?: () => void;
+    },
+  ): Promise<PoolRunner> {
     return new Promise((resolve, reject) => {
+      const wrappedResolve = (runner: PoolRunner): void => {
+        hooks?.onAcquire?.(runner);
+        resolve(runner);
+      };
+      const wrappedReject = (error: Error): void => {
+        hooks?.onReject?.();
+        reject(error);
+      };
       const waiter = {
         task,
         exclusive: attempt === MAX_OOM_ATTEMPTS,
-        resolve,
-        reject,
+        resolve: wrappedResolve,
+        reject: wrappedReject,
       };
+      hooks?.onEnqueue?.(wrappedReject);
       if (attempt > 1) this.slotWaiters.unshift(waiter);
       else this.slotWaiters.push(waiter);
       this.wakeWaiters();

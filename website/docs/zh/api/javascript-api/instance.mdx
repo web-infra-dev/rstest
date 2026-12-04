@@ -172,7 +172,9 @@ console.log(result.summary.tests);
 
 ### RunOptions
 
-`RunOptions` 支持运行周期选项以及可通过 CLI 覆盖的配置子集（并非完整的 `RstestConfig`；例如 `reporters` 仅接受 `string | string[]`）。不接受创建阶段的选项（`config`、`configLoader`、`root`）和仅用于 CLI 的 `teardownTimeout`。对应的 CLI 参数见 [CLI 选项](/guide/basic/cli#cli-选项)。
+`RunOptions` 支持运行周期选项以及可通过 CLI 覆盖的配置子集（并非完整的 `RstestConfig`）。不接受创建阶段的选项（`config`、`configLoader`、`root`）和仅用于 CLI 的 `teardownTimeout`。对应的 CLI 参数见 [CLI 选项](/guide/basic/cli#cli-选项)。
+
+`reporters` <ApiMeta sup addedVersion="1.0.0-beta.2" /> 支持与 `RstestConfig` 中的 [`reporters`](/config/test/reporters) 相同的写法，包括直接传入自定义 `Reporter` 实例以接收逐文件、逐用例的实时事件流。同样地，`coverage.reporters` 支持 [`coverage.reporters`](/config/test/coverage#reporters) 接受的单项或数组形式。
 
 对于覆盖配置项的字段，优先级为：**本次 `run()` 显式传入的值 > 实例配置值 > 配置项默认值**。未传入或值为 `undefined` 的字段保留实例配置；嵌套对象和数组遵循对应配置项的合并规则。
 
@@ -200,6 +202,7 @@ interface RunOptions {
   filters?: string[];
   trace?: boolean;
   repeats?: number;
+  reporters?: RstestConfig['reporters'];
   // `true` 为 `{ enabled: true }` 的简写。
   browser?:
     | boolean
@@ -228,7 +231,7 @@ interface RstestInstance {
 - **类型：**
 
 ```ts
-type TestRunStatus = 'passed' | 'failed' | 'error';
+type TestRunStatus = 'passed' | 'failed' | 'error' | 'cancelled';
 
 interface TestRunResult {
   status: TestRunStatus; // 本次运行的整体状态。
@@ -239,7 +242,7 @@ interface TestRunResult {
 
 其余字段（`results`、`testResults`、`summary`、`duration`、`snapshotSummary`、`unhandledErrors`、`coverage`、`rerunTestPaths`）对应 Reporter API 中 [`onTestRunEnd`](/api/javascript-api/reporter#ontestrunend) 的 payload。
 
-当 `unhandledErrors` 非空时，`status` 为 `'error'`。存在失败的测试或测试文件、覆盖率未达标，或未开启 `passWithNoTests` 且未找到测试时，`status` 为 `'failed'`。在 watch 模式下，只要会话中仍保留失败的测试文件，即使当前轮次全部通过，`status` 仍为 `'failed'`。其余情况为 `'passed'`。后续 global teardown 阶段发生的错误不会改变 `onTestRunEnd` 收到的 payload，但 `run()` 仍会返回 `'failed'`。
+当进行中的 watch 轮次通过 `watcher.cancel()` 被取消时，`status` 为 `'cancelled'`。当 `unhandledErrors` 非空时，`status` 为 `'error'`。存在失败的测试或测试文件、覆盖率未达标，或未开启 `passWithNoTests` 且未找到测试时，`status` 为 `'failed'`。在 watch 模式下，只要会话中仍保留失败的测试文件，即使当前轮次全部通过，`status` 仍为 `'failed'`。其余情况为 `'passed'`。后续 global teardown 阶段发生的错误不会改变 `onTestRunEnd` 收到的 payload，但 `run()` 仍会返回 `'failed'`。
 
 `unhandledErrors` 中的每一项都是可 JSON 序列化的普通对象，而非 `Error` 实例。
 
@@ -247,7 +250,7 @@ interface TestRunResult {
 
 ## rstest.watch
 
-`rstest.watch()` 启动监听会话，并返回用于关闭会话的控制器。
+`rstest.watch()` 启动常驻热监听会话，并返回 `RstestWatcher` 控制器，用于定向重跑、动态切换自动重跑与覆盖率、取消运行中的轮次以及关闭会话。
 
 ### 示例
 
@@ -261,19 +264,35 @@ const rstest = await createRstest({
 });
 
 const watcher = await rstest.watch({
+  initialRun: false,
+  autoRun: false,
   onResult(result) {
-    console.log(
-      result.status,
-      result.results.map((file) => file.testPath),
-      result.rerunTestPaths,
-    );
+    console.log(result.status, result.rerunTestPaths);
   },
 });
+
+// 在常驻热会话上定向重跑子集，过滤条件不会泄漏到后续 watch 轮次。
+const result = await watcher.rerun({
+  filters: ['src/math.test.ts'],
+  testNamePattern: /add/,
+});
+
+// 运行时无重启切换覆盖率与自动重跑开关。
+await watcher.setCoverage({ provider: 'v8' });
+watcher.setAutoRun(true);
 
 await watcher.close();
 ```
 
-每轮结束后都会调用 `onResult`（包括第一轮）。`results`、`summary` 和 `status` 反映整个 watch 会话的累计状态，`rerunTestPaths` 列出当前轮次执行的文件。
+每轮结束后都会调用 `onResult`（当 `initialRun` 为 `true` 时包括第一轮）。`results`、`summary` 和 `status` 反映整个 watch 会话的累计状态，`rerunTestPaths` 列出当前轮次执行的文件。
+
+编程式 watch 控制能力 <ApiMeta sup addedVersion="1.0.0-beta.2" />：
+
+- **`initialRun`**（默认 `true`）：设为 `false` 时，启动编译器与文件监听并进入空闲热态，不立即执行全量测试。在无头 Browser Mode 下，首轮测试真正触发前不会启动 Playwright 浏览器进程。
+- **`autoRun` / `watcher.setAutoRun(enabled)`**（默认 `true`）：关闭时，文件保存仍保持增量编译与模块图热态，但不自动执行测试；重新开启 `setAutoRun(true)` 后仅对后续编辑恢复自动重跑，不会回放暂停期间的旧变更。
+- **`watcher.rerun(options)`**：在已保活的会话上执行全量或定向重跑，并 resolve 该轮次的 `TestRunResult & { rerunTestPaths: string[] }`。单次传入的临时参数（`filters`、`project`、`testNamePattern`、`update`、`coverage`）仅作用于该轮次，严禁泄漏到后续 watch 轮次。
+- **`watcher.cancel()`**：优雅取消当前运行中的轮次（并丢弃此前排队的轮次），不销毁编译器、dev server、worker pool 或浏览器会话。被取消的轮次以 `status: 'cancelled'` 结束，会话可立即承接下一次重跑。
+- **`watcher.setCoverage(coverage)`**：在活跃会话上动态开启、关闭或更新覆盖率配置。`'v8'` provider 在 Node 与 Chromium Browser Mode 下均支持零重启热切换；`'istanbul'` provider 依赖启动时的编译期插桩——启动时已开启 Istanbul 的会话可自由关闭并重新开启，而未插桩启动的会话尝试动态开启 Istanbul 时会明确 reject 报错。
 
 失败分为三类：
 
@@ -290,11 +309,43 @@ await watcher.close();
 - **类型：**
 
 ```ts
+interface WatchCoverageOptions {
+  enabled?: boolean;
+  provider?: 'istanbul' | 'v8';
+  include?: string[];
+  exclude?: string[];
+  reporters?:
+    | NonNullable<CoverageOptions['reporters']>[number]
+    | NonNullable<CoverageOptions['reporters']>;
+  reportsDirectory?: string;
+  reportOnFailure?: boolean;
+  allowExternal?: boolean;
+  clean?: boolean;
+}
+
 interface WatchOptions {
   onResult?: (result: TestRunResult & { rerunTestPaths: string[] }) => void;
+  initialRun?: boolean;
+  autoRun?: boolean;
+}
+
+interface WatchRerunOptions {
+  filters?: string[];
+  project?: string[];
+  testNamePattern?: RegExp | string;
+  update?: boolean;
+  coverage?: boolean | WatchCoverageOptions;
 }
 
 interface RstestWatcher {
+  readonly autoRun: boolean;
+  readonly coverageEnabled: boolean;
+  rerun(
+    options?: WatchRerunOptions,
+  ): Promise<TestRunResult & { rerunTestPaths: string[] }>;
+  cancel(): Promise<void>;
+  setAutoRun(enabled: boolean): void;
+  setCoverage(coverage: boolean | WatchCoverageOptions): Promise<void>;
   close(): Promise<void>;
 }
 

@@ -25,13 +25,36 @@ export const cloneCoverageMapData = (map: CoverageMap): CoverageMapData => {
   return JSON.parse(JSON.stringify(map.toJSON()));
 };
 
+const virtualSetupExcludes = new WeakMap<
+  NormalizedCoverageOptions,
+  Set<string>
+>();
+
+export const getVirtualSetupCoverageExcludes = (
+  coverage: NormalizedCoverageOptions | undefined,
+): string[] => {
+  if (!coverage) {
+    return [];
+  }
+  return Array.from(virtualSetupExcludes.get(coverage) ?? []);
+};
+
 export const excludeVirtualSetupFromCoverage = (
   coverage: NormalizedCoverageOptions | undefined,
   virtualModules: Record<string, string>,
 ): void => {
   const setupPaths = Object.keys(virtualModules);
-  if (!coverage?.enabled || !setupPaths.length) {
+  if (!coverage || !setupPaths.length) {
     return;
+  }
+
+  let tracked = virtualSetupExcludes.get(coverage);
+  if (!tracked) {
+    tracked = new Set();
+    virtualSetupExcludes.set(coverage, tracked);
+  }
+  for (const setupPath of setupPaths) {
+    tracked.add(setupPath);
   }
 
   coverage.exclude = Array.from(new Set([...coverage.exclude, ...setupPaths]));

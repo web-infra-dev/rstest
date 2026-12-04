@@ -64,6 +64,8 @@ type HeadedSchedulerDeps = {
   allTestFiles: TestFileInfo[];
   hostOptions: BrowserHostConfig;
   v8Coverage?: BrowserV8CoverageRuntime;
+  getV8Coverage?: () => BrowserV8CoverageRuntime | undefined;
+  skipInitialRun?: boolean;
   projectRoots: Map<string, string>;
   isWatchMode: boolean;
   createDispatchRouter: () => HostDispatchRouter;
@@ -137,6 +139,8 @@ export const createHeadedScheduler = async ({
   allTestFiles,
   hostOptions,
   v8Coverage,
+  getV8Coverage,
+  skipInitialRun = false,
   projectRoots,
   isWatchMode,
   createDispatchRouter,
@@ -230,6 +234,14 @@ export const createHeadedScheduler = async ({
         frameSetWaiters.delete(waiter);
         waiter.resolve();
       }
+    }
+  };
+
+  const releaseFrameSetWaiters = (): void => {
+    for (const waiter of frameSetWaiters) {
+      clearTimeout(waiter.timeoutId);
+      frameSetWaiters.delete(waiter);
+      waiter.resolve();
     }
   };
 
@@ -356,21 +368,28 @@ export const createHeadedScheduler = async ({
   // session exists, and it belongs to the run that started it — not to
   // whatever payload happens to be in hand when it is taken.
   let coverageProject: string | undefined;
+  let activeV8Coverage: BrowserV8CoverageRuntime | undefined;
   let coverageStarted = false;
+  const resolveV8Coverage = (): BrowserV8CoverageRuntime | undefined =>
+    getV8Coverage ? getV8Coverage() : v8Coverage;
   const startCoverage = async (projectName?: string): Promise<void> => {
-    if (!v8Coverage) {
+    const coverageRuntime = resolveV8Coverage();
+    if (!coverageRuntime) {
       return;
     }
-    await v8Coverage.start(containerPage);
+    await coverageRuntime.start(containerPage);
+    activeV8Coverage = coverageRuntime;
     coverageStarted = true;
     coverageProject = projectName;
   };
   const collectCoverage = async (): Promise<void> => {
-    if (!coverageStarted || !v8Coverage) {
+    const coverageRuntime = activeV8Coverage;
+    if (!coverageStarted || !coverageRuntime) {
       return;
     }
     coverageStarted = false;
-    const coverage = await v8Coverage.take(
+    activeV8Coverage = undefined;
+    const coverage = await coverageRuntime.take(
       containerPage,
       projectRoots.get(coverageProject ?? '') ?? context.rootPath,
       coverageProject,
@@ -684,7 +703,7 @@ export const createHeadedScheduler = async ({
   };
 
   let testTime = 0;
-  if (currentTestFiles.length > 0) {
+  if (!skipInitialRun && currentTestFiles.length > 0) {
     const testStart = Date.now();
     const initialGeneration = cycleGeneration;
     try {
@@ -698,11 +717,12 @@ export const createHeadedScheduler = async ({
         );
       }
       await waitForFrameSet(containerState.fileSetVersion);
-
-      for (const file of currentTestFiles) {
-        await enqueueHeadedReload(file, undefined, initialGeneration);
-        if (isReloadStopped(initialGeneration)) {
-          break;
+      if (!isReloadStopped(initialGeneration)) {
+        for (const file of currentTestFiles) {
+          await enqueueHeadedReload(file, undefined, initialGeneration);
+          if (isReloadStopped(initialGeneration)) {
+            break;
+          }
         }
       }
     } catch (error) {
@@ -753,6 +773,21 @@ export const createHeadedScheduler = async ({
       currentTestFiles,
       testNamePatterns,
     );
+    if (
+      cycleScope.length > 0 &&
+      ackedFrameSetVersion < containerState.fileSetVersion
+    ) {
+      if (rpcSession.isConnected) {
+        await rpcSession.notifyTestFileUpdate(
+          currentTestFiles,
+          containerState.fileSetVersion,
+        );
+      }
+      await waitForFrameSet(containerState.fileSetVersion);
+      if (isReloadStopped(generation)) {
+        return rawCoverage;
+      }
+    }
     for (const { file, testNamePattern } of cycleScope) {
       await enqueueHeadedReload(file, testNamePattern, generation);
       if (isReloadStopped(generation)) {
@@ -760,6 +795,12 @@ export const createHeadedScheduler = async ({
       }
     }
     return rawCoverage;
+  };
+
+  const cancelActiveRun = async (): Promise<void> => {
+    cycleGeneration += 1;
+    runs.retainPaths([]);
+    releaseFrameSetWaiters();
   };
 
   const syncFileSet = async (
@@ -808,6 +849,7 @@ export const createHeadedScheduler = async ({
     testTime,
     rawCoverage,
     runScope,
+    cancelActiveRun,
     syncFileSet,
     setUiRerunHandler,
     close: closeContainerLane,
