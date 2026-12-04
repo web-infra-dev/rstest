@@ -34,6 +34,7 @@ import {
   toNativePath,
 } from '../../utils/helper';
 import { createExpect, getGlobalExpect, resetExpectState } from '../api/expect';
+import { getRealNow } from '../realTimers';
 import { formatTestError, formatTestErrors, TestSkipError } from '../util';
 import type { TaskContext } from '../worker/taskContext';
 import type { FileCleanupHooks } from './index';
@@ -55,7 +56,7 @@ import {
   wrapTimeout,
 } from './task';
 
-const RealDate = Date;
+const monotonicNow = performance.now.bind(performance);
 const RealAbortController = AbortController;
 
 /**
@@ -143,7 +144,7 @@ export class TestRunner {
       previousTaskFrame: taskId
         ? this.activeTimeoutContexts.get(taskId)
         : undefined,
-      startTime: RealDate.now(),
+      startTime: getRealNow(),
       task: test,
       timeout,
     };
@@ -189,7 +190,7 @@ export class TestRunner {
   async cleanupFileFixtures(
     result?: RawTestFileResult,
   ): Promise<RawTestFileResult | undefined> {
-    const cleanupStart = RealDate.now();
+    const cleanupStart = monotonicNow();
     try {
       await this.fileFixtureManager.cleanup();
     } catch (error) {
@@ -203,7 +204,7 @@ export class TestRunner {
       ];
     } finally {
       if (result?.duration !== undefined) {
-        result.duration += RealDate.now() - cleanupStart;
+        result.duration += Math.round(monotonicNow() - cleanupStart);
       }
     }
     return result;
@@ -409,7 +410,7 @@ export class TestRunner {
       }
 
       if (!result) {
-        test.startTime = RealDate.now();
+        test.startTime = getRealNow();
         const runTest = test.fn
           ? wrapTimeout({
               name: 'test',
@@ -707,7 +708,7 @@ export class TestRunner {
         };
         const runSuite = () =>
           this.taskContext.run(suiteTask, async () => {
-            const start = RealDate.now();
+            const start = monotonicNow();
 
             hooks.onTestSuiteStart?.({
               parentNames: test.parentNames,
@@ -820,7 +821,7 @@ export class TestRunner {
               }
             }
 
-            result.duration = RealDate.now() - start;
+            result.duration = Math.round(monotonicNow() - start);
             result.status = result.errors?.length
               ? 'failed'
               : getTestStatus(results, defaultStatus);
@@ -848,7 +849,7 @@ export class TestRunner {
             testPath,
           },
           async () => {
-            const start = RealDate.now();
+            const start = monotonicNow();
             // Per-test override wins over config.retry. `retry` (the runtime
             // config) is the suite-wide default.
             const retryBudget = sanitizeAttemptCount(test.retry ?? retry);
@@ -866,7 +867,7 @@ export class TestRunner {
 
             hooks.onTestCaseStart?.({
               testId: test.testId,
-              startTime: start,
+              startTime: getRealNow(),
               testPath: test.testPath,
               name: test.name,
               timeout: test.timeout,
@@ -921,7 +922,7 @@ export class TestRunner {
               }
             }
 
-            result.duration = RealDate.now() - start;
+            result.duration = Math.round(monotonicNow() - start);
             result.retryCount = totalRetryCount;
             if (result.status === 'passed' && retryErrors.length > 0) {
               result.retryErrors = retryErrors;
@@ -936,7 +937,7 @@ export class TestRunner {
       return result;
     };
 
-    const start = RealDate.now();
+    const start = monotonicNow();
 
     if (tests.length === 0) {
       if (passWithNoTests) {
@@ -1004,7 +1005,7 @@ export class TestRunner {
         results,
         snapshotResult,
         errors,
-        duration: RealDate.now() - start,
+        duration: Math.round(monotonicNow() - start),
         meta: fileMeta,
       };
     } finally {
