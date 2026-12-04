@@ -34,17 +34,21 @@ Scope: every page with a `**Type:**` block across `website/docs/{en,zh}/`
 
 ## Procedure
 
-### 1. en/zh parity (deterministic — run the script first)
+### 1. en/zh parity and export existence (deterministic — run the scripts first)
 
 ```bash
 node .agents/skills/api-doc-sync/scripts/check-type-blocks.mjs
+pnpm check-doc-exports # requires built packages (`pnpm build`)
 ```
 
 The en and zh pages must declare **structurally identical** signatures (only
-the label and translated `//` comments may differ). The script enforces this
-and exits non-zero on any mismatch, missing counterpart, or block-count
-difference. Fix every reported drift before moving on. Use `--json` for a
-machine-readable inventory of all blocks.
+the label and translated `//` comments may differ) and matching `@rstest/*`
+imports across `api/**` (including `types.mdx`). The second command compiles
+every `@rstest/*` import across live docs (`api/**`, `config/**`, `guide/**`,
+`integration/**`) against the built workspace `.d.ts` files with `tsc --noEmit`
+(`NodeNext`, `verbatimModuleSyntax`) to catch removed, renamed, or
+type-vs-value mismatched exports even when en and zh drift together. Fix every
+reported issue before moving on. Use `--json` for a machine-readable inventory.
 
 ### 2. Source fidelity (per changed symbol — let `tsc` judge)
 

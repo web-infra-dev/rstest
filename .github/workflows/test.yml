@@ -129,6 +129,10 @@ jobs:
         if: needs.prepare.outputs.changed == 'true'
         run: pnpm run lint:type
 
+      - name: Check Doc Exports
+        if: needs.prepare.outputs.changed == 'true'
+        run: pnpm run check-doc-exports
+
       - name: Lint (without type-check)
         if: needs.prepare.outputs.changed != 'true'
         run: pnpm exec rs lint
