@@ -1,9 +1,16 @@
 import { install } from 'source-map-support';
-import type { AssetFiles, EntryInfo, SerializedError } from '../../types';
+import {
+  GLOBAL_SETUP_MESSAGE_TAG,
+  type GlobalSetupPayload,
+  type GlobalSetupResponse,
+  type GlobalSetupResults,
+  isGlobalSetupRequest,
+} from '../../core/execution/globalSetupProtocol';
 import { getAssetText } from '../../utils/assetFiles';
 import { color } from '../../utils/logger';
 import { formatTestError } from '../util';
 import { applyRuntimeColors } from './color';
+import { createFederationConsole } from './federationConsole';
 import { setFederationDynamicImportOrigin } from './runtimeHooks';
 import { installForkTerminationPolicy, installGracefulExit } from './setup';
 import { isError } from '../../utils/isError';
@@ -70,21 +77,9 @@ function captureEnvChanges(): Record<string, string | undefined> {
   return changes;
 }
 
-const runGlobalSetup = async (data: {
-  color: boolean;
-  entries: EntryInfo[];
-  assetFiles: AssetFiles;
-  sourceMaps: Record<string, string>;
-  interopDefault: boolean;
-  outputModule: boolean;
-  federation: boolean;
-}): Promise<{
-  success: boolean;
-  hasTeardown: boolean;
-  teardownCount?: number;
-  envChanges?: Record<string, string | undefined>;
-  errors?: SerializedError[];
-}> => {
+const runGlobalSetup = async (
+  data: GlobalSetupPayload,
+): Promise<GlobalSetupResults['setup']> => {
   try {
     applyRuntimeColors(data.color);
     if (data.entries.length === 0) {
@@ -108,10 +103,12 @@ const runGlobalSetup = async (data: {
     // Start tracking environment changes
     trackEnvChanges();
 
-    // `mockRuntimeCode.js` gates its Module Federation shims on this
-    // worker-wide flag, so it must be set before any setup code is evaluated.
     (globalThis as Record<string, unknown>).__rstest_federation__ =
-      data.federation === true;
+      data.federation;
+    if (data.federation) {
+      // This fork belongs to one project's global setup and teardown.
+      globalThis.console = createFederationConsole(globalThis.console);
+    }
 
     for (const entry of data.entries) {
       const { distPath, runtimeDistPath, testPath } = entry;
@@ -150,7 +147,6 @@ const runGlobalSetup = async (data: {
     return {
       success: true,
       hasTeardown: teardownCallbacks.length > 0,
-      teardownCount: teardownCallbacks.length,
       envChanges,
     };
   } catch (error) {
@@ -162,28 +158,12 @@ const runGlobalSetup = async (data: {
   }
 };
 
-type GlobalSetupRequest =
-  | { __rstest_global_setup__: true; id: number; type: 'setup'; payload: any }
-  | { __rstest_global_setup__: true; id: number; type: 'teardown' };
-
-type GlobalSetupResponse = {
-  __rstest_global_setup__: true;
-  id: number;
-  result: unknown;
-};
-
-const isGlobalSetupRequest = (value: unknown): value is GlobalSetupRequest => {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    (value as { __rstest_global_setup__?: unknown }).__rstest_global_setup__ ===
-      true
-  );
-};
-
-const sendResponse = (id: number, result: unknown): void => {
-  const response: GlobalSetupResponse = {
-    __rstest_global_setup__: true,
+const sendResponse = <T extends keyof GlobalSetupResults>(
+  id: number,
+  result: GlobalSetupResults[T],
+): void => {
+  const response: GlobalSetupResponse<T> = {
+    [GLOBAL_SETUP_MESSAGE_TAG]: true,
     id,
     result,
   };
@@ -196,23 +176,27 @@ process.on('message', async (message: unknown) => {
   }
   try {
     if (message.type === 'setup') {
-      const result = await runGlobalSetup(message.payload);
-      sendResponse(message.id, result);
+      sendResponse<'setup'>(message.id, await runGlobalSetup(message.payload));
     } else {
-      const result = await runGlobalTeardown();
-      sendResponse(message.id, result);
+      sendResponse<'teardown'>(message.id, await runGlobalTeardown());
     }
   } catch (error) {
-    sendResponse(message.id, {
-      success: false,
-      errors: await formatTestError(error),
-    });
+    const errors = await formatTestError(error);
+    if (message.type === 'setup') {
+      sendResponse<'setup'>(message.id, {
+        success: false,
+        hasTeardown: false,
+        errors,
+      });
+    } else {
+      sendResponse<'teardown'>(message.id, { success: false, errors });
+    }
   }
 });
 
-export const runGlobalTeardown = async (): Promise<{
-  success: boolean;
-}> => {
+export const runGlobalTeardown = async (): Promise<
+  GlobalSetupResults['teardown']
+> => {
   const callbacks = [...teardownCallbacks];
   teardownCallbacks = [];
   let success = true;

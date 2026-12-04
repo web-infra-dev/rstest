@@ -10,11 +10,9 @@ import { fileURLToPath } from 'node:url';
 import type { Rspack, BrowserName } from '@rstest/core';
 import {
   applyRstestWatchIgnored,
-  applyWatchInvalidation,
   applyWebMockRspackConfig,
   color,
   CompileFailedError,
-  type EntryHashSnapshot,
   excludeVirtualSetupFromCoverage,
   getSetupFiles,
   getTestEntries,
@@ -33,7 +31,6 @@ import {
   RSTEST_ENV_SYMBOL_KEY,
   rsbuild,
   serializableConfig,
-  type WatchInvalidationState,
 } from '@rstest/core/internal/browser';
 import openEditor from 'open-editor';
 import { dirname, join, normalize, relative, resolve } from 'pathe';
@@ -41,9 +38,14 @@ import picomatch from 'picomatch';
 import sirv from 'sirv';
 import { WebSocketServer } from 'ws';
 import { validateBrowserConfig } from './configValidation';
-import type { ContainerRpcManager } from './containerRpc';
+import type { ContainerRpcHub } from './containerRpc';
 import type { HeadedRunRegistry } from './headedRunRegistry';
 import { createDeferredPromise } from './hostPayloads';
+import {
+  assertPathWithinRoot,
+  createSessionToken,
+  isValidSessionToken,
+} from './hostSecurity';
 import {
   type BrowserDispatchHandler,
   type BrowserHostConfig,
@@ -63,6 +65,12 @@ import { getHeadlessConcurrency } from './concurrency';
 import { encodeOpaqueValue } from './launchKey';
 import { createLaunchPool, type LaunchPool } from './launchPool';
 import { resolveBrowserViewportPreset } from './viewportPresets';
+import {
+  type BrowserWatchInvalidationState,
+  type BrowserWatchReachability,
+  collectBrowserWatchReachability,
+  resolveAffectedBrowserTestFiles,
+} from './watchInvalidation';
 import { collectWatchTestFiles } from './watchRerunPlanner';
 
 const { createRsbuild, rspack } = rsbuild;
@@ -163,6 +171,18 @@ export type BrowserProjectServer = {
   manifestPath: string;
 };
 
+/**
+ * Per-container headed watch state. Lives on `BrowserWatchState` keyed by
+ * `containerId` so controller re-entry reuses each headed window's page,
+ * context, open run registry, and monotonic file-set version independently.
+ */
+type HeadedContainerState = {
+  runs: HeadedRunRegistry;
+  fileSetVersion: number;
+  page?: BrowserProviderPage;
+  context?: BrowserProviderContext;
+};
+
 // Watch diff/rerun state. Lives on the BrowserRuntime (one per set of
 // per-project compilers, surviving controller re-entry that reuses the
 // runtime) instead of module scope, so its lifetime always matches the
@@ -185,29 +205,28 @@ type BrowserWatchState = {
    */
   signalFatalCompile?: (error: Error) => void;
   /**
-   * The headed run registry (identity + settlement owner). Lives here so a
-   * re-entering controller adopts the previous entry's still-open runs
-   * instead of orphaning them in a discarded closure.
+   * Persistent per-container state (page, context, run registry, file-set
+   * version), keyed by `containerId`. Surviving controller re-entry here keeps
+   * each headed window's open runs and monotonic version space intact across
+   * config restarts.
    */
-  headedRuns?: HeadedRunRegistry;
-  /**
-   * The committed file set's monotonic version. Lives here for the same reason
-   * the registry does: the frame set it versions is the container's, and the
-   * container outlives any one controller entry. A per-entry counter would
-   * restart at 1 and become indistinguishable from the previous entry's
-   * in-flight acks — the exact ABA the version replaced a content signature to
-   * avoid.
-   */
-  headedFileSetVersion: number;
+  headedContainers: Map<string, HeadedContainerState>;
   // Diff baselines keyed per project: sibling projects have isolated
   // compilers, so a shared flat baseline would let one project's compile
-  // clobber another's (missed reruns) and collide on compiler-local chunk
-  // keys.
-  invalidation: Map<string, WatchInvalidationState>;
+  // clobber another's (missed reruns) and collide on compiler-local module
+  // identifiers.
+  invalidation: Map<string, BrowserWatchInvalidationState>;
   // Affected files accumulated per project until a rerun drains them, so a
-  // compile finishing while another project's rerun is being planned cannot
-  // drop pending work.
+  // compile finishing while another project's rerun is being planned (or while
+  // the initial test run is still executing) cannot drop pending work.
   pendingAffectedTestFiles: Map<string, Set<string>>;
+  // True if a post-baseline compile finished while `hooksEnabled` was false
+  // (during the initial test run), so the coordinator knows to check for
+  // disk test-file additions/deletions once watch hooks are armed.
+  hasPendingInitialRunCompile: boolean;
+  // Fatal compile error observed after initial startup while `hooksEnabled`
+  // was still false, replayed once `signalFatalCompile` is bound.
+  pendingFatalCompileError?: Error;
   // Test files a file-set update retired, held until the next cycle's outcome
   // carries them: core prunes reporter state from the outcome, not from here.
   pendingDeletedTestFiles: TestFileInfo[];
@@ -215,20 +234,36 @@ type BrowserWatchState = {
   awaitFailureScreenshotCleanups?: () => Promise<void>;
   // Per-project compile start times and the accumulated compile duration of
   // the pending rerun, so the rerun's finalize reports the real buildTime.
+  // `buildTimeGeneration` increments on every post-baseline compile duration
+  // update so async startup-drift checks never clobber a newer compile's time.
   compileStartTimes: Map<string, number>;
   pendingBuildTimeMs: number;
+  buildTimeGeneration: number;
 };
 
 const createBrowserWatchState = (): BrowserWatchState => ({
   lastTestFiles: [],
   hooksEnabled: false,
-  headedFileSetVersion: 1,
+  headedContainers: new Map(),
   invalidation: new Map(),
   pendingAffectedTestFiles: new Map(),
+  hasPendingInitialRunCompile: false,
   pendingDeletedTestFiles: [],
   compileStartTimes: new Map(),
   pendingBuildTimeMs: 0,
+  buildTimeGeneration: 0,
 });
+
+export const hasPendingAffectedTestFiles = (
+  watchState: BrowserWatchState,
+): boolean => {
+  for (const files of watchState.pendingAffectedTestFiles.values()) {
+    if (files.size > 0) {
+      return true;
+    }
+  }
+  return false;
+};
 
 export const drainPendingDeletedTestPaths = (
   watchState: BrowserWatchState,
@@ -276,15 +311,17 @@ export type BrowserRuntime = {
    * ones are open at once.
    */
   launchPool: LaunchPool;
-  wsPort: number;
+  wsPort?: number;
+  wsToken?: string;
   tempDir: string;
-  containerPage?: BrowserProviderPage;
-  containerContext?: BrowserProviderContext;
-  setContainerOptions: (options: BrowserHostConfig) => void;
+  setContainerOptions: (
+    options: BrowserHostConfig,
+    containerId?: string,
+  ) => void;
   // Reserved extension seam for host-side dispatch capabilities.
   dispatchHandlers: Map<string, BrowserDispatchHandler>;
-  wss: WebSocketServer;
-  rpcManager?: ContainerRpcManager;
+  wss?: WebSocketServer;
+  rpcHub?: ContainerRpcHub;
   projectEntries: BrowserProjectEntries[];
   watchState: BrowserWatchState;
 };
@@ -382,10 +419,9 @@ const createBrowserLazyCompilationConfig = (
  * incremental — HMR is only the client push transport.
  *
  * The gate reads the project's resolved instances, not the project-level
- * `headless`: an instance can override it, and a project whose instances are
- * all headless must not get HMR just because the project-level default is
- * headed. Watch forbids mixing headed and headless, so "every" instance headed
- * and "any" instance headed agree.
+ * `headless`: an instance can override it, and a project with any headless
+ * instance must not get HMR so headless pages never receive HMR pushes;
+ * headed iframes in a mixed project still reload via host watch reruns.
  */
 export const shouldEnableBrowserHmr = (
   isWatchMode: boolean,
@@ -659,143 +695,6 @@ export const createBrowserContextExcludeRegExp = (
   return new RegExp(`^(?:${sourceBranches.join('|')})$`);
 };
 
-type StatsModule = {
-  nameForCondition?: string;
-  children?: StatsModule[];
-};
-
-type StatsChunk = {
-  id?: string | number;
-  names?: string[];
-  hash?: string;
-  files?: string[];
-  modules?: StatsModule[];
-};
-
-/**
- * Find test file path from chunk modules by matching against known entry files.
- */
-const findTestFileInModules = (
-  modules: StatsModule[] | undefined,
-  entryTestFiles: Set<string>,
-): string | null => {
-  if (!modules) return null;
-
-  for (const m of modules) {
-    if (m.nameForCondition) {
-      const normalizedPath = normalize(m.nameForCondition);
-      if (entryTestFiles.has(normalizedPath)) {
-        return normalizedPath;
-      }
-    }
-    if (m.children) {
-      const found = findTestFileInModules(m.children, entryTestFiles);
-      if (found) return found;
-    }
-  }
-  return null;
-};
-
-/**
- * Get a stable identifier for a chunk.
- * Prefers chunk.id or chunk.names[0] over file paths for stability.
- */
-const getChunkKey = (chunk: StatsChunk): string | null => {
-  if (chunk.id != null) {
-    return String(chunk.id);
-  }
-  if (chunk.names && chunk.names.length > 0) {
-    return chunk.names[0]!;
-  }
-  if (chunk.files && chunk.files.length > 0) {
-    return chunk.files[0]!;
-  }
-  return null;
-};
-
-/**
- * Fold one project compile's chunks into per-entry hash snapshots and apply
- * the shared watch-invalidation policy against that project's baseline.
- * Chunks are attributed to a test/setup file by scanning their modules; the
- * chunk.id/names key is only the hash-record key, never a cross-project one.
- */
-const getAffectedTestFiles = ({
-  chunks,
-  entryTestFiles,
-  setupFiles,
-  state,
-}: {
-  chunks: StatsChunk[] | undefined;
-  entryTestFiles: Set<string>;
-  setupFiles: Set<string>;
-  state: WatchInvalidationState;
-}): string[] => {
-  const entryHashes: EntryHashSnapshot = new Map();
-  const setupHashes: EntryHashSnapshot = new Map();
-
-  const recordChunk = (
-    snapshot: EntryHashSnapshot,
-    entryPath: string,
-    chunkKey: string,
-    hash: string,
-  ) => {
-    const record = snapshot.get(entryPath) ?? {};
-    record[chunkKey] = hash;
-    snapshot.set(entryPath, record);
-  };
-
-  for (const chunk of chunks || []) {
-    if (!chunk.hash) continue;
-
-    const chunkKey = getChunkKey(chunk);
-    if (!chunkKey) continue;
-
-    const testFile = findTestFileInModules(chunk.modules, entryTestFiles);
-    if (testFile) {
-      recordChunk(entryHashes, testFile, chunkKey, chunk.hash);
-      continue;
-    }
-
-    const setupFile = findTestFileInModules(chunk.modules, setupFiles);
-    if (setupFile) {
-      recordChunk(setupHashes, setupFile, chunkKey, chunk.hash);
-    }
-  }
-
-  // Headed watch compiles chunks on demand (lazyCompilation), so an entry's
-  // first appearance in stats means "just loaded", not "just added": its first
-  // sighting establishes the baseline instead of marking a change. Genuinely
-  // new and deleted test files are owned by `planWatchRerun`'s file-set diff.
-  const seedFirstSeen = (
-    baseline: EntryHashSnapshot | undefined,
-    current: EntryHashSnapshot,
-  ) => {
-    if (!baseline) return;
-    for (const [entryPath, record] of current) {
-      if (!baseline.has(entryPath)) {
-        baseline.set(entryPath, record);
-      }
-    }
-  };
-  seedFirstSeen(state.entryHashes, entryHashes);
-  seedFirstSeen(state.setupHashes, setupHashes);
-
-  const outcome = applyWatchInvalidation(state, { entryHashes, setupHashes });
-
-  if (outcome.rerunAll) {
-    logger.debug(
-      '[Watch] Setup file changed, re-running all test files of the project',
-    );
-    return Array.from(entryTestFiles);
-  }
-
-  for (const affected of outcome.affectedPaths) {
-    logger.debug(`[Watch] Chunk hash changed for test: ${affected}`);
-  }
-
-  return outcome.affectedPaths;
-};
-
 export const getBrowserProjects = (
   context: InternalContext,
 ): InternalProjectContext[] =>
@@ -910,7 +809,10 @@ export const collectProjectEntries = async (
   // back to re-deriving from `context` for internal callers (e.g. the watch
   // plugin) that do not carry the plan's project list.
   browserProjects: InternalProjectContext[] = getBrowserProjects(context),
+  options?: { applyFileFilters?: boolean },
 ): Promise<BrowserProjectEntries[]> => {
+  const fileFilters =
+    options?.applyFileFilters === false ? undefined : context.fileFilters;
   return Promise.all(
     browserProjects.map(async (project) => {
       const {
@@ -923,7 +825,7 @@ export const collectProjectEntries = async (
         includeSource,
         rootPath: context.rootPath,
         projectRoot: project.rootPath,
-        fileFilters: context.fileFilters,
+        fileFilters,
       });
 
       const setup = materializeVirtualSetupFiles(
@@ -1214,6 +1116,126 @@ const closeAllProjectServers = (
 ): Promise<unknown> =>
   Promise.allSettled([...servers].map((server) => server.close()));
 
+const MAX_OPEN_IN_EDITOR_BODY_BYTES = 16 * 1024;
+
+const parseOpenInEditorTarget = (
+  rawFile: string,
+): { filePath: string; line?: number; column?: number } | null => {
+  if (!rawFile || rawFile.startsWith('-')) return null;
+  const match = /^(.*?)(?::(\d+)(?::(\d+))?)?$/.exec(rawFile);
+  if (!match?.[1] || match[1].startsWith('-')) return null;
+  const line = match[2] !== undefined ? Number(match[2]) : undefined;
+  const column = match[3] !== undefined ? Number(match[3]) : undefined;
+  if (
+    (line !== undefined && (!Number.isSafeInteger(line) || line < 1)) ||
+    (column !== undefined && (!Number.isSafeInteger(column) || column < 1))
+  ) {
+    return null;
+  }
+  return { filePath: match[1], line, column };
+};
+
+const handleOpenInEditor = async (
+  req: IncomingMessage,
+  res: ServerResponse,
+  rootPath: string,
+  token: string,
+): Promise<void> => {
+  if (req.method !== 'POST') {
+    res.statusCode = 405;
+    res.setHeader('Allow', 'POST');
+    res.end('Method Not Allowed');
+    return;
+  }
+  const tokenHeader = req.headers['x-rstest-token'];
+  if (
+    typeof tokenHeader !== 'string' ||
+    !isValidSessionToken(token, tokenHeader)
+  ) {
+    res.statusCode = 403;
+    res.end('Forbidden');
+    return;
+  }
+
+  const chunks: Buffer[] = [];
+  let total = 0;
+  try {
+    for await (const chunk of req) {
+      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      total += buffer.length;
+      if (total > MAX_OPEN_IN_EDITOR_BODY_BYTES) {
+        res.statusCode = 413;
+        res.end('Payload Too Large');
+        return;
+      }
+      chunks.push(buffer);
+    }
+  } catch {
+    if (!res.writableEnded) {
+      if (!res.headersSent) res.statusCode = 400;
+      res.end('Request aborted');
+    }
+    return;
+  }
+
+  let body: unknown;
+  try {
+    body = JSON.parse(Buffer.concat(chunks).toString('utf-8'));
+  } catch {
+    res.statusCode = 400;
+    res.end('Invalid JSON payload');
+    return;
+  }
+
+  const rawFile =
+    body && typeof body === 'object' && 'file' in body
+      ? (body as { file?: unknown }).file
+      : undefined;
+  const parsed =
+    typeof rawFile === 'string' ? parseOpenInEditorTarget(rawFile) : null;
+  if (!parsed) {
+    res.statusCode = 400;
+    res.end('Invalid file');
+    return;
+  }
+
+  let safePath: string;
+  try {
+    safePath = await assertPathWithinRoot(
+      parsed.filePath,
+      rootPath,
+      '/__open-in-editor',
+    );
+  } catch {
+    res.statusCode = 403;
+    res.end('Forbidden');
+    return;
+  }
+
+  const stats = await fs.stat(safePath).catch(() => null);
+  if (!stats?.isFile()) {
+    res.statusCode = stats ? 400 : 404;
+    res.end(stats ? 'Target is not a file' : 'File not found');
+    return;
+  }
+
+  try {
+    await openEditor([
+      {
+        file: safePath,
+        ...(parsed.line !== undefined ? { line: parsed.line } : {}),
+        ...(parsed.column !== undefined ? { column: parsed.column } : {}),
+      },
+    ]);
+    res.statusCode = 204;
+    res.end();
+  } catch (error) {
+    logger.debug(`[Browser UI] Failed to open editor: ${String(error)}`);
+    res.statusCode = 500;
+    res.end('Failed to open editor');
+  }
+};
+
 const closeWebSocketServer = (server: WebSocketServer): Promise<void> =>
   new Promise((resolve) => {
     server.close(() => resolve());
@@ -1255,10 +1277,12 @@ export const destroyBrowserRuntime = async (
     runtime.launchPool.closeAll(),
     closeAllProjectServers(runtime.projectServers.values()),
   ]);
-  try {
-    await closeWebSocketServer(runtime.wss);
-  } catch {
-    // ignore
+  if (runtime.wss) {
+    try {
+      await closeWebSocketServer(runtime.wss);
+    } catch {
+      // ignore
+    }
   }
   await fs
     .rm(runtime.tempDir, { recursive: true, force: true })
@@ -1306,21 +1330,40 @@ export const createBrowserRuntime = async ({
     ? await fs.readFile(join(containerDistPath, 'index.html'), 'utf-8')
     : null;
 
-  let injectedContainerHtml: string | null = null;
-  let serializedOptions = 'null';
+  type ContainerPayload = { serialized: string; html: string | null };
+  const containersById = new Map<string, ContainerPayload>();
+  let defaultContainer: ContainerPayload = { serialized: 'null', html: null };
   // Reserved extension seam for future browser-side capabilities.
   const dispatchHandlers = new Map<string, BrowserDispatchHandler>();
   const waitForBuilds: (() => Promise<void>)[] = [];
   let buildGeneration = 0;
 
-  const setContainerOptions = (options: BrowserHostConfig): void => {
-    serializedOptions = serializeForInlineScript(options);
-    if (containerHtmlTemplate) {
-      injectedContainerHtml = containerHtmlTemplate.replace(
-        OPTIONS_PLACEHOLDER,
-        serializedOptions,
-      );
+  const setContainerOptions = (
+    options: BrowserHostConfig,
+    containerId?: string,
+  ): void => {
+    const serialized = serializeForInlineScript(options);
+    const payload: ContainerPayload = {
+      serialized,
+      html: containerHtmlTemplate
+        ? containerHtmlTemplate.replace(OPTIONS_PLACEHOLDER, serialized)
+        : null,
+    };
+    if (containerId !== undefined) {
+      containersById.set(containerId, payload);
+    } else {
+      defaultContainer = payload;
     }
+  };
+
+  const resolveContainer = (containerId: string | null): ContainerPayload => {
+    if (containerId) {
+      return containersById.get(containerId) ?? defaultContainer;
+    }
+    if (containersById.size === 1) {
+      return containersById.values().next().value!;
+    }
+    return defaultContainer;
   };
 
   // Launch specs resolve once at the caller (the fields that would change
@@ -1361,11 +1404,9 @@ export const createBrowserRuntime = async ({
       },
       launchSpecs,
       launchPool,
-      wsPort: 0,
       tempDir,
       setContainerOptions,
       dispatchHandlers,
-      wss: undefined as unknown as WebSocketServer,
       projectEntries,
       watchState,
     };
@@ -1414,6 +1455,7 @@ export const createBrowserRuntime = async ({
       context,
       updatedShardedEntries,
       browserProjects,
+      { applyFileFilters: !isWatchMode || Boolean(configOnly) },
     );
     for (const manifestModule of manifestModules) {
       refreshManifestModule(manifestModule);
@@ -1475,7 +1517,10 @@ export const createBrowserRuntime = async ({
       }
 
       let html = await response.text();
-      html = html.replace(OPTIONS_PLACEHOLDER, serializedOptions);
+      html = html.replace(
+        OPTIONS_PLACEHOLDER,
+        resolveContainer(url.searchParams.get('containerId')).serialized,
+      );
 
       copyProxyResponseHeaders(response, res);
       res.setHeader('Content-Type', 'text/html');
@@ -1533,7 +1578,7 @@ export const createBrowserRuntime = async ({
       }
 
       const html =
-        injectedContainerHtml ||
+        resolveContainer(url.searchParams.get('containerId')).html ??
         containerHtmlTemplate?.replace(OPTIONS_PLACEHOLDER, 'null');
 
       if (html) {
@@ -1565,6 +1610,9 @@ export const createBrowserRuntime = async ({
     next();
   };
 
+  const hasHeadedLaunch = launchSpecs.some((spec) => !spec.headless);
+  const wsToken = hasHeadedLaunch ? createSessionToken() : undefined;
+
   // ---- Build one isolated rsbuild instance + dev server per project ----
   const buildProjectServer = async (
     project: InternalProjectContext,
@@ -1575,6 +1623,7 @@ export const createBrowserRuntime = async ({
       toSafeVarName(project.environmentName),
       VIRTUAL_MANIFEST_FILENAME,
     );
+    const runnerEntryPath = resolveBrowserDistFile('client/runner.js');
     const entry = getProjectEntry(project);
     const virtualModules = {
       ...(entry?.virtualModules ?? {}),
@@ -1795,6 +1844,18 @@ export const createBrowserRuntime = async ({
                       rspackConfig.lazyCompilation = enableHmr
                         ? createBrowserLazyCompilationConfig(setupFiles)
                         : false;
+                      if (isWatchMode) {
+                        // Force watch-hostile optimizations off in browser
+                        // watch mode: `concatenateModules` hides inner modules
+                        // behind `<root>|<hash>` wrappers whose identities
+                        // churn on structural edits, and `usedExports` mutates
+                        // shared-module hashes on mid-session lazy activations.
+                        rspackConfig.optimization = {
+                          ...rspackConfig.optimization,
+                          usedExports: false,
+                          concatenateModules: false,
+                        };
+                      }
                       rspackConfig.plugins = rspackConfig.plugins || [];
                       rspackConfig.plugins.push(
                         new RstestBrowserRuntimePlugin(
@@ -1843,6 +1904,8 @@ export const createBrowserRuntime = async ({
                                 // Non-watch binds the callback after scheduling but keeps hooks disabled until teardown.
                                 if (watchState.hooksEnabled) {
                                   watchState.signalFatalCompile?.(error);
+                                } else {
+                                  watchState.pendingFatalCompileError ??= error;
                                 }
                               },
                             );
@@ -1876,7 +1939,7 @@ export const createBrowserRuntime = async ({
               // This must be done after mergeEnvironmentConfig to ensure highest priority.
               merged.source = merged.source || {};
               merged.source.entry = {
-                runner: resolveBrowserDistFile('client/runner.js'),
+                runner: runnerEntryPath,
               };
 
               return merged;
@@ -1906,56 +1969,108 @@ export const createBrowserRuntime = async ({
               const compileStart = watchState.compileStartTimes.get(
                 project.name,
               );
+              const compileDuration =
+                compileStart !== undefined
+                  ? Date.now() - compileStart
+                  : undefined;
               if (compileStart !== undefined) {
                 watchState.compileStartTimes.delete(project.name);
-                // Only change-triggered compiles feed the pending rerun's
-                // build phase (the initial build is the initial run's
-                // buildTime). Parallel project compiles overlap; the longest
-                // one bounds the rerun's build phase.
-                if (watchState.hooksEnabled) {
-                  watchState.pendingBuildTimeMs = Math.max(
-                    watchState.pendingBuildTimeMs,
-                    Date.now() - compileStart,
-                  );
-                }
               }
-              // Collect hashes even during initial build to establish baseline
+
+              // Read Rspack's live ModuleGraph synchronously before any `await`:
+              // Rspack marks Watching idle before `done` callbacks settle, so
+              // yielding first lets a concurrent `invalidate()` destroy this
+              // compilation's Rust `CompilationId` and race `state` updates.
+              let reachability: BrowserWatchReachability | undefined;
               if (stats) {
-                // This compiler only ever holds this project's entries; the
-                // diff baseline is keyed per project accordingly.
-                const [projectEntry] = await collectProjectEntries(context, [
-                  project,
-                ]);
-                const entryTestFiles = new Set<string>(
-                  collectWatchTestFiles(projectEntry ? [projectEntry] : []).map(
-                    (file) => file.testPath,
-                  ),
-                );
                 const setupFiles = new Set<string>(
-                  (projectEntry?.setupFiles ?? []).map((file) =>
+                  (getProjectEntry(project)?.setupFiles ?? []).map((file) =>
                     normalize(file),
                   ),
                 );
-
                 let state = watchState.invalidation.get(project.name);
                 if (!state) {
                   state = {};
                   watchState.invalidation.set(project.name, state);
                 }
-
-                const statsJson = stats.toJson({ all: true });
-                const affected = getAffectedTestFiles({
-                  chunks: statsJson.chunks,
-                  entryTestFiles,
+                const compilations =
+                  'stats' in stats
+                    ? stats.stats.map((item) => item.compilation)
+                    : [stats.compilation];
+                reachability = collectBrowserWatchReachability({
+                  compilations,
                   setupFiles,
+                  manifestPath,
+                  runnerEntryPath,
                   state,
                 });
+              }
 
-                if (affected.length > 0) {
+              const hadBaseline = reachability
+                ? !reachability.isInitialBaseline
+                : false;
+
+              // Only post-baseline compiles feed the pending rerun's build
+              // phase (the initial build is the initial run's buildTime).
+              // Parallel project compiles overlap; the longest one bounds the
+              // rerun's build phase.
+              if (
+                compileDuration !== undefined &&
+                (watchState.hooksEnabled || hadBaseline)
+              ) {
+                watchState.pendingBuildTimeMs = Math.max(
+                  watchState.pendingBuildTimeMs,
+                  compileDuration,
+                );
+                watchState.buildTimeGeneration++;
+              }
+
+              // Resolve affected test paths on disk only when reachability
+              // found dirty paths or a global rerun (`setup` / `pre-entry`).
+              if (
+                reachability &&
+                (reachability.rerunAll || reachability.reachedPathKeys.size > 0)
+              ) {
+                // This compiler only ever holds this project's entries; keep
+                // test discovery unfiltered so interactive `p` filter changes
+                // never drop untouched files from pending invalidation.
+                const [projectEntry] = await collectProjectEntries(
+                  context,
+                  [project],
+                  { applyFileFilters: false },
+                );
+                const entryTestFiles = new Set<string>(
+                  collectWatchTestFiles(projectEntry ? [projectEntry] : []).map(
+                    (file) => file.testPath,
+                  ),
+                );
+                const outcome = resolveAffectedBrowserTestFiles({
+                  reachability,
+                  entryTestFiles,
+                });
+
+                if (outcome.rerunAll) {
+                  logger.debug(
+                    outcome.reason === 'pre-entry'
+                      ? '[Watch] Pre-entry file changed, re-running all test files of the project'
+                      : '[Watch] Setup file changed, re-running all test files of the project',
+                  );
+                } else {
+                  for (const affectedFile of outcome.affectedTestFiles) {
+                    logger.debug(
+                      `[Watch] Module dependency changed for test: ${affectedFile}`,
+                    );
+                  }
+                }
+
+                // Preserve affected files from any post-baseline compile —
+                // including edits that land while the initial test run is still
+                // executing before `hooksEnabled` flips on.
+                if (outcome.affectedTestFiles.length > 0) {
                   const pending =
                     watchState.pendingAffectedTestFiles.get(project.name) ??
                     new Set<string>();
-                  for (const file of affected) {
+                  for (const file of outcome.affectedTestFiles) {
                     pending.add(file);
                   }
                   watchState.pendingAffectedTestFiles.set(
@@ -1963,12 +2078,15 @@ export const createBrowserRuntime = async ({
                     pending,
                   );
                   logger.debug(
-                    `[Watch] Affected test files: ${affected.join(', ')}`,
+                    `[Watch] Affected test files: ${outcome.affectedTestFiles.join(', ')}`,
                   );
                 }
               }
 
               if (!watchState.hooksEnabled) {
+                if (hadBaseline) {
+                  watchState.hasPendingInitialRunCompile = true;
+                }
                 return;
               }
 
@@ -2018,7 +2136,42 @@ export const createBrowserRuntime = async ({
     const devServer = await rsbuildInstance.createDevServer({
       getPortSilently: true,
     });
-    const server = createServer(devServer.middlewares);
+    // Remove Rsbuild's built-in unauthenticated `/__open-in-editor` middleware
+    // (which runs after `server.base` stripping).
+    devServer.middlewares.stack = devServer.middlewares.stack.filter(
+      (layer) => layer.route.toLowerCase() !== '/__open-in-editor',
+    );
+    const server = createServer((req, res) => {
+      const pathname = req.url?.split('?', 1)[0]?.toLowerCase();
+      if (
+        pathname === '/__open-in-editor' ||
+        pathname?.startsWith('/__open-in-editor/')
+      ) {
+        if (
+          isContainerServer &&
+          hasHeadedLaunch &&
+          wsToken &&
+          pathname === '/__open-in-editor'
+        ) {
+          void handleOpenInEditor(req, res, context.rootPath, wsToken).catch(
+            (error) => {
+              logger.debug(
+                `[Browser UI] /__open-in-editor request failed: ${String(error)}`,
+              );
+              if (!res.writableEnded) {
+                if (!res.headersSent) res.statusCode = 500;
+                res.end('Internal Server Error');
+              }
+            },
+          );
+          return;
+        }
+        res.statusCode = 404;
+        res.end('Not Found');
+        return;
+      }
+      devServer.middlewares(req, res);
+    });
     let closePromise: Promise<void> | undefined;
     const close = () =>
       (closePromise ??= (async () => {
@@ -2053,32 +2206,12 @@ export const createBrowserRuntime = async ({
     }
 
     devServer.middlewares.use(
-      async (req: IncomingMessage, res: ServerResponse, next: () => void) => {
+      (req: IncomingMessage, res: ServerResponse, next: () => void) => {
         if (!req.url) {
           next();
           return;
         }
         const url = new URL(req.url, 'http://localhost');
-        if (url.pathname === '/__open-in-editor') {
-          const file = url.searchParams.get('file');
-          if (!file) {
-            res.statusCode = 400;
-            res.end('Missing file');
-            return;
-          }
-          try {
-            await openEditor([{ file }]);
-            res.statusCode = 204;
-            res.end();
-          } catch (error) {
-            logger.debug(
-              `[Browser UI] Failed to open editor: ${String(error)}`,
-            );
-            res.statusCode = 500;
-            res.end('Failed to open editor');
-          }
-          return;
-        }
         if (url.pathname === '/runner.html') {
           res.setHeader('Content-Type', 'text/html');
           res.end(htmlTemplate);
@@ -2140,20 +2273,40 @@ export const createBrowserRuntime = async ({
   // and index 0 is the designated container origin.
   const containerServer = projectServers.get(browserProjects[0]!.name)!;
 
-  // Create WebSocket server on an available port
-  // Using port: 0 lets the OS assign an available port, avoiding conflicts
-  // when the fixed port (e.g., container port + 1) is already in use
-  const wss = new WebSocketServer({ port: 0 });
-  await new Promise<void>((resolve, reject) => {
-    wss.once('listening', resolve);
-    wss.once('error', reject);
-  });
-  const wsPort = (wss.address() as AddressInfo).port;
-  logger.debug(`[Browser UI] WebSocket server started on port ${wsPort}`);
-
+  let wss: WebSocketServer | undefined;
+  let wsPort: number | undefined;
   // No browser launches here: the pool starts each one the first time a row
   // leases it, so a launch failure surfaces from the lane that needed it.
   try {
+    if (hasHeadedLaunch && wsToken) {
+      const containerServerHost =
+        containerServer.rsbuildInstance.getNormalizedConfig().server.host;
+      wss = new WebSocketServer({
+        host: containerServerHost || 'localhost',
+        port: 0,
+        verifyClient: ({ req }: { req: IncomingMessage }) => {
+          if (!req.url) return false;
+          try {
+            const tokens = new URL(
+              req.url,
+              'http://localhost',
+            ).searchParams.getAll('token');
+            return (
+              tokens.length === 1 && isValidSessionToken(wsToken, tokens[0])
+            );
+          } catch {
+            return false;
+          }
+        },
+      });
+      await new Promise<void>((resolve, reject) => {
+        wss!.once('listening', resolve);
+        wss!.once('error', reject);
+      });
+      wsPort = (wss.address() as AddressInfo).port;
+      logger.debug(`[Browser UI] WebSocket server started on port ${wsPort}`);
+    }
+
     let generation;
     do {
       generation = buildGeneration;
@@ -2166,6 +2319,7 @@ export const createBrowserRuntime = async ({
       launchSpecs,
       launchPool,
       wsPort,
+      wsToken,
       tempDir,
       setContainerOptions,
       dispatchHandlers,
@@ -2175,7 +2329,9 @@ export const createBrowserRuntime = async ({
     };
   } catch (error) {
     await closeAllProjectServers(projectServers.values());
-    await closeWebSocketServer(wss);
+    if (wss) {
+      await closeWebSocketServer(wss);
+    }
     throw error;
   }
 };
@@ -2184,6 +2340,7 @@ export async function resolveProjectEntries(
   context: InternalContext,
   shardedEntries: Map<string, { entries: Record<string, string> }> | undefined,
   browserProjects: InternalProjectContext[],
+  options?: { applyFileFilters?: boolean },
 ): Promise<BrowserProjectEntries[]> {
   if (shardedEntries) {
     const projectEntries: BrowserProjectEntries[] = [];
@@ -2213,5 +2370,5 @@ export async function resolveProjectEntries(
     }
     return projectEntries;
   }
-  return collectProjectEntries(context, browserProjects);
+  return collectProjectEntries(context, browserProjects, options);
 }

@@ -2,6 +2,7 @@ import { describe, expect, it } from '@rstest/core';
 import type { InternalProjectContext } from '@rstest/core/internal/browser';
 import {
   createBrowserContextExcludeRegExp,
+  resolveViewport,
   shouldEnableBrowserHmr,
   toContextKey,
 } from '../src/browserRsbuild';
@@ -46,6 +47,14 @@ describe('shouldEnableBrowserHmr', () => {
         makeProject(false, [{ browserName: 'chromium' }]),
       ),
     ).toBe(true);
+  });
+
+  it('stays off in watch when a project mixes headed and headless instances', () => {
+    const project = makeProject(true, [
+      { browserName: 'chromium', headless: false },
+      { browserName: 'webkit', headless: true },
+    ]);
+    expect(shouldEnableBrowserHmr(true, project)).toBe(false);
   });
 
   it('stays off outside watch mode', () => {
@@ -238,5 +247,14 @@ describe('browser config resolution', () => {
     );
     expect(exclude?.test('.dist/.fixtures/example.test.ts')).toBe(false);
     expect(exclude?.test('./src/.fixtures/example.test.ts')).toBe(false);
+  });
+
+  it('resolves exact viewport presets and rejects untrimmed or prototype keys', () => {
+    expect(resolveViewport('iPhoneSE')).toEqual({
+      width: 375,
+      height: 667,
+    });
+    expect(resolveViewport(' iPhoneSE ' as any)).toBeNull();
+    expect(resolveViewport('toString' as any)).toBeNull();
   });
 });

@@ -1,9 +1,5 @@
-import {
-  type LoadConfigOptions,
-  type LoadConfigResult,
-  loadConfig as loadRsbuildConfig,
-  mergeRsbuildConfig,
-} from '@rsbuild/core';
+import { createRequire } from 'node:module';
+import type { LoadConfigResult } from '@rsbuild/core';
 import deepmerge from 'deepmerge';
 import { isAbsolute, resolve } from 'pathe';
 import { isCI } from 'std-env';
@@ -31,6 +27,8 @@ import {
   TEMP_RSTEST_OUTPUT_DIR,
 } from './utils';
 
+const require = createRequire(import.meta.url);
+
 type ResolvedExtendEntry =
   | ExtendConfig
   | ((
@@ -42,12 +40,6 @@ const DEFAULT_FORCE_RERUN_TRIGGERS = [
   '**/rstest.config.*',
 ];
 
-export interface LoadedRstestConfig {
-  content: RstestConfig;
-  filePath: string | null;
-  dependencies?: string[];
-}
-
 export async function loadConfig({
   cwd = process.cwd(),
   path,
@@ -57,9 +49,10 @@ export async function loadConfig({
   cwd?: string;
   path?: string;
   envMode?: string;
-  configLoader?: LoadConfigOptions['loader'];
+  configLoader?: 'auto' | 'jiti' | 'native';
 } = {}): Promise<LoadConfigResult<RstestConfig>> {
-  const result = await loadRsbuildConfig<RstestConfig>({
+  const rsbuild = await import('@rsbuild/core');
+  const result = await rsbuild.loadConfig<RstestConfig>({
     cwd,
     path,
     configFileNames: DEFAULT_CONFIG_EXTENSIONS.map(
@@ -183,8 +176,9 @@ export const mergeProjectConfig = (
 };
 
 export const mergeRstestConfig = (...configs: RstestConfig[]): RstestConfig => {
+  const rsbuild: typeof import('@rsbuild/core') = require('@rsbuild/core');
   return configs.reduce<RstestConfig>((result, config) => {
-    const merged = mergeRsbuildConfig(result, {
+    const merged = rsbuild.mergeRsbuildConfig(result, {
       ...config,
       // Plain-merged below instead of via mergeRsbuildConfig; see plainDeepMerge.
       browser: undefined,

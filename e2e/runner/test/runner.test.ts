@@ -1,11 +1,23 @@
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { it } from '@rstest/core';
+import { expect, it } from '@rstest/core';
 import { prepareFixtures, runRstestCli } from '../../scripts/';
 
 const __filename = fileURLToPath(import.meta.url);
 
 const __dirname = dirname(__filename);
+
+it('reports elapsed case time when a test mocks Date.now', async () => {
+  const { cli, expectExecSuccess } = await runRstestCli({
+    command: 'rstest',
+    args: ['run', 'mocked-clock.test.ts', '--reporters', 'json'],
+    options: { nodeOptions: { cwd: join(__dirname, 'fixtures') } },
+  });
+  await expectExecSuccess();
+  const report = JSON.parse(cli.stdout.slice(cli.stdout.indexOf('{')));
+  expect(report.tests).toHaveLength(1);
+  expect(report.tests[0].duration).toBeGreaterThan(0);
+});
 
 it('should import rstest correctly in node_modules', async () => {
   await prepareFixtures({

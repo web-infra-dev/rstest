@@ -1,9 +1,10 @@
 import type {
-  DefaultReporterOptions,
+  DotReporterOptions,
   NormalizedProjectConfig,
   Reporter,
   RstestTestState,
   TestResult,
+  TestResultStatus,
   TestRunEndPayload,
   UserConsoleLog,
 } from '../types';
@@ -16,12 +17,9 @@ const DOT_BY_STATUS = {
   passed: '·',
   skipped: '-',
   todo: '*',
-} as const;
+} as const satisfies Record<TestResultStatus, string>;
 
-const COLOR_BY_STATUS: Record<
-  keyof typeof DOT_BY_STATUS,
-  (message: string) => string
-> = {
+const COLOR_BY_STATUS: Record<TestResultStatus, (message: string) => string> = {
   failed: color.red,
   passed: color.green,
   skipped: color.yellow,
@@ -32,12 +30,12 @@ export class DotReporter implements Reporter {
   readonly flushOutputStreams: boolean;
 
   private readonly rootPath: string;
-  private readonly options: Pick<DefaultReporterOptions, 'logger' | 'summary'>;
+  private readonly options: DotReporterOptions;
   private readonly outputStream: NonNullable<
-    DefaultReporterOptions['logger']
+    DotReporterOptions['logger']
   >['outputStream'];
   private readonly getColumns: NonNullable<
-    DefaultReporterOptions['logger']
+    DotReporterOptions['logger']
   >['getColumns'];
   private currentColumn = 0;
 
@@ -46,7 +44,7 @@ export class DotReporter implements Reporter {
     options = {},
   }: {
     rootPath: string;
-    options: Pick<DefaultReporterOptions, 'logger' | 'summary'>;
+    options: DotReporterOptions;
     testState: RstestTestState;
     projectConfigs?: Map<string, NormalizedProjectConfig>;
   }) {

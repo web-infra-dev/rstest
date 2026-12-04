@@ -209,6 +209,8 @@ export type Test = TestSuite | TestCase;
 export type TestResultStatus = 'skipped' | 'passed' | 'failed' | 'todo';
 
 export interface SerializedError {
+  /** Identifies screenshot artifacts retained by the headed browser UI. */
+  screenshotComparisonId?: string;
   fullStack?: boolean;
   message: string;
   name?: string;
@@ -284,7 +286,7 @@ export type TestFileResult = RawTestFileResult<TestResult> &
     summary: TestFileSummary;
   };
 
-export interface RawUserConsoleLog {
+export type RawUserConsoleLog = {
   content: string;
   name: string;
   taskId?: string;
@@ -301,6 +303,6 @@ export interface RawUserConsoleLog {
    */
   project: string;
   type: ConsoleStreamType;
-}
+};
 
 export type UserConsoleLog = RawUserConsoleLog & { relativeTestPath: string };

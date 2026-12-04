@@ -1,6 +1,6 @@
 {
   "name": "@rstest/core",
-  "version": "1.0.0-beta.0",
+  "version": "1.0.0-beta.1",
   "description": "The Rsbuild-based test tool.",
   "keywords": [
     "rstest",
@@ -64,7 +64,7 @@
     "importMeta.d.ts"
   ],
   "scripts": {
-    "build": "rs lib build && rs fmt --config ../../rstack.config.mts ./LICENSE.md",
+    "build": "rs lib build",
     "dev": "cross-env SOURCEMAP=true rs lib build --watch",
     "test": "npx rstest --globals"
   },
@@ -113,8 +113,7 @@
     "strip-ansi": "^7.2.0",
     "tinyglobby": "^0.2.17",
     "tinyspy": "^4.0.6",
-    "url-extras": "^0.1.0",
-    "webpack-license-plugin": "^4.5.1"
+    "url-extras": "^0.1.0"
   },
   "peerDependencies": {
     "happy-dom": ">=20.0.0",

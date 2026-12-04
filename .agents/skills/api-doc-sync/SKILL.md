@@ -1,13 +1,13 @@
 ---
 name: api-doc-sync
-description: Verify hand-written API doc signatures match the exported types. Use after changing a public type in packages/core/src/types/ or packages/core/src/api/types.ts, editing a `**Type:**`/`**类型：**` block in website/docs, or reviewing signature drift.
+description: Verify hand-written doc type signatures match the exported types. Use after changing a public type in packages/core/src/types/, packages/core/src/api/types.ts, or packages/adapter-*/src/, editing a `**Type:**`/`**类型：**` block in website/docs, or reviewing signature drift.
 metadata:
   internal: true
 ---
 
 # API doc signature sync
 
-The `**Type:**` / `**类型：**` blocks in `website/docs/{en,zh}/api/**` are
+The `**Type:**` / `**类型：**` blocks in `website/docs/{en,zh}/**` are
 **hand-written, curated copies** of real exported types — there is no
 generation and no compiler check behind them, so they can be wrong the moment
 they are authored, not only when the type later changes. This skill catches
@@ -15,20 +15,22 @@ both: it grounds every documented signature in the actual source type and the
 `tsc` oracle instead of trusting the prose.
 
 > **Core rule — verify, never recall.** Read the type from
-> `packages/core/src/types/*.ts` or `packages/core/src/api/types.ts` (and, when
-> built, the emitted `.d.ts`) and let `tsc` decide. Never judge a signature from
-> memory or from the doc's own prose.
+> `packages/core/src/types/*.ts`, `packages/core/src/api/types.ts`, or the
+> relevant package entry (e.g. `packages/adapter-*/src/`) — and, when built, the
+> emitted `.d.ts` — and let `tsc` decide. Never judge a signature from memory or
+> from the doc's own prose.
 
 ## When to run
 
 - A public type in `packages/core/src/types/` (e.g. `api.ts`, `config.ts`,
-  `mock.ts`, `runner.ts`) or `packages/core/src/api/types.ts` changed.
+  `mock.ts`, `runner.ts`), `packages/core/src/api/types.ts`, or
+  `packages/adapter-*/src/` changed.
 - A `**Type:**` / `**类型：**` block, or the prose describing a type's fields,
-  was edited in `website/docs/**/api/**`.
+  was edited in `website/docs/{en,zh}/**`.
 - Reviewing a PR that touches either side.
 
-Scope: every page with a `**Type:**` block — `api/runtime-api/**` and
-`api/javascript-api/**`, both `en` and `zh`.
+Scope: every page with a `**Type:**` block across `website/docs/{en,zh}/`
+(`api/**`, `config/**`, `integration/**`).
 
 ## Procedure
 
@@ -49,8 +51,9 @@ machine-readable inventory of all blocks.
 For each documented symbol whose page changed (or whose type changed):
 
 1. **Find the source of truth.** Locate the exported type in
-   `packages/core/src/types/` (start from `types/index.ts` re-exports) or
-   `packages/core/src/api/types.ts`. Read its real shape: every overload,
+   `packages/core/src/types/` (start from `types/index.ts` re-exports),
+   `packages/core/src/api/types.ts`, or `packages/adapter-*/src/`. Read its real
+   shape: every overload,
    parameter order, optionality, generics, and union members. Prefer the built
    `dist/**/*.d.ts` when available — it is the exact surface users consume;
    build with `pnpm --filter @rstest/core build` if needed.

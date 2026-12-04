@@ -1,3 +1,4 @@
+import assert from 'node:assert';
 import { afterAll, expect, it, rs } from '@rstest/core';
 
 // Regression for #1327 (node builtins) / #1328 (ESM-only npm packages): a dynamic
@@ -6,6 +7,8 @@ import { afterAll, expect, it, rs } from '@rstest/core';
 // import a different external module id than the hoisted `rs.mock`, so
 // `rstest_dynamic_require` redirects it to the mocked id by request. These assert
 // the mock RESULT at runtime — not the emitted codegen.
+
+rs.mock('node:assert', { spy: true });
 
 // #1327: node built-in module.
 rs.mock('node:child_process', () => ({
@@ -19,8 +22,16 @@ rs.mock('strip-ansi', () => ({
 }));
 
 afterAll(() => {
+  rs.doUnmock('node:assert');
   rs.doUnmock('node:child_process');
   rs.doUnmock('strip-ansi');
+});
+
+it('preserves the default export of a spied native namespace', async () => {
+  const ns = await import('node:assert');
+  expect(typeof assert).toBe('function');
+  expect(ns.default).toBe(assert);
+  expect(rs.isMockFunction(assert)).toBe(true);
 });
 
 it('dynamic import() of a mocked node builtin resolves to the mock (#1327)', async () => {

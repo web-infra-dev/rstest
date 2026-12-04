@@ -15,6 +15,29 @@ const outputMethods = [
   'table',
 ] as const;
 
+it('measures console timer labels independently of Date.now', () => {
+  const onConsoleLog = rs.fn();
+  const console = createCustomConsole({
+    onConsoleLog,
+    getCurrentTask: () => undefined,
+    testPath: '/test.ts',
+    project: '',
+    printConsoleTrace: false,
+  });
+  console.time('work');
+  const spy = rs.spyOn(Date, 'now').mockReturnValue(0);
+  try {
+    console.timeLog('work', 'checkpoint');
+    console.timeEnd('work');
+  } finally {
+    spy.mockRestore();
+  }
+  expect(onConsoleLog.mock.calls.map(([log]) => log.content)).toEqual([
+    expect.stringMatching(/^work: \d+ms checkpoint$/),
+    expect.stringMatching(/^work: \d+ms$/),
+  ]);
+});
+
 describe('console.group', () => {
   it('indents grouped output as Node does', () => {
     const onConsoleLog = rs.fn();

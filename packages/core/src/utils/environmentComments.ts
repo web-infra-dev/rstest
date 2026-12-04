@@ -3,7 +3,11 @@ import type { EnvironmentName, EnvironmentWithOptions } from '../types';
 import { isError } from './isError';
 
 const MAX_COMMENT_BYTES = 4096;
-const SUPPORTED_ENVIRONMENTS = ['node', 'jsdom', 'happy-dom'] as const;
+const SUPPORTED_ENVIRONMENTS = Object.keys({
+  node: true,
+  jsdom: true,
+  'happy-dom': true,
+} satisfies Record<EnvironmentName, true>);
 const environmentCommentRE = /@(?:rstest|vitest|jest)-environment\s+([^\s*]+)/;
 const environmentOptionsCommentRE =
   /@(?:rstest|vitest|jest)-environment-options\s+(.+?)(?:\r?\n|$)/;
@@ -22,7 +26,7 @@ type CachedEnvironmentComment = {
 const environmentCommentCache = new Map<string, CachedEnvironmentComment>();
 
 const isEnvironmentName = (name: string): name is EnvironmentName =>
-  SUPPORTED_ENVIRONMENTS.includes(name as EnvironmentName);
+  SUPPORTED_ENVIRONMENTS.includes(name);
 
 const canStartRegexLiteral = (code: string, index: number): boolean => {
   let cursor = index - 1;

@@ -1,15 +1,9 @@
+import type { BrowserViewport } from '@rstest/browser/protocol';
 import {
   type DevicePreset,
   getPresetInfo,
   isDevicePreset,
 } from './viewportPresets';
-
-type BrowserViewport =
-  | {
-      width: number;
-      height: number;
-    }
-  | DevicePreset;
 
 export type ViewportSelection =
   | { mode: 'full' }
@@ -63,13 +57,18 @@ export const selectionFromConfig = (
     };
   }
 
-  if (typeof viewport === 'object') {
-    const width = Number((viewport as any).width);
-    const height = Number((viewport as any).height);
-    if (isPositiveFiniteSize(width, height)) {
-      // In DevTools terms, this is a custom responsive viewport.
-      return { mode: 'responsive', width, height };
-    }
+  if (
+    typeof viewport === 'object' &&
+    typeof viewport.width === 'number' &&
+    typeof viewport.height === 'number' &&
+    isPositiveFiniteSize(viewport.width, viewport.height)
+  ) {
+    // In DevTools terms, this is a custom responsive viewport.
+    return {
+      mode: 'responsive',
+      width: viewport.width,
+      height: viewport.height,
+    };
   }
 
   return { mode: 'full' };

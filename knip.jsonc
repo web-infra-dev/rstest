@@ -76,14 +76,13 @@
       "entry": [
         // Runtime files copied to dist via CopyRspackPlugin (dynamically loaded)
         "src/core/plugins/mockRuntimeCode.js",
+        "src/core/plugins/federationRuntimeCode.js",
         "src/core/plugins/importActualLoader.mjs",
         "src/core/plugins/wasmLoader.mjs",
         "src/core/plugins/styleFallbackLoader.mjs",
         // coverage/checkThresholds.ts uses picomatch but is only reachable via
         // nested dynamic imports that knip cannot fully trace
         "src/coverage/checkThresholds.ts",
-        // Webpack license plugin used by rstack.config.mts
-        "licensePlugin.ts",
         // Fixtures loaded by path at runtime, not imported by tests.
         "tests/**/fixtures/**",
       ],

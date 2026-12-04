@@ -133,3 +133,114 @@ describe.each([circularMap, circularSet])('circular suite %# %s', () => {
     expect(expect.getState().currentTestName).toContain('[Circular]');
   });
 });
+
+let sharedGraph: object = { value: 'leaf' };
+for (let depth = 0; depth < 20; depth++) {
+  sharedGraph = { left: sharedGraph, right: sharedGraph };
+}
+it.for([sharedGraph])('dag object %o', (value) => {
+  expect(value).toBe(sharedGraph);
+  const name = expect.getState().currentTestName!;
+  expect(name).toContain('[Object]');
+  expect(name.length).toBeLessThanOrEqual(520);
+});
+
+it.for([sharedGraph])('dag json %j', (value) => {
+  expect(value).toBe(sharedGraph);
+  const name = expect.getState().currentTestName!;
+  expect(name).toMatch(/^dag json \{"left":.*…$/);
+  expect(name.length).toBeLessThanOrEqual(520);
+});
+
+const longLabel =
+  'parameterized label longer than 40 characters stays intact for filtering';
+it.each([longLabel])('label %s', (value) => {
+  expect(value).toBe(longLabel);
+  expect(expect.getState().currentTestName).toBe(`label ${longLabel}`);
+});
+
+const caseId = Object.assign([1], {
+  toString: () => 42,
+  [Symbol.toPrimitive]: () => 'other',
+});
+it.for([{ id: caseId }])('custom id $id', () => {
+  expect(expect.getState().currentTestName).toBe('custom id 42');
+});
+
+const growing: unknown[] = [
+  {
+    toJSON() {
+      growing.push(2);
+      return 1;
+    },
+  },
+];
+it.each([[growing]])('json array %j', () => {
+  expect(expect.getState().currentTestName).toBe('json array [1]');
+});
+
+const jsonRow = {
+  first: {
+    toJSON() {
+      Object.defineProperty(jsonRow, 'second', { enumerable: false });
+      return 1;
+    },
+  },
+  second: 2,
+};
+it.for([jsonRow])('json keys %j', () => {
+  expect(expect.getState().currentTestName).toBe(
+    'json keys {"first":1,"second":2}',
+  );
+});
+
+let inspectedBaseConstructor = false;
+let deepPrototype: object = new Proxy(
+  {},
+  {
+    getOwnPropertyDescriptor(target, key) {
+      if (key === 'constructor') inspectedBaseConstructor = true;
+      return Reflect.getOwnPropertyDescriptor(target, key);
+    },
+  },
+);
+for (let depth = 0; depth < 300; depth++) {
+  deepPrototype = Object.create(deepPrototype);
+}
+const deepRow = Object.assign(Object.create(deepPrototype), { id: 1 });
+it.for([deepRow])('deep prototype %j', () => {
+  expect(expect.getState().currentTestName).toBe('deep prototype {"id":1}');
+  expect(inspectedBaseConstructor).toBe(false);
+});
+
+for (const [value, placeholder, expected] of [
+  [['item'], '%s', 'item'],
+  [Object.assign([1], { toString: () => 'array-id' }), '%s', 'array-id'],
+  [{ toString: () => 'object-id' }, '%s', 'object-id'],
+  [{ id: 1 }, '%o', '{ id: 1 }'],
+] as const) {
+  let reachedBase = false;
+  let proto: object = new Proxy(Object.create(Object.getPrototypeOf(value)), {
+    getPrototypeOf(target) {
+      reachedBase = true;
+      return Reflect.getPrototypeOf(target);
+    },
+  });
+  for (let depth = 0; depth < 300; depth++) proto = Object.create(proto);
+  Object.setPrototypeOf(value, proto);
+  it.for<[object]>([[value]])(`deep prototype ${placeholder}`, () => {
+    expect(expect.getState().currentTestName).toBe(
+      `deep prototype ${expected}`,
+    );
+    expect(reachedBase).toBe(false);
+  });
+}
+
+const wideRow = Object.fromEntries(
+  Array.from({ length: 100 }, (_, i) => [`k${i}`, i]),
+);
+it.for([wideRow])('wide row %o', () => {
+  const name = expect.getState().currentTestName!;
+  expect(name).toContain('wide row { k0: 0, k1: 1,');
+  expect(name.endsWith(', … }')).toBe(true);
+});

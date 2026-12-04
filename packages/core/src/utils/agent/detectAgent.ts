@@ -30,5 +30,13 @@ export function determineAgent(): AgentResult {
     };
   }
 
+  // Fallback until std-env ships ANTIGRAVITY_AGENT detection (std-env#224).
+  if (process.env.ANTIGRAVITY_AGENT) {
+    return {
+      isAgent: true,
+      agent: { name: 'antigravity' },
+    };
+  }
+
   return { isAgent: false, agent: undefined };
 }

@@ -42,7 +42,7 @@ export const loadCoverageProvider = async (
   root: string,
 ): Promise<{
   CoverageProvider: typeof CoverageProvider;
-  pluginCoverage: (options: CoverageOptions) => RsbuildPlugin;
+  pluginCoverage: (options: NormalizedCoverageOptions) => RsbuildPlugin;
 }> => {
   const rootPath = pathToFileURL(root).toString();
 

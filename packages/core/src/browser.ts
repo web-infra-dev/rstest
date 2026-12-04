@@ -53,15 +53,10 @@ export { reporterFileKey } from './reporter/utils';
 // Shared watch-ready banner so the browser host prints the same hint text as
 // the node watch loop.
 export { logWatchReadyMessage } from './core/watch/cliShortcuts';
-// Shared watch invalidation policy (chunk-hash diff + setup-change=>rerun-all)
-// so the browser watch plugin applies the same rerun rules as the node
-// dev-compile pipeline, with baselines keyed per project.
-export {
-  applyRstestWatchIgnored,
-  applyWatchInvalidation,
-  type EntryHashSnapshot,
-  type WatchInvalidationState,
-} from './core/watch/watchInvalidation';
+// Shared default `watchOptions.ignored` rules so the browser watch compiler
+// excludes the same generated and snapshot directories as the node dev
+// compiler (`@rstest/browser` owns its own ModuleGraph-based invalidation).
+export { applyRstestWatchIgnored } from './core/watch/watchInvalidation';
 // Shared silent-console buffering engine so the browser host replays
 // `silent: 'passed-only'` logs through the same controller as the node worker.
 export { createSilentConsoleController } from './runtime/worker/silentConsole';
@@ -148,5 +143,5 @@ export {
   materializeVirtualSetupFiles,
 } from './utils/getSetupFiles';
 export { resolveShardedEntries } from './utils/shard';
-export { getTestEntries } from './utils/testFiles';
+export { filterFiles, getTestEntries } from './utils/testFiles';
 export { rsbuild };

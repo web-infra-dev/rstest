@@ -93,9 +93,7 @@ export class DefaultReporter implements Reporter {
     const projectConfig = this.projectConfigs.get(project);
     return {
       hideSkippedTestFiles:
-        projectConfig?.hideSkippedTestFiles ??
-        this.config.hideSkippedTestFiles ??
-        false,
+        projectConfig?.hideSkippedTestFiles ?? this.config.hideSkippedTestFiles,
       hideSkippedTests:
         projectConfig?.hideSkippedTests ?? this.config.hideSkippedTests,
       slowTestThreshold:

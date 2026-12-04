@@ -6,7 +6,25 @@ import {
   getRpcTimeout,
 } from './dispatchTransport';
 import { SNAPSHOT_HEADER } from '@rstest/core/internal/browser-runtime';
+import { getTestPathKey } from '../pathUtils';
 import { mapStackFrame } from './sourceMapSupport';
+
+const isPathWithinProjectRoot = (
+  filepath: string,
+  projectRoot: string,
+): boolean => {
+  const normalizedRoot = getTestPathKey(projectRoot);
+  const rootKey =
+    normalizedRoot.length > 1 &&
+    normalizedRoot.endsWith('/') &&
+    !/^[a-z]:\/$/i.test(normalizedRoot)
+      ? normalizedRoot.slice(0, -1)
+      : normalizedRoot;
+  const targetKey = getTestPathKey(filepath);
+  if (targetKey === rootKey) return true;
+  const prefix = rootKey.endsWith('/') ? rootKey : `${rootKey}/`;
+  return targetKey.startsWith(prefix);
+};
 
 const createSnapshotDispatchRequest = (
   requestId: string,
@@ -48,6 +66,13 @@ const sendRpcRequest = <T>(call: SnapshotRpcCall): Promise<T> => {
  * via postMessage RPC through the container.
  */
 export class BrowserSnapshotEnvironment {
+  private readonly projectRoot?: string;
+  private readonly skippedStartupPaths = new Set<string>();
+
+  constructor(projectRoot?: string) {
+    this.projectRoot = projectRoot;
+  }
+
   getVersion(): string {
     return '1';
   }
@@ -61,6 +86,16 @@ export class BrowserSnapshotEnvironment {
   }
 
   async resolvePath(filepath: string): Promise<string> {
+    if (
+      this.projectRoot &&
+      !isPathWithinProjectRoot(filepath, this.projectRoot)
+    ) {
+      // Skip eager startup snapshot probing for host-included test files outside
+      // projectRoot; actual snapshot writes/removals still hit the host boundary.
+      const snapshotPath = `${filepath}.snap`;
+      this.skippedStartupPaths.add(snapshotPath);
+      return snapshotPath;
+    }
     return sendRpcRequest<string>({
       method: 'resolveSnapshotPath',
       args: { testPath: filepath },
@@ -79,6 +114,9 @@ export class BrowserSnapshotEnvironment {
   }
 
   async readSnapshotFile(filepath: string): Promise<string | null> {
+    if (this.skippedStartupPaths.delete(filepath)) {
+      return null;
+    }
     return sendRpcRequest<string | null>({
       method: 'readSnapshotFile',
       args: { filepath },

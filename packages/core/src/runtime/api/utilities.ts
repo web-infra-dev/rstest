@@ -9,7 +9,7 @@ import type {
 } from '../../types';
 import { RSTEST_ENV_SYMBOL_KEY } from '../../utils/constants';
 import { fileContext } from '../fileContext';
-import { getRealTimers } from '../realTimers';
+import { getRealNow, getRealTimers } from '../realTimers';
 import { getRemainingTestTimeout, TEST_TIMEOUT_BUFFER } from './timeout';
 import type {
   FakeTimers,
@@ -116,10 +116,15 @@ const normalizeWaitOptions = (
   ),
 });
 
-const createUntransformedRuntimeApiError = (apiName: string) =>
-  new Error(
-    `[Rstest] ${apiName}() was not transformed by Rstest. Module mock APIs must be called directly as rstest.${apiName}() or rs.${apiName}() in files processed by Rstest. This can happen when the calling file is not bundled by Rstest, or when the API is called through an import alias.`,
+const createUntransformedRuntimeApiError = (apiName: string) => {
+  const usageHint =
+    apiName === 'requireActual' || apiName === 'importActual'
+      ? `Use a string literal for the module path, e.g. rs.${apiName}('./module'), so Rstest can resolve it at build time.`
+      : `Module mock APIs must be called directly as rstest.${apiName}() or rs.${apiName}() in files processed by Rstest.`;
+  return new Error(
+    `[Rstest] ${apiName}() was not transformed by Rstest. ${usageHint} This can happen when the calling file is not bundled by Rstest, or when the API is called through an import alias.`,
   );
+};
 
 const createPluginManagedApi = (apiName: string) => () => {
   throw createUntransformedRuntimeApiError(apiName);
@@ -184,10 +189,18 @@ let utilitiesPromise:
     }>
   | undefined;
 let disposeCurrentFile: (() => void) | undefined;
+let builtRstest: RstestUtilities | undefined;
 
 export const disposeRstestUtilities = (): void => {
   disposeCurrentFile?.();
 };
+
+/**
+ * The `rstest` singleton once the runtime has built it, for APIs built before
+ * it (`expect.poll` advances its fake timers between checks).
+ */
+export const getBuiltRstestUtilities = (): RstestUtilities | undefined =>
+  builtRstest;
 
 /**
  * `rstest`/`rs` is a build-once singleton with a STABLE identity across files,
@@ -195,10 +208,9 @@ export const disposeRstestUtilities = (): void => {
  * without any forwarder/Proxy (the live-binding contract, see `./index`).
  * Per-file state is RESET, not rebuilt: the config methods resolve the running
  * file's worker state through `fileContext()` at call time, and `resetForFile`
- * drops the env/global/timer stub bookkeeping between files. The mock registry
- * is kept (it holds weak references, keyed by project) so a mock from a module
- * shared across files stays tracked without one project's `*AllMocks` reaching
- * another project's mocks on a reused worker. The actual globalThis side-effects
+ * drops the env/global/timer stub bookkeeping between files. Each mock stays
+ * bound to its creating project so another project's `*AllMocks` cannot reach
+ * it on a reused worker. The actual globalThis side-effects
  * are unwound by the runner's config-gated `unstubAll*`/`*AllMocks` and the
  * per-file `useRealTimers`. VM file disposal also resets mocks and restores
  * spies before environment teardown, since native modules survive worker reuse.
@@ -207,6 +219,7 @@ export const disposeRstestUtilities = (): void => {
 export const createRstestUtilities = async (): Promise<RstestUtilities> => {
   utilitiesPromise ??= buildRstestUtilities();
   const bound = await utilitiesPromise;
+  builtRstest = bound.rstest;
   disposeCurrentFile = bound.disposeForFile;
   // On the first file this is a no-op (the fresh singleton already has empty
   // maps/registry); every later file returns it to a clean slate, mirroring the
@@ -424,9 +437,12 @@ const buildRstestUtilities = async (): Promise<{
     fn,
     spyOn,
     isMockFunction,
-    forEachMock,
+    clearAllMocks,
+    resetAllMocks,
+    discardMockState,
     restoreAllSpies,
     createMockInstance,
+    getInstanceFactory,
     resetCallOrder,
   } = initSpy(() => fileContext().workerState.project, getRuntimeGlobal);
 
@@ -449,6 +465,7 @@ const buildRstestUtilities = async (): Promise<{
             RegExp: runtimeGlobal.RegExp,
           },
           createMockInstance,
+          getInstanceFactory,
           type: options?.spy ? 'autospy' : 'automock',
         },
         { value },
@@ -459,11 +476,11 @@ const buildRstestUtilities = async (): Promise<{
     // The type transformation happens at compile time
     mocked: ((item: any) => item) as RstestUtilities['mocked'],
     clearAllMocks: () => {
-      forEachMock((mock) => mock.mockClear());
+      clearAllMocks();
       return rstest;
     },
     resetAllMocks: () => {
-      forEachMock((mock) => mock.mockReset());
+      resetAllMocks();
       return rstest;
     },
     restoreAllMocks: () => {
@@ -624,10 +641,7 @@ const buildRstestUtilities = async (): Promise<{
       timers().setSystemTime(now);
       return rstest;
     },
-    getRealSystemTime: () => {
-      const timer = timersByGlobal.get(getRuntimeGlobal());
-      return timer ? timer.getRealSystemTime() : getRuntimeGlobal().Date.now();
-    },
+    getRealSystemTime: getRealNow,
     getRealTimers: () => ({
       setTimeout: getRealSetTimeout(),
       clearTimeout: getRealClearTimeout(),
@@ -822,12 +836,6 @@ const buildRstestUtilities = async (): Promise<{
   // globalThis side-effects (env/global stubs, fake timers, installed spies) are
   // unwound elsewhere (the runner's config-gated `unstubAll*`/`*AllMocks` and the
   // per-file `useRealTimers`), so only the tracking maps are cleared.
-  //
-  // The mock registry is deliberately NOT reset here: under `isolate: false` a
-  // mock created in a module shared across files persists, so it must stay
-  // tracked for the per-test `*AllMocks` to keep reaching it. The registry holds
-  // weak references (see `initSpy`), so file-local mocks fall out on their own
-  // once their evicted module is collected.
   const resetForFile = (): void => {
     cancelPendingWaits();
     resetCallOrder();
@@ -842,7 +850,7 @@ const buildRstestUtilities = async (): Promise<{
     try {
       // Native modules can retain a spy after its export is restored. Reset
       // captured implementations too, without calling mutable public APIs.
-      forEachMock((mock) => mock.mockReset());
+      discardMockState();
       restoreAllSpies();
     } finally {
       cancelPendingWaits();

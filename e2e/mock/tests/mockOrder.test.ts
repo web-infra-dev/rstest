@@ -1,8 +1,8 @@
 import { expect, it, rs } from '@rstest/core';
 import redux from 'redux';
+import '../src/mockOrderTarget';
 import { leaf } from '../src/mockOrderLeaf';
 import { state } from '../src/mockOrderState';
-import '../src/mockOrderTarget';
 
 rs.mock('../src/mockOrderTarget');
 rs.mock('../src/mockOrderLeaf', () => ({ leaf: rs.fn() }));

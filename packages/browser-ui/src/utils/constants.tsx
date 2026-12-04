@@ -6,7 +6,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import React from 'react';
-import type { BrowserHostConfig, TestErrors } from '../types';
+import type { BrowserHostConfig, TestErrors, TestLocation } from '../types';
 
 export type TestStatus = 'idle' | 'running' | 'passed' | 'failed';
 export type CaseStatus = TestStatus | 'skipped';
@@ -57,13 +57,10 @@ export type CaseInfo = {
   parentNames: string[];
   fullName: string;
   status: CaseStatus;
+  duration?: number;
   errors?: TestErrors;
   filePath: string;
-  location?: {
-    line: number;
-    column?: number;
-    file?: string;
-  };
+  location?: TestLocation;
 };
 
 export type ContainerWindow = Window &

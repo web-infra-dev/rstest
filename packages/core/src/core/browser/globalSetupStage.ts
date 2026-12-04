@@ -6,6 +6,7 @@ import type {
   ProjectEntries,
 } from '../../types';
 import { isDebug, resolveShardedEntries } from '../../utils';
+import { fromSerializedError } from '../../utils/error';
 import { shouldRunGlobalSetup, runGlobalSetup } from '../execution/globalSetup';
 import {
   getRsbuildEnvironmentConfig,
@@ -16,7 +17,7 @@ import { pluginBasic } from '../plugins/basic';
 import { pluginEntryWatch } from '../plugins/entry';
 import { pluginExternal } from '../plugins/external';
 import { pluginIgnoreResolveError } from '../plugins/ignoreResolveError';
-import { pluginMockRuntime } from '../plugins/mockRuntime';
+import { createMockRuntimePlugin } from '../plugins/mockRuntime';
 import { createRsbuildServer, hostServerConfig } from '../build/rsbuild';
 import { createSetupFileState } from '../config/setupFileState';
 
@@ -170,7 +171,7 @@ async function compileAndRunGlobalSetup(
       plugins: [
         pluginBasic(context),
         pluginIgnoreResolveError,
-        pluginMockRuntime,
+        createMockRuntimePlugin(candidateProjects),
         pluginEntryWatch({
           globTestSourceEntries: emptyEntries,
           setupFiles: setupFileState.setupFiles,
@@ -267,7 +268,7 @@ async function compileAndRunGlobalSetup(
       ranAnySetup = true;
       Object.assign(envOverlay, envChanges);
     } else {
-      errors.push(...(setupErrors ?? []));
+      errors.push(...(setupErrors ?? []).map(fromSerializedError));
     }
   }
 

@@ -43,6 +43,7 @@ export type {
   PlaywrightServeOptions,
   PlaywrightServeResult,
   PlaywrightTest,
+  PlaywrightTestBase,
   PlaywrightTraceMode,
   PlaywrightTraceOptions,
   PlaywrightUse,

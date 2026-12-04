@@ -14,6 +14,7 @@ import {
   createRunnerEventSink,
   createSilentConsoleController,
   DEFAULT_TEST_TIMEOUT,
+  filterFiles,
   getPrettyConsoleName,
   hasUserRstestConfigPlugins,
   type InternalContext,
@@ -29,15 +30,16 @@ import {
   type RawTestResult,
   type RawUserConsoleLog,
   reporterFileKey,
-  resolveBrowserInstances,
   resolveSnapshotPathDefault,
   type SelectedTestFile,
+  serializableConfig,
   type SerializedError,
   toSelectedTestFile,
   type TestFileResult,
   type TestResult,
 } from '@rstest/core/internal/browser';
 import { basename, dirname, join, normalize } from 'pathe';
+import { assertPathWithinRoot } from './hostSecurity';
 import { getTestPathKey } from './pathUtils';
 import {
   createHostDispatchRouter,
@@ -50,6 +52,7 @@ import {
   drainPendingBuildTime,
   drainPendingDeletedTestPaths,
   getBrowserProjects,
+  hasPendingAffectedTestFiles,
   type BrowserProjectServer,
   type BrowserProviderProject,
   buildBrowserRuntimeRows,
@@ -65,6 +68,7 @@ import {
 } from './browserV8Coverage';
 import { getHeadlessConcurrency } from './concurrency';
 import { createConcurrencyLimiter } from './concurrencyLimiter';
+import { createBrowserWatchCoordinator } from './browserWatchCoordinator';
 import { createHeadedScheduler } from './headedScheduler';
 import { createHeadlessScheduler } from './headlessScheduler';
 import {
@@ -108,13 +112,17 @@ import {
   type TestSuiteResultPayload,
   type TestSuiteStartPayload,
   toError,
+  toFatalError,
 } from './hostPayloads';
 import {
   loadSourceMapWithCache,
   normalizeJavaScriptUrl,
   type SourceMapPayload,
 } from './sourceMap/sourceMapLoader';
-import { collectWatchTestFiles } from './watchRerunPlanner';
+import {
+  collectWatchTestFiles,
+  hasWatchFileSetChanged,
+} from './watchRerunPlanner';
 import {
   expandToRows,
   getMixedLaneConcurrency,
@@ -149,12 +157,6 @@ const getMaxTestTimeoutForRpc = (projects: InternalProjectContext[]): number =>
     ),
   );
 
-const getFailureScreenshotKey = (
-  project: string,
-  testPath: string,
-  testId: string,
-): string => JSON.stringify([project, testPath, testId]);
-
 const getFailureScreenshotDirectory = (
   projectRoot: string,
   projectName: string,
@@ -182,93 +184,55 @@ const getFailureScreenshotDirectory = (
   );
 };
 
-const removeFailureScreenshotsForFiles = async (
-  projects: Pick<
-    InternalProjectContext,
-    'name' | 'rootPath' | 'normalizedConfig'
-  >[],
-  testFiles: TestFileInfo[],
-): Promise<void> => {
-  await Promise.all(
-    testFiles.flatMap(({ projectName, browserName, testPath }) => {
-      const project = projects.find((item) => item.name === projectName);
-      if (!project) {
-        return [];
-      }
-      // Watch file-set entries have no browser dimension: stale cleanup must
-      // then sweep every browser directory the project could have written,
-      // not only the bare-path hash that carries no browser segment.
-      const sweptBrowsers = browserName
-        ? [browserName]
-        : project.normalizedConfig.browser.enabled
-          ? resolveBrowserInstances(project).map((entry) => entry.browserName)
-          : [undefined];
-      return sweptBrowsers.map((sweptBrowserName) =>
-        fs
-          .rm(
-            getFailureScreenshotDirectory(
-              project.rootPath,
-              projectName,
-              testPath,
-              sweptBrowserName,
-            ),
-            {
-              recursive: true,
-              force: true,
-            },
-          )
-          .catch((error) => {
-            logger.warn(
-              `Failed to remove stale browser test screenshots for ${testPath}`,
-              error,
-            );
-          }),
-      );
-    }),
-  );
-};
-
-const getFailureScreenshotPath = ({
+const saveFailureScreenshot = async ({
   projectRoot,
   projectName,
   testPath,
   testName,
-  testId,
-  parentNames,
   browserName,
+  image,
 }: {
   projectRoot: string;
   projectName: string;
   testPath: string;
   testName: string;
-  testId: string;
-  parentNames: string[];
   browserName?: string;
-}): string => {
-  const safeName = `${basename(testPath)}-${testName}`
-    .replace(/[^a-zA-Z0-9._-]+/g, '-')
-    .slice(0, 140);
-  const identityHash = createHash('sha256')
-    .update(
-      JSON.stringify({
-        project: projectName,
-        browserName,
-        testPath,
-        testId,
-        parentNames,
-      }),
-    )
-    .digest('hex')
-    .slice(0, 16);
-  return join(
-    getFailureScreenshotDirectory(
-      projectRoot,
-      projectName,
-      testPath,
-      browserName,
-    ),
-    `${safeName}-${identityHash}.png`,
+  image: Buffer;
+}): Promise<string> => {
+  const safeName =
+    testName
+      .replace(/[^a-zA-Z0-9_-]+/g, '-')
+      .slice(0, 140)
+      .replace(/^-+|-+$/g, '') || 'test';
+  const directory = getFailureScreenshotDirectory(
+    projectRoot,
+    projectName,
+    testPath,
+    browserName,
   );
+  await fs.mkdir(directory, { recursive: true });
+  const timestamp = new Date()
+    .toISOString()
+    .slice(0, 19)
+    .replace(/[-:]/g, '')
+    .replace('T', '-');
+  const basePath = join(directory, `${safeName}-${timestamp}`);
+  for (let index = 1; ; index++) {
+    const filepath =
+      index === 1 ? `${basePath}.png` : `${basePath}-${index}.png`;
+    try {
+      await fs.writeFile(filepath, image, { flag: 'wx' });
+      return filepath;
+    } catch (error) {
+      if (
+        !(error instanceof Error) ||
+        !('code' in error) ||
+        error.code !== 'EEXIST'
+      ) {
+        throw error;
+      }
+    }
+  }
 };
 
 const resolveProviderForTestPath = ({
@@ -372,10 +336,24 @@ export const runBrowserController = async (
       envOverlay: env,
     },
   );
-  // The schedulers partition on the row itself. At most one `(project, browser)`
-  // row can run headed per run (validated), so the composition degrades to a
-  // pure headless run when no row is headed; `useHeadlessDirect` only steers
-  // the container window resolution and `setContainerOptions`.
+  // Refresh live per-cycle runtime fields (`testNamePattern` updated by watch
+  // `t`/`a` shortcuts) on each row before a rerun executes.
+  const syncLiveRuntimeConfig = (): void => {
+    for (const row of projectRuntimeConfigs) {
+      const project = projectByName.get(row.name);
+      const testNamePattern = project
+        ? project.normalizedConfig.testNamePattern
+        : context.normalizedConfig.testNamePattern;
+      row.runtimeConfig = serializableConfig({
+        ...row.runtimeConfig,
+        testNamePattern,
+      });
+    }
+  };
+  // The schedulers partition on the row itself: headless rows share one
+  // headless scheduler, and each headed `(project, browser)` row opens its own
+  // container window. `useHeadlessDirect` only skips resolving container assets
+  // when no row is headed.
   const headedRows = projectRuntimeConfigs.filter((row) => !row.headless);
   const headlessRows = projectRuntimeConfigs.filter((row) => row.headless);
   const useHeadlessDirect = headedRows.length === 0;
@@ -390,9 +368,6 @@ export const runBrowserController = async (
   // name their `(project, browser)` row instead, so the host translates them
   // here and keys its own per-file maps by instance name too — a client
   // payload and the core payload it leads to then address the same entry.
-  const rowByInstance = new Map(
-    projectRuntimeConfigs.map((row) => [row.instanceName, row]),
-  );
   const rowOf = (file: { projectName: string; browserName?: string }) =>
     rowsByProject
       .get(file.projectName)
@@ -571,6 +546,7 @@ export const runBrowserController = async (
     context,
     options?.shardedEntries,
     browserProjects,
+    { applyFileFilters: !isWatchMode || filesOnly },
   );
   let totalTests = projectEntries.reduce(
     (total, item) => total + item.testFiles.length,
@@ -687,32 +663,76 @@ export const runBrowserController = async (
   signal?.addEventListener('abort', onAbort, { once: true });
   const watchState = runtime.watchState;
   const failureScreenshotCleanups = new Map<string, Promise<void>>();
-  const queueFailureScreenshotCleanup = (
+  const queueFailureScreenshotCleanup = async (
     testFile: TestFileInfo,
   ): Promise<void> => {
-    const project = projectByName.get(testFile.projectName);
-    if (!project) {
-      return Promise.resolve();
-    }
+    // Watch deletions carry no browser name. Apply each instance's policy to
+    // its own directory, just as when that instance starts running the file.
+    const rows = rowsByProject.get(testFile.projectName) ?? [];
+    await Promise.all(
+      rows.map(async (row) => {
+        if (
+          (testFile.browserName && testFile.browserName !== row.browserName) ||
+          (typeof row.screenshotFailures === 'object' &&
+            row.screenshotFailures.clean === false)
+        ) {
+          return;
+        }
 
-    const cleanupKey = fileKeyOf(testFile);
-    const cleanup = (
-      failureScreenshotCleanups.get(cleanupKey) ?? Promise.resolve()
-    ).then(() => removeFailureScreenshotsForFiles([project], [testFile]));
-    failureScreenshotCleanups.set(cleanupKey, cleanup);
-    const clear = () => {
-      if (failureScreenshotCleanups.get(cleanupKey) === cleanup) {
-        failureScreenshotCleanups.delete(cleanupKey);
-      }
-    };
-    void cleanup.then(clear, clear);
-    return cleanup;
+        const key = reporterFileKey(row.instanceName, testFile.testPath);
+        const directory = getFailureScreenshotDirectory(
+          row.projectRoot,
+          row.name,
+          testFile.testPath,
+          row.browserName,
+        );
+        const cleanup = (
+          failureScreenshotCleanups.get(key) ?? Promise.resolve()
+        )
+          .then(() => fs.rm(directory, { recursive: true, force: true }))
+          .catch((error) => {
+            logger.warn(
+              `Failed to remove stale browser test screenshots for ${testFile.testPath}`,
+              error,
+            );
+          });
+        failureScreenshotCleanups.set(key, cleanup);
+        try {
+          await cleanup;
+        } finally {
+          if (failureScreenshotCleanups.get(key) === cleanup) {
+            failureScreenshotCleanups.delete(key);
+          }
+        }
+      }),
+    );
   };
 
-  // Track initial test files for watch mode (from this controller's freshly
-  // collected entries, before adopting the runtime's entry snapshot below).
+  // Track initial test files for watch mode (unfiltered disk set, including
+  // any updates applied by `modifyRstestConfig` during runtime creation).
+  const filterWatchTestPaths = (testPaths: string[]): string[] =>
+    context.fileFilters === undefined
+      ? testPaths
+      : filterFiles(testPaths, context.fileFilters, context.rootPath);
+  const collectUnfilteredWatchEntries = () =>
+    collectProjectEntries(context, browserProjects, {
+      applyFileFilters: false,
+    });
+
   if (isWatchMode) {
-    watchState.lastTestFiles = collectWatchTestFiles(projectEntries);
+    // Reset per-initial-run source-edit buffers before launching the initial
+    // test cycle: any source edits that already compiled inside
+    // `createBrowserRuntime` are present in the bundle browsers are about to
+    // load, so they must not schedule a duplicate rerun. Preserve
+    // `hasPendingInitialRunCompile`, however, so a test file added or deleted
+    // during `createBrowserRuntime` (triggering an extra startup rebuild while
+    // `runtime.projectEntries` stayed on the earlier snapshot) is still caught
+    // via disk-drift detection once watch hooks arm.
+    watchState.hooksEnabled = false;
+    watchState.pendingFatalCompileError = undefined;
+    watchState.pendingAffectedTestFiles.clear();
+    watchState.pendingBuildTimeMs = 0;
+    watchState.lastTestFiles = collectWatchTestFiles(runtime.projectEntries);
     // Bind the runtime's long-lived watch plugins to THIS entry's trigger —
     // the runtime survives config-change restarts, this closure does not.
     watchState.triggerRerun = async () => {
@@ -731,13 +751,12 @@ export const runBrowserController = async (
   // A path-scoped shortcut must match a browser entry. Keep its paths on the
   // dispatch call instead of putting them in the shared compiler-change set:
   // an overlapping rebuild can drain that set before the shortcut is planned.
-  const hasMatchingTestPath = (testPaths: string[]): boolean => {
-    const wanted = testPaths
-      ? new Set(testPaths.map((testPath) => getTestPathKey(testPath)))
-      : new Set<string>();
-    return watchState.lastTestFiles.some((file) =>
-      wanted.has(getTestPathKey(file.testPath)),
-    );
+  const hasMatchingTestPath = (
+    testPaths: string[],
+    files: readonly TestFileInfo[] = watchState.lastTestFiles,
+  ): boolean => {
+    const wanted = new Set(testPaths.map(getTestPathKey));
+    return files.some((file) => wanted.has(getTestPathKey(file.testPath)));
   };
 
   /**
@@ -749,29 +768,31 @@ export const runBrowserController = async (
    */
   const buildRerunOutcome = ({
     rerunTestPaths,
+    executedFileKeys,
     testTime,
     rawCoverage,
     unhandledErrors,
   }: {
     rerunTestPaths: string[];
+    executedFileKeys?: ReadonlySet<string>;
     testTime: number;
     rawCoverage: unknown[];
     unhandledErrors?: Error[];
   }): ExecutorCycleOutcome => {
     const deletedTestPaths = drainPendingDeletedTestPaths(watchState);
     const rerunPathSet = new Set(rerunTestPaths);
-    const rerunResults = context.reporterResults.results.filter((result) =>
-      rerunPathSet.has(result.testPath),
-    );
+    const matchesCycle = (result: { project: string; testPath: string }) =>
+      executedFileKeys
+        ? executedFileKeys.has(reporterFileKey(result.project, result.testPath))
+        : rerunPathSet.has(result.testPath);
+    const rerunResults = context.reporterResults.results.filter(matchesCycle);
     // Watch coverage is per-cycle on both transports: only the files this
     // rerun executed are reported.
     const coverageMap = buildBrowserCoverageMap(rerunResults, coverageProvider);
 
     return {
       results: rerunResults,
-      testResults: context.reporterResults.testResults.filter((result) =>
-        rerunPathSet.has(result.testPath),
-      ),
+      testResults: context.reporterResults.testResults.filter(matchesCycle),
       errors: unhandledErrors ?? [],
       testPaths: rerunTestPaths,
       deletedTestPaths,
@@ -797,89 +818,6 @@ export const runBrowserController = async (
    * per cycle like `fatalErrorRef`; see `ExecutorCycleOutcome.failure`.
    */
   let fatalCompileError: Error | undefined;
-
-  /**
-   * The watch session both transports hand back. Only `execute` differs — the
-   * cycle's timing, its fatal-error capture window, and the error-to-outcome
-   * precedence are one contract with core, so they live in one place.
-   * Execution starts only after core has reported the selected scope.
-   */
-  const createWatchSession = (
-    execute: (
-      testPaths: string[],
-      updateSnapshot: BrowserHostConfig['snapshot']['updateSnapshot'],
-    ) => Promise<unknown[]>,
-  ): BrowserWatchSession => ({
-    runCycle: async (testPaths, updateSnapshot, onSelected) => {
-      // Signalled by a rebuild that ended in `compiler.hooks.failed`: nothing
-      // was emitted, so this cycle reports the failure instead of rerunning
-      // tests.
-      if (fatalCompileError) {
-        return {
-          ...buildRerunOutcome({
-            rerunTestPaths: [],
-            testTime: 0,
-            rawCoverage: [],
-            unhandledErrors: [fatalCompileError],
-          }),
-          failure: 'fatal',
-        };
-      }
-      const selectedPaths = new Set(testPaths.map(getTestPathKey));
-      const runStartFailure = await onSelected?.(
-        expandSelectedFiles(
-          watchState.lastTestFiles.filter((file) =>
-            selectedPaths.has(getTestPathKey(file.testPath)),
-          ),
-        ),
-      );
-      // A reporter run-start failure aborts the cycle; core records it once,
-      // so the rerun reports nothing of its own.
-      if (runStartFailure) {
-        fatalErrorRef.current = null;
-        return buildRerunOutcome({
-          rerunTestPaths: [],
-          testTime: 0,
-          rawCoverage: [],
-        });
-      }
-      const rerunStartTime = Date.now();
-      // A fatal error is one cycle's outcome, not permanent session state. The
-      // headed scheduler also uses this ref to stop the rest of a failed cycle,
-      // so carrying it forward would prevent the next cycle from reloading.
-      fatalErrorRef.current = null;
-      let rerunError: Error | undefined;
-      let rawCoverage: unknown[] = [];
-
-      try {
-        rawCoverage = await execute(testPaths, updateSnapshot);
-      } catch (error) {
-        // Surfaced through the outcome rather than thrown: core finalizes this
-        // cycle either way, and its results belong in the report even when the
-        // run that produced them ended badly.
-        rerunError = toError(error);
-      }
-
-      const rerunFatalError = fatalErrorRef.current ?? undefined;
-      return buildRerunOutcome({
-        rerunTestPaths: testPaths,
-        testTime: Math.max(0, Date.now() - rerunStartTime),
-        rawCoverage,
-        unhandledErrors: rerunError
-          ? [rerunError]
-          : rerunFatalError
-            ? [rerunFatalError]
-            : undefined,
-      });
-    },
-    requestRerun: async (testPaths, updateSnapshot) => {
-      if (testPaths && !hasMatchingTestPath(testPaths)) {
-        return;
-      }
-      await watchSignals.runDispatchRerun(updateSnapshot, testPaths ?? 'all');
-      await watchSignals.awaitSignalledCycle();
-    },
-  });
 
   projectEntries = runtime.projectEntries;
   totalTests = projectEntries.reduce(
@@ -914,19 +852,28 @@ export const runBrowserController = async (
     throw browserCoverageCapabilityError;
   }
 
-  const { wsPort } = runtime;
   // The v8 provider resolves per collector; under a v8 run validation
   // guarantees every launch is chromium, so the default launch names both.
   const defaultLaunch = runtime.launchSpecs[0]!;
 
   // Collect all test files from project entries with project info
   // Normalize paths to posix format for cross-platform compatibility
-  const allTestFiles: TestFileInfo[] = projectEntries.flatMap((entry) =>
+  let allTestFiles: TestFileInfo[] = projectEntries.flatMap((entry) =>
     entry.testFiles.map((testPath) => ({
       testPath: normalize(testPath),
       projectName: entry.project.name,
     })),
   );
+  if (isWatchMode && context.fileFilters !== undefined) {
+    const matchedPaths = new Set(
+      filterWatchTestPaths(allTestFiles.map((file) => file.testPath)).map(
+        getTestPathKey,
+      ),
+    );
+    allTestFiles = allTestFiles.filter((file) =>
+      matchedPaths.has(getTestPathKey(file.testPath)),
+    );
+  }
   let runStartFailure: Error | undefined;
   try {
     runStartFailure = await options?.onSelected?.(
@@ -950,6 +897,7 @@ export const runBrowserController = async (
   >();
   const initialSnapshotUpdate =
     options?.updateSnapshot ?? context.snapshotManager.options.updateSnapshot;
+  let currentUpdateSnapshot = initialSnapshotUpdate;
 
   const projectRunnerUrls = Object.fromEntries(
     [...runtime.projectServers].map(([name, server]) => [
@@ -967,9 +915,23 @@ export const runBrowserController = async (
     // Container origin (fallback). Per-project runner origins below.
     runnerUrl: containerRunnerUrl,
     projectRunnerUrls,
-    wsPort,
     debug: isDebug(),
     rpcTimeout: NO_RPC_TIMEOUT,
+  };
+  const projectRoots = new Map(
+    projectRuntimeConfigs.map((project) => [project.name, project.projectRoot]),
+  );
+  const resolveProjectRoot = (projectName?: string): string => {
+    if (projectName === undefined) {
+      return context.rootPath;
+    }
+    const projectRoot = projectRoots.get(projectName);
+    if (!projectRoot) {
+      throw new Error(
+        `Cannot resolve project root for unknown browser project: ${JSON.stringify(projectName)}`,
+      );
+    }
+    return projectRoot;
   };
 
   const browserProviderProjects: BrowserProviderProject[] = browserProjects.map(
@@ -1020,22 +982,47 @@ export const runBrowserController = async (
       }
     : undefined;
 
-  // Hybrid runs (one headed pair + headless pages) install one lane per
-  // scheduler; the lane is chosen from the REQUEST'S OWN data, not install
-  // order: a session target names a headless runner page, a runId names the
-  // headed container.
-  const dispatchLanes: DispatchLanes = {};
-  const setDispatchPageResolver = (lanes: DispatchLanes): void => {
-    Object.assign(dispatchLanes, lanes);
+  // Multi-lane runs install one headless resolver and one headed resolver per
+  // container window; the lane is chosen from the REQUEST'S OWN data: a
+  // session target names a headless runner page, and a runId names the headed
+  // container whose registry minted it.
+  const dispatchLanes: DispatchLanes = {
+    headed: new Map(),
+  };
+  const setHeadlessDispatchPageResolver = (
+    resolver: DispatchPageResolver,
+  ): void => {
+    dispatchLanes.headless = resolver;
+  };
+  const setHeadedDispatchPageResolver = (
+    containerId: string,
+    resolver: DispatchPageResolver,
+  ): void => {
+    dispatchLanes.headed!.set(containerId, resolver);
   };
   const resolveDispatchPages = (
     target?: BrowserDispatchRequest['target'],
     runId?: string,
   ): ReturnType<DispatchPageResolver> => {
-    const lane = target?.sessionId
-      ? dispatchLanes.headless
-      : dispatchLanes.headed;
-    return lane?.(target, runId) ?? {};
+    if (target?.sessionId) {
+      return dispatchLanes.headless?.(target, runId) ?? {};
+    }
+    const headed = dispatchLanes.headed;
+    if (!headed || headed.size === 0) {
+      return {};
+    }
+    if (!runId) {
+      return headed.size === 1
+        ? headed.values().next().value!(target, runId)
+        : {};
+    }
+    for (const resolve of headed.values()) {
+      const resolved = resolve(target, runId);
+      if (resolved.containerPage) {
+        return resolved;
+      }
+    }
+    return {};
   };
 
   const dispatchBrowserRpcRequest = async ({
@@ -1136,6 +1123,7 @@ export const runBrowserController = async (
       throw new Error('Browser container page is not initialized');
     }
 
+    const requestProjectRoot = resolveProjectRoot(request.projectName);
     const dispatch = (
       matchesScreenshotReference?: (first: Buffer) => Promise<boolean>,
     ) =>
@@ -1148,6 +1136,7 @@ export const runBrowserController = async (
               timeout: Math.max(1, screenshotDeadline - Date.now()),
             }
           : dispatchRequest,
+        projectRoot: requestProjectRoot,
         matchesScreenshotReference,
         isRequestCurrent: isRunCurrent,
         timeoutFallbackMs,
@@ -1159,44 +1148,23 @@ export const runBrowserController = async (
           const result = await dispatch();
           const project = projectByName.get(request.projectName);
           const testName = request.args[0];
-          const testIdentity = request.args[2];
           if (
             !project ||
             typeof testName !== 'string' ||
-            typeof testIdentity !== 'object' ||
-            testIdentity === null ||
-            !('testId' in testIdentity) ||
-            typeof testIdentity.testId !== 'string' ||
-            !('parentNames' in testIdentity) ||
-            !Array.isArray(testIdentity.parentNames) ||
-            !testIdentity.parentNames.every(
-              (name) => typeof name === 'string',
-            ) ||
             typeof result !== 'string'
           ) {
             throw new Error('Invalid failed-test screenshot response.');
           }
-          const testId = testIdentity.testId;
-          const filepath = getFailureScreenshotPath({
+          await failureScreenshotCleanups.get(fileKeyOf(request));
+          const filepath = await saveFailureScreenshot({
             projectRoot: project.rootPath,
             projectName: request.projectName,
             testPath: request.testPath,
             testName,
-            testId,
-            parentNames: testIdentity.parentNames,
             browserName: request.browserName,
+            image: Buffer.from(result, 'base64'),
           });
-          await failureScreenshotCleanups.get(fileKeyOf(request));
-          await fs.mkdir(dirname(filepath), { recursive: true });
-          await fs.writeFile(filepath, Buffer.from(result, 'base64'));
-          failureScreenshots.set(
-            getFailureScreenshotKey(
-              instanceNameOf(request),
-              request.testPath,
-              testId,
-            ),
-            filepath,
-          );
+          logger.info(`Saved failed browser test screenshot: ${filepath}`);
           return;
         }
         const [testName] = request.args;
@@ -1212,25 +1180,30 @@ export const runBrowserController = async (
         ) {
           throw new Error('Invalid screenshot assertion ordinal.');
         }
+        const screenshotRoot = screenshotProject?.rootPath ?? context.rootPath;
         const outcome = await matchBrowserScreenshot({
           snapshotStore: {
             read: (filepath) =>
-              runSnapshotRpc({
-                id: `${request.id}:snapshot-read`,
-                method: 'readSnapshotBinaryFile',
-                args: { filepath },
-              }),
+              snapshotRpcMethods.readSnapshotBinaryFile(
+                filepath,
+                screenshotRoot,
+              ),
             save: (filepath, contentBase64, deadline) =>
               snapshotRpcMethods.saveSnapshotBinaryFile(
                 filepath,
                 contentBase64,
+                screenshotRoot,
                 deadline,
               ),
             remove: (filepath, deadline) =>
-              snapshotRpcMethods.removeSnapshotFile(filepath, deadline),
+              snapshotRpcMethods.removeSnapshotFile(
+                filepath,
+                screenshotRoot,
+                deadline,
+              ),
           },
           testPath: request.testPath,
-          rootPath: screenshotProject?.rootPath ?? context.rootPath,
+          rootPath: screenshotRoot,
           projectName: request.projectName,
           testName,
           // Reference paths differentiate per browser: the requesting page's
@@ -1243,7 +1216,8 @@ export const runBrowserController = async (
             }
             return result;
           },
-          updateSnapshot: request.snapshotUpdate ?? initialSnapshotUpdate,
+          includeComparison: Boolean(containerPage && !runnerPage),
+          updateSnapshot: currentUpdateSnapshot,
           options: screenshotOptions,
           deadline: screenshotDeadline,
           screenshotAssertionOrdinal,
@@ -1275,6 +1249,7 @@ export const runBrowserController = async (
         };
         counts.unmatched += 1;
         screenshotCountsByFile.set(key, counts);
+        if (error.comparison) throw error;
       }
       // birpc serializes thrown Errors as `{}` over JSON; throw a string instead.
       if (error instanceof Error) {
@@ -1287,7 +1262,11 @@ export const runBrowserController = async (
   runtime.dispatchHandlers.set(
     DISPATCH_NAMESPACE_BROWSER,
     async (dispatchRequest) => {
-      const request = validateBrowserRpcRequest(dispatchRequest.args);
+      const validated = validateBrowserRpcRequest(dispatchRequest.args);
+      const request =
+        dispatchRequest.target?.projectName !== undefined
+          ? { ...validated, projectName: dispatchRequest.target.projectName }
+          : validated;
       return dispatchBrowserRpcRequest({
         request,
         target: dispatchRequest.target,
@@ -1296,19 +1275,15 @@ export const runBrowserController = async (
     },
   );
 
-  // The container HTML carries the row set its runner iframes resolve:
-  // headless-only runs never render it; a headed window gets its headed rows
-  // (at most one, validated), keeping `(project, browser)` lookups unambiguous.
-  runtime.setContainerOptions(
-    useHeadlessDirect
-      ? hostOptions
-      : { ...hostOptions, projects: headedRows.map(toWireRow) },
-  );
+  // Each headed scheduler registers its own per-container options under its
+  // `containerId`; headless-only runs set the base options as a fallback.
+  if (useHeadlessDirect) {
+    runtime.setContainerOptions(hostOptions);
+  }
 
   // Track test results from browser runners
   const reporterResults: TestFileResult[] = [];
   const caseResults: TestResult[] = [];
-  const failureScreenshots = new Map<string, string>();
   const fatalErrorRef = { current: null as Error | null };
 
   // Runner lifecycle events flow through the shared RunnerEventSink (the same
@@ -1381,37 +1356,81 @@ export const runBrowserController = async (
   };
 
   const snapshotRpcMethods = {
-    async resolveSnapshotPath(testPath: string): Promise<string> {
-      return resolveSnapshotPathDefault(
+    async resolveSnapshotPath(
+      testPath: string,
+      projectRoot: string,
+    ): Promise<string> {
+      const safeTestPath = await assertPathWithinRoot(
         testPath,
+        projectRoot,
+        'resolveSnapshotPath',
+      );
+      const resolved = resolveSnapshotPathDefault(
+        safeTestPath,
         context.normalizedConfig.resolveSnapshotPath,
       );
+      await assertPathWithinRoot(resolved, projectRoot, 'resolveSnapshotPath');
+      return resolved;
     },
-    async readSnapshotFile(filepath: string): Promise<string | null> {
+    async readSnapshotFile(
+      filepath: string,
+      projectRoot: string,
+    ): Promise<string | null> {
+      const safePath = await assertPathWithinRoot(
+        filepath,
+        projectRoot,
+        'readSnapshotFile',
+      );
       try {
-        return await fs.readFile(filepath, 'utf-8');
+        return await fs.readFile(safePath, 'utf-8');
       } catch {
         return null;
       }
     },
-    async readSnapshotBinaryFile(filepath: string): Promise<string | null> {
+    async readSnapshotBinaryFile(
+      filepath: string,
+      projectRoot: string,
+    ): Promise<string | null> {
+      const safePath = await assertPathWithinRoot(
+        filepath,
+        projectRoot,
+        'readSnapshotBinaryFile',
+      );
       try {
-        return (await fs.readFile(filepath)).toString('base64');
+        return (await fs.readFile(safePath)).toString('base64');
       } catch {
         return null;
       }
     },
-    async saveSnapshotFile(filepath: string, content: string): Promise<void> {
-      const dir = dirname(filepath);
+    async saveSnapshotFile(
+      filepath: string,
+      content: string,
+      projectRoot: string,
+    ): Promise<void> {
+      const safePath = await assertPathWithinRoot(
+        filepath,
+        projectRoot,
+        'saveSnapshotFile',
+      );
+      if (typeof content !== 'string') {
+        throw new Error('saveSnapshotFile expects string content.');
+      }
+      const dir = dirname(safePath);
       await fs.mkdir(dir, { recursive: true });
-      await fs.writeFile(filepath, content, 'utf-8');
+      await fs.writeFile(safePath, content, 'utf-8');
     },
     async saveSnapshotBinaryFile(
       filepath: string,
       contentBase64: string,
+      projectRoot: string,
       deadline?: number,
     ): Promise<void> {
-      const dir = dirname(filepath);
+      const safePath = await assertPathWithinRoot(
+        filepath,
+        projectRoot,
+        'saveSnapshotBinaryFile',
+      );
+      const dir = dirname(safePath);
       await fs.mkdir(dir, { recursive: true });
       if (deadline !== undefined && Date.now() >= deadline) {
         throw new Error(
@@ -1426,22 +1445,28 @@ export const runBrowserController = async (
             'Screenshot assertion exceeded the active test timeout.',
           );
         }
-        await fs.rename(temporaryPath, filepath);
+        await fs.rename(temporaryPath, safePath);
       } finally {
         await fs.rm(temporaryPath, { force: true });
       }
     },
     async removeSnapshotFile(
       filepath: string,
+      projectRoot: string,
       deadline?: number,
     ): Promise<void> {
+      const safePath = await assertPathWithinRoot(
+        filepath,
+        projectRoot,
+        'removeSnapshotFile',
+      );
       if (deadline !== undefined && Date.now() >= deadline) {
         throw new Error(
           'Screenshot assertion exceeded the active test timeout.',
         );
       }
       try {
-        await fs.unlink(filepath);
+        await fs.unlink(safePath);
       } catch {
         // ignore if file doesn't exist
       }
@@ -1528,31 +1553,6 @@ export const runBrowserController = async (
   const handleTestCaseResult = async (
     payload: RawTestResult,
   ): Promise<void> => {
-    const screenshotKey = getFailureScreenshotKey(
-      payload.project,
-      payload.testPath,
-      payload.testId,
-    );
-    const failureScreenshot = failureScreenshots.get(screenshotKey);
-    failureScreenshots.delete(screenshotKey);
-    let screenshotPathToRemove: string | undefined;
-    if (payload.status === 'failed' && failureScreenshot) {
-      logger.info(`Saved failed browser test screenshot: ${failureScreenshot}`);
-    } else if (payload.status !== 'failed') {
-      const row = rowByInstance.get(payload.project);
-      const project = row && projectByName.get(row.name);
-      screenshotPathToRemove = project
-        ? getFailureScreenshotPath({
-            projectRoot: project.rootPath,
-            projectName: project.name,
-            testPath: payload.testPath,
-            testName: payload.name,
-            browserName: row.browserName,
-            testId: payload.testId,
-            parentNames: payload.parentNames ?? [],
-          })
-        : failureScreenshot;
-    }
     const result = await sinkForProjectName(payload.project).onTestCaseResult(
       payload,
     );
@@ -1570,15 +1570,6 @@ export const runBrowserController = async (
       taskType: 'case',
       testPath: payload.testPath,
     });
-
-    if (screenshotPathToRemove) {
-      await fs.rm(screenshotPathToRemove, { force: true }).catch((error) => {
-        logger.warn(
-          `Failed to remove non-failing test screenshot: ${screenshotPathToRemove}`,
-          error,
-        );
-      });
-    }
   };
 
   const handleTestFileComplete = async (
@@ -1654,39 +1645,60 @@ export const runBrowserController = async (
   // outcome on both commands, so the exit code keeps a single writer:
   // `finalizeRunCycle`.
   const handleFatal = async (payload: FatalPayload): Promise<void> => {
-    const error = new Error(payload.message);
-    error.stack = payload.stack;
-    fatalErrorRef.current = error;
+    fatalErrorRef.current = toFatalError(payload);
   };
 
   function runSnapshotRpc<M extends SnapshotRpcMethod>(
     request: Extract<SnapshotRpcRequest, { method: M }>,
+    projectName?: string,
   ): Promise<SnapshotRpcMethodResult[M]>;
-  async function runSnapshotRpc(request: SnapshotRpcRequest): Promise<unknown> {
+  async function runSnapshotRpc(
+    request: SnapshotRpcRequest,
+    projectName?: string,
+  ): Promise<unknown> {
+    const projectRoot = resolveProjectRoot(projectName);
     switch (request.method) {
       case 'resolveSnapshotPath':
-        return snapshotRpcMethods.resolveSnapshotPath(request.args.testPath);
+        return snapshotRpcMethods.resolveSnapshotPath(
+          request.args.testPath,
+          projectRoot,
+        );
       case 'readSnapshotFile':
-        return snapshotRpcMethods.readSnapshotFile(request.args.filepath);
+        return snapshotRpcMethods.readSnapshotFile(
+          request.args.filepath,
+          projectRoot,
+        );
       case 'readSnapshotBinaryFile':
-        return snapshotRpcMethods.readSnapshotBinaryFile(request.args.filepath);
+        return snapshotRpcMethods.readSnapshotBinaryFile(
+          request.args.filepath,
+          projectRoot,
+        );
       case 'saveSnapshotFile':
+        if (currentUpdateSnapshot === 'none') {
+          throw new Error(
+            'Snapshot writes are disabled when updateSnapshot is "none".',
+          );
+        }
         return snapshotRpcMethods.saveSnapshotFile(
           request.args.filepath,
           request.args.content,
-        );
-      case 'saveSnapshotBinaryFile':
-        return snapshotRpcMethods.saveSnapshotBinaryFile(
-          request.args.filepath,
-          request.args.contentBase64,
+          projectRoot,
         );
       case 'removeSnapshotFile':
-        return snapshotRpcMethods.removeSnapshotFile(request.args.filepath);
+        if (currentUpdateSnapshot === 'none') {
+          throw new Error(
+            'Snapshot removals are disabled when updateSnapshot is "none".',
+          );
+        }
+        return snapshotRpcMethods.removeSnapshotFile(
+          request.args.filepath,
+          projectRoot,
+        );
       default: {
-        // Exhaustiveness guard: a new SnapshotRpcRequest method without a case
-        // here fails to compile rather than silently returning undefined.
         const _exhaustive: never = request;
-        return _exhaustive;
+        throw new Error(
+          `Unsupported snapshot RPC method: ${String((_exhaustive as { method?: unknown }).method)}`,
+        );
       }
     }
   }
@@ -1715,79 +1727,67 @@ export const runBrowserController = async (
     });
   };
 
-  const schedulerDeps = {
-    context,
-    allTestFiles,
-    hostOptions,
-    projectRoots: new Map(
-      projectRuntimeConfigs.map((project) => [
-        project.name,
-        project.projectRoot,
-      ]),
-    ),
-    isWatchMode,
-    createDispatchRouter,
-    fatalErrorRef,
-    watchSignals,
-    setDispatchPageResolver,
-    createWatchSession,
-    collectProjectEntries: () => collectProjectEntries(context),
-    logWatchReady: () => logWatchReadyMessage(context, enableCliShortcuts),
-    destroyRuntime: closeRuntime,
-  };
-
-  // Hybrid scope: at most one headed row (validated), the rest stay headless.
-  // The headless lane keeps the watch ownership (its pool drives reruns); a
-  // headed window joins the initial cycle beside it.
   const headlessRowNames = new Set(headlessRows.map((row) => row.name));
   const headlessAllTestFiles = allTestFiles.filter((file) =>
     headlessRowNames.has(file.projectName),
   );
 
-  // Always composed lanes: each owns its own transport (headless page bridges,
-  // headed container WebSocket), so results never cross, and the controller
-  // finalizes both outputs as one cycle. A pure headless run has one lane; a
-  // single headed pair (validated) either joins headless lanes beside it or,
-  // with no headless row at all, runs alone.
-  // A mixed run's two lanes share one file budget (`pool.maxWorkers`, or the
-  // headless default), so they never run more files at once than a single lane
-  // would. A single-lane run needs no limiter.
+  // Always composed lanes: headless rows share one pool-backed lane, and each
+  // headed `(project, browser)` row opens its own container window. Any
+  // multi-lane run shares one file budget (`pool.maxWorkers`, or the headless
+  // default); in watch mode the budget stays unclamped because added files can
+  // expand future cycles.
+  const totalLanes = (headlessRows.length > 0 ? 1 : 0) + headedRows.length;
   const fileLimiter =
-    headlessRows.length > 0 && headedRows[0]
+    totalLanes > 1
       ? createConcurrencyLimiter(
-          getMixedLaneConcurrency(context, {
-            headlessFiles: headlessAllTestFiles,
-            headlessRows,
-            headedFiles: allTestFiles,
-            headedRow: headedRows[0],
-          }),
+          isWatchMode
+            ? getHeadlessConcurrency(context, Number.POSITIVE_INFINITY)
+            : getMixedLaneConcurrency(context, {
+                headlessFiles: headlessAllTestFiles,
+                headlessRows,
+                headedFiles: allTestFiles,
+                headedRows,
+              }),
         )
       : undefined;
-  const [headless, headed] = await Promise.all([
+  const [headless, ...headedLanes] = await Promise.all([
     headlessRows.length > 0
       ? createHeadlessScheduler({
-          ...schedulerDeps,
+          context,
           launchPool: runtime.launchPool,
           projectServers: runtime.projectServers,
           v8Coverage,
           allTestFiles: headlessAllTestFiles,
           projectRuntimeConfigs: headlessRows,
           fileLimiter,
+          hostOptions,
           watchState,
+          isWatchMode,
+          createDispatchRouter,
           handlers: { handleFatal, handleTestFileComplete },
+          watchSignals,
+          setDispatchPageResolver: setHeadlessDispatchPageResolver,
         })
       : undefined,
-    headedRows[0]
-      ? createHeadedScheduler({
-          ...schedulerDeps,
-          allTestFiles,
-          runtime,
-          headedRow: headedRows[0],
-          fileLimiter,
-          v8Coverage,
-          handlers: { handleTestFileComplete },
-        })
-      : undefined,
+    ...headedRows.map((headedRow) =>
+      createHeadedScheduler({
+        context,
+        runtime,
+        headedRow,
+        fileLimiter,
+        allTestFiles,
+        hostOptions,
+        v8Coverage,
+        projectRoots,
+        isWatchMode,
+        createDispatchRouter,
+        handlers: { handleTestFileComplete },
+        fatalErrorRef,
+        watchSignals,
+        setDispatchPageResolver: setHeadedDispatchPageResolver,
+      }),
+    ),
   ]).catch(async (error) => {
     // A browser launch failure surfaces from a lane, after the runtime exists.
     // A rejected non-watch cycle has no deferred close, so the runtime closes
@@ -1795,15 +1795,43 @@ export const runBrowserController = async (
     await closeRuntime();
     throw error;
   });
-  const testTime = Math.max(headless?.testTime ?? 0, headed?.testTime ?? 0);
+  const testTime = Math.max(
+    headless?.testTime ?? 0,
+    ...headedLanes.map((lane) => lane.testTime),
+  );
   const rawCoverage = [
     ...(headless?.rawCoverage ?? []),
-    ...(headed?.rawCoverage ?? []),
+    ...headedLanes.flatMap((lane) => lane.rawCoverage ?? []),
   ];
-  const watchSession = headless?.watchSession ?? headed?.watchSession;
-  const close = async () => {
-    await Promise.all([headless?.close?.(), headed?.close?.()]);
-  };
+  const watchSession = isWatchMode
+    ? createBrowserWatchCoordinator({
+        watchState,
+        watchSignals,
+        headlessLane: headless,
+        headlessRows,
+        headedLanes,
+        collectProjectEntries: collectUnfilteredWatchEntries,
+        filterWatchTestPaths,
+        syncRuntimeConfig: syncLiveRuntimeConfig,
+        setUpdateSnapshot: (updateSnapshot) => {
+          currentUpdateSnapshot = updateSnapshot ?? initialSnapshotUpdate;
+        },
+        logWatchReady: () => logWatchReadyMessage(context, enableCliShortcuts),
+        hasMatchingTestPath,
+        getFatalCompileError: () => fatalCompileError,
+        fatalErrorRef,
+        buildRerunOutcome,
+      })
+    : undefined;
+  const close = isWatchMode
+    ? undefined
+    : async () => {
+        await Promise.all([
+          headless?.close?.(),
+          ...headedLanes.map((lane) => lane.close?.()),
+        ]);
+        await closeRuntime();
+      };
 
   // The first build must not trigger a duplicate cycle, but a fatal test cycle
   // does not invalidate the session the scheduler already established.
@@ -1815,12 +1843,65 @@ export const runBrowserController = async (
     void watchSignals.signalInvalidation([]);
   };
 
+  const flushInitialRunPendingChanges = (): void => {
+    if (signal?.aborted) {
+      return;
+    }
+
+    const pendingFatalError = watchState.pendingFatalCompileError;
+    watchState.pendingFatalCompileError = undefined;
+    if (pendingFatalError) {
+      watchState.signalFatalCompile?.(pendingFatalError);
+      return;
+    }
+
+    const hadInitialRunRebuild = watchState.hasPendingInitialRunCompile;
+    watchState.hasPendingInitialRunCompile = false;
+    if (hasPendingAffectedTestFiles(watchState)) {
+      void watchState.triggerRerun?.().catch((error: unknown) => {
+        watchState.signalFatalCompile?.(toError(error));
+      });
+      return;
+    }
+
+    if (!hadInitialRunRebuild) {
+      return;
+    }
+
+    // A post-baseline compile finished during startup or the initial run with
+    // no affected existing tests (either a clean headed lazyCompilation
+    // activation, a startup additional pass, or a test file added/deleted on
+    // disk). Only schedule a catch-up rerun if the disk test file set actually
+    // drifted from the initial run's snapshot, and guard the buildTime reset
+    // with `buildTimeGeneration` so a newer compile's duration is never wiped.
+    const buildTimeGenBeforeCheck = watchState.buildTimeGeneration;
+    void collectUnfilteredWatchEntries()
+      .then(async (entries) => {
+        if (signal?.aborted) {
+          return;
+        }
+        if (hasWatchFileSetChanged(entries, watchState.lastTestFiles)) {
+          await watchState.triggerRerun?.();
+          return;
+        }
+        if (watchState.buildTimeGeneration === buildTimeGenBeforeCheck) {
+          watchState.pendingBuildTimeMs = 0;
+        }
+      })
+      .catch((error: unknown) => {
+        watchState.signalFatalCompile?.(toError(error));
+      });
+  };
+
   // A fatal error the run reported outranks its results: it rides the returned
   // outcome into core's finalize, which raises the exit code from it.
   if (fatalErrorRef.current) {
     const errorResult = await failWithError(fatalErrorRef.current, async () => {
       await close?.();
     });
+    if (watchSession) {
+      flushInitialRunPendingChanges();
+    }
     return {
       ...errorResult,
       rawCoverage,
@@ -1831,6 +1912,9 @@ export const runBrowserController = async (
   }
 
   context.updateReporterResultState(reporterResults, caseResults);
+  if (watchSession) {
+    flushInitialRunPendingChanges();
+  }
 
   return {
     results: reporterResults,

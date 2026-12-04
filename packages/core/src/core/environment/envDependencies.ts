@@ -8,10 +8,7 @@ import {
 import type { EnvironmentName } from '../../types';
 import { color } from '../../utils';
 
-export type EnvironmentDependencyName = Extract<
-  EnvironmentName,
-  'jsdom' | 'happy-dom'
->;
+export type EnvironmentDependencyName = Exclude<EnvironmentName, 'node'>;
 
 export const environmentDependencyPackages: Record<
   EnvironmentDependencyName,

@@ -26,7 +26,7 @@ let fallbackSwcTransform: SwcTransformFn | undefined;
 let swcPluginPath: string | undefined;
 
 const getSwcPluginPath = (): string => {
-  swcPluginPath ??= require.resolve('swc-plugin-coverage-instrument');
+  swcPluginPath ??= require.resolve('../dist/swc_plugin_coverage.wasm');
   return swcPluginPath;
 };
 
@@ -40,6 +40,7 @@ const addCoverageInstrumentation = (
   swcOptions.jsc.experimental.plugins.push([
     getSwcPluginPath(),
     {
+      compact: true,
       unstableExclude: options.exclude,
     },
   ]);
@@ -123,10 +124,9 @@ export const pluginCoverage: (
   setup: (api) => {
     api.modifyBundlerChain({
       handler: (chain, { rspack, CHAIN_ID, environment }) => {
-        const isV1 = api.context.version.startsWith('1.');
-        const jsRule = isV1
-          ? chain.module.rule(CHAIN_ID.RULE.JS)
-          : chain.module.rule(CHAIN_ID.RULE.JS).oneOf(CHAIN_ID.ONE_OF.JS_MAIN);
+        const jsRule = chain.module
+          .rule(CHAIN_ID.RULE.JS)
+          .oneOf(CHAIN_ID.ONE_OF.JS_MAIN);
 
         const {
           rspackExperiments: _rspackExperiments,

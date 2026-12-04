@@ -9,6 +9,7 @@ import type {
   TestFileResult,
   TestFileSummary,
   TestResult,
+  TestResultStatus,
   TestRunSummary,
   UserConsoleLog,
 } from '../types';
@@ -160,7 +161,7 @@ export const truncateString = (
   return `${value.slice(0, maxChars - suffix.length)}${suffix}`;
 };
 
-const statusStr = {
+const statusStr: Record<TestResultStatus, string> = {
   failed: '✗',
   passed: '✓',
   todo: '-',
@@ -176,19 +177,14 @@ export const createUnknownFailure = (): SerializedError => ({
   message: 'Unknown error',
 });
 
-const statusColor: Record<keyof typeof statusStr, (str: string) => string> = {
+const statusColor: Record<TestResultStatus, (str: string) => string> = {
   failed: color.red,
   passed: color.green,
   todo: color.gray,
   skipped: color.gray,
 };
 
-const statusColorfulStr: {
-  failed: string;
-  passed: string;
-  todo: string;
-  skipped: string;
-} = {
+const statusColorfulStr: Record<TestResultStatus, string> = {
   failed: statusColor.failed(statusStr.failed),
   passed: statusColor.passed(statusStr.passed),
   todo: statusColor.todo(statusStr.todo),

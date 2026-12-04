@@ -1,6 +1,6 @@
 {
   "name": "@rstest/coverage-istanbul",
-  "version": "1.0.0-beta.0",
+  "version": "1.0.0-beta.1",
   "description": "Istanbul coverage provider for Rstest",
   "keywords": [
     "rstest",
@@ -30,25 +30,29 @@
     "dev": "cross-env SOURCEMAP=true rs lib build --watch"
   },
   "dependencies": {
+    "@types/istanbul-lib-coverage": "^2.0.6",
     "istanbul-lib-coverage": "^3.2.2",
     "istanbul-lib-report": "^3.0.1",
     "istanbul-lib-source-maps": "^5.0.6",
-    "istanbul-reports": "^3.2.0",
-    "swc-plugin-coverage-instrument": "0.0.33"
+    "istanbul-reports": "^3.2.0"
   },
   "devDependencies": {
     "@rsbuild/core": "catalog:",
     "@rstest/core": "workspace:*",
     "@rstest/tsconfig": "workspace:*",
-    "@types/istanbul-lib-coverage": "^2.0.6",
     "@types/istanbul-lib-report": "^3.0.3",
     "@types/istanbul-lib-source-maps": "^4.0.4",
     "@types/istanbul-reports": "^3.0.4",
     "@types/node": "^22.16.5",
     "rstack": "catalog:",
+    "swc-plugin-coverage-instrument": "https://pkg.pr.new/9aoy/swc-plugin-coverage-instrument/swc-plugin-coverage-instrument@c65eb43",
     "typescript": "^6.0.3"
   },
   "peerDependencies": {
     "@rstest/core": "^1.0.0-beta.0"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
   }
 }

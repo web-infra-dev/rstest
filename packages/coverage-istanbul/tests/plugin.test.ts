@@ -16,6 +16,20 @@ const options: NormalizedCoverageOptions = {
 };
 
 describe('transformCoverage', () => {
+  it('can read the compact initial coverage generated for untested files', async () => {
+    const result = await transformCoverage(
+      'unregistered',
+      'export function value(input: number) { return input > 0 ? input : 0; }',
+      'compact.ts',
+      options,
+    );
+
+    expect(result.code).toMatch(/statementMap:\s*JSON\.parse\(/);
+    const coverage = readInitialCoverage(result.code)!;
+    expect(Object.values(coverage.f)).toEqual([0]);
+    expect(Object.values(coverage.b)).toEqual([[0, 0]]);
+  });
+
   it('instruments untested files without a registered environment', async () => {
     const fixtures = [
       ['export const value: number = 1;', 'fixture.ts'],

@@ -5,35 +5,6 @@ import type {
   RunnerEnvelope,
 } from './protocol';
 
-declare module '__rstest_virtual_browser_manifest__' {
-  export type ManifestProjectConfig = {
-    name: string;
-    environmentName: string;
-    projectRoot: string;
-  };
-
-  export type ManifestTestContext = {
-    getTestKeys: () => string[];
-    loadTest: (key: string) => Promise<unknown>;
-    projectRoot: string;
-  };
-
-  export const projects: ManifestProjectConfig[];
-
-  export const projectSetupLoaders: Record<
-    string,
-    Array<() => Promise<unknown>>
-  >;
-
-  export const projectTestContexts: Record<string, ManifestTestContext>;
-
-  // Backward compatibility exports
-  export const projectConfig: ManifestProjectConfig | undefined;
-  export const setupLoaders: Array<() => Promise<unknown>>;
-  export const getTestKeys: () => string[];
-  export const loadTest: (key: string) => Promise<unknown>;
-}
-
 declare global {
   const RSTEST_VERSION: string;
 
@@ -46,9 +17,6 @@ declare global {
     [DISPATCH_RPC_BRIDGE_NAME]?: (
       request: BrowserDispatchRequest,
     ) => Promise<unknown>;
-    __rstest_container_dispatch__?: (data: unknown) => void;
-    __rstest_container_on__?: (data: unknown) => void;
     __RSTEST_DONE__?: boolean;
-    __RSTEST_TEST_FILES__?: string[];
   }
 }

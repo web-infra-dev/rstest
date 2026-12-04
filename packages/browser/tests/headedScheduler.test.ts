@@ -3,6 +3,7 @@ import { SnapshotManager } from '@vitest/snapshot/manager';
 import type { BrowserRuntime } from '../src/browserRsbuild';
 import type { HostRpcMethods } from '../src/containerRpc';
 import { HostDispatchRouter } from '../src/dispatchRouter';
+import { createHeadedRunRegistry } from '../src/headedRunRegistry';
 import {
   claimHeadedCycleScope,
   createHeadedScheduler,
@@ -133,20 +134,39 @@ describe('createHeadedScheduler', () => {
       launchPool: {
         acquire: async () => ({ browser: {}, release: () => {} }),
       },
-      containerContext: context,
-      containerPage: page,
       containerServer: { port: 3000 },
-      rpcManager: {
-        currentWebSocket: null,
-        isConnected: false,
-        reloadTestFile: async (_testFile: string, runId: string) => {
-          reloadRequested.resolve(runId);
-        },
-        updateMethods: (methods: HostRpcMethods) => {
+      wss: {},
+      wsPort: 4000,
+      wsToken: 'test-ws-token',
+      setContainerOptions: () => {},
+      rpcHub: {
+        register: (_containerId: string, methods: HostRpcMethods) => {
           hostMethods = methods;
+          return {
+            currentWebSocket: null,
+            isConnected: false,
+            reloadTestFile: async (_testFile: string, runId: string) => {
+              reloadRequested.resolve(runId);
+            },
+            notifyTestFileUpdate: async () => {},
+            updateHostConfig: async () => {},
+          };
         },
       },
-      watchState: { lastTestFiles: [], headedFileSetVersion: 0 },
+      watchState: {
+        lastTestFiles: [],
+        headedContainers: new Map([
+          [
+            'browser',
+            {
+              runs: createHeadedRunRegistry(),
+              fileSetVersion: 0,
+              page,
+              context,
+            },
+          ],
+        ]),
+      },
     } as unknown as BrowserRuntime;
 
     // The runner-namespace routing the controller normally installs: the gate
@@ -156,7 +176,6 @@ describe('createHeadedScheduler', () => {
       router.register(DISPATCH_NAMESPACE_RUNNER, async (request) => {
         if (request.method === 'fatal') {
           const payload = request.args as FatalPayload;
-          fatalErrorRef.current = new Error(payload.message);
           await handleFatal(payload);
         }
       });
@@ -201,25 +220,10 @@ describe('createHeadedScheduler', () => {
       handlers: { handleTestFileComplete: async () => {} },
       fatalErrorRef,
       watchSignals: {
-        setAbort: () => {},
-        setDispatchRerun: () => {},
-        signalInvalidation: async () => ({ cycle: Promise.resolve() }),
-        queueInvalidationAfter: () => {},
+        addAbort: () => {},
+        addInterrupt: () => {},
       },
       setDispatchPageResolver: () => {},
-      createWatchSession: () => ({
-        runCycle: async () => ({
-          results: [],
-          testResults: [],
-          errors: [],
-          testPaths: [],
-          duration: { buildTime: 0, testTime: 0 },
-        }),
-        requestRerun: async () => {},
-      }),
-      collectProjectEntries: async () => [],
-      logWatchReady: () => {},
-      destroyRuntime: async () => {},
     });
 
     // The identity the fatal must speak under is the one the host minted for
@@ -229,19 +233,29 @@ describe('createHeadedScheduler', () => {
       throw new Error('Expected headed RPC methods to be registered');
     }
 
+    const fatalCause = {
+      name: 'TypeError',
+      message: 'root cause',
+      stack: 'TypeError: root cause',
+    };
     const response = await hostMethods.dispatch({
       namespace: DISPATCH_NAMESPACE_RUNNER,
       method: 'fatal',
       requestId: 'req-fatal',
       runId,
-      args: { message: 'fatal test failure' },
+      args: { message: 'fatal test failure', cause: fatalCause },
     });
 
     expect(response).not.toMatchObject({ stale: true });
-    expect(handleFatal).toHaveBeenCalledWith({ message: 'fatal test failure' });
+    expect(handleFatal).toHaveBeenCalledWith({
+      message: 'fatal test failure',
+      cause: fatalCause,
+    });
     // The run settled (the scheduler's serial loop got released) and the take
     // failure neither wedged it nor displaced the fatal as the cycle outcome.
     await expect(schedulerResult).resolves.toMatchObject({ rawCoverage: [] });
     expect(fatalErrorRef.current?.message).toBe('fatal test failure');
+    expect(fatalErrorRef.current?.stack).toBeUndefined();
+    expect(fatalErrorRef.current?.cause).toEqual(fatalCause);
   });
 });
