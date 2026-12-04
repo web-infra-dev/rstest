@@ -1,3 +1,4 @@
+import type { BrowserExpectConfig } from '@rstest/core';
 import type { Locator, LocatorAriaRole } from './locator';
 
 export type BrowserElementExpect = {
@@ -102,25 +103,22 @@ export type BrowserElementExpect = {
   ) => Promise<void>;
 };
 
-export type ToMatchScreenshotOptions = {
-  /** Per-pixel color distance threshold from 0 (strict) to 1 (loose). */
-  threshold?: number;
-  /** Maximum number of pixels allowed to differ. */
-  maxDiffPixels?: number;
-  /** Maximum fraction of pixels allowed to differ, from 0 to 1. */
-  maxDiffPixelRatio?: number;
-  /** Time allowed for consecutive screenshots to become stable. Defaults to 5000 ms; use 0 to disable or at least 100 ms. */
-  stabilityTimeout?: number;
-  /** Mask dynamic content with browser-mode Locators. */
-  mask?: Locator[];
-  maskColor?: string;
-  /** Capture the full page instead of the viewport. Only supported by page assertions. */
-  fullPage?: boolean;
-  style?: string;
-  caret?: 'hide' | 'initial';
-  scale?: 'css' | 'device';
-  omitBackground?: boolean;
-};
+type BrowserScreenshotConfig = NonNullable<
+  BrowserExpectConfig['toMatchScreenshot']
+>;
+
+export type ToMatchScreenshotOptions = NonNullable<
+  BrowserScreenshotConfig['comparatorOptions']
+> &
+  Omit<
+    BrowserScreenshotConfig,
+    'comparatorOptions' | 'screenshotDirectory' | 'resolveScreenshotPath'
+  > & {
+    /** Mask dynamic content with browser-mode Locators. */
+    mask?: Locator[];
+    /** Capture the full page instead of the viewport. Only supported by page assertions. */
+    fullPage?: boolean;
+  };
 
 declare module '@rstest/core' {
   interface Assertion {
