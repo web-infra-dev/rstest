@@ -1,3 +1,5 @@
+import { createServer, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from '@rstest/core';
@@ -230,32 +232,69 @@ describe('slow test', () => {
       fixturesTargetPath,
     });
 
-    // Use two workers and an unrelated slow test so index.test.ts finishes on
-    // v1 while the initial test cycle is still running (`hooksEnabled` false).
-    fs.update(path.join(fixturesTargetPath, 'rstest.config.mts'), (content) =>
-      content
-        .replace('port: BROWSER_PORTS.watch,', 'port: 0,')
-        .replace(
-          'defineConfig({',
-          'defineConfig({\n  pool: { maxWorkers: 2 },',
-        ),
-    );
-    fs.delete(path.join(fixturesTargetPath, 'tests/another.test.ts'));
-    fs.create(
-      path.join(fixturesTargetPath, 'tests/slow.test.ts'),
-      `import { describe, expect, it } from '@rstest/core';
-
-describe('slow initial test', () => {
-  it('keeps the initial cycle open', async () => {
-    await new Promise((resolve) => setTimeout(resolve, 4000));
-    expect(true).toBe(true);
-  });
-});`,
-    );
-
-    const { cli } = await runBrowserWatchCliWithCwd(fixturesTargetPath);
+    // Hold slow.test.ts open on a deterministic local HTTP barrier until we
+    // confirm the dependency edit has compiled during the initial run (while
+    // `hooksEnabled` is still false).
+    let barrierReleased = false;
+    const pendingBarrierResponses: ServerResponse[] = [];
+    const releaseBarrier = () => {
+      barrierReleased = true;
+      for (const res of pendingBarrierResponses.splice(0)) {
+        if (!res.writableEnded) {
+          res.end('released');
+        }
+      }
+    };
+    const barrierServer = createServer((req, res) => {
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      if (req.url !== '/release') {
+        res.statusCode = 404;
+        res.end();
+        return;
+      }
+      if (barrierReleased) {
+        res.end('released');
+        return;
+      }
+      pendingBarrierResponses.push(res);
+    });
+    await new Promise<void>((resolve, reject) => {
+      barrierServer.once('error', reject);
+      barrierServer.listen(0, '127.0.0.1', () => {
+        barrierServer.off('error', reject);
+        resolve();
+      });
+    });
+    const barrierPort = (barrierServer.address() as AddressInfo).port;
+    let cli:
+      Awaited<ReturnType<typeof runBrowserWatchCliWithCwd>>['cli'] | undefined;
 
     try {
+      // Use two workers and an unrelated barrier-gated test so index.test.ts
+      // finishes on v1 while the initial test cycle is still in progress.
+      fs.update(path.join(fixturesTargetPath, 'rstest.config.mts'), (content) =>
+        content
+          .replace('port: BROWSER_PORTS.watch,', 'port: 0,')
+          .replace(
+            'defineConfig({',
+            'defineConfig({\n  pool: { maxWorkers: 2 },',
+          ),
+      );
+      fs.delete(path.join(fixturesTargetPath, 'tests/another.test.ts'));
+      fs.create(
+        path.join(fixturesTargetPath, 'tests/slow.test.ts'),
+        `import { describe, expect, it } from '@rstest/core';
+
+describe('slow initial test', () => {
+  it('keeps the initial cycle open until barrier releases', async () => {
+    const res = await fetch('http://127.0.0.1:${barrierPort}/release');
+    expect(await res.text()).toBe('released');
+  });
+});`,
+      );
+
+      ({ cli } = await runBrowserWatchCliWithCwd(fixturesTargetPath));
+
       await cli.waitForStdout('✓ tests/index.test.ts');
       expect(cli.stdout).not.toContain('Waiting for file changes...');
 
@@ -270,6 +309,8 @@ describe('slow initial test', () => {
       );
       expect(cli.stdout).not.toContain('Waiting for file changes...');
 
+      releaseBarrier();
+
       // Once the initial cycle completes, the queued edit must trigger a
       // catch-up rerun of index.test.ts and observe `'world'` instead of
       // staying stuck on v1.
@@ -278,7 +319,14 @@ describe('slow initial test', () => {
       await cli.waitForStdout('Test Files 1 failed | 1 passed');
       await cli.waitForStdout('Waiting for file changes...');
     } finally {
-      await killCliProcessTree(cli);
+      releaseBarrier();
+      if (cli) {
+        await killCliProcessTree(cli);
+      }
+      await new Promise<void>((resolve) => {
+        barrierServer.closeAllConnections();
+        barrierServer.close(() => resolve());
+      });
       await deleteFixtureTarget(fs, fixturesTargetPath);
     }
   }, 60_000);

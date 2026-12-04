@@ -1,7 +1,18 @@
+import {
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from '@rstest/core';
 import {
   type BrowserWatchInvalidationState,
+  collectBrowserWatchReachability,
   getAffectedBrowserTestFiles,
+  resolveAffectedBrowserTestFiles,
   type WatchModuleCompilation,
 } from '../src/watchInvalidation';
 
@@ -12,7 +23,11 @@ type MockChunk = {
 type MockModule = {
   identifier: () => string;
   nameForCondition: () => string | undefined;
-  modules?: MockModule[];
+  resource?: string;
+};
+
+type MockEntryDependency = {
+  id: string;
 };
 
 type MockConnection = {
@@ -23,50 +38,65 @@ type MockConnection = {
 
 const MANIFEST_PATH = '/project/.rstest/virtual-manifest.ts';
 const RUNNER_PATH = '/rstest/dist/client/runner.js';
-const LAZY_CLIENT_ID = `javascript/esm|/node_modules/@rspack/core/hot/lazy-compilation-web.js?${encodeURIComponent('/_rspack/lazy/trigger')}`;
-const LAZY_CLIENT_PATH =
-  '/node_modules/@rspack/core/hot/lazy-compilation-web.js';
 
-const createModuleGraphBuilder = () => {
+const createModuleGraphBuilder = ({
+  manifestPath = MANIFEST_PATH,
+  runnerPath = RUNNER_PATH,
+}: {
+  manifestPath?: string;
+  runnerPath?: string;
+} = {}) => {
   const modules = new Set<MockModule>();
   const allChunks = new Set<MockChunk>();
   const moduleChunks = new Map<unknown, MockChunk[]>();
   const moduleHashes = new Map<unknown, Map<string, string>>();
   const outgoing = new Map<unknown, MockConnection[]>();
   const incoming = new Map<unknown, MockConnection[]>();
-  const entryModules = new Map<unknown, MockModule[]>();
+  const runnerEntryDeps: MockEntryDependency[] = [];
+  const moduleByEntryDep = new Map<MockEntryDependency, MockModule>();
   const runnerChunk: MockChunk = { runtime: new Set(['runner']) };
   allChunks.add(runnerChunk);
 
   const addModule = ({
     id,
     filePath,
+    resource,
     hash,
+    hashesByRuntime,
     runtime = 'runner',
     chunks,
-    innerModules,
   }: {
     id?: string;
     filePath?: string;
+    resource?: string;
     hash?: string;
+    hashesByRuntime?: Record<string, string>;
     runtime?: string;
     chunks?: MockChunk[];
-    innerModules?: MockModule[];
   }): MockModule => {
-    const resolvedId = id ?? filePath ?? `anon-${modules.size}`;
+    const resolvedId = id ?? resource ?? filePath ?? `anon-${modules.size}`;
     const mod: MockModule = {
       identifier: () => resolvedId,
       nameForCondition: () => filePath,
-      modules: innerModules,
+      resource: resource ?? filePath,
     };
     modules.add(mod);
     const assignedChunks =
-      chunks ?? (hash !== undefined ? [{ runtime: new Set([runtime]) }] : []);
+      chunks ??
+      (hashesByRuntime
+        ? Object.keys(hashesByRuntime).map((rt) => ({
+            runtime: new Set([rt]),
+          }))
+        : hash !== undefined
+          ? [{ runtime: new Set([runtime]) }]
+          : []);
     for (const chunk of assignedChunks) {
       allChunks.add(chunk);
     }
     moduleChunks.set(mod, assignedChunks);
-    if (hash !== undefined) {
+    if (hashesByRuntime) {
+      moduleHashes.set(mod, new Map(Object.entries(hashesByRuntime)));
+    } else if (hash !== undefined) {
       const byRuntime = new Map<string, string>();
       for (const chunk of assignedChunks) {
         const key = Array.from(chunk.runtime).sort().join('|');
@@ -96,19 +126,19 @@ const createModuleGraphBuilder = () => {
   };
 
   const addRunnerEntry = (mod: MockModule): void => {
-    const list = entryModules.get(runnerChunk) ?? [];
-    list.push(mod);
-    entryModules.set(runnerChunk, list);
+    const dep: MockEntryDependency = { id: `entry-${runnerEntryDeps.length}` };
+    runnerEntryDeps.push(dep);
+    moduleByEntryDep.set(dep, mod);
   };
 
   // Wire standard runner -> virtual-manifest -> test ContextModule skeleton.
   const runnerMod = addModule({
-    filePath: RUNNER_PATH,
+    filePath: runnerPath,
     hash: 'h-runner',
     chunks: [runnerChunk],
   });
   const manifestMod = addModule({
-    filePath: MANIFEST_PATH,
+    filePath: manifestPath,
     hash: 'h-manifest',
     chunks: [runnerChunk],
   });
@@ -121,10 +151,10 @@ const createModuleGraphBuilder = () => {
   connect(runnerMod, manifestMod);
   connect(manifestMod, testContextMod, { type: 'import.meta context' });
 
-  const build = (): WatchModuleCompilation => ({
+  const build = (): WatchModuleCompilation<MockEntryDependency> => ({
     modules,
     chunks: allChunks,
-    entrypoints: new Map([['runner', { chunks: [runnerChunk] }]]),
+    entries: new Map([['runner', { dependencies: runnerEntryDeps }]]),
     chunkGraph: {
       getModuleChunks: (mod) => moduleChunks.get(mod) ?? [],
       getModuleHash: (mod, runtime) => {
@@ -140,9 +170,9 @@ const createModuleGraphBuilder = () => {
               : '';
         return byRuntime.get(key) ?? null;
       },
-      getChunkEntryModulesIterable: (chunk) => entryModules.get(chunk) ?? [],
     },
     moduleGraph: {
+      getModule: (dep) => moduleByEntryDep.get(dep) ?? null,
       getOutgoingConnections: (mod) => outgoing.get(mod) ?? [],
       getIncomingConnections: (mod) => incoming.get(mod) ?? [],
     },
@@ -160,17 +190,24 @@ const createModuleGraphBuilder = () => {
   };
 };
 
-const createTracker = (entryTestFiles: string[], setupFiles: string[] = []) => {
+const createTracker = (
+  entryTestFiles: string[],
+  setupFiles: string[] = [],
+  {
+    manifestPath = MANIFEST_PATH,
+    runnerEntryPath = RUNNER_PATH,
+  }: { manifestPath?: string; runnerEntryPath?: string } = {},
+) => {
   const entrySet = new Set(entryTestFiles);
   const setupSet = new Set(setupFiles);
   const state: BrowserWatchInvalidationState = {};
-  return (compilation: WatchModuleCompilation) =>
+  return <TDependency>(compilation: WatchModuleCompilation<TDependency>) =>
     getAffectedBrowserTestFiles({
       compilations: [compilation],
       entryTestFiles: entrySet,
       setupFiles: setupSet,
-      manifestPath: MANIFEST_PATH,
-      runnerEntryPath: RUNNER_PATH,
+      manifestPath,
+      runnerEntryPath,
       state,
     });
 };
@@ -246,7 +283,7 @@ describe('getAffectedBrowserTestFiles (ModuleGraph reachability)', () => {
     expect(outcome.affectedTestFiles.sort()).toEqual([testA, testB]);
   });
 
-  it('reruns all project tests when a source.preEntry dependency or setup entry changes or disappears', () => {
+  it('tracks file and data: source.preEntry via compilation.entries while ignoring unnamed internal injections', () => {
     const testA = '/project/tests/a.test.ts';
     const testB = '/project/tests/b.test.ts';
     const setupFile = '/project/setup.ts';
@@ -254,24 +291,36 @@ describe('getAffectedBrowserTestFiles (ModuleGraph reachability)', () => {
 
     const buildCompilation = ({
       preHelperHash = 'ph1',
+      dataPreHash = 'dp1',
       includePreEntry = true,
       includeSetup = true,
-      hmrDataHash = 'hmr1',
+      internalInjectionHash = 'react-refresh-1',
     }: {
       preHelperHash?: string;
+      dataPreHash?: string;
       includePreEntry?: boolean;
       includeSetup?: boolean;
-      hmrDataHash?: string;
+      internalInjectionHash?: string;
     }) => {
       const g = createModuleGraphBuilder();
-      // Rsbuild data-URI HMR client entry must not be misclassified as user preEntry.
-      const hmrClient = g.addModule({
-        id: 'javascript/esm|data:text/javascript,import%20hmr',
-        filePath: 'data:text/javascript,import%20hmr',
-        hash: hmrDataHash,
+      // Unnamed EntryPlugin injections (HMR client, reactRefreshEntry.js, CSP
+      // nonce) are active modules in runnerChunk but NOT on `entryData.dependencies`.
+      g.addModule({
+        id: 'javascript/esm|/node_modules/@rspack/plugin-react-refresh/client/reactRefreshEntry.js',
+        filePath:
+          '/node_modules/@rspack/plugin-react-refresh/client/reactRefreshEntry.js',
+        hash: internalInjectionHash,
         chunks: [g.runnerChunk],
       });
-      g.addRunnerEntry(hmrClient);
+
+      // User-configured `data:` URI in `source.preEntry` lives on `entryData.dependencies`.
+      const userDataPreEntry = g.addModule({
+        id: 'javascript/esm|data:text/javascript,globalThis.__pre=1',
+        filePath: 'data:text/javascript,globalThis.__pre=1',
+        hash: dataPreHash,
+        chunks: [g.runnerChunk],
+      });
+      g.addRunnerEntry(userDataPreEntry);
 
       if (includePreEntry) {
         const preEntry = g.addModule({
@@ -305,15 +354,33 @@ describe('getAffectedBrowserTestFiles (ModuleGraph reachability)', () => {
       affectedTestFiles: [],
     });
 
-    // Churn in Rsbuild's internal data-URI HMR client must not trigger a rerun.
-    expect(run(buildCompilation({ hmrDataHash: 'hmr2' }))).toEqual({
+    // Churn in unnamed internal injections (e.g. React Refresh / HMR client)
+    // must not trigger a rerun.
+    expect(
+      run(buildCompilation({ internalInjectionHash: 'react-refresh-2' })),
+    ).toEqual({
       rerunAll: false,
       affectedTestFiles: [],
     });
 
-    // Transitive edit under source.preEntry triggers a full project rerun.
+    // Editing a user `data:` URI in `source.preEntry` triggers a full rerun.
+    const dataPreEdit = run(
+      buildCompilation({
+        internalInjectionHash: 'react-refresh-2',
+        dataPreHash: 'dp2',
+      }),
+    );
+    expect(dataPreEdit.rerunAll).toBe(true);
+    expect(dataPreEdit.reason).toBe('pre-entry');
+    expect(dataPreEdit.affectedTestFiles.sort()).toEqual([testA, testB]);
+
+    // Transitive edit under file `source.preEntry` triggers a full rerun.
     const preEdit = run(
-      buildCompilation({ hmrDataHash: 'hmr2', preHelperHash: 'ph2' }),
+      buildCompilation({
+        internalInjectionHash: 'react-refresh-2',
+        dataPreHash: 'dp2',
+        preHelperHash: 'ph2',
+      }),
     );
     expect(preEdit.rerunAll).toBe(true);
     expect(preEdit.reason).toBe('pre-entry');
@@ -322,7 +389,8 @@ describe('getAffectedBrowserTestFiles (ModuleGraph reachability)', () => {
     // Setup disappearance triggers a full project rerun.
     const setupGone = run(
       buildCompilation({
-        hmrDataHash: 'hmr2',
+        internalInjectionHash: 'react-refresh-2',
+        dataPreHash: 'dp2',
         preHelperHash: 'ph2',
         includeSetup: false,
       }),
@@ -438,47 +506,24 @@ describe('getAffectedBrowserTestFiles (ModuleGraph reachability)', () => {
     expect(sharedEdit.affectedTestFiles.sort()).toEqual([testA, testB]);
   });
 
-  it('handles ConcatenatedModule splits, Windows drive casing, user webpackContext, and newly resolved modules', () => {
+  it('handles Windows drive casing, user webpackContext additions, and newly resolved modules', () => {
     const testA = 'C:/repo/tests/a.test.ts';
     const testCtx = 'C:/repo/tests/ctx.test.ts';
     const run = createTracker([testA, testCtx]);
 
     const buildCompilation = ({
-      concatenated,
       includeNewFixture = false,
       includeResolvedMissing = false,
     }: {
-      concatenated: boolean;
       includeNewFixture?: boolean;
       includeResolvedMissing?: boolean;
     }) => {
       const g = createModuleGraphBuilder();
-
-      const modA = concatenated
-        ? g.addModule({
-            id: 'c:/repo/tests/a.test.ts|40517808f94ed7d4',
-            filePath: 'c:/repo/tests/a.test.ts',
-            hash: 'hc1',
-            innerModules: [
-              // Absorbed inner modules have no emitted chunk of their own.
-              g.addModule({
-                id: 'c:/repo/tests/a.test.ts',
-                filePath: 'c:\\repo\\tests\\a.test.ts',
-                chunks: [],
-              }),
-              g.addModule({
-                id: 'c:/repo/src/helper.ts',
-                filePath: 'c:/repo/src/helper.ts',
-                chunks: [],
-              }),
-            ],
-          })
-        : g.addModule({
-            id: 'c:/repo/tests/a.test.ts',
-            filePath: 'c:\\repo\\tests\\a.test.ts',
-            hash: 'ha-plain',
-          });
-
+      const modA = g.addModule({
+        id: 'c:/repo/tests/a.test.ts',
+        filePath: 'c:\\repo\\tests\\a.test.ts',
+        hash: 'ha1',
+      });
       const modCtxTest = g.addModule({
         filePath: 'c:/repo/tests/ctx.test.ts',
         hash: 'hct1',
@@ -495,7 +540,7 @@ describe('getAffectedBrowserTestFiles (ModuleGraph reachability)', () => {
 
       g.connect(g.testContextMod, modA);
       g.connect(g.testContextMod, modCtxTest);
-      g.connect(modCtxTest, userContext);
+      g.connect(modCtxTest, userContext, { type: 'import.meta context' });
       g.connect(userContext, existingFixture);
 
       if (includeNewFixture) {
@@ -517,33 +562,22 @@ describe('getAffectedBrowserTestFiles (ModuleGraph reachability)', () => {
       return g.build();
     };
 
-    expect(run(buildCompilation({ concatenated: true }))).toEqual({
+    expect(run(buildCompilation({}))).toEqual({
       rerunAll: false,
       affectedTestFiles: [],
     });
 
     // Adding a file matched by a user's own webpackContext invalidates testCtx
     // even if the ContextModule hash itself stayed unchanged.
-    expect(
-      run(buildCompilation({ concatenated: true, includeNewFixture: true })),
-    ).toEqual({
+    expect(run(buildCompilation({ includeNewFixture: true }))).toEqual({
       rerunAll: false,
       affectedTestFiles: [testCtx],
-    });
-
-    // De-concatenating testA (wrapper identity changes) conservatively invalidates testA.
-    expect(
-      run(buildCompilation({ concatenated: false, includeNewFixture: true })),
-    ).toEqual({
-      rerunAll: false,
-      affectedTestFiles: [testA],
     });
 
     // Attaching a brand-new module to an existing non-proxy importer invalidates testA.
     expect(
       run(
         buildCompilation({
-          concatenated: false,
           includeNewFixture: true,
           includeResolvedMissing: true,
         }),
@@ -554,102 +588,268 @@ describe('getAffectedBrowserTestFiles (ModuleGraph reachability)', () => {
     });
   });
 
-  it('tracks ConcatenatedModule identity changes and de-concatenation behind an active lazy-compilation-proxy', () => {
+  it('does not tag ?raw or ?url query imports of setup/test files as setup or test entries', () => {
+    const testA = '/project/tests/a.test.ts';
+    const testB = '/project/tests/b.test.ts';
+    const setupFile = '/project/setup.ts';
+    const run = createTracker([testA, testB], [setupFile]);
+
+    const buildCompilation = ({
+      setupHash = 'hs1',
+      setupRawHash = 'hs-raw-1',
+      testAUrlHash = 'ha-url-1',
+    }: {
+      setupHash?: string;
+      setupRawHash?: string;
+      testAUrlHash?: string;
+    }) => {
+      const g = createModuleGraphBuilder();
+      const modSetup = g.addModule({ filePath: setupFile, hash: setupHash });
+      const modSetupRaw = g.addModule({
+        id: `asset/source|${setupFile}?raw`,
+        filePath: setupFile,
+        resource: `${setupFile}?raw`,
+        hash: setupRawHash,
+      });
+      const modTestAUrl = g.addModule({
+        id: `asset/resource|${testA}?url`,
+        filePath: testA,
+        resource: `${testA}?url`,
+        hash: testAUrlHash,
+      });
+      const modA = g.addModule({ filePath: testA, hash: 'ha1' });
+      const modB = g.addModule({ filePath: testB, hash: 'hb1' });
+
+      g.connect(g.manifestMod, modSetup);
+      g.connect(g.testContextMod, modA);
+      g.connect(g.testContextMod, modB);
+      g.connect(modB, modSetupRaw);
+      g.connect(modB, modTestAUrl);
+      return g.build();
+    };
+
+    expect(run(buildCompilation({}))).toEqual({
+      rerunAll: false,
+      affectedTestFiles: [],
+    });
+
+    // Changing setup.ts?raw invalidates only its importer (testB), NOT rerunAll.
+    expect(run(buildCompilation({ setupRawHash: 'hs-raw-2' }))).toEqual({
+      rerunAll: false,
+      affectedTestFiles: [testB],
+    });
+
+    // Changing a.test.ts?url invalidates only its importer (testB), NOT testA.
+    expect(
+      run(
+        buildCompilation({
+          setupRawHash: 'hs-raw-2',
+          testAUrlHash: 'ha-url-2',
+        }),
+      ),
+    ).toEqual({
+      rerunAll: false,
+      affectedTestFiles: [testB],
+    });
+
+    // Changing the real setup.ts module still triggers rerunAll.
+    const setupEdit = run(
+      buildCompilation({
+        setupRawHash: 'hs-raw-2',
+        testAUrlHash: 'ha-url-2',
+        setupHash: 'hs2',
+      }),
+    );
+    expect(setupEdit.rerunAll).toBe(true);
+    expect(setupEdit.reason).toBe('setup');
+  });
+
+  it('detects multi-runtime hash swaps, 3-runtime migrations, and stays clean across 1-to-2 runtime transitions', () => {
     const testA = '/project/tests/a.test.ts';
     const testB = '/project/tests/b.test.ts';
     const run = createTracker([testA, testB]);
 
     const buildCompilation = ({
-      mode,
+      sharedHashes,
+      includeWorkerChunk,
     }: {
-      mode: 'inactive' | 'concat-v1' | 'concat-v2' | 'split';
+      sharedHashes: Record<string, string>;
+      includeWorkerChunk?: boolean;
     }) => {
       const g = createModuleGraphBuilder();
       const modA = g.addModule({ filePath: testA, hash: 'ha1' });
       const modB = g.addModule({ filePath: testB, hash: 'hb1' });
-      const lazyClient = g.addModule({
-        id: LAZY_CLIENT_ID,
-        filePath: LAZY_CLIENT_PATH,
-        hash: 'h-lazy-client',
+      const modShared = g.addModule({
+        filePath: '/project/src/shared.ts',
+        hashesByRuntime: sharedHashes,
       });
-      const proxyB = g.addModule({
-        id: 'lazy-compilation-proxy|/project/src/dynTarget.ts',
-        hash: mode === 'inactive' ? 'p-idle' : 'p-active',
-      });
-
+      if (includeWorkerChunk) {
+        g.addModule({
+          filePath: '/project/src/workerOnly.ts',
+          hash: 'hw1',
+          runtime: 'worker',
+        });
+      }
       g.connect(g.testContextMod, modA);
       g.connect(g.testContextMod, modB);
-      g.connect(modB, proxyB, { type: 'import()' });
-      g.connect(proxyB, lazyClient, { type: 'cjs require' });
-
-      if (mode === 'concat-v1' || mode === 'concat-v2') {
-        const innerTarget = g.addModule({
-          id: '/project/src/dynTarget.ts',
-          filePath: '/project/src/dynTarget.ts',
-          chunks: [],
-        });
-        const innerHelper = g.addModule({
-          id: '/project/src/dynHelper.ts',
-          filePath: '/project/src/dynHelper.ts',
-          chunks: [],
-        });
-        const concatTarget = g.addModule({
-          id:
-            mode === 'concat-v1'
-              ? '/project/src/dynTarget.ts|40517808f94ed7d4'
-              : '/project/src/dynTarget.ts|91c8f201aa3477e0',
-          filePath: '/project/src/dynTarget.ts',
-          hash: mode === 'concat-v1' ? 'hc1' : 'hc2',
-          innerModules: [innerTarget, innerHelper],
-        });
-        g.connect(proxyB, concatTarget, { type: 'lazy import()' });
-      } else if (mode === 'split') {
-        const standaloneTarget = g.addModule({
-          id: '/project/src/dynTarget.ts',
-          filePath: '/project/src/dynTarget.ts',
-          hash: 'hdt1',
-        });
-        const standaloneHelper = g.addModule({
-          id: '/project/src/dynHelper.ts',
-          filePath: '/project/src/dynHelper.ts',
-          hash: 'hdh1',
-        });
-        g.connect(proxyB, standaloneTarget, { type: 'lazy import()' });
-        g.connect(standaloneTarget, standaloneHelper, { type: 'esm import' });
-      }
-
+      g.connect(modA, modShared);
       return g.build();
     };
 
-    // Baseline: proxyB is inactive (only connected to lazy-compilation-web.js).
-    expect(run(buildCompilation({ mode: 'inactive' }))).toEqual({
+    // Baseline: single runtime ('runner').
+    expect(run(buildCompilation({ sharedHashes: { runner: 'h1' } }))).toEqual({
       rerunAll: false,
       affectedTestFiles: [],
     });
 
-    // First lazy activation behind the previously inactive proxy seeds the
-    // baseline without spuriously rerunning testB or sibling testA.
-    expect(run(buildCompilation({ mode: 'concat-v1' }))).toEqual({
+    // Adding a second runtime ('worker') to the compilation must not spuriously
+    // invalidate modShared whose 'runner' hash stayed unchanged.
+    expect(
+      run(
+        buildCompilation({
+          sharedHashes: { runner: 'h1' },
+          includeWorkerChunk: true,
+        }),
+      ),
+    ).toEqual({
       rerunAll: false,
       affectedTestFiles: [],
     });
 
-    // Structural edit changing the ConcatenatedModule `<root>|<hash>` behind
-    // the now-active lazy proxy must invalidate testB only.
-    expect(run(buildCompilation({ mode: 'concat-v2' }))).toEqual({
+    // Now place modShared in two runtimes: runner=h1, worker=h2.
+    expect(
+      run(buildCompilation({ sharedHashes: { runner: 'h1', worker: 'h2' } })),
+    ).toEqual({
       rerunAll: false,
-      affectedTestFiles: [testB],
+      affectedTestFiles: [testA],
     });
 
-    // De-concatenation behind the active lazy proxy (splitting back into
-    // standalone dynTarget + dynHelper) must also invalidate testB only.
-    expect(run(buildCompilation({ mode: 'split' }))).toEqual({
+    // Swapping hashes across runtimes (runner=h2, worker=h1) has the same hash
+    // set {h1, h2} but different runtime assignments and must still invalidate.
+    expect(
+      run(buildCompilation({ sharedHashes: { runner: 'h2', worker: 'h1' } })),
+    ).toEqual({
       rerunAll: false,
-      affectedTestFiles: [testB],
+      affectedTestFiles: [testA],
+    });
+
+    // 3-runtime migration: (r1=h1, r2=h1, r3=h2) -> (r1=h1, r2=h2, r3=h2) keeps
+    // the same unique hash set {h1, h2} and must still invalidate.
+    expect(
+      run(
+        buildCompilation({
+          sharedHashes: { r1: 'h1', r2: 'h1', r3: 'h2' },
+        }),
+      ),
+    ).toEqual({
+      rerunAll: false,
+      affectedTestFiles: [testA],
+    });
+    expect(
+      run(
+        buildCompilation({
+          sharedHashes: { r1: 'h1', r2: 'h2', r3: 'h2' },
+        }),
+      ),
+    ).toEqual({
+      rerunAll: false,
+      affectedTestFiles: [testA],
     });
   });
 
-  it('deduplicates chunk runtimes and traverses ConcatenatedModule.modules once per compile', () => {
+  it('matches symlinked test, setup, manifest, and runner paths against realpath module paths', () => {
+    const tempBase = mkdtempSync(join(tmpdir(), 'rstest-watch-symlink-'));
+    try {
+      const linkDir = join(tempBase, 'link');
+      const realResolved = mkdtempSync(join(tempBase, 'real-root-'));
+      const realTestA = join(realResolved, 'a.test.ts');
+      const realTestB = join(realResolved, 'b.test.ts');
+      const realSetup = join(realResolved, 'setup.ts');
+      const realManifest = join(realResolved, 'virtual-manifest.ts');
+      const realRunner = join(realResolved, 'runner.js');
+      for (const file of [
+        realTestA,
+        realTestB,
+        realSetup,
+        realManifest,
+        realRunner,
+      ]) {
+        writeFileSync(file, '');
+      }
+      symlinkSync(realResolved, linkDir, 'dir');
+
+      const logicalTestA = join(linkDir, 'a.test.ts');
+      const logicalTestB = join(linkDir, 'b.test.ts');
+      const logicalSetup = join(linkDir, 'setup.ts');
+      const logicalManifest = join(linkDir, 'virtual-manifest.ts');
+      const logicalRunner = join(linkDir, 'runner.js');
+
+      const canonicalTestA = realpathSync(realTestA);
+      const canonicalTestB = realpathSync(realTestB);
+      const canonicalSetup = realpathSync(realSetup);
+      const canonicalManifest = realpathSync(realManifest);
+      const canonicalRunner = realpathSync(realRunner);
+
+      // Tracker receives logical symlink paths while Rspack reports canonical paths.
+      const run = createTracker([logicalTestA, logicalTestB], [logicalSetup], {
+        manifestPath: logicalManifest,
+        runnerEntryPath: logicalRunner,
+      });
+
+      const buildCompilation = ({
+        helperHash = 'hh1',
+        setupHash = 'hs1',
+      }: {
+        helperHash?: string;
+        setupHash?: string;
+      }) => {
+        const g = createModuleGraphBuilder({
+          manifestPath: canonicalManifest,
+          runnerPath: canonicalRunner,
+        });
+        const modSetup = g.addModule({
+          filePath: canonicalSetup,
+          hash: setupHash,
+        });
+        const modA = g.addModule({ filePath: canonicalTestA, hash: 'ha1' });
+        const modB = g.addModule({ filePath: canonicalTestB, hash: 'hb1' });
+        const modHelper = g.addModule({
+          filePath: join(realResolved, 'helper.ts'),
+          hash: helperHash,
+        });
+
+        g.connect(g.manifestMod, modSetup);
+        g.connect(g.testContextMod, modA);
+        g.connect(g.testContextMod, modB);
+        g.connect(modA, modHelper);
+        return g.build();
+      };
+
+      expect(run(buildCompilation({}))).toEqual({
+        rerunAll: false,
+        affectedTestFiles: [],
+      });
+
+      // Helper edit maps canonical module path back to the logical test path
+      // without leaking through the canonical manifest boundary into testB.
+      const helperEdit = run(buildCompilation({ helperHash: 'hh2' }));
+      expect(helperEdit.rerunAll).toBe(false);
+      expect(helperEdit.affectedTestFiles).toEqual([
+        logicalTestA.replaceAll('\\', '/'),
+      ]);
+
+      // Setup edit matches canonical setup module against logical setup path.
+      const setupEdit = run(
+        buildCompilation({ helperHash: 'hh2', setupHash: 'hs2' }),
+      );
+      expect(setupEdit.rerunAll).toBe(true);
+      expect(setupEdit.reason).toBe('setup');
+    } finally {
+      rmSync(tempBase, { recursive: true, force: true });
+    }
+  });
+
+  it('deduplicates chunk runtimes and preserves null-hash active modules', () => {
     const testA = '/project/tests/a.test.ts';
     const run = createTracker([testA]);
 
@@ -680,32 +880,20 @@ describe('getAffectedBrowserTestFiles (ModuleGraph reachability)', () => {
       id: 'synthetic-no-hash-module',
       chunks: [runnerChunks[0]!],
     });
-    let concatModulesGetterCalls = 0;
-    const innerMod = g.addModule({
-      filePath: '/project/src/inner.ts',
-      chunks: [],
-    });
-    const concatMod = g.addModule({
-      id: `${testA}|1122334455667788`,
+    const modA = g.addModule({
       filePath: testA,
-      hash: 'h-concat',
+      hash: 'ha1',
       chunks: [runnerChunks[0]!],
     });
-    Object.defineProperty(concatMod, 'modules', {
-      get() {
-        concatModulesGetterCalls++;
-        return [innerMod];
-      },
-    });
-    g.connect(g.testContextMod, concatMod);
-    g.connect(concatMod, sharedMod);
-    g.connect(concatMod, nullHashActiveMod);
+    g.connect(g.testContextMod, modA);
+    g.connect(modA, sharedMod);
+    g.connect(modA, nullHashActiveMod);
 
     const baseCompilation = g.build();
     let sharedHashCalls = 0;
     let sharedChunkCalls = 0;
     let nullHashChunkCalls = 0;
-    const trackedCompilation: WatchModuleCompilation = {
+    const trackedCompilation: WatchModuleCompilation<MockEntryDependency> = {
       ...baseCompilation,
       chunkGraph: {
         ...baseCompilation.chunkGraph,
@@ -742,104 +930,91 @@ describe('getAffectedBrowserTestFiles (ModuleGraph reachability)', () => {
     expect(sharedChunkCalls).toBe(0);
     // Active module whose hash is null falls back to getModuleChunks to stay active.
     expect(nullHashChunkCalls).toBe(1);
-    // ConcatenatedModule.modules is read once (fused path + inner-owner pass).
-    expect(concatModulesGetterCalls).toBe(1);
   });
 
-  it('does not sweep ExternalModule into manifestBoundaryMods when runner and virtual-manifest concatenate', () => {
+  it('decouples synchronous collectBrowserWatchReachability from pure-JS resolveAffectedBrowserTestFiles', () => {
     const testA = '/project/tests/a.test.ts';
     const testB = '/project/tests/b.test.ts';
-    const run = createTracker([testA, testB]);
+    const state: BrowserWatchInvalidationState = {};
 
-    const buildCompilation = ({
-      externalHash = 'h-ext-1',
-      externalNoDepHash = 'h-ext-no-dep-1',
-      testAHash = 'ha1',
-    }: {
-      externalHash?: string;
-      externalNoDepHash?: string;
-      testAHash?: string;
-    }) => {
+    const buildCompilation = (helperHash: string) => {
       const g = createModuleGraphBuilder();
-      const innerManifest = g.addModule({
-        id: MANIFEST_PATH,
-        filePath: MANIFEST_PATH,
-        chunks: [],
-      });
-      const innerRunner = g.addModule({
-        id: RUNNER_PATH,
-        filePath: RUNNER_PATH,
-        chunks: [],
-      });
-      // Simulate runner + virtual-manifest concatenated into one wrapper that
-      // references both the test ContextModule and ExternalModules (with and
-      // without `dependency.type` metadata).
-      const concatRunnerManifest = g.addModule({
-        id: `${RUNNER_PATH}|abcdef0123456789`,
-        filePath: RUNNER_PATH,
-        hash: 'h-concat-runner',
-        chunks: [g.runnerChunk],
-        innerModules: [innerRunner, innerManifest],
-      });
-      const externalMod = g.addModule({
-        id: 'external var "globalThis[\\"@rstest/core\\"]"',
-        hash: externalHash,
-        chunks: [g.runnerChunk],
-      });
-      const externalModNoDep = g.addModule({
-        id: 'external var "globalThis[\\"other\\"]"',
-        hash: externalNoDepHash,
-        chunks: [g.runnerChunk],
-      });
-      const modA = g.addModule({ filePath: testA, hash: testAHash });
+      const modA = g.addModule({ filePath: testA, hash: 'ha1' });
       const modB = g.addModule({ filePath: testB, hash: 'hb1' });
-
-      g.connect(concatRunnerManifest, g.testContextMod, {
-        type: 'import.meta context',
+      const modHelper = g.addModule({
+        filePath: '/project/src/helper.ts',
+        hash: helperHash,
       });
-      g.connect(concatRunnerManifest, externalMod, { type: 'esm import' });
-      g.connect(concatRunnerManifest, externalModNoDep);
       g.connect(g.testContextMod, modA);
       g.connect(g.testContextMod, modB);
-      g.connect(modA, externalMod, { type: 'esm import' });
-      g.connect(modB, externalModNoDep);
-
+      g.connect(modA, modHelper);
       return g.build();
     };
 
-    expect(run(buildCompilation({}))).toEqual({
-      rerunAll: false,
-      affectedTestFiles: [],
+    const baseline = collectBrowserWatchReachability({
+      compilations: [buildCompilation('hh1')],
+      setupFiles: new Set(),
+      manifestPath: MANIFEST_PATH,
+      runnerEntryPath: RUNNER_PATH,
+      state,
     });
+    expect(baseline.isInitialBaseline).toBe(true);
+    expect(baseline.rerunAll).toBe(false);
+    expect(baseline.reachedPathKeys.size).toBe(0);
 
-    // Editing testA still stops at testContextMod (does not leak to testB).
-    expect(run(buildCompilation({ testAHash: 'ha2' }))).toEqual({
-      rerunAll: false,
-      affectedTestFiles: [testA],
+    let destroyed = false;
+    const rawComp = buildCompilation('hh2');
+    const guardedComp: WatchModuleCompilation<MockEntryDependency> = {
+      ...rawComp,
+      get modules() {
+        if (destroyed) throw new Error('CompilationId destroyed');
+        return rawComp.modules;
+      },
+      chunkGraph: {
+        getModuleChunks: (mod) => {
+          if (destroyed) throw new Error('CompilationId destroyed');
+          return rawComp.chunkGraph.getModuleChunks(mod);
+        },
+        getModuleHash: (mod, rt) => {
+          if (destroyed) throw new Error('CompilationId destroyed');
+          return rawComp.chunkGraph.getModuleHash(mod, rt);
+        },
+      },
+      moduleGraph: {
+        getModule: (dep) => {
+          if (destroyed) throw new Error('CompilationId destroyed');
+          return rawComp.moduleGraph.getModule(dep);
+        },
+        getOutgoingConnections: (mod) => {
+          if (destroyed) throw new Error('CompilationId destroyed');
+          return rawComp.moduleGraph.getOutgoingConnections(mod);
+        },
+        getIncomingConnections: (mod) => {
+          if (destroyed) throw new Error('CompilationId destroyed');
+          return rawComp.moduleGraph.getIncomingConnections(mod);
+        },
+      },
+    };
+
+    const reachability = collectBrowserWatchReachability({
+      compilations: [guardedComp],
+      setupFiles: new Set(),
+      manifestPath: MANIFEST_PATH,
+      runnerEntryPath: RUNNER_PATH,
+      state,
     });
+    // Simulate Rspack destroying the Rust CompilationId after sync capture.
+    destroyed = true;
 
-    // ExternalModule with `esm import` dependency was NOT swept into
-    // manifestBoundaryMods, so changing it still invalidates testA only.
+    expect(reachability.isInitialBaseline).toBe(false);
     expect(
-      run(buildCompilation({ testAHash: 'ha2', externalHash: 'h-ext-2' })),
+      resolveAffectedBrowserTestFiles({
+        reachability,
+        entryTestFiles: new Set([testA, testB]),
+      }),
     ).toEqual({
       rerunAll: false,
       affectedTestFiles: [testA],
-    });
-
-    // ExternalModule without dependency metadata was ALSO not swept into
-    // manifestBoundaryMods, so changing it still invalidates testB only.
-    expect(
-      run(
-        buildCompilation({
-          testAHash: 'ha2',
-          externalHash: 'h-ext-2',
-          externalNoDepHash: 'h-ext-no-dep-2',
-        }),
-      ),
-    ).toEqual({
-      rerunAll: false,
-      affectedTestFiles: [testB],
     });
   });
 });

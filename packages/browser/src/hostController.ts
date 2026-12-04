@@ -719,14 +719,15 @@ export const runBrowserController = async (
     });
 
   if (isWatchMode) {
-    // Reset per-initial-run watch buffers before launching the initial test
-    // cycle: startup additional-pass compiles inside `createBrowserRuntime`
-    // ran before any browser loaded a test, so they must not schedule a
-    // catch-up rerun, whereas any compile finishing while the initial test
-    // cycle executes will accumulate into these buffers and flush once watch
-    // hooks are armed.
+    // Reset per-initial-run source-edit buffers before launching the initial
+    // test cycle: any source edits that already compiled inside
+    // `createBrowserRuntime` are present in the bundle browsers are about to
+    // load, so they must not schedule a duplicate rerun. Preserve
+    // `hasPendingInitialRunCompile`, however, so a test file added or deleted
+    // during `createBrowserRuntime` (triggering an extra startup rebuild while
+    // `runtime.projectEntries` stayed on the earlier snapshot) is still caught
+    // via disk-drift detection once watch hooks arm.
     watchState.hooksEnabled = false;
-    watchState.hasPendingInitialRunCompile = false;
     watchState.pendingFatalCompileError = undefined;
     watchState.pendingAffectedTestFiles.clear();
     watchState.pendingBuildTimeMs = 0;
@@ -1865,14 +1866,16 @@ export const runBrowserController = async (
     }
 
     if (!hadInitialRunRebuild) {
-      watchState.pendingBuildTimeMs = 0;
       return;
     }
 
-    // A post-baseline compile finished during the initial run with no affected
-    // existing tests (either a clean headed lazyCompilation activation or a
-    // test file added/deleted on disk). Only schedule a catch-up rerun if the
-    // disk test file set actually drifted from the initial run's snapshot.
+    // A post-baseline compile finished during startup or the initial run with
+    // no affected existing tests (either a clean headed lazyCompilation
+    // activation, a startup additional pass, or a test file added/deleted on
+    // disk). Only schedule a catch-up rerun if the disk test file set actually
+    // drifted from the initial run's snapshot, and guard the buildTime reset
+    // with `buildTimeGeneration` so a newer compile's duration is never wiped.
+    const buildTimeGenBeforeCheck = watchState.buildTimeGeneration;
     void collectUnfilteredWatchEntries()
       .then(async (entries) => {
         if (signal?.aborted) {
@@ -1882,7 +1885,7 @@ export const runBrowserController = async (
           await watchState.triggerRerun?.();
           return;
         }
-        if (!hasPendingAffectedTestFiles(watchState)) {
+        if (watchState.buildTimeGeneration === buildTimeGenBeforeCheck) {
           watchState.pendingBuildTimeMs = 0;
         }
       })

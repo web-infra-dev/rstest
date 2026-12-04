@@ -1,3 +1,4 @@
+import { realpathSync } from 'node:fs';
 import { normalize } from 'pathe';
 import { getTestPathKey } from './pathUtils';
 
@@ -8,7 +9,7 @@ type WatchChunk = {
 type WatchModule = {
   identifier(): string;
   nameForCondition?(): string | null | undefined;
-  modules?: Iterable<WatchModule>;
+  resource?: string;
 };
 
 type WatchModuleConnection = {
@@ -17,19 +18,19 @@ type WatchModuleConnection = {
   dependency?: { type?: string } | null;
 };
 
-export type WatchModuleCompilation = {
+export type WatchModuleCompilation<TDependency = unknown> = {
   modules: Iterable<WatchModule>;
   chunks: Iterable<WatchChunk>;
-  entrypoints: ReadonlyMap<string, { chunks: Iterable<WatchChunk> }>;
+  entries: ReadonlyMap<string, { dependencies: Iterable<TDependency> }>;
   chunkGraph: {
     getModuleChunks(module: WatchModule): Iterable<WatchChunk>;
     getModuleHash(
       module: WatchModule,
       runtime: string | Set<string> | undefined,
     ): string | null;
-    getChunkEntryModulesIterable(chunk: WatchChunk): Iterable<WatchModule>;
   };
   moduleGraph: {
+    getModule(dependency: TDependency): WatchModule | null;
     getOutgoingConnections(
       module: WatchModule,
     ): Iterable<WatchModuleConnection>;
@@ -43,8 +44,13 @@ export type BrowserWatchInvalidationState = {
   moduleDigests?: Map<string, string>;
   setupModuleKeys?: Set<string>;
   globalEntryModuleKeys?: Set<string>;
-  testModuleKeys?: Map<string, Set<string>>;
-  activeLazyProxyKeys?: Set<string>;
+};
+
+export type BrowserWatchReachability = {
+  isInitialBaseline: boolean;
+  rerunAll: boolean;
+  reason?: 'setup' | 'pre-entry';
+  reachedPathKeys: ReadonlySet<string>;
 };
 
 export type BrowserWatchInvalidationOutcome = {
@@ -54,127 +60,111 @@ export type BrowserWatchInvalidationOutcome = {
 };
 
 const LAZY_PROXY_PREFIX = 'lazy-compilation-proxy|';
-const LAZY_CLIENT_PATTERN = /[\\/]lazy-compilation-(?:web|node)\.js(?:$|\?)/;
-const CONTEXT_MODULE_ID_PATTERN =
-  /\|(?:sync|eager|weak|async-weak|lazy|lazy-once)\|/;
 
 const isLazyCompilationProxy = (mod: WatchModule): boolean =>
-  mod.identifier().startsWith(LAZY_PROXY_PREFIX);
+  mod.identifier().startsWith(LAZY_PROXY_PREFIX) &&
+  mod.nameForCondition?.() == null;
 
-const isLazyCompilationClientConnection = (
-  conn: WatchModuleConnection,
-  target: WatchModule,
+const hasResourceQueryOrFragment = (
+  filePath: string,
+  resource: string | undefined,
 ): boolean => {
-  if (conn.dependency?.type === 'cjs require') {
-    return true;
-  }
-  const filePath = target.nameForCondition?.();
-  if (filePath && LAZY_CLIENT_PATTERN.test(filePath)) {
-    return true;
-  }
-  return LAZY_CLIENT_PATTERN.test(target.identifier());
-};
-
-const isManifestContextTarget = (
-  conn: WatchModuleConnection,
-  target: WatchModule,
-): boolean => {
-  if (conn.dependency?.type !== undefined) {
-    return conn.dependency.type.includes('context');
-  }
-  if (target.constructor?.name === 'ContextModule') {
-    return true;
-  }
-  if (target.constructor?.name === 'ExternalModule') {
+  if (!resource || resource === filePath) {
     return false;
   }
-  return CONTEXT_MODULE_ID_PATTERN.test(target.identifier());
+  if (resource.startsWith(filePath)) {
+    const suffix = resource.slice(filePath.length);
+    return suffix.startsWith('?') || suffix.startsWith('#');
+  }
+  return (
+    (resource.includes('?') && !filePath.includes('?')) ||
+    (resource.includes('#') && !filePath.includes('#'))
+  );
 };
 
-const isInternalDataEntry = (mod: WatchModule): boolean => {
+// Exclude query/fragment imports (e.g. `setup.ts?raw`, `a.test.ts?url`) from
+// file-entry matching while keeping them in `activeModules` and reverse graph
+// traversal so edits to the underlying file still invalidate their importers.
+const getModulePathKey = (mod: WatchModule): string | undefined => {
   const filePath = mod.nameForCondition?.();
-  if (filePath?.startsWith('data:')) {
-    return true;
+  if (!filePath || hasResourceQueryOrFragment(filePath, mod.resource)) {
+    return undefined;
   }
-  return mod.identifier().includes('data:text/javascript,');
+  return getTestPathKey(filePath);
 };
 
-const indexActiveModule = (
-  owner: WatchModule,
-  concatOwnerByInner: Map<WatchModule, WatchModule>,
-): Set<string> => {
-  const pathKeys = new Set<string>();
-  const rootPath = owner.nameForCondition?.();
-  if (rootPath) {
-    pathKeys.add(getTestPathKey(rootPath));
-  }
-
-  // Read `.modules` once per module: on Rspack's ConcatenatedModule it is an
-  // uncached N-API getter, so fusing path collection with inner-owner indexing
-  // avoids repeated N-API traversals.
-  const rootInners = owner.modules;
-  if (!rootInners) {
-    return pathKeys;
-  }
-
-  const visited = new Set<WatchModule>([owner]);
-  const stack = Array.from(rootInners);
-  while (stack.length > 0) {
-    const inner = stack.pop()!;
-    if (visited.has(inner)) {
-      continue;
+const collectPathKeys = (filePath: string): string[] => {
+  const logicalKey = getTestPathKey(filePath);
+  try {
+    const realKey = getTestPathKey(realpathSync(filePath));
+    if (realKey !== logicalKey) {
+      return [logicalKey, realKey];
     }
-    visited.add(inner);
-    concatOwnerByInner.set(inner, owner);
+  } catch {
+    // Non-existent or virtual paths fall back to the logical key only.
+  }
+  return [logicalKey];
+};
 
-    const innerPath = inner.nameForCondition?.();
-    if (innerPath) {
-      pathKeys.add(getTestPathKey(innerPath));
+const collectPathKeySet = (paths: Iterable<string>): Set<string> => {
+  const keys = new Set<string>();
+  for (const filePath of paths) {
+    for (const key of collectPathKeys(filePath)) {
+      keys.add(key);
     }
+  }
+  return keys;
+};
 
-    const nested = inner.modules;
-    if (nested) {
-      for (const child of nested) {
-        if (!visited.has(child)) {
-          stack.push(child);
-        }
+const indexPathsByKey = (paths: Iterable<string>): Map<string, Set<string>> => {
+  const index = new Map<string, Set<string>>();
+  for (const file of paths) {
+    const normalized = normalize(file);
+    for (const key of collectPathKeys(file)) {
+      let bucket = index.get(key);
+      if (!bucket) {
+        bucket = new Set();
+        index.set(key, bucket);
       }
+      bucket.add(normalized);
     }
   }
-
-  return pathKeys;
+  return index;
 };
-
-const indexPathsByKey = (paths: Iterable<string>): Map<string, string> =>
-  new Map(Array.from(paths, (file) => [getTestPathKey(file), normalize(file)]));
 
 type RuntimeArg = string | Set<string> | undefined;
+type DistinctRuntime = {
+  key: string;
+  arg: RuntimeArg;
+};
 
 const getRuntimeKeyAndArg = (
   runtime: ReadonlySet<string> | undefined,
-): { key: string; arg: RuntimeArg } => {
+): DistinctRuntime => {
   if (!runtime || runtime.size === 0) {
-    return { key: '\0empty', arg: undefined };
+    return { key: 'e:', arg: undefined };
   }
   if (runtime.size === 1) {
     const single = runtime.values().next().value!;
-    return { key: `\0single:${single}`, arg: single };
+    return { key: `s:${single}`, arg: single };
   }
   const sorted = Array.from(runtime).sort();
-  return { key: `\0multi:${sorted.join('\0')}`, arg: new Set(sorted) };
+  return { key: `m:${sorted.join('\x1f')}`, arg: new Set(sorted) };
 };
 
 const collectDistinctRuntimes = (
   chunks: Iterable<WatchChunk>,
-): RuntimeArg[] => {
-  const seen = new Map<string, RuntimeArg>();
+): DistinctRuntime[] => {
+  const seen = new Map<string, DistinctRuntime>();
   for (const chunk of chunks) {
-    const { key, arg } = getRuntimeKeyAndArg(chunk.runtime);
-    if (!seen.has(key)) {
-      seen.set(key, arg);
+    const entry = getRuntimeKeyAndArg(chunk.runtime);
+    if (!seen.has(entry.key)) {
+      seen.set(entry.key, entry);
     }
   }
-  return Array.from(seen.values());
+  return Array.from(seen.values()).sort((a, b) =>
+    a.key < b.key ? -1 : a.key > b.key ? 1 : 0,
+  );
 };
 
 const hasAnyChunk = (chunks: Iterable<WatchChunk>): boolean => {
@@ -184,165 +174,109 @@ const hasAnyChunk = (chunks: Iterable<WatchChunk>): boolean => {
   return false;
 };
 
-const getModuleDigest = (
-  compilation: WatchModuleCompilation,
+const getModuleDigest = <TDependency>(
+  compilation: WatchModuleCompilation<TDependency>,
   mod: WatchModule,
-  distinctRuntimes: readonly RuntimeArg[],
+  distinctRuntimes: readonly DistinctRuntime[],
 ): string | null => {
-  // Fast path for single-runtime builds (the common case with one `runner`
-  // runtime): avoids per-module Set allocation and `getModuleChunks` chunk-list
-  // marshalling across O(T) async test chunks.
+  // Fast path for single-runtime builds (one `runner` runtime): avoids array
+  // allocation and `getModuleChunks` marshalling across O(T) async test chunks,
+  // while keeping the runtime-tagged format identical across 1 <-> N runtime
+  // transitions.
   if (distinctRuntimes.length === 1) {
-    const hash = compilation.chunkGraph.getModuleHash(mod, distinctRuntimes[0]);
+    const runtime = distinctRuntimes[0]!;
+    const hash = compilation.chunkGraph.getModuleHash(mod, runtime.arg);
     if (hash) {
-      return hash;
+      return `${runtime.key}=${hash}`;
     }
     return hasAnyChunk(compilation.chunkGraph.getModuleChunks(mod)) ? '' : null;
   }
 
-  const hashes = new Set<string>();
-  for (const runtimeArg of distinctRuntimes) {
-    const hash = compilation.chunkGraph.getModuleHash(mod, runtimeArg);
+  const parts: string[] = [];
+  for (const runtime of distinctRuntimes) {
+    const hash = compilation.chunkGraph.getModuleHash(mod, runtime.arg);
     if (hash) {
-      hashes.add(hash);
+      parts.push(`${runtime.key}=${hash}`);
     }
   }
 
-  if (hashes.size === 0) {
+  if (parts.length === 0) {
     return hasAnyChunk(compilation.chunkGraph.getModuleChunks(mod)) ? '' : null;
   }
-  if (hashes.size === 1) {
-    return hashes.values().next().value!;
-  }
-  return Array.from(hashes).sort().join('|');
+  return parts.join('\x1e');
 };
 
-const sameStringSet = (
-  a: ReadonlySet<string> | undefined,
-  b: ReadonlySet<string>,
-): boolean => {
-  if (!a || a.size !== b.size) {
-    return false;
-  }
-  for (const item of b) {
-    if (!a.has(item)) {
-      return false;
-    }
-  }
-  return true;
-};
-
-const addSetEntry = <K, V>(map: Map<K, Set<V>>, key: K, value: V): void => {
-  let set = map.get(key);
-  if (!set) {
-    set = new Set();
-    map.set(key, set);
-  }
-  set.add(value);
-};
-
-type AnalyzedCompilation = {
-  compilation: WatchModuleCompilation;
-  resolveActive: (mod: WatchModule | null) => WatchModule | null;
+type AnalyzedCompilation<TDependency> = {
+  compilation: WatchModuleCompilation<TDependency>;
+  activeModules: Set<WatchModule>;
   moduleByKey: Map<string, WatchModule>;
   keyByModule: Map<WatchModule, string>;
+  pathKeyByMod: Map<WatchModule, string>;
   manifestBoundaryMods: Set<WatchModule>;
   setupMods: Set<WatchModule>;
   globalEntryMods: Set<WatchModule>;
-  testPathsByMod: Map<WatchModule, Set<string>>;
 };
 
-const analyzeCompilation = ({
+const analyzeCompilation = <TDependency>({
   compilation,
   keyPrefix,
-  indexedTests,
-  indexedSetups,
-  manifestKey,
-  runnerKey,
+  setupKeys,
+  manifestKeys,
+  runnerKeys,
   currentDigests,
   currentSetupKeys,
   currentGlobalEntryKeys,
-  currentTestModuleKeys,
-  currentActiveLazyProxyKeys,
 }: {
-  compilation: WatchModuleCompilation;
+  compilation: WatchModuleCompilation<TDependency>;
   keyPrefix: string;
-  indexedTests: Map<string, string>;
-  indexedSetups: Map<string, string>;
-  manifestKey: string | undefined;
-  runnerKey: string | undefined;
+  setupKeys: ReadonlySet<string>;
+  manifestKeys: ReadonlySet<string>;
+  runnerKeys: ReadonlySet<string>;
   currentDigests: Map<string, string>;
   currentSetupKeys: Set<string>;
   currentGlobalEntryKeys: Set<string>;
-  currentTestModuleKeys: Map<string, Set<string>>;
-  currentActiveLazyProxyKeys: Set<string>;
-}): AnalyzedCompilation => {
+}): AnalyzedCompilation<TDependency> => {
   const activeModules = new Set<WatchModule>();
   const moduleByKey = new Map<string, WatchModule>();
   const keyByModule = new Map<WatchModule, string>();
-  const concatOwnerByInner = new Map<WatchModule, WatchModule>();
-  const pathKeysByMod = new Map<WatchModule, Set<string>>();
-
+  const pathKeyByMod = new Map<WatchModule, string>();
   const distinctRuntimes = collectDistinctRuntimes(compilation.chunks);
 
   for (const mod of compilation.modules) {
     const digest = getModuleDigest(compilation, mod, distinctRuntimes);
     if (digest === null) {
-      // Skip absorbed inner modules of a ConcatenatedModule (whose outer
-      // wrapper owns the emitted chunk and hash) and dead modules not placed
-      // in any chunk.
       continue;
     }
 
     const modKey = `${keyPrefix}${mod.identifier()}`;
-
     activeModules.add(mod);
     moduleByKey.set(modKey, mod);
     keyByModule.set(mod, modKey);
     currentDigests.set(modKey, digest);
-    pathKeysByMod.set(mod, indexActiveModule(mod, concatOwnerByInner));
-  }
 
-  const resolveActive = (mod: WatchModule | null): WatchModule | null => {
-    if (!mod) {
-      return null;
-    }
-    if (activeModules.has(mod)) {
-      return mod;
-    }
-    return concatOwnerByInner.get(mod) ?? null;
-  };
-
-  for (const mod of activeModules) {
-    if (!isLazyCompilationProxy(mod)) {
-      continue;
-    }
-    for (const conn of compilation.moduleGraph.getOutgoingConnections(mod)) {
-      const target = resolveActive(conn.module);
-      if (target && !isLazyCompilationClientConnection(conn, target)) {
-        currentActiveLazyProxyKeys.add(keyByModule.get(mod)!);
-        break;
-      }
+    const pathKey = getModulePathKey(mod);
+    if (pathKey !== undefined) {
+      pathKeyByMod.set(mod, pathKey);
     }
   }
 
-  // Mark the virtual manifest and its direct root `import.meta.webpackContext`
+  // Mark the virtual manifest and its direct `import.meta.webpackContext`
   // modules as reverse-traversal stop boundaries so changes inside one test
   // never propagate upward through the manifest into `runner` or sibling tests.
   const manifestBoundaryMods = new Set<WatchModule>();
-  if (manifestKey) {
+  if (manifestKeys.size > 0) {
     for (const mod of activeModules) {
-      if (!pathKeysByMod.get(mod)?.has(manifestKey)) {
+      const modPathKey = pathKeyByMod.get(mod);
+      if (!modPathKey || !manifestKeys.has(modPathKey)) {
         continue;
       }
       manifestBoundaryMods.add(mod);
       for (const conn of compilation.moduleGraph.getOutgoingConnections(mod)) {
-        const target = resolveActive(conn.module);
+        const target = conn.module;
         if (
           target &&
-          !isLazyCompilationProxy(target) &&
-          (pathKeysByMod.get(target)?.size ?? 0) === 0 &&
-          isManifestContextTarget(conn, target)
+          activeModules.has(target) &&
+          conn.dependency?.type === 'import.meta context'
         ) {
           manifestBoundaryMods.add(target);
         }
@@ -351,91 +285,69 @@ const analyzeCompilation = ({
   }
 
   const setupMods = new Set<WatchModule>();
-  const testPathsByMod = new Map<WatchModule, Set<string>>();
-
-  for (const mod of activeModules) {
-    const pathKeys = pathKeysByMod.get(mod);
-    if (!pathKeys || pathKeys.size === 0) {
-      continue;
-    }
-    const modKey = keyByModule.get(mod)!;
-    for (const key of pathKeys) {
-      const setupPath = indexedSetups.get(key);
-      if (setupPath) {
+  if (setupKeys.size > 0) {
+    for (const [mod, pathKey] of pathKeyByMod) {
+      if (setupKeys.has(pathKey)) {
         setupMods.add(mod);
-        currentSetupKeys.add(modKey);
-      }
-      const testPath = indexedTests.get(key);
-      if (testPath) {
-        addSetEntry(testPathsByMod, mod, testPath);
-        addSetEntry(currentTestModuleKeys, testPath, modKey);
+        currentSetupKeys.add(keyByModule.get(mod)!);
       }
     }
   }
 
-  // Entrypoint modules outside Rstest's runner bootstrap, virtual manifest, and
-  // Rsbuild's data-URI HMR clients (such as user `source.preEntry` modules) run
-  // globally in every test page, so any change reaching them reruns all tests.
+  // Named entry dependencies outside Rstest's runner bootstrap and virtual
+  // manifest (such as user `source.preEntry` modules, including `data:` URIs)
+  // run globally in every test page, so any change reaching them reruns all
+  // tests. Unnamed EntryPlugin injections (HMR / React Refresh / CSP nonce)
+  // do not appear on `entryData.dependencies` and are excluded by construction.
   const globalEntryMods = new Set<WatchModule>();
-  for (const entrypoint of compilation.entrypoints.values()) {
-    for (const chunk of entrypoint.chunks) {
-      for (const rawEntryMod of compilation.chunkGraph.getChunkEntryModulesIterable(
-        chunk,
-      )) {
-        const entryMod = resolveActive(rawEntryMod);
-        if (
-          !entryMod ||
-          manifestBoundaryMods.has(entryMod) ||
-          isInternalDataEntry(entryMod)
-        ) {
-          continue;
-        }
-        const entryPathKeys = pathKeysByMod.get(entryMod);
-        if (runnerKey && entryPathKeys?.has(runnerKey)) {
-          continue;
-        }
-        globalEntryMods.add(entryMod);
-        currentGlobalEntryKeys.add(keyByModule.get(entryMod)!);
+  for (const entryData of compilation.entries.values()) {
+    for (const dep of entryData.dependencies) {
+      const entryMod = compilation.moduleGraph.getModule(dep);
+      if (
+        !entryMod ||
+        !activeModules.has(entryMod) ||
+        manifestBoundaryMods.has(entryMod)
+      ) {
+        continue;
       }
+      const entryPathKey = pathKeyByMod.get(entryMod);
+      if (entryPathKey && runnerKeys.has(entryPathKey)) {
+        continue;
+      }
+      globalEntryMods.add(entryMod);
+      currentGlobalEntryKeys.add(keyByModule.get(entryMod)!);
     }
   }
 
   return {
     compilation,
-    resolveActive,
+    activeModules,
     moduleByKey,
     keyByModule,
+    pathKeyByMod,
     manifestBoundaryMods,
     setupMods,
     globalEntryMods,
-    testPathsByMod,
   };
 };
 
-const collectDirtySeeds = ({
+const collectDirtySeeds = <TDependency>({
   analyzed,
   previousDigests,
-  previousTestModuleKeys,
-  previousActiveLazyProxyKeys,
   currentDigests,
-  currentTestModuleKeys,
 }: {
-  analyzed: AnalyzedCompilation;
+  analyzed: AnalyzedCompilation<TDependency>;
   previousDigests: ReadonlyMap<string, string>;
-  previousTestModuleKeys: ReadonlyMap<string, ReadonlySet<string>> | undefined;
-  previousActiveLazyProxyKeys: ReadonlySet<string> | undefined;
   currentDigests: ReadonlyMap<string, string>;
-  currentTestModuleKeys: ReadonlyMap<string, ReadonlySet<string>>;
 }): Set<WatchModule> => {
   const {
     compilation,
-    resolveActive,
+    activeModules,
     moduleByKey,
     keyByModule,
     manifestBoundaryMods,
     setupMods,
     globalEntryMods,
-    testPathsByMod,
   } = analyzed;
 
   const dirtySeeds = new Set<WatchModule>();
@@ -457,30 +369,23 @@ const collectDirtySeeds = ({
 
     // A brand-new module is dirty if it was attached by an already-known
     // non-proxy module (e.g. creating a missing/shadowing import or adding a
-    // file to a user `import.meta.webpackContext`), by an already-active lazy
-    // proxy (e.g. a ConcatenatedModule `<root>|<hash>` identity change or
-    // de-concatenation behind an active proxy), or if a previously missing
+    // file to a user `import.meta.webpackContext`), or if a previously missing
     // setup/pre-entry module appeared outside a lazy proxy. Newly activated
-    // `lazyCompilation` subgraphs only attach through an inactive proxy and
-    // seed the baseline without causing spurious reruns.
+    // `lazyCompilation` subgraphs only attach through a `lazy-compilation-proxy`
+    // and seed the baseline without causing spurious reruns.
     let attachedByKnownImporter = false;
     let attachedOnlyByLazyProxy = true;
     let hasIncoming = false;
 
     for (const conn of compilation.moduleGraph.getIncomingConnections(mod)) {
-      const origin = resolveActive(conn.originModule);
-      if (!origin) {
+      const origin = conn.originModule;
+      if (!origin || !activeModules.has(origin)) {
         continue;
       }
       hasIncoming = true;
-      const originKey = keyByModule.get(origin)!;
-      if (isLazyCompilationProxy(origin)) {
-        if (previousActiveLazyProxyKeys?.has(originKey)) {
-          attachedByKnownImporter = true;
-          break;
-        }
-      } else {
+      if (!isLazyCompilationProxy(origin)) {
         attachedOnlyByLazyProxy = false;
+        const originKey = keyByModule.get(origin)!;
         if (
           !manifestBoundaryMods.has(origin) &&
           previousDigests.has(originKey)
@@ -500,97 +405,72 @@ const collectDirtySeeds = ({
     }
   }
 
-  // If an already-known test entry changed module wrapper identity (e.g. a
-  // ConcatenatedModule split or re-formed across compiles), conservatively
-  // mark it dirty so simultaneous inner-module edits cannot be missed.
-  if (previousTestModuleKeys) {
-    for (const [mod, testPaths] of testPathsByMod) {
-      for (const testPath of testPaths) {
-        const prevKeys = previousTestModuleKeys.get(testPath);
-        const currKeys = currentTestModuleKeys.get(testPath);
-        if (prevKeys && currKeys && !sameStringSet(prevKeys, currKeys)) {
-          dirtySeeds.add(mod);
-          break;
-        }
-      }
-    }
-  }
-
   return dirtySeeds;
 };
 
 /**
- * Determine which browser test files must rerun after a dev compile by
- * computing reverse reachability on Rspack's live ModuleGraph.
+ * Synchronously diff live Rspack compilations against `state` and compute all
+ * module path keys reachable via reverse `ModuleGraph` traversal.
  *
- * Diffing module-level hashes (`chunkGraph.getModuleHash`) and walking incoming
- * `ModuleGraph` connections makes invalidation independent of chunk layout:
- * split shared chunks, Web Workers (which have their own runtime chunk),
- * `source.preEntry` modules, extracted CSS `@import` chains, static assets,
- * single-chunk builds (`maxChunks: 1`), `ConcatenatedModule`s, and mid-session
- * `lazyCompilation` activations are all handled uniformly without chunk
- * co-location bleed or runtime-chunk noise.
+ * Must run synchronously inside `onAfterDevCompile` before any `await`:
+ * Rspack marks the watcher idle before `done` callbacks settle, so yielding
+ * before reading `stats.compilation` lets a concurrent `invalidate()` destroy
+ * the Rust `CompilationId` and race baseline updates.
  */
-export const getAffectedBrowserTestFiles = ({
+export const collectBrowserWatchReachability = <TDependency>({
   compilations,
-  entryTestFiles,
   setupFiles,
   manifestPath,
   runnerEntryPath,
   state,
 }: {
-  compilations: readonly WatchModuleCompilation[];
-  entryTestFiles: ReadonlySet<string>;
+  compilations: readonly WatchModuleCompilation<TDependency>[];
   setupFiles: ReadonlySet<string>;
   manifestPath?: string;
   runnerEntryPath?: string;
   state: BrowserWatchInvalidationState;
-}): BrowserWatchInvalidationOutcome => {
-  const indexedTests = indexPathsByKey(entryTestFiles);
-  const indexedSetups = indexPathsByKey(setupFiles);
-  const manifestKey = manifestPath ? getTestPathKey(manifestPath) : undefined;
-  const runnerKey = runnerEntryPath
-    ? getTestPathKey(runnerEntryPath)
-    : undefined;
+}): BrowserWatchReachability => {
+  const setupKeys = collectPathKeySet(setupFiles);
+  const manifestKeys = manifestPath
+    ? new Set(collectPathKeys(manifestPath))
+    : new Set<string>();
+  const runnerKeys = runnerEntryPath
+    ? new Set(collectPathKeys(runnerEntryPath))
+    : new Set<string>();
 
   const previousDigests = state.moduleDigests;
   const previousSetupKeys = state.setupModuleKeys;
   const previousGlobalEntryKeys = state.globalEntryModuleKeys;
-  const previousTestModuleKeys = state.testModuleKeys;
-  const previousActiveLazyProxyKeys = state.activeLazyProxyKeys;
 
   const currentDigests = new Map<string, string>();
   const currentSetupKeys = new Set<string>();
   const currentGlobalEntryKeys = new Set<string>();
-  const currentTestModuleKeys = new Map<string, Set<string>>();
-  const currentActiveLazyProxyKeys = new Set<string>();
 
   const analyzedCompilations = compilations.map((compilation, index) =>
     analyzeCompilation({
       compilation,
       keyPrefix: compilations.length > 1 ? `${index}\0` : '',
-      indexedTests,
-      indexedSetups,
-      manifestKey,
-      runnerKey,
+      setupKeys,
+      manifestKeys,
+      runnerKeys,
       currentDigests,
       currentSetupKeys,
       currentGlobalEntryKeys,
-      currentTestModuleKeys,
-      currentActiveLazyProxyKeys,
     }),
   );
 
-  // Advance the baseline before returning so every compile establishes state
-  // for the next diff, even when this compile is the initial baseline pass.
+  // Advance the baseline synchronously before returning so every compile
+  // establishes state for the next diff in exact Rspack compile order.
   state.moduleDigests = currentDigests;
   state.setupModuleKeys = currentSetupKeys;
   state.globalEntryModuleKeys = currentGlobalEntryKeys;
-  state.testModuleKeys = currentTestModuleKeys;
-  state.activeLazyProxyKeys = currentActiveLazyProxyKeys;
 
   if (!previousDigests) {
-    return { rerunAll: false, affectedTestFiles: [] };
+    return {
+      isInitialBaseline: true,
+      rerunAll: false,
+      reachedPathKeys: new Set(),
+    };
   }
 
   // Disappearance of a previously compiled setup or pre-entry module triggers
@@ -599,9 +479,10 @@ export const getAffectedBrowserTestFiles = ({
     for (const key of previousSetupKeys) {
       if (!currentSetupKeys.has(key)) {
         return {
+          isInitialBaseline: false,
           rerunAll: true,
           reason: 'setup',
-          affectedTestFiles: Array.from(entryTestFiles),
+          reachedPathKeys: new Set(),
         };
       }
     }
@@ -610,24 +491,22 @@ export const getAffectedBrowserTestFiles = ({
     for (const key of previousGlobalEntryKeys) {
       if (!currentGlobalEntryKeys.has(key)) {
         return {
+          isInitialBaseline: false,
           rerunAll: true,
           reason: 'pre-entry',
-          affectedTestFiles: Array.from(entryTestFiles),
+          reachedPathKeys: new Set(),
         };
       }
     }
   }
 
-  const affectedTests = new Set<string>();
+  const reachedPathKeys = new Set<string>();
 
   for (const analyzed of analyzedCompilations) {
     const dirtySeeds = collectDirtySeeds({
       analyzed,
       previousDigests,
-      previousTestModuleKeys,
-      previousActiveLazyProxyKeys,
       currentDigests,
-      currentTestModuleKeys,
     });
     if (dirtySeeds.size === 0) {
       continue;
@@ -635,11 +514,11 @@ export const getAffectedBrowserTestFiles = ({
 
     const {
       compilation,
-      resolveActive,
+      activeModules,
+      pathKeyByMod,
       manifestBoundaryMods,
       setupMods,
       globalEntryMods,
-      testPathsByMod,
     } = analyzed;
 
     const visited = new Set<WatchModule>();
@@ -654,33 +533,34 @@ export const getAffectedBrowserTestFiles = ({
 
       if (setupMods.has(mod)) {
         return {
+          isInitialBaseline: false,
           rerunAll: true,
           reason: 'setup',
-          affectedTestFiles: Array.from(entryTestFiles),
+          reachedPathKeys: new Set(),
         };
       }
       if (globalEntryMods.has(mod)) {
         return {
+          isInitialBaseline: false,
           rerunAll: true,
           reason: 'pre-entry',
-          affectedTestFiles: Array.from(entryTestFiles),
+          reachedPathKeys: new Set(),
         };
       }
 
-      const matchedTests = testPathsByMod.get(mod);
-      if (matchedTests) {
-        for (const testPath of matchedTests) {
-          affectedTests.add(testPath);
-        }
+      const pathKey = pathKeyByMod.get(mod);
+      if (pathKey !== undefined) {
+        reachedPathKeys.add(pathKey);
       }
 
       // Keep walking past matched test modules so `testB -> testA` invalidates
       // both `testA` and `testB`, and traverse through lazy proxies, CSS
       // loaders, Web Workers, and user `import.meta.webpackContext` modules.
       for (const conn of compilation.moduleGraph.getIncomingConnections(mod)) {
-        const origin = resolveActive(conn.originModule);
+        const origin = conn.originModule;
         if (
           origin &&
+          activeModules.has(origin) &&
           !visited.has(origin) &&
           !manifestBoundaryMods.has(origin)
         ) {
@@ -691,7 +571,90 @@ export const getAffectedBrowserTestFiles = ({
   }
 
   return {
+    isInitialBaseline: false,
+    rerunAll: false,
+    reachedPathKeys,
+  };
+};
+
+/**
+ * Pure-JS resolution of affected test file paths from a synchronous
+ * {@link BrowserWatchReachability} snapshot (holds no Rspack N-API handles).
+ */
+export const resolveAffectedBrowserTestFiles = ({
+  reachability,
+  entryTestFiles,
+}: {
+  reachability: BrowserWatchReachability;
+  entryTestFiles: ReadonlySet<string>;
+}): BrowserWatchInvalidationOutcome => {
+  if (reachability.rerunAll) {
+    return {
+      rerunAll: true,
+      reason: reachability.reason,
+      affectedTestFiles: Array.from(entryTestFiles),
+    };
+  }
+
+  if (reachability.reachedPathKeys.size === 0) {
+    return {
+      rerunAll: false,
+      affectedTestFiles: [],
+    };
+  }
+
+  const indexedTests = indexPathsByKey(entryTestFiles);
+  const affectedTests = new Set<string>();
+  for (const pathKey of reachability.reachedPathKeys) {
+    const matched = indexedTests.get(pathKey);
+    if (matched) {
+      for (const testPath of matched) {
+        affectedTests.add(testPath);
+      }
+    }
+  }
+
+  return {
     rerunAll: false,
     affectedTestFiles: Array.from(affectedTests),
   };
+};
+
+/**
+ * Determine which browser test files must rerun after a dev compile by
+ * computing reverse reachability on Rspack's live ModuleGraph.
+ *
+ * Browser watch pins `usedExports: false` and `concatenateModules: false` so
+ * module identities and hashes stay independent of chunk layout and lazy
+ * activation order: split shared chunks, Web Workers, `source.preEntry`
+ * modules, extracted CSS `@import` chains, static assets, single-chunk builds
+ * (`maxChunks: 1`), and mid-session `lazyCompilation` activations are all
+ * handled uniformly without chunk co-location bleed or runtime-chunk noise.
+ */
+export const getAffectedBrowserTestFiles = <TDependency>({
+  compilations,
+  entryTestFiles,
+  setupFiles,
+  manifestPath,
+  runnerEntryPath,
+  state,
+}: {
+  compilations: readonly WatchModuleCompilation<TDependency>[];
+  entryTestFiles: ReadonlySet<string>;
+  setupFiles: ReadonlySet<string>;
+  manifestPath?: string;
+  runnerEntryPath?: string;
+  state: BrowserWatchInvalidationState;
+}): BrowserWatchInvalidationOutcome => {
+  const reachability = collectBrowserWatchReachability({
+    compilations,
+    setupFiles,
+    manifestPath,
+    runnerEntryPath,
+    state,
+  });
+  return resolveAffectedBrowserTestFiles({
+    reachability,
+    entryTestFiles,
+  });
 };
