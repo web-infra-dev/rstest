@@ -80,12 +80,14 @@ describe('node pool e2e', () => {
           './mock/tests/mockDynamicImportExternal.test.ts',
           '--pool',
           pool,
+          '--isolate',
+          'true',
         ],
         onTestFinished,
         options: {
           nodeOptions: {
             cwd: join(__dirname, '..'),
-            env: { RSTEST_OUTPUT_MODULE: 'false' },
+            env: { RSTEST_OUTPUT_MODULE: 'false', ISOLATE: undefined },
           },
         },
       });
