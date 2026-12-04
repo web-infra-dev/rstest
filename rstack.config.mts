@@ -73,11 +73,19 @@ define.fmt({
   singleQuote: true,
   sortPackageJson: true,
   plugins: ['heading-case'],
-  // Vendored Hairline engine, kept byte-for-byte.
-  ignorePatterns: ['website/theme/ui/hairline/kernel.js'],
+  ignorePatterns: [
+    // Generated third-party license files, kept verbatim.
+    '**/LICENSE.md',
+    // Vendored Hairline engine, kept byte-for-byte.
+    'website/theme/ui/hairline/kernel.js',
+  ],
 });
 
 define.staged({
-  '*.{md,mdx,json,jsonc,json5,css,less,scss,html,vue,yml,yaml}': 'rs fmt',
-  '*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}': ['rs lint', 'rs fmt'],
+  '*.{md,mdx,json,jsonc,json5,css,less,scss,html,vue,yml,yaml}':
+    'rs fmt --no-error-on-unmatched-pattern',
+  '*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}': [
+    'rs lint',
+    'rs fmt --no-error-on-unmatched-pattern',
+  ],
 });

@@ -1578,9 +1578,6 @@ importers:
       url-extras:
         specifier: ^0.1.0
         version: 0.1.0
-      webpack-license-plugin:
-        specifier: ^4.5.1
-        version: 4.5.1(patch_hash=81ef529661db8cd15383f446caaeb02a0e8e8909c386ebe9b91ec16cf3a7b0d6)
 
   packages/core/tests/runner/fixtures/bare-parent: {}
 
@@ -1738,6 +1735,9 @@ importers:
       shell-quote:
         specifier: ^1.12.0
         version: 1.12.0
+      webpack-license-plugin:
+        specifier: ^4.5.1
+        version: 4.5.1(patch_hash=81ef529661db8cd15383f446caaeb02a0e8e8909c386ebe9b91ec16cf3a7b0d6)
 
   scripts/tsconfig: {}
 
