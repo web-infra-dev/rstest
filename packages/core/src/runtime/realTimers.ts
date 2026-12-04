@@ -30,3 +30,5 @@ export const getRealTimers = (): typeof REAL_TIMERS => {
 const realNow = Date.now.bind(Date);
 
 export const getRealNow = (): number => realNow();
+
+export const monotonicNow: () => number = performance.now.bind(performance);

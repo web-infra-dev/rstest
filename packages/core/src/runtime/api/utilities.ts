@@ -9,7 +9,7 @@ import type {
 } from '../../types';
 import { RSTEST_ENV_SYMBOL_KEY } from '../../utils/constants';
 import { fileContext } from '../fileContext';
-import { getRealTimers } from '../realTimers';
+import { getRealNow, getRealTimers } from '../realTimers';
 import { getRemainingTestTimeout, TEST_TIMEOUT_BUFFER } from './timeout';
 import type {
   FakeTimers,
@@ -641,10 +641,7 @@ const buildRstestUtilities = async (): Promise<{
       timers().setSystemTime(now);
       return rstest;
     },
-    getRealSystemTime: () => {
-      const timer = timersByGlobal.get(getRuntimeGlobal());
-      return timer ? timer.getRealSystemTime() : getRuntimeGlobal().Date.now();
-    },
+    getRealSystemTime: getRealNow,
     getRealTimers: () => ({
       setTimeout: getRealSetTimeout(),
       clearTimeout: getRealClearTimeout(),

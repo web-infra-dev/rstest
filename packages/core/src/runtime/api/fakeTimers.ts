@@ -12,6 +12,7 @@ import type {
   Clock as InstalledClock,
   Timer as FakeTimerRecord,
 } from '@sinonjs/fake-timers';
+import { getRealNow } from '../realTimers';
 import { mockDate, resetDate } from './mockDate';
 
 export type { FakeTimerInstallOpts };
@@ -263,7 +264,7 @@ export class FakeTimers {
 
   private _toFakeDate(now?: FakeTimerSystemTime): Date {
     if (now === undefined) {
-      return new Date(this.getRealSystemTime());
+      return new Date(getRealNow());
     }
     if (typeof now === 'number') {
       return new Date(now);
@@ -318,10 +319,6 @@ export class FakeTimers {
         this._clock.setTickMode(snapshot.tickMode);
       }
     }
-  }
-
-  getRealSystemTime(): number {
-    return this._realDate.now();
   }
 
   /**
