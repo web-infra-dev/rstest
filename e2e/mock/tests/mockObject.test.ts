@@ -134,6 +134,19 @@ describe('rs.mockObject', () => {
     expect(instance.getValue()).toBe(100);
   });
 
+  test('mocks class constructors with symbol-keyed methods with spy option', () => {
+    class OriginalClass {
+      items = [1, 2];
+      *[Symbol.iterator]() {
+        yield* this.items;
+      }
+    }
+    const MockedClass = rs.mockObject(OriginalClass, { spy: true });
+    const instance = new MockedClass();
+    expect([...instance]).toEqual([1, 2]);
+    expect(instance[Symbol.iterator]).toHaveBeenCalledTimes(1);
+  });
+
   test('mocks class constructors without spy option', () => {
     class OriginalClass {
       value = 42;
