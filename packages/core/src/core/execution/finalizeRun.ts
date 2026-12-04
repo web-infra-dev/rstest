@@ -362,9 +362,10 @@ export async function finalizeRunCycle(
   const deletedTestPaths = outcomes.flatMap((o) => o.deletedTestPaths ?? []);
 
   if (getInterruptSignal()) {
-    // A cancelled executor may never return its batch. The event sink already
-    // holds completed files and the cases reported by still-running files.
+    // Rebuild the one-shot run's case list from the event sink. An interrupted
+    // executor may lose its batch, or publish cases for a file it never finishes.
     const { testModules, runningModules } = context.stateManager;
+    context.reporterResults.testResults = [];
     context.updateReporterResultState(testModules, [
       ...testModules.flatMap((file) => file.results),
       ...Array.from(runningModules.values()).flatMap((file) => file.results),

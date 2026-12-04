@@ -6,10 +6,12 @@ import {
   notifyReportersOnTestRunStart,
 } from '../../src/core/execution/finalizeRun';
 import {
+  createRunnerEventSink,
   drainReporterHooks,
   recordReporterError,
 } from '../../src/core/execution/runnerEventSink';
 import { TestStateManager } from '../../src/core/execution/stateManager';
+import { Rstest } from '../../src/core/rstest';
 import { BlobReporter } from '../../src/reporter/blob';
 import type {
   InternalContext,
@@ -25,6 +27,63 @@ import { logger, noopTraceSpan } from '../../src/utils';
 import { emptyRunEndPayload } from '../reporter/helpers';
 
 describe('finalizeRunCycle', () => {
+  it('counts a case once when the browser publishes it before interrupted finalization', async () => {
+    const context = new Rstest(
+      { cwd: process.cwd(), command: 'run', projects: [] },
+      {},
+    );
+    const onTestRunEnd = rs.fn<NonNullable<Reporter['onTestRunEnd']>>();
+    context.reporters = [{ onTestRunEnd }];
+    const sink = createRunnerEventSink(context, context.normalizedConfig);
+    const browserCase = await sink.onTestCaseResult({
+      testId: 'case-1',
+      name: 'partial',
+      project: 'browser',
+      testPath: '/shared.test.ts',
+      status: 'failed',
+      errors: [{ message: 'browser failure' }],
+    });
+    const nodeCase = await sink.onTestCaseResult({
+      ...browserCase,
+      project: 'node',
+      status: 'passed',
+      errors: [],
+    });
+    // The headed controller can return its cases before the file itself ends.
+    context.updateReporterResultState([], [browserCase]);
+    context.exitCode.raise(143);
+    await finalizeRunCycle(context, {
+      outcomes: [
+        {
+          results: [],
+          testResults: [browserCase],
+          testPaths: [browserCase.testPath],
+          errors: [],
+          duration: { buildTime: 0, testTime: 0 },
+        },
+      ],
+      duration: { totalTime: 0, testTime: 0, buildTime: 0 },
+      mode: 'all',
+      isWatchMode: false,
+      getInterruptSignal: () => 'SIGTERM',
+      coverageProvider: null,
+      reportOnFailure: false,
+      traceRun: {
+        onEvents: undefined,
+        span: noopTraceSpan,
+        finalize: async () => {},
+      },
+    });
+    const [payload] = onTestRunEnd.mock.calls[0]!;
+    expect(payload.results).toEqual([]);
+    expect(payload.summary.tests).toMatchObject({
+      total: 2,
+      failed: 1,
+      passed: 1,
+    });
+    expect(payload.testResults).toEqual([browserCase, nodeCase]);
+  });
+
   it.for(['none', 'pre-start', 'before', 'reporter', 'raw', 'coverage'])(
     'finalizes blob runs with interruption at %s',
     async (phase) => {
