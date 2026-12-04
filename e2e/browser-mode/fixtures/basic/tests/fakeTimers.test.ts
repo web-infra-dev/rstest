@@ -205,7 +205,7 @@ describe('Fake timers', () => {
       globalThis.setTimeout(resolve, 1000);
     });
 
-    rstest.setTickMode({ mode: 'nextAsync' });
+    rstest.setTimerTickMode({ mode: 'nextAsync' });
     await timeout;
 
     expect(Date.now()).toBe(1000);

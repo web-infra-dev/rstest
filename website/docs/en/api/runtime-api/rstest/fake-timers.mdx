@@ -202,11 +202,13 @@ rs.jumpTimersByTime(5000);
 expect(cb).toHaveBeenCalledTimes(1);
 ```
 
-## rs.setTickMode
+## rs.setTimerTickMode
 
-<ApiMeta addedVersion="0.11.0" />
+<ApiMeta addedVersion="1.0.0" />
 
-- **Alias:** `rstest.setTickMode`
+When upgrading from `rs.setTickMode` (introduced in 0.11.0), rename the method and keep the same argument.
+
+- **Alias:** `rstest.setTimerTickMode`
 - **Type:** `(mode: { mode: 'manual' | 'nextAsync' } | { mode: 'interval'; delta?: number }) => RstestUtilities`
 
 Configures how fake timers advance automatically:
@@ -217,7 +219,7 @@ Configures how fake timers advance automatically:
 
 ```ts
 rs.useFakeTimers();
-rs.setTickMode({ mode: 'nextAsync' });
+rs.setTimerTickMode({ mode: 'nextAsync' });
 
 await new Promise((resolve) => setTimeout(resolve, 1000));
 ```

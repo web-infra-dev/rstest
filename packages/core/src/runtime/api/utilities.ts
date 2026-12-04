@@ -698,7 +698,7 @@ const buildRstestUtilities = async (): Promise<{
       timers().jumpTimersByTime(ms);
       return rstest;
     },
-    setTickMode: (mode) => {
+    setTimerTickMode: (mode) => {
       timers().setTickMode(mode);
       return rstest;
     },

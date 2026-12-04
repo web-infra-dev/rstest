@@ -112,13 +112,13 @@ describe('fake timers', () => {
     expect(Date.now()).toBe(1000);
   });
 
-  it('setTickMode', async () => {
+  it('setTimerTickMode', async () => {
     rstest.setSystemTime(0);
     const result = new Promise((resolve) => {
       setTimeout(() => resolve(Date.now()), 100);
     });
 
-    rstest.setTickMode({ mode: 'nextAsync' });
+    rstest.setTimerTickMode({ mode: 'nextAsync' });
 
     await expect(result).resolves.toBe(100);
   });

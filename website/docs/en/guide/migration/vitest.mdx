@@ -215,6 +215,21 @@ Rstest provides Vitest-compatible APIs. Update your imports from `vitest` to `@r
 
 For the full utility API list, see [Rstest APIs](/api/runtime-api/).
 
+### Fake timer tick modes
+
+After enabling fake timers, pass the tick mode to [`rs.setTimerTickMode`](/api/runtime-api/rstest/fake-timers#rssettimertickmode) as an object.
+
+```diff
+- vi.setTimerTickMode('nextTimerAsync')
++ rs.setTimerTickMode({ mode: 'nextAsync' })
+
+- vi.setTimerTickMode('interval', 10)
++ rs.setTimerTickMode({ mode: 'interval', delta: 10 })
+
+- vi.setTimerTickMode('manual')
++ rs.setTimerTickMode({ mode: 'manual' })
+```
+
 ### Global APIs
 
 When [`globals: true`](/config/test/globals) is enabled, Rstest exposes `rs` and `rstest` as global aliases in place of Vitest's global `vi` and `vitest`. Prefer `rs` to stay consistent with explicit imports, and add `@rstest/core/globals` to `compilerOptions.types` in `tsconfig.json` for TypeScript support.
