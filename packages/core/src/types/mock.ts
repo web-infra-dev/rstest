@@ -612,7 +612,7 @@ export interface RstestUtilities {
   advanceTimersToNextTimerAsync: (steps?: number) => Promise<RstestUtilities>;
   advanceTimersToNextFrame: () => RstestUtilities;
   jumpTimersByTime: (ms: FakeTimerTickTime) => RstestUtilities;
-  setTickMode: (mode: FakeTimerTickMode) => RstestUtilities;
+  setTimerTickMode: (mode: FakeTimerTickMode) => RstestUtilities;
 
   /**
    * Returns the number of fake timers still left to run.

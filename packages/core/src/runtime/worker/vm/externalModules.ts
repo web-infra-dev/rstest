@@ -334,7 +334,7 @@ class VmExternalModules {
   private readonly activeSyncRequireRoots = new Set<string>();
   private readonly vmError: typeof Error;
   private readonly getVmErrorConstructor: (name: string) => typeof Error;
-  private readonly vmPromise: PromiseConstructor;
+  readonly vmPromise: PromiseConstructor;
   private readonly isVmError: (value: unknown) => boolean;
   private readonly isVmValue: (value: unknown) => boolean;
   private readonly wrappedBuiltinValues = new WeakMap<object, unknown>();

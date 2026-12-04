@@ -263,6 +263,9 @@ describe('public types and built-in reporter options', () => {
         };
         return opts;
       }
+      rs.setTimerTickMode({ mode: 'interval', delta: 10 });
+      // @ts-expect-error The old method name was removed in 1.0.
+      rs.setTickMode({ mode: 'manual' });
       export const explicitFakeTimerOpts: FakeTimerInstallOpts = { now: 0 };
       export function getMockContext(mock: MockInstance) {
         return mock.mock;
