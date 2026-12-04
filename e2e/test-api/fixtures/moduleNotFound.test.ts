@@ -19,8 +19,12 @@ it('test expectNotFound error', async () => {
   await expect(expectNotFound()).resolves.toBeNull();
 });
 
-it('test expectNotFound error', async () => {
+it('reports the missing module name', async () => {
   await expect(unexpectNotFound()).rejects.toThrowError(
     /Cannot find module ['"]aaa['"]/,
   );
+});
+
+it('preserves an exception thrown by a module factory', () => {
+  expect(() => require('./moduleFactoryThis.cjs')).toThrow(TypeError);
 });
