@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, rs } from '@rstest/core';
+import { withDefaultConfig } from '../../src/config';
 import { loadCoverageProvider } from '../../src/coverage';
 import {
   ensureCoverageProviderInstalled,
@@ -64,9 +65,11 @@ describe('loadCoverageProvider', () => {
         },
       );
       expect(provider.CoverageProvider).toBeDefined();
-      expect(provider.pluginCoverage({ enabled: true }).name).toBe(
-        'mock-coverage',
-      );
+      expect(
+        provider.pluginCoverage(
+          withDefaultConfig({ coverage: { enabled: true } }).coverage,
+        ).name,
+      ).toBe('mock-coverage');
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

@@ -36,6 +36,7 @@
   "devDependencies": {
     "@rsbuild/plugin-react": "catalog:",
     "@rsbuild/plugin-svgr": "catalog:",
+    "@rstest/core": "workspace:*",
     "@tailwindcss/postcss": "^4.3.5",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",

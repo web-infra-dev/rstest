@@ -18,6 +18,7 @@ define.lib({
     {
       dts: {
         isolated: true,
+        bundle: true,
       },
       bundle: true,
       syntax: 'es2023',
