@@ -29,7 +29,7 @@ export type Duration = {
 
 export type { SnapshotSummary };
 
-export type TestRunStatus = 'passed' | 'failed' | 'error';
+export type TestRunStatus = 'passed' | 'failed' | 'error' | 'cancelled';
 
 export interface TestRunStartPayload {
   /** Files selected for this run, or this watch cycle, before execution. */

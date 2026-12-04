@@ -95,6 +95,7 @@ export type {
   BrowserViewport,
   CoverageMapData,
   CoverageProvider,
+  NormalizedCoverageOptions,
   DevicePreset,
   InternalContext,
   InternalProjectContext,
@@ -155,5 +156,9 @@ export {
   materializeVirtualSetupFiles,
 } from './utils/getSetupFiles';
 export { resolveShardedEntries } from './utils/shard';
-export { filterFiles, getTestEntries } from './utils/testFiles';
+export {
+  filterFiles,
+  getTestEntries,
+  matchesProjectFilter,
+} from './utils/testFiles';
 export { rsbuild };

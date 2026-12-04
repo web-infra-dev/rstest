@@ -235,13 +235,25 @@ export const mergeRstestConfig = (...configs: RstestConfig[]): RstestConfig => {
   const rsbuild: typeof import('@rsbuild/core') = require('@rsbuild/core');
   return configs.reduce<RstestConfig>((result, config) => {
     const merged: RstestConfig = rsbuild.mergeRsbuildConfig(
-      { ...result, browser: undefined },
+      {
+        ...result,
+        browser: undefined,
+        reporters: undefined,
+        coverage: result.coverage
+          ? { ...result.coverage, reporters: undefined }
+          : undefined,
+      },
       {
         ...config,
         // Pool shorthand sets only the type, so merge it as a partial object.
         ...(typeof config.pool === 'string' && { pool: { type: config.pool } }),
         // Plain-merged below instead of via mergeRsbuildConfig; see plainDeepMerge.
         browser: undefined,
+        // Reporters can contain custom Reporter class instances that must keep identity.
+        reporters: undefined,
+        coverage: config.coverage
+          ? { ...config.coverage, reporters: undefined }
+          : undefined,
         ...(typeof config.setupFiles === 'string' && {
           setupFiles: [config.setupFiles],
         }),
@@ -315,14 +327,14 @@ export const mergeRstestConfig = (...configs: RstestConfig[]): RstestConfig => {
     merged.include = config.include ?? merged.include;
     merged.forceRerunTriggers =
       config.forceRerunTriggers ?? merged.forceRerunTriggers;
-    merged.reporters = config.reporters ?? merged.reporters;
+    merged.reporters = config.reporters ?? result.reporters;
     // A snapshot has a single path, so only the last resolver applies.
     if (config.resolveSnapshotPath) {
       merged.resolveSnapshotPath = config.resolveSnapshotPath;
     }
     if (merged.coverage) {
       merged.coverage.reporters =
-        config.coverage?.reporters ?? merged.coverage?.reporters;
+        config.coverage?.reporters ?? result.coverage?.reporters;
     }
 
     return merged;

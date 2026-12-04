@@ -152,14 +152,18 @@ export const resolveRunStatus = ({
   exitCode,
   summary,
   unhandledErrors,
+  cancelled,
 }: Pick<TestRunEndPayload, 'summary' | 'unhandledErrors'> & {
   exitCode: number;
+  cancelled?: boolean;
 }): TestRunEndPayload['status'] =>
-  unhandledErrors.length
-    ? 'error'
-    : exitCode !== 0 || summary.files.failed > 0
-      ? 'failed'
-      : 'passed';
+  cancelled
+    ? 'cancelled'
+    : unhandledErrors.length
+      ? 'error'
+      : exitCode !== 0 || summary.files.failed > 0
+        ? 'failed'
+        : 'passed';
 
 export const notifyReportersOnTestRunEnd = async ({
   context,
@@ -268,6 +272,8 @@ export async function finalizeRunCycle(
     mode,
     isWatchMode,
     getInterruptSignal = () => undefined,
+    isClosing = () => false,
+    cancelled = false,
     reportersStarted = true,
     coverageProvider,
     reportOnFailure,
@@ -278,6 +284,10 @@ export async function finalizeRunCycle(
     mode: 'all' | 'on-demand';
     isWatchMode: boolean;
     getInterruptSignal?: () => NodeJS.Signals | undefined;
+    /** Whether watch session teardown has started mid-cycle. */
+    isClosing?: () => boolean;
+    /** Whether this cycle was explicitly cancelled via programmatic watch cancel. */
+    cancelled?: boolean;
     /**
      * Whether `onTestRunStart` fired for this cycle. False finalizes state
      * without `onTestRunEnd` or a coverage report: a run cancelled before it
@@ -316,11 +326,14 @@ export async function finalizeRunCycle(
     ...(await drainReporterHooks(context)),
   ];
 
+  const isAborted = () =>
+    cancelled || Boolean(getInterruptSignal()) || isClosing();
+
   // Coverage flows through the outcome contract: merge every executor's istanbul
   // `map` into the run's map, then resolve the concatenated v8 `raw` batches.
   // Each executor owns its own per-file merge (node in the pool, browser at
   // outcome assembly), so nothing is read off individual results here.
-  const mergedCoverageMap = getInterruptSignal()
+  const mergedCoverageMap = isAborted()
     ? undefined
     : coverageProvider?.createCoverageMap();
   if (mergedCoverageMap) {
@@ -349,7 +362,7 @@ export async function finalizeRunCycle(
 
   const rawCoverageResults = outcomes.flatMap((o) => o.coverage?.raw ?? []);
   await resolveAndMergeRawCoverage({
-    coverageProvider: getInterruptSignal() ? null : coverageProvider,
+    coverageProvider: isAborted() ? null : coverageProvider,
     mergedCoverageMap,
     rawCoverageResults,
     resolveOptions: {
@@ -385,18 +398,18 @@ export async function finalizeRunCycle(
 
   // Only a scope the user chose says so; a rebuild's empty scope is not a run
   // (see `InternalContext.openReporterRun`).
-  if (!getInterruptSignal() && noTestsDiscovered && mode === 'all') {
+  if (!isAborted() && noTestsDiscovered && mode === 'all') {
     reportNoTestFiles({ context });
   }
 
-  if (isFailure) {
+  if (!cancelled && isFailure) {
     context.exitCode.raise(1);
   }
 
   // Only clone when a reporter (blob, custom, or programmatic API capture)
   // consumes `payload.coverage`; built-in CLI reporters ignore it.
   const collectedCoverage =
-    !getInterruptSignal() &&
+    !isAborted() &&
     reportersStarted &&
     mergedCoverageMap &&
     needsCoveragePayload(context.reporters)
@@ -418,7 +431,7 @@ export async function finalizeRunCycle(
     // backfill, reports, and thresholds belong to the merge-reports process
     // that sees the complete coverage map rather than to every partial shard.
     if (
-      !getInterruptSignal() &&
+      !isAborted() &&
       reportersStarted &&
       coverageProvider &&
       !defersCoverageReport &&
@@ -428,7 +441,7 @@ export async function finalizeRunCycle(
       await runLifecycleStep(
         'coverage report generation',
         async () =>
-          !getInterruptSignal() &&
+          !isAborted() &&
           generateCoverage(
             context,
             mergedCoverageMap!,
@@ -463,6 +476,7 @@ export async function finalizeRunCycle(
             exitCode: context.exitCode.current,
             summary,
             unhandledErrors,
+            cancelled,
           }),
           coverage: collectedCoverage,
           duration,
@@ -479,7 +493,7 @@ export async function finalizeRunCycle(
     throw finalizeError;
   }
 
-  if (!getInterruptSignal() && isFailure) {
+  if (!isAborted() && isFailure) {
     const bail = context.normalizedConfig.bail;
     if (bail && context.stateManager.getCountOfFailedTests() >= bail) {
       logger.log(

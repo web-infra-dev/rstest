@@ -3,7 +3,9 @@ import type {
   BrowserName,
   BrowserViewport,
   CoverageMapData,
+  CoverageOptions,
   NormalizedConfig,
+  Reporter,
   RstestConfig,
   SnapshotSummary,
   TaskMeta,
@@ -19,8 +21,10 @@ export type {
   BrowserName,
   BrowserViewport,
   CoverageMapData,
+  CoverageOptions,
   LoadProjectConfig,
   NormalizedConfig,
+  Reporter,
   RstestConfig,
   SnapshotSummary,
   TaskMeta,
@@ -161,11 +165,94 @@ export interface RunOptions {
       >;
 }
 
+export interface WatchCoverageOptions
+  extends Pick<
+    ConfigCoverage,
+    | 'enabled'
+    | 'provider'
+    | 'include'
+    | 'exclude'
+    | 'reporters'
+    | 'reportsDirectory'
+    | 'reportOnFailure'
+    | 'allowExternal'
+    | 'clean'
+  > {}
+
 export interface WatchOptions {
   onResult?: (result: TestRunResult & { rerunTestPaths: string[] }) => void;
+  /**
+   * Whether to execute the initial test suite before `watch()` resolves.
+   * Set to `false` to boot a warm, idle session without running tests until
+   * explicitly triggered or a watched file changes.
+   * @default true
+   */
+  initialRun?: boolean;
+  /**
+   * Whether file changes automatically trigger test reruns.
+   * Set to `false` to keep compilers and watchers warm without running tests on
+   * save; toggle at runtime via `watcher.setAutoRun()`.
+   * @default true
+   */
+  autoRun?: boolean;
+}
+
+export interface WatchRerunOptions {
+  /**
+   * File filter patterns for this rerun only (same matching rules as
+   * `RunOptions.filters`). Does not persist to subsequent watch cycles.
+   */
+  filters?: string[];
+  /**
+   * Restrict this rerun to matching projects (same matching rules as
+   * `RunOptions.project`). Does not persist to subsequent watch cycles.
+   */
+  project?: string[];
+  /**
+   * Run only tests matching this pattern for this rerun only.
+   * Does not persist to subsequent watch cycles.
+   */
+  testNamePattern?: RegExp | string;
+  /**
+   * Override snapshot update behavior for this rerun only (`true` updates
+   * snapshots, `false` disables updates). Does not persist to subsequent cycles.
+   */
+  update?: boolean;
+  /**
+   * Override coverage collection for this rerun only. Does not persist to
+   * subsequent watch cycles.
+   */
+  coverage?: boolean | WatchCoverageOptions;
 }
 
 export interface RstestWatcher {
+  /** Whether file changes currently trigger automatic test reruns. */
+  readonly autoRun: boolean;
+  /** Whether coverage collection is currently enabled for this watch session. */
+  readonly coverageEnabled: boolean;
+  /**
+   * Run a targeted or full cycle on the warm watch session and resolve with
+   * that cycle's result. Scoped options apply only to this rerun and never leak
+   * into subsequent watch cycles.
+   */
+  rerun(
+    options?: WatchRerunOptions,
+  ): Promise<TestRunResult & { rerunTestPaths: string[] }>;
+  /**
+   * Gracefully cancel the currently running cycle without closing the watch
+   * session. Resolves once in-flight work has unwound and released its slots.
+   */
+  cancel(): Promise<void>;
+  /**
+   * Enable or disable automatic test reruns on file changes while keeping
+   * incremental compilers and module graphs warm.
+   */
+  setAutoRun(enabled: boolean): void;
+  /**
+   * Dynamically enable, disable, or reconfigure coverage collection for the
+   * watch session.
+   */
+  setCoverage(coverage: boolean | WatchCoverageOptions): Promise<void>;
   /**
    * Closes the watch session. Idempotent: repeated calls observe the same
    * result. Rejects if `globalSetup` teardown fails.

@@ -10,6 +10,7 @@ import {
   type ListBrowserTestsOptions,
   color,
   CompileFailedError,
+  type CoverageProvider,
   createCoverageProvider,
   createRunnerEventSink,
   createSilentConsoleController,
@@ -130,6 +131,7 @@ import {
   expandToRows,
   getMixedLaneConcurrency,
   groupRowsByProject,
+  type BrowserV8CoverageRuntime,
   type BrowserWatchSession,
   type DispatchLanes,
   type DispatchPageResolver,
@@ -285,6 +287,8 @@ type BrowserControllerOptions = BrowserTestRunOptions & {
    */
   onInvalidate?: ExecutorInvalidationCallback;
   onSelected?: ExecutorRunCycleOptions['onSelected'];
+  /** Optional live getter for dynamic watch coverage toggling. */
+  getCoverageProvider?: () => CoverageProvider | null;
 };
 
 type BrowserControllerResult = BrowserTestRunResult & {
@@ -301,6 +305,8 @@ export const runBrowserController = async (
     onTraceEvents,
     env,
     onInvalidate,
+    skipInitialRun = false,
+    autoRun = true,
   } = options ?? {};
   const buildStart = Date.now();
   // Watch mode changes what this controller *owns*, never who finalizes: core's
@@ -504,10 +510,14 @@ export const runBrowserController = async (
   const coverageConfig = browserProjects.find(
     (project) => project.normalizedConfig.coverage?.enabled,
   )?.normalizedConfig.coverage;
-  const coverageProvider =
+  const startupCoverageProvider =
     !filesOnly && context.command !== 'list' && coverageConfig?.enabled
       ? await createCoverageProvider(coverageConfig, context.rootPath)
       : null;
+  const resolveCoverageProvider = (): CoverageProvider | null =>
+    options?.getCoverageProvider
+      ? options.getCoverageProvider()
+      : startupCoverageProvider;
   // Validation already guarantees a v8 run selects only chromium rows; the
   // capability check is about the installed provider version, so it reads no
   // browser rows of its own (a multi-run heuristic would go stale).
@@ -515,7 +525,7 @@ export const runBrowserController = async (
     !filesOnly &&
     context.command !== 'list' &&
     coverageConfig?.provider === 'v8' &&
-    coverageProvider?.supportsBrowserCoverage !== true
+    startupCoverageProvider?.supportsBrowserCoverage !== true
       ? new Error(
           'The installed @rstest/coverage-v8 provider does not support Chromium Browser Mode coverage. ' +
             "Upgrade @rstest/coverage-v8 to the version matching @rstest/core, or use coverage.provider: 'istanbul'.",
@@ -754,6 +764,7 @@ export const runBrowserController = async (
     });
 
   if (isWatchMode) {
+    watchState.autoRun = autoRun;
     // Reset per-initial-run source-edit buffers before launching the initial
     // test cycle: any source edits that already compiled inside
     // `createBrowserRuntime` are present in the bundle browsers are about to
@@ -782,17 +793,6 @@ export const runBrowserController = async (
     };
   }
 
-  // A path-scoped shortcut must match a browser entry. Keep its paths on the
-  // dispatch call instead of putting them in the shared compiler-change set:
-  // an overlapping rebuild can drain that set before the shortcut is planned.
-  const hasMatchingTestPath = (
-    testPaths: string[],
-    files: readonly TestFileInfo[] = watchState.lastTestFiles,
-  ): boolean => {
-    const wanted = new Set(testPaths.map(getTestPathKey));
-    return files.some((file) => wanted.has(getTestPathKey(file.testPath)));
-  };
-
   /**
    * Fold one watch rerun into the `ExecutorCycleOutcome` core's
    * `finalizeRunCycle` reduces. `context.reporterResults` is the cross-cycle
@@ -806,12 +806,14 @@ export const runBrowserController = async (
     testTime,
     rawCoverage,
     unhandledErrors,
+    drainBuildTime = true,
   }: {
     rerunTestPaths: string[];
     executedFileKeys?: ReadonlySet<string>;
     testTime: number;
     rawCoverage: unknown[];
     unhandledErrors?: Error[];
+    drainBuildTime?: boolean;
   }): ExecutorCycleOutcome => {
     const deletedTestPaths = drainPendingDeletedTestPaths(watchState);
     const rerunPathSet = new Set(rerunTestPaths);
@@ -822,7 +824,10 @@ export const runBrowserController = async (
     const rerunResults = context.reporterResults.results.filter(matchesCycle);
     // Watch coverage is per-cycle on both transports: only the files this
     // rerun executed are reported.
-    const coverageMap = buildBrowserCoverageMap(rerunResults, coverageProvider);
+    const coverageMap = buildBrowserCoverageMap(
+      rerunResults,
+      resolveCoverageProvider(),
+    );
 
     return {
       results: rerunResults,
@@ -831,7 +836,7 @@ export const runBrowserController = async (
       testPaths: rerunTestPaths,
       deletedTestPaths,
       duration: {
-        buildTime: drainPendingBuildTime(watchState),
+        buildTime: drainBuildTime ? drainPendingBuildTime(watchState) : 0,
         testTime,
       },
       coverage:
@@ -909,19 +914,21 @@ export const runBrowserController = async (
     );
   }
   let runStartFailure: Error | undefined;
-  try {
-    runStartFailure = await options?.onSelected?.(
-      expandSelectedFiles(allTestFiles),
-    );
-  } catch (error) {
-    await destroyBrowserRuntime(runtime);
-    throw error;
-  }
-  // A reporter failure aborted the run: core already recorded it, so this
-  // cycle contributes an empty result instead of repeating the error.
-  if (runStartFailure) {
-    await closeRuntime();
-    return createEmptyRunResult();
+  if (!skipInitialRun) {
+    try {
+      runStartFailure = await options?.onSelected?.(
+        expandSelectedFiles(allTestFiles),
+      );
+    } catch (error) {
+      await destroyBrowserRuntime(runtime);
+      throw error;
+    }
+    // A reporter failure aborted the run: core already recorded it, so this
+    // cycle contributes an empty result instead of repeating the error.
+    if (runStartFailure) {
+      await closeRuntime();
+      return createEmptyRunResult();
+    }
   }
 
   const maxTestTimeoutForRpc = getMaxTestTimeoutForRpc(browserProjects);
@@ -987,22 +994,29 @@ export const runBrowserController = async (
   }
 
   const browserName = defaultLaunch.browserName;
-  const v8CoverageCollector: BrowserV8CoverageCollector | null =
-    coverageConfig?.provider === 'v8'
-      ? (implementationByProvider
+  let cachedV8Coverage: BrowserV8CoverageRuntime | undefined;
+  const getV8Coverage = (): BrowserV8CoverageRuntime | undefined => {
+    const liveCoverage = context.normalizedConfig.coverage;
+    if (!liveCoverage.enabled || liveCoverage.provider !== 'v8') {
+      return undefined;
+    }
+    if (!cachedV8Coverage) {
+      const collector: BrowserV8CoverageCollector | null =
+        implementationByProvider
           .get(defaultLaunch.provider)
-          ?.createV8CoverageCollector?.({ browserName }) ?? null)
-      : null;
-  const v8Coverage = v8CoverageCollector
-    ? {
-        start: v8CoverageCollector.start,
+          ?.createV8CoverageCollector?.({ browserName }) ?? null;
+      if (!collector) {
+        return undefined;
+      }
+      cachedV8Coverage = {
+        start: collector.start,
         take: (
           page: BrowserProviderPage,
           projectRoot: string,
           projectName?: string,
         ) =>
           takeBrowserV8Coverage({
-            collector: v8CoverageCollector,
+            collector,
             fetchTimeout: maxTestTimeoutForRpc,
             page,
             projectUrl:
@@ -1011,8 +1025,10 @@ export const runBrowserController = async (
             sourceMapCache: browserSourceMapCache,
             resourceStore: browserCoverageResources,
           }),
-      }
-    : undefined;
+      };
+    }
+    return cachedV8Coverage;
+  };
 
   // Multi-lane runs install one headless resolver and one headed resolver per
   // container window; the lane is chosen from the REQUEST'S OWN data: a
@@ -1836,6 +1852,17 @@ export const runBrowserController = async (
     });
   };
 
+  // A path-scoped shortcut must match a browser entry. Keep its paths on the
+  // dispatch call instead of putting them in the shared compiler-change set:
+  // an overlapping rebuild can drain that set before the shortcut is planned.
+  const hasMatchingTestPath = (
+    testPaths: string[],
+    files: readonly TestFileInfo[] = watchState.lastTestFiles,
+  ): boolean => {
+    const wanted = new Set(testPaths.map(getTestPathKey));
+    return files.some((file) => wanted.has(getTestPathKey(file.testPath)));
+  };
+
   const headlessRowNames = new Set(headlessRows.map((row) => row.name));
   const headlessAllTestFiles = allTestFiles.filter((file) =>
     headlessRowNames.has(file.projectName),
@@ -1866,7 +1893,8 @@ export const runBrowserController = async (
           context,
           launchPool: runtime.launchPool,
           projectServers: runtime.projectServers,
-          v8Coverage,
+          getV8Coverage,
+          skipInitialRun,
           allTestFiles: headlessAllTestFiles,
           projectRuntimeConfigs: headlessRows,
           fileLimiter,
@@ -1887,7 +1915,8 @@ export const runBrowserController = async (
         fileLimiter,
         allTestFiles,
         hostOptions,
-        v8Coverage,
+        getV8Coverage,
+        skipInitialRun,
         projectRoots,
         isWatchMode,
         createDispatchRouter,
@@ -1914,8 +1943,10 @@ export const runBrowserController = async (
   ];
   const watchSession = isWatchMode
     ? createBrowserWatchCoordinator({
+        rootPath: context.rootPath,
         watchState,
         watchSignals,
+        waitForBuilds: runtime.waitForBuilds,
         headlessLane: headless,
         headlessRows,
         headedLanes,
@@ -1966,6 +1997,9 @@ export const runBrowserController = async (
 
     const hadInitialRunRebuild = watchState.hasPendingInitialRunCompile;
     watchState.hasPendingInitialRunCompile = false;
+    if (!watchState.autoRun) {
+      return;
+    }
     if (hasPendingAffectedTestFiles(watchState)) {
       void watchState.triggerRerun?.().catch((error: unknown) => {
         watchState.signalFatalCompile?.(toError(error));
@@ -2020,7 +2054,9 @@ export const runBrowserController = async (
     };
   }
 
-  context.updateReporterResultState(reporterResults, caseResults);
+  if (!skipInitialRun) {
+    context.updateReporterResultState(reporterResults, caseResults);
+  }
   if (watchSession) {
     flushInitialRunPendingChanges();
   }

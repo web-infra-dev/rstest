@@ -638,9 +638,11 @@ export const createRsbuildServer = async ({
     const getRsbuildStats = async ({
       environmentName,
       fileFilters,
+      updateInvalidation = true,
     }: {
       environmentName: string;
       fileFilters?: string[];
+      updateInvalidation?: boolean;
     }) => {
       // Fatal errors never fire done, so Rsbuild's stats waiter cannot settle.
       const environment = devServer.environments[environmentName]!;
@@ -669,6 +671,7 @@ export const createRsbuildServer = async ({
             outputPath: outputPath!,
             runtimeChunkName,
           });
+      const allEntries: EntryInfo[] = [];
       const entries: EntryInfo[] = [];
       const setupEntries: EntryInfo[] = [];
       const globalSetupEntries: EntryInfo[] = [];
@@ -699,13 +702,7 @@ export const createRsbuildServer = async ({
             chunks: e.chunks || [],
           });
         } else if (sourceEntries[entry]) {
-          if (
-            fileFilters !== undefined &&
-            !fileFilters.includes(sourceEntries[entry])
-          ) {
-            continue;
-          }
-          entries.push({
+          const entryInfo: EntryInfo = {
             distPath,
             runtimeDistPath,
             testPath: sourceEntries[entry],
@@ -717,7 +714,14 @@ export const createRsbuildServer = async ({
                 (sum, a) => sum + (a.size ?? assetSizes.get(a.name) ?? 0),
                 0,
               ),
-          });
+          };
+          allEntries.push(entryInfo);
+          if (
+            fileFilters === undefined ||
+            fileFilters.includes(sourceEntries[entry])
+          ) {
+            entries.push(entryInfo);
+          }
         } else if (globalSetupFiles?.[environmentName]?.[entry]) {
           globalSetupEntries.push({
             distPath,
@@ -746,18 +750,27 @@ export const createRsbuildServer = async ({
 
       buildData[environmentName] ??= {};
 
-      // affectedEntries: entries affected by source code.
-      // deletedEntries: entry files deleted from compilation.
-      const { affectedEntries, deletedEntries } = isWatchMode
-        ? calcEntriesToRerun(
-            entries,
-            chunks,
-            buildData[environmentName],
-            outputPath!,
-            runtimeChunkName,
-            [...setupEntries, ...globalSetupEntries],
-          )
-        : { affectedEntries: [], deletedEntries: [] };
+      // Always diff against the full unfiltered entry set so a scoped watch
+      // cycle never drops untouched entries from the baseline or reports them
+      // as deleted. Filtered explicit reruns can opt out of advancing the
+      // baseline so a queued invalidation for another file keeps its diff.
+      const { affectedEntries: allAffectedEntries, deletedEntries } =
+        isWatchMode && updateInvalidation
+          ? calcEntriesToRerun(
+              allEntries,
+              chunks,
+              buildData[environmentName],
+              outputPath!,
+              runtimeChunkName,
+              [...setupEntries, ...globalSetupEntries],
+            )
+          : { affectedEntries: [], deletedEntries: [] };
+      const affectedEntries =
+        fileFilters === undefined
+          ? allAffectedEntries
+          : allAffectedEntries.filter((entry) =>
+              fileFilters.includes(entry.testPath),
+            );
 
       return {
         affectedEntries,

@@ -36,9 +36,12 @@ import type {
   MergeReportsOptions,
   RstestContext,
   RstestInstance,
+  RstestWatcher,
   RunOptions,
   TestRunResult,
+  WatchCoverageOptions,
   WatchOptions,
+  WatchRerunOptions,
 } from './types';
 
 type HostRuntime = {
@@ -261,31 +264,73 @@ export async function createRstestInstance(
       );
     },
 
-    async watch(watchOptions = {}) {
-      const commonOptions = toCommonOptions(watchOptions);
+    async watch(
+      watchOptions: WatchOptions & RunOptions = {},
+    ): Promise<RstestWatcher> {
+      const {
+        onResult,
+        initialRun = true,
+        autoRun = true,
+        ...runOptions
+      } = watchOptions;
+      const commonOptions = toCommonOptions(runOptions);
       if (isRelatedRun(commonOptions)) {
         throw new Error(
           'watch() does not support the `related` or `changed` options. Use run() for a one-shot related run.',
         );
       }
-      const engine = await build('watch', watchOptions, commonOptions);
+      const engine = await build('watch', runOptions, commonOptions);
+      engine.context.watchOptions = { initialRun, autoRun };
+      let capture: ResultReporter;
       try {
-        const capture = registerResultReporter(
-          engine.context,
-          watchOptions.onResult,
-        );
-        applySnapshotUpdateOption(engine.context, watchOptions.update);
-        const initialResult = capture.nextResult();
+        capture = registerResultReporter(engine.context, onResult);
+        applySnapshotUpdateOption(engine.context, runOptions.update);
+        const initialResult = initialRun ? capture.nextResult() : undefined;
         await engine.runTests();
-        await initialResult;
+        if (initialResult) {
+          await initialResult;
+          capture.consumeLastResult();
+        }
       } catch (error) {
         await exitReporters(engine.context);
         throw error;
       }
 
+      const watchSession = engine.context.watchSession;
       const closeWatchSession = engine.context.closeWatchSession;
       let closePromise: Promise<void> | undefined;
       return {
+        get autoRun(): boolean {
+          return watchSession?.autoRun ?? autoRun;
+        },
+        get coverageEnabled(): boolean {
+          return (
+            watchSession?.coverageEnabled ??
+            engine.context.normalizedConfig.coverage.enabled
+          );
+        },
+        rerun(options?: WatchRerunOptions) {
+          if (!watchSession) {
+            return Promise.reject(new Error('Watch session is closed.'));
+          }
+          return watchSession.rerun(options, {
+            clearResult: capture.clearLastResult,
+            consumeResult: capture.consumeLastResult,
+            createCancelledResult: capture.createCancelledResult,
+          });
+        },
+        cancel(): Promise<void> {
+          return watchSession?.cancel() ?? Promise.resolve();
+        },
+        setAutoRun(enabled: boolean): void {
+          watchSession?.setAutoRun(enabled);
+        },
+        setCoverage(coverage: boolean | WatchCoverageOptions): Promise<void> {
+          if (!watchSession) {
+            return Promise.reject(new Error('Watch session is closed.'));
+          }
+          return watchSession.setCoverage(coverage);
+        },
         close(): Promise<void> {
           if (!closePromise) {
             closePromise =
