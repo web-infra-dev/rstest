@@ -44,6 +44,8 @@ export interface TestRunSummary {
 /** The onTestRunEnd payload. In watch mode results is the session snapshot; rerunTestPaths lists the files this cycle ran. */
 export interface TestRunEndPayload {
   status: TestRunStatus;
+  /** Signal that interrupted a CLI run before its results were finalized. */
+  interruptedBy?: NodeJS.Signals;
   results: TestFileResult[];
   testResults: TestResult[];
   summary: TestRunSummary;

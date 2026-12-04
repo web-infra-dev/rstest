@@ -9,6 +9,7 @@ import {
   drainReporterHooks,
   recordReporterError,
 } from '../../src/core/execution/runnerEventSink';
+import { TestStateManager } from '../../src/core/execution/stateManager';
 import { BlobReporter } from '../../src/reporter/blob';
 import type {
   InternalContext,
@@ -100,6 +101,7 @@ describe('finalizeRunCycle', () => {
         normalizedConfig: withDefaultConfig({ passWithNoTests: true }),
         projects: [],
         reporters: [blobReporter],
+        stateManager: new TestStateManager(),
         reporterResults: { results: [], testResults: [] },
         snapshotManager: { summary: {} },
         exitCode: createExitCode(),
@@ -121,7 +123,7 @@ describe('finalizeRunCycle', () => {
         ],
         mode: 'all',
         isWatchMode: false,
-        isInterrupted: () => interrupted,
+        getInterruptSignal: () => (interrupted ? 'SIGINT' : undefined),
         reportersStarted: phase !== 'pre-start',
         coverageProvider,
         reportOnFailure: false,
@@ -262,7 +264,6 @@ describe('run-level reporter hook failures', () => {
       outcomes: [outcome, { ...outcome }],
       mode: 'all',
       isWatchMode: false,
-      isInterrupted: () => false,
       reportersStarted: true,
       coverageProvider: null,
       reportOnFailure: false,
@@ -305,7 +306,6 @@ describe('run-level reporter hook failures', () => {
         outcomes: [outcome],
         mode: 'all',
         isWatchMode: false,
-        isInterrupted: () => false,
         reportersStarted: true,
         coverageProvider: null,
         reportOnFailure: false,

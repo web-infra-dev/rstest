@@ -81,6 +81,7 @@ export class DotReporter implements Reporter {
     results,
     testResults,
     duration,
+    interruptedBy,
     summary,
     getSourcemap,
     snapshotSummary,
@@ -109,6 +110,7 @@ export class DotReporter implements Reporter {
     printSummaryLog({
       results,
       duration,
+      interruptedBy,
       summary,
       rootPath: this.rootPath,
       snapshotSummary,

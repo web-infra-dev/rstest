@@ -102,6 +102,7 @@ type TestRunStatus = 'passed' | 'failed' | 'error';
 
 interface TestRunEndPayload {
   status: TestRunStatus;
+  interruptedBy?: NodeJS.Signals;
   results: TestFileResult[]; // 测试文件结果；watch 模式下为整个会话的累计结果。
   testResults: TestResult[]; // 所有测试用例结果，不按文件分组。
   summary: {
@@ -131,6 +132,8 @@ interface TestRunEndPayload {
   getSourcemap: (sourcePath: string) => Promise<SourceMapInput | null>; // 获取构建产物的 source map。
 }
 ```
+
+CLI 运行被信号中断时，`interruptedBy` 记录该信号。汇总包含已完成的文件和已上报结果的用例，其中也包括仍在运行的文件内已完成的用例。
 
 watch 模式下，`results`、`testResults` 和 `summary` 会累计整个会话的结果：每个文件保留最新一次的结果，已删除的文件会被移除。`rerunTestPaths` 列出本轮执行的文件，一次性运行中不存在该字段。`unhandledErrors` 中的每一项都是可 JSON 序列化的普通对象。
 
