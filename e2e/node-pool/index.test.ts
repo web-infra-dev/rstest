@@ -70,6 +70,29 @@ describe('node pool e2e', () => {
     },
   );
 
+  it.for(['vmForks', 'vmThreads'])(
+    'preserves a spied builtin namespace with CJS output in %s',
+    async (pool, { onTestFinished }) => {
+      const { expectExecSuccess } = await runRstestCli({
+        command: 'rstest',
+        args: [
+          'run',
+          './mock/tests/mockDynamicImportExternal.test.ts',
+          '--pool',
+          pool,
+        ],
+        onTestFinished,
+        options: {
+          nodeOptions: {
+            cwd: join(__dirname, '..'),
+            env: { RSTEST_OUTPUT_MODULE: 'false' },
+          },
+        },
+      });
+      await expectExecSuccess();
+    },
+  );
+
   it('should support the complete importActual path under vmThreads', async ({
     onTestFinished,
   }) => {

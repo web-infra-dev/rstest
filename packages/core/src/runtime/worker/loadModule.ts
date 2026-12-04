@@ -272,6 +272,11 @@ export const loadModule = ({
     path: fileDir,
   });
 
+  const dynamicImport = defineRstestDynamicImport({
+    testPath,
+    interopDefault,
+    vmContext,
+  });
   const context = {
     module: localModule,
     exports: localModule.exports,
@@ -285,11 +290,14 @@ export const loadModule = ({
       cacheCompilation,
       vmParentModule,
     ),
-    [RSTEST_DYNAMIC_IMPORT_HOOK]: defineRstestDynamicImport({
-      testPath,
-      interopDefault,
-      vmContext,
-    }),
+    // A bundled CJS external calls this host hook as its import(). Its promise
+    // must belong to the caller's realm, just like a native dynamic import.
+    [RSTEST_DYNAMIC_IMPORT_HOOK]: vmContext
+      ? (...args: Parameters<typeof dynamicImport>) =>
+          getVmExternalModules(vmContext).vmPromise.resolve(
+            dynamicImport(...args),
+          )
+      : dynamicImport,
     [RSTEST_REQUIRE_RESOLVE_HOOK]: defineRstestRequireResolve({
       testPath,
       distPath,
