@@ -119,17 +119,3 @@ export type ToMatchScreenshotOptions = NonNullable<
     /** Capture the full page instead of the viewport. Only supported by page assertions. */
     fullPage?: boolean;
   };
-
-declare module '@rstest/core' {
-  interface Assertion {
-    toMatchScreenshot(options?: ToMatchScreenshotOptions): Promise<void>;
-    toMatchScreenshot(
-      name?: string,
-      options?: ToMatchScreenshotOptions,
-    ): Promise<void>;
-  }
-
-  interface ExpectStatic {
-    element: (locator: Locator | Element) => BrowserElementExpect;
-  }
-}

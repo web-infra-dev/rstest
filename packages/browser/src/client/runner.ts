@@ -68,11 +68,6 @@ import {
   preloadTestFileSourceMap,
 } from './sourceMapSupport';
 
-declare global {
-  // eslint-disable-next-line no-var
-  var __coverage__: Record<string, unknown> | undefined;
-}
-
 /**
  * Debug logger for browser client.
  * Only logs when debug mode is enabled (DEBUG=rstest on server side).

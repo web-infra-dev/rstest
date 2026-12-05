@@ -29,15 +29,13 @@ define.lib({
       syntax: 'es2023',
       dts: {
         isolated: true,
-        bundle: false,
+        bundle: true,
       },
       output: {
         externals: {
           // Keep @rstest/core as external
           '@rstest/core': '@rstest/core',
           '@rstest/core/internal/browser': '@rstest/core/internal/browser',
-          // Keep @rsbuild/core as external (provided by @rstest/core)
-          '@rsbuild/core': '@rsbuild/core',
         },
       },
       source: {
@@ -76,7 +74,7 @@ define.lib({
       syntax: 'es2023',
       dts: {
         isolated: true,
-        bundle: false,
+        bundle: true,
       },
       output: {
         target: 'web',

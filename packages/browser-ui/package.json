@@ -20,7 +20,6 @@
   },
   "license": "MIT",
   "type": "module",
-  "main": "./dist/index.js",
   "scripts": {
     "build": "rs build",
     "dev": "rs dev"
