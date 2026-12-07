@@ -95,9 +95,9 @@ for (const dir of readdirSync(packagesDir).sort()) {
     );
   }
 
-  if (typeof pkg.types !== 'string' || !pkg.types.startsWith('./')) {
+  if (pkg.types !== undefined) {
     pkgIssues.push(
-      `types should start with "./" (got ${JSON.stringify(pkg.types)})`,
+      `types should be omitted for pure ESM packages (use exports; got ${JSON.stringify(pkg.types)})`,
     );
   }
 

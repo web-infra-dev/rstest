@@ -49,7 +49,6 @@
       "types": "./importMeta.d.ts"
     }
   },
-  "types": "./dist/index.d.ts",
   "bin": {
     "rstest": "./bin/rstest.js"
   },
