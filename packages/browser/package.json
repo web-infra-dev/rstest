@@ -9,6 +9,7 @@
     "rstack",
     "rspack"
   ],
+  "homepage": "https://rstest.rs",
   "bugs": {
     "url": "https://github.com/web-infra-dev/rstest/issues"
   },
@@ -28,12 +29,8 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
-    "./package.json": {
-      "default": "./package.json"
-    }
+    "./package.json": "./package.json"
   },
-  "main": "./dist/client/index.js",
-  "types": "./client.d.ts",
   "files": [
     "dist",
     "client.d.ts",

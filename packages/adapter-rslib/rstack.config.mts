@@ -8,7 +8,11 @@ import {
 define.extends([singleNodeLibConfig]);
 
 define.lib({
-  exports: true,
+  exports: {
+    custom: {
+      './package.json': './package.json',
+    },
+  },
   plugins: [pluginLicense()],
   output: {
     // Bundle the shared config helpers into the adapter's dist so it carries no
