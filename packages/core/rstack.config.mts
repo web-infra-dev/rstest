@@ -17,8 +17,6 @@ import packageJson from './package.json' with { type: 'json' };
 const { peerDependencies, version: browserVersion } = browserPackage;
 const { version } = packageJson;
 
-const require = createRequire(import.meta.url);
-
 // `RSTEST_VERSION` is build-injected into both @rstest/core and @rstest/browser
 // from each package's own package.json, and the browser-mode runtime gate
 // (core/src/core/browser/loader.ts) refuses to load a browser build whose version
@@ -87,10 +85,12 @@ const singleChunkOptimization = {
  * the `worker` lib.
  */
 const workerRuntimeAliases = {
-  './fakeTimersLoader':
-    require.resolve('./src/runtime/api/fakeTimersLoader.node.ts'),
-  './snapshotLoader':
-    require.resolve('./src/runtime/api/snapshotLoader.worker.ts'),
+  './fakeTimersLoader': fileURLToPath(
+    import.meta.resolve('./src/runtime/api/fakeTimersLoader.node.ts'),
+  ),
+  './snapshotLoader': fileURLToPath(
+    import.meta.resolve('./src/runtime/api/snapshotLoader.worker.ts'),
+  ),
 };
 
 // An allowlist preserves the existing lazy snapshot, fake-timers, and
@@ -351,7 +351,7 @@ define.lib({
         alias: {
           // Share @vitest/utils' instance so applyRuntimeColors governs diff and expect colors.
           tinyrainbow: createRequire(
-            require.resolve('@vitest/utils/diff'),
+            import.meta.resolve('@vitest/utils/diff'),
           ).resolve('tinyrainbow'),
         },
       },
