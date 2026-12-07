@@ -4,5 +4,9 @@ import { singleNodeLibConfig } from '../../scripts/rslibConfig.ts';
 define.extends([singleNodeLibConfig]);
 
 define.lib({
-  exports: true,
+  exports: {
+    custom: {
+      './package.json': './package.json',
+    },
+  },
 });

@@ -8,6 +8,7 @@
     "adapter",
     "configuration"
   ],
+  "homepage": "https://rstest.rs",
   "bugs": {
     "url": "https://github.com/web-infra-dev/rstest/issues"
   },
@@ -19,10 +20,10 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./dist/index.js"
+    ".": "./dist/index.js",
+    "./package.json": "./package.json"
   },
-  "main": "dist/index.js",
-  "types": "dist/index.d.ts",
+  "types": "./dist/index.d.ts",
   "files": [
     "dist"
   ],
@@ -40,6 +41,9 @@
   "peerDependencies": {
     "@rsbuild/core": "^1.0.0 || ^2.0.0",
     "@rstest/core": "^1.0.0-beta.0"
+  },
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
   },
   "publishConfig": {
     "access": "public",

@@ -7,6 +7,7 @@
     "coverage",
     "istanbul"
   ],
+  "homepage": "https://rstest.rs",
   "bugs": {
     "url": "https://github.com/web-infra-dev/rstest/issues"
   },
@@ -16,10 +17,10 @@
     "directory": "packages/coverage-istanbul"
   },
   "license": "MIT",
-  "author": "Travis Zhang<https://github.com/travzhang>",
   "type": "module",
   "exports": {
-    ".": "./dist/index.js"
+    ".": "./dist/index.js",
+    "./package.json": "./package.json"
   },
   "types": "./dist/index.d.ts",
   "files": [
@@ -50,6 +51,9 @@
   },
   "peerDependencies": {
     "@rstest/core": "^1.0.0-beta.0"
+  },
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
   },
   "publishConfig": {
     "access": "public",

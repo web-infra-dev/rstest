@@ -26,3 +26,7 @@ export default defineConfig({
   },
 });
 ```
+
+## Credits
+
+Originally created by [@travzhang](https://github.com/travzhang) in [#399](https://github.com/web-infra-dev/rstest/pull/399).

@@ -41,9 +41,7 @@
       "types": "./dist/browser-runtime/index.d.ts",
       "default": "./dist/browser-runtime/index.js"
     },
-    "./package.json": {
-      "default": "./package.json"
-    },
+    "./package.json": "./package.json",
     "./globals": {
       "types": "./globals.d.ts"
     },
@@ -51,7 +49,6 @@
       "types": "./importMeta.d.ts"
     }
   },
-  "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "bin": {
     "rstest": "./bin/rstest.js"
