@@ -42,6 +42,10 @@ const nodeExternals = {
   tty: 'node:tty',
   util: 'node:util',
   path: 'node:path',
+  url: 'node:url',
+  module: 'node:module',
+  timers: 'node:timers',
+  'timers/promises': 'node:timers/promises',
 };
 
 const readableMinifyConfig = {
@@ -233,9 +237,6 @@ define.lib({
         bundle: {
           bundledPackages: ['@vitest/spy', 'tinyrainbow'],
         },
-      },
-      banner: {
-        dts: jestMatchersDtsBanner,
       },
       source: {
         entry: {

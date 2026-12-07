@@ -26,6 +26,7 @@
   ],
   "scripts": {
     "build": "rs lib build",
+    "dev": "rs lib build --watch",
     "test": "rstest"
   },
   "dependencies": {

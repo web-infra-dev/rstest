@@ -8,9 +8,10 @@ define.lib({
   plugins: publishCheckPlugins(),
   lib: [
     {
-      syntax: 'es2021',
+      syntax: 'es2023',
       dts: {
         isolated: true,
+        bundle: true,
       },
     },
   ],
