@@ -6,9 +6,8 @@ import {
   pluginLicense,
   RAW_LICENSE_FILENAME,
 } from '../../scripts/licensePlugin.ts';
-import { publishCheckPlugins } from '../../scripts/publishCheckPlugins.ts';
-import { rslibRspackConfig } from '../../scripts/rslibConfig.ts';
 import { rsdoctorCIPlugin } from '../../scripts/rsdoctorPlugin.ts';
+import { nodeLibConfig } from '../../scripts/rslibConfig.ts';
 
 const require = createRequire(import.meta.url);
 const browserUiRoot = dirname(
@@ -16,9 +15,10 @@ const browserUiRoot = dirname(
 );
 const browserUiDist = resolve(browserUiRoot, 'dist');
 
+define.extends([nodeLibConfig]);
+
 define.lib({
   plugins: [
-    ...publishCheckPlugins(),
     pluginLicense({
       additionalLicenseFiles: [resolve(browserUiDist, RAW_LICENSE_FILENAME)],
     }),
@@ -26,7 +26,6 @@ define.lib({
   lib: [
     {
       id: 'rstest-browser',
-      syntax: 'es2023',
       dts: {
         isolated: true,
         bundle: true,
@@ -71,7 +70,6 @@ define.lib({
     },
     {
       id: 'rstest-browser-client',
-      syntax: 'es2023',
       dts: {
         isolated: true,
         bundle: true,
@@ -102,8 +100,5 @@ define.lib({
     define: {
       RSTEST_VERSION: JSON.stringify(require('./package.json').version),
     },
-  },
-  tools: {
-    rspack: rslibRspackConfig,
   },
 });
