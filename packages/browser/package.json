@@ -21,7 +21,7 @@
   "type": "module",
   "exports": {
     ".": {
-      "types": "./dist/client/client/index.d.ts",
+      "types": "./client.d.ts",
       "default": "./dist/client/index.js"
     },
     "./internal": {
@@ -33,9 +33,10 @@
     }
   },
   "main": "./dist/client/index.js",
-  "types": "./dist/client/client/index.d.ts",
+  "types": "./client.d.ts",
   "files": [
     "dist",
+    "client.d.ts",
     "NOTICE",
     "LICENSE-APACHE-2.0"
   ],

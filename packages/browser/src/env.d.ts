@@ -7,6 +7,8 @@ import type {
 
 declare global {
   const RSTEST_VERSION: string;
+  // eslint-disable-next-line no-var
+  var __coverage__: Record<string, unknown> | undefined;
 
   interface Window {
     __RSTEST_BROWSER_OPTIONS__?: BrowserHostConfig;
