@@ -106,13 +106,14 @@ describe('browser mode - viewport', () => {
   });
 
   it('restores the viewport after failures, timeouts and failed cleanup, after capturing screenshots', async () => {
+    const failureFile = 'viewportFailures.test.ts';
     for (const headless of shouldRunHeadedBrowserTests
       ? [true, false]
       : [true]) {
       const { cli, expectExecFailed } = await runBrowserCli('viewport', {
         args: [
           '--include',
-          'failures/**/*.test.ts',
+          `failures/${failureFile}`,
           '--browser.screenshotFailures',
           'true',
           '--browser.headless',
@@ -130,7 +131,7 @@ describe('browser mode - viewport', () => {
           .filter(
             (entry) =>
               entry.endsWith('.png') &&
-              basename(dirname(entry)).startsWith('viewport.test.ts-'),
+              basename(dirname(entry)).startsWith(`${failureFile}-`),
           );
         expect(screenshots).toHaveLength(3);
         const scale = Number(
