@@ -26,9 +26,9 @@
     "dev": "rs dev"
   },
   "dependencies": {
-    "antd": "^6.7.0",
+    "antd": "^6.7.2",
     "birpc": "^4.2.0",
-    "lucide-react": "^1.70.0",
+    "lucide-react": "^1.88.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "strip-ansi": "^7.2.0"
@@ -38,7 +38,7 @@
     "@rsbuild/plugin-svgr": "catalog:",
     "@rstest/core": "workspace:*",
     "@tailwindcss/postcss": "^4.3.5",
-    "@types/react": "^19.3.0",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "rstack": "catalog:",
     "tailwindcss": "^4.3.5",
