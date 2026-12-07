@@ -280,21 +280,21 @@ export function createNodeExecutor(
     const { nodeProjectsToRun: projects, entriesCache } = getPlan();
     await validateRunDependencies();
     if (getTraceRun().recordRss) {
+      const projectName = (environmentName: string) =>
+        getPlan().projects.find((p) => p.environmentName === environmentName)
+          ?.name ?? environmentName;
       rsbuildInstance.onBeforeEnvironmentCompile(({ environment }) => {
         getTraceRun().recordRss?.('compile:start', {
-          project: environment.name,
+          project: projectName(environment.name),
         });
       });
       rsbuildInstance.onAfterEnvironmentCompile(
         async ({ environment, stats }) => {
           const record = getTraceRun().recordRss;
-          record?.('compile:end', { project: environment.name });
+          const project = projectName(environment.name);
+          record?.('compile:end', { project });
           if (!stats || !record) return;
-          await recordProjectAssets(
-            stats.compilation,
-            environment.name,
-            record,
-          );
+          await recordProjectAssets(stats.compilation, project, record);
         },
       );
     }

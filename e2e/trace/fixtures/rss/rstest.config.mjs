@@ -1,9 +1,15 @@
 import { fileURLToPath } from 'node:url';
 
+// Let the watch fixture receive keyboard shortcuts over the test's stdin pipe.
+if (process.argv.includes('watch')) {
+  process.stdin.isTTY = true;
+  process.stdin.setRawMode = () => process.stdin;
+}
+
 export default {
   projects: process.env.TRACE_RSS_PROJECTS
     ? [
-        { name: 'first', include: ['basic.test.ts', 'reuse.test.ts'] },
+        { name: '@scope/first', include: ['basic.test.ts', 'reuse.test.ts'] },
         { name: 'second', include: ['basic.test.ts'] },
       ]
     : undefined,

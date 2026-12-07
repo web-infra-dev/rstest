@@ -78,10 +78,7 @@ export async function runTests(context: Rstest): Promise<void> {
     await closeTrace();
     throw error;
   }
-  if (context.command === 'watch' && context.closeWatchSession) {
-    const closeSession = context.closeWatchSession;
-    context.closeWatchSession = () => closeSession().finally(closeTrace);
-  } else {
+  if (context.command !== 'watch' || !context.closeWatchSession) {
     await closeTrace();
   }
 }
@@ -584,7 +581,8 @@ async function executeTests(
     executors,
     getTraceRun: () => activeTraceRun,
   });
-  const closeWatchSession = () => watchTeardown.close();
+  const closeWatchSession = () =>
+    watchTeardown.close().finally(() => traceController.close());
   context.closeWatchSession = closeWatchSession;
   watchTeardown.addCleanup(() => {
     context.closeWatchSession = undefined;
@@ -597,8 +595,7 @@ async function executeTests(
       interrupt: async () => {
         await Promise.all(executors.map((executor) => executor.interrupt?.()));
       },
-      release: () =>
-        closeActiveWatchSession().finally(() => traceController.close()),
+      release: closeActiveWatchSession,
     }),
   );
 
@@ -700,7 +697,8 @@ async function executeTests(
     // A close already under way owns the exit; re-throwing its victim's
     // rejection would replace a clean shutdown with a crash.
     const wasClosing = watchTeardown.isClosing();
-    await closeWatchSession();
+    // Let runTests record the startup error before it closes the trace.
+    await watchTeardown.close();
     if (wasClosing) {
       return;
     }

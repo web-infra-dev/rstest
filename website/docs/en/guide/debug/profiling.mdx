@@ -76,11 +76,31 @@ Add `--coverage` to include coverage collection and reporting in the trace.
 
 Rstest prints the path to `.rstest/trace-rss-<timestamp>-<pid>.jsonl` when collection starts. Save this file as a CI artifact, including for failed jobs. Each line is a JSON record written immediately, so records already written remain available if the Rstest process is killed.
 
+To see how far a single run got, set `trace` to the printed path and count these events with `jq`:
+
+```bash
+trace='.rstest/trace-rss-<timestamp>-<pid>.jsonl'
+jq -nc 'reduce inputs.event as $event (
+  {"compile:start":0, "compile:end":0, "worker:task:start":0};
+  if has($event) then .[$event] += 1 else . end
+)' "$trace"
+```
+
+For example, an [8 GiB container run with Istanbul](https://github.com/web-infra-dev/rstest/issues/2103#issuecomment-6983173374) produced:
+
+```json
+{ "compile:start": 35, "compile:end": 16, "worker:task:start": 0 }
+```
+
+Only 16 of 35 compilations finished, and no worker task started. Investigate the build and Istanbul instrumentation first. With coverage disabled and the same worker and memory limits, all 35 compilations finished and 15 worker tasks started. For that run, inspect the `project` and `testPath` on the worker events. The last event tells you what Rstest observed before the kill; identifying the allocation responsible takes further investigation.
+
+Both commands exited with code 137. The last sampled `cgroup.oom_kill` was still zero in both traces. Check the container's counters or kernel logs after the process exits to confirm an OOM.
+
 The log records:
 
 - Host RSS, V8 heap usage and capacity, external memory, and ArrayBuffer memory, in bytes, every second and at host operation boundaries.
 - Compilation start and end for projects running in Node.js workers (including `node`, `jsdom`, `happy-dom`, and custom test environments), host operations with project and test-file context, and coverage collection and report generation. Final executor-map merging and cloning of the collected coverage map have separate operation boundaries.
-- Worker memory at startup, every second, and before and after each test file and worker-fixture cleanup. Worker records carry `role: "worker"`, `workerId`, `pool`, PID, `threadId`, and the worker-side `sampledAt` timestamp. Active tasks also include their project and test-file path. `worker:exit` records mark the end of each worker lifetime.
+- Worker memory at startup, every second, and before and after each test file. Per-file coverage collection and fixture cleanup inside the task share the file’s task boundaries. A separate worker-fixture cleanup request has its own start and end records. Worker records carry `role: "worker"`, `workerId`, `pool`, PID, `threadId`, and the worker-side `sampledAt` timestamp. Active tasks also include their project and test-file path. `worker:exit` records mark the end of each worker lifetime.
 - Per-project emitted asset counts and byte sizes in `project:assets` records. `jsBytes`, `sourceMapBytes`, `otherBytes`, and `totalBytes` describe the built files. `unavailableAssetCount` counts files whose sizes could not be read; totals cover the files successfully measured. Inline source maps are included in `jsBytes`.
 - On Linux with readable cgroup v2 files, current memory usage, the limit, peak usage when available, and cumulative `oom` / `oom_kill` counters at startup, periodic samples, run errors, and shutdown. These files are not read at every operation boundary. `cgroupPath` identifies the sampled cgroup.
 

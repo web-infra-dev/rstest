@@ -70,10 +70,17 @@ describe('experimental memory diagnostics', () => {
     const records = await readRecords(path!);
     expect(records[0]?.event).toBe('start');
     expect(records.at(-1)?.event).toBe('stop');
-    expect(records.some((r) => r.event === 'compile:start' && r.project)).toBe(
-      true,
-    );
-    expect(records.some((r) => r.event === 'compile:end')).toBe(true);
+    for (const event of [
+      'compile:start',
+      'compile:end',
+      'project:assets',
+      'worker:task:start',
+    ]) {
+      const projects = records
+        .filter((r) => r.event === event)
+        .map((r) => r.project);
+      expect(new Set(projects)).toEqual(new Set(['@scope/first', 'second']));
+    }
     expect(records.some((r) => r.name === 'host:pool-run-test')).toBe(true);
     expect(
       records
@@ -81,7 +88,7 @@ describe('experimental memory diagnostics', () => {
         .every((r) => r.rss > 0 && r.heapUsed > 0),
     ).toBe(true);
     const projects = records.filter((r) => r.event === 'project:assets');
-    expect(projects.map((r) => r.project).sort()).toEqual(['first', 'second']);
+    expect(projects).toHaveLength(2);
     for (const project of projects) {
       const files = await readdir(project.outputPath, { recursive: true });
       let totalBytes = 0;
@@ -151,8 +158,8 @@ describe('experimental memory diagnostics', () => {
       expect(
         starts.map((r) => [r.project, basename(r.testPath!)]).sort(),
       ).toEqual([
-        ['first', 'basic.test.ts'],
-        ['first', 'reuse.test.ts'],
+        ['@scope/first', 'basic.test.ts'],
+        ['@scope/first', 'reuse.test.ts'],
         ['second', 'basic.test.ts'],
       ]);
       for (const { taskId, project, testPath } of starts) {
@@ -192,6 +199,32 @@ describe('experimental memory diagnostics', () => {
       }
     },
   );
+
+  it('closes the memory trace when q interrupts the first watch cycle', async () => {
+    const { cli, expectExecSuccess } = await runRstestCli({
+      command: process.execPath,
+      args: [rstestBin, 'watch'],
+      options: {
+        nodeOptions: {
+          cwd: fixtureRoot,
+          env: {
+            DEBUG: 'rstest:memory',
+            TRACE_RSS_STAGE: 'tests',
+            CI: undefined,
+          },
+        },
+      },
+    });
+    await cli.waitForStdout('BLOCKED:tests');
+    cli.exec.process!.stdin!.write('q');
+    await expectExecSuccess();
+
+    const path = cli.stdout.match(/RSS trace file: (.+\.jsonl)/)?.[1];
+    expect(path).toBeTruthy();
+    const records = await readRecords(path!);
+    expect(records.at(-1)?.event).toBe('stop');
+    expect(records.filter((r) => r.event === 'stop')).toHaveLength(1);
+  });
 
   it('records the run error before closing the trace', async ({
     onTestFinished,
