@@ -30,6 +30,16 @@ describe('test filterFiles', () => {
     expect(filterFiles(testFiles, ['index'], __dirname)).toEqual(testFiles);
   });
 
+  it('matches only the exact file for a quoted filter', () => {
+    const testFiles = ['index.test.ts', 'index.test.tsx', 'index1.test.ts'].map(
+      (filename) => path.join(__dirname, filename),
+    );
+
+    expect(filterFiles(testFiles, ['"index.test.ts"'], __dirname)).toEqual([
+      testFiles[0],
+    ]);
+  });
+
   it('treats an explicit empty filter list as matching no files', () => {
     const testFiles = [path.join(__dirname, 'index.test.ts')];
 
