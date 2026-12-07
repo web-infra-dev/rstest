@@ -142,23 +142,17 @@ export const resolveChangedFiles = async (
 
   try {
     const root = await gitRoot();
+    // Include deletions and disable rename detection so `--name-only` emits
+    // both old and new paths; importers and `forceRerunTriggers` may still
+    // reference the old path.
     const [committed, staged, unstaged] = await Promise.all([
       since
         ? git(
-            [
-              'diff',
-              '--name-only',
-              '-z',
-              '--diff-filter=ACMRTUXB',
-              `${since}...HEAD`,
-            ],
+            ['diff', '--name-only', '-z', '--no-renames', `${since}...HEAD`],
             root,
           )
         : [],
-      git(
-        ['diff', '--name-only', '-z', '--cached', '--diff-filter=ACMRTUXB'],
-        root,
-      ),
+      git(['diff', '--name-only', '-z', '--no-renames', '--cached'], root),
       git(
         ['ls-files', '-z', '--others', '--modified', '--exclude-standard'],
         root,
