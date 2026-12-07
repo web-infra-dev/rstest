@@ -14,6 +14,7 @@ define.lib({
       syntax: 'es2023',
       dts: {
         isolated: true,
+        bundle: true,
       },
       output: {
         sourceMap: process.env.SOURCEMAP === 'true',

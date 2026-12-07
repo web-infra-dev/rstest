@@ -13,7 +13,10 @@ define.lib({
   lib: [
     {
       syntax: 'es2023',
-      dts: true,
+      dts: {
+        isolated: true,
+        bundle: true,
+      },
       output: {
         sourceMap: process.env.SOURCEMAP === 'true',
         externals: {

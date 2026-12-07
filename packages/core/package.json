@@ -59,7 +59,6 @@
   "files": [
     "bin",
     "dist",
-    "compiled",
     "globals.d.ts",
     "importMeta.d.ts"
   ],
