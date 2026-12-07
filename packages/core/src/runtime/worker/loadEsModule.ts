@@ -174,7 +174,6 @@ const defineRstestDynamicImport =
       const mocked = importRegisteredMock(
         getEsmCache(vmContext).get(runtimeDistPath),
         specifier,
-        origin ?? testPath,
         returnModule === true,
         importAttributes,
         vmContext,

@@ -10,32 +10,6 @@ import {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-// Rspack supplies a source-relative request and a compiled id at registration.
-// Associate relative imports with that id without assuming named module ids.
-const relativeMockTargets = (compilation: Rspack.Compilation) => {
-  const targets = new Map<string, string | number>();
-  for (const issuer of compilation.modules) {
-    if (!issuer.context) continue;
-    for (const dep of issuer.dependencies) {
-      if (dep.type !== 'rstest mock module id') continue;
-      const request = dep.request;
-      if (!request || !/^\.\.?[\\/]/.test(request)) continue;
-      const target = compilation.moduleGraph.getModule(dep);
-      if (!target) continue;
-      const id = compilation.chunkGraph.getModuleId(target);
-      if (id != null) {
-        const resource = target.nameForCondition();
-        if (resource) targets.set(resource.replaceAll('\\', '/'), id);
-        targets.set(
-          path.resolve(issuer.context, request).replaceAll('\\', '/'),
-          id,
-        );
-      }
-    }
-  }
-  return JSON.stringify(Object.fromEntries(targets));
-};
-
 class MockRuntimeRspackPlugin {
   constructor(
     private readonly federation: boolean,
@@ -47,7 +21,7 @@ class MockRuntimeRspackPlugin {
 
     const { federation, nodeWorker } = this;
     class RetestImportRuntimeModule extends RuntimeModule {
-      constructor(private readonly getRelativeTargets: () => string) {
+      constructor() {
         super('rstest runtime');
       }
 
@@ -66,7 +40,7 @@ class MockRuntimeRspackPlugin {
           ? importMetaHook(RSTEST_REGISTER_MOCK_LOOKUP)
           : RSTEST_REGISTER_MOCK_LOOKUP;
         const exposeMockLookup = nodeWorker
-          ? `if (typeof ${register} === "function") ${register}(__webpack_require__.rstest_lookup_dynamic_mock(${this.getRelativeTargets()}));`
+          ? `if (typeof ${register} === "function") ${register}(__webpack_require__.rstest_lookup_dynamic_mock);`
           : '';
         // The two runtime fragments share a single proxy on __webpack_require__.
         return `const rstestRequireHandlers = {};\n${runtime}\n${exposeMockLookup}\n${federationRuntime}`;
@@ -74,9 +48,6 @@ class MockRuntimeRspackPlugin {
     }
 
     compiler.hooks.thisCompilation.tap('RstestMockPlugin', (compilation) => {
-      let relativeTargets: string | undefined;
-      const getRelativeTargets = () =>
-        (relativeTargets ??= relativeMockTargets(compilation));
       compilation.hooks.additionalTreeRuntimeRequirements.tap(
         'RstestAddMockRuntimePlugin',
         (chunk, runtimeRequirements) => {
@@ -87,10 +58,7 @@ class MockRuntimeRspackPlugin {
           runtimeRequirements.add(RuntimeGlobals.definePropertyGetters);
           // Automock discovery can reuse completed dependencies, but must isolate unfinished ones.
           runtimeRequirements.add(RuntimeGlobals.moduleLoaded);
-          compilation.addRuntimeModule(
-            chunk,
-            new RetestImportRuntimeModule(getRelativeTargets),
-          );
+          compilation.addRuntimeModule(chunk, new RetestImportRuntimeModule());
         },
       );
     });

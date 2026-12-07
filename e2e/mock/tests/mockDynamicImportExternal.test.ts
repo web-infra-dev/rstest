@@ -99,7 +99,7 @@ it('keeps the VM import namespace until its mock is replaced or removed', async 
   expect(actual.sep).toBe(process.platform === 'win32' ? '\\' : '/');
 });
 
-it('resolves a relative JSON mock from the importing file and retries a failed factory', async () => {
+it('loads a computed package JSON mock and retries a failed factory', async () => {
   const payload = { name: 'replacement' };
   const factory = rs
     .fn()
@@ -107,48 +107,26 @@ it('resolves a relative JSON mock from the importing file and retries a failed f
       throw new Error('schema unavailable');
     })
     .mockReturnValue(payload);
-  rs.doMock('../src/reexport/package', factory);
+  const request = ['picocolors', 'package.json'].join('/');
+  rs.doMock('picocolors/package.json', factory);
   try {
-    const { loadNeighbor } = await import('../src/reexport/loadNeighbor');
-    await expect(loadNeighbor('./package.json')).rejects.toThrow(
-      'schema unavailable',
-    );
-    const imported = await loadNeighbor('./package.json');
+    await expect(load(request)).rejects.toThrow('schema unavailable');
+    const imported = await load(request);
     expect(Object.prototype.toString.call(imported)).toBe('[object Object]');
     expect(imported.default).toBe(payload);
     expect(imported.name).toBe(payload.name);
     expect(factory).toHaveBeenCalledTimes(2);
-    expect((await load('../package.json')).default.name).toBe(
-      '@rstest/test-mock',
-    );
   } finally {
-    rs.doUnmock('../src/reexport/package');
+    rs.doUnmock('picocolors/package.json');
   }
-  expect((await load('../src/reexport/package.json')).default.name).toBe(
-    '@rstest/tests-mock-reexport',
-  );
-});
-
-it('does not apply a relative registration from another directory', async () => {
-  const { loadNeighbor } = await import('../src/reexport/loadNeighbor');
-  rs.doMock('../package.json', () => ({ name: 'only in the test directory' }));
-  try {
-    expect((await load('../package.json')).default.name).toBe(
-      'only in the test directory',
-    );
-    await expect(loadNeighbor('../package.json')).rejects.toThrow();
-  } finally {
-    rs.doUnmock('../package.json');
-  }
+  expect((await load(request)).default.name).toBe('picocolors');
 });
 
 it('uses the raw CommonJS export as the JSON default', async () => {
-  rs.doMockRequire('../src/reexport/package.json', () => null);
+  rs.doMockRequire('picocolors/package.json', () => null);
   try {
-    expect(await load('../src/reexport/package.json')).toEqual({
-      default: null,
-    });
+    expect(await load('picocolors/package.json')).toEqual({ default: null });
   } finally {
-    rs.doUnmockRequire('../src/reexport/package.json');
+    rs.doUnmockRequire('picocolors/package.json');
   }
 });

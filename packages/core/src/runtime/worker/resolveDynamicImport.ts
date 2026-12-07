@@ -31,7 +31,6 @@ import {
 
 export type DynamicMockLookup = (
   request: string,
-  origin: string,
 ) => { exports: unknown; record: object } | undefined;
 
 // Cache ownership follows the actual runtime chunk, including under isolate: false.
@@ -53,14 +52,18 @@ const isMockNamespace = (value: unknown): value is Record<string, unknown> =>
 export const importRegisteredMock = (
   runtime: object | undefined,
   specifier: string,
-  origin: string,
   returnModule: boolean,
   importAttributes: ImportCallOptions & { rstest?: string; type?: string },
   vmContext?: vm.Context,
 ): Promise<unknown> | undefined => {
   const attributes = importAttributes?.with ?? importAttributes;
-  if (attributes?.rstest === 'importActual') return;
-  const mock = runtime && dynamicMockLookups.get(runtime)?.(specifier, origin);
+  // A relative request string can name a different module in each source file.
+  if (
+    attributes?.rstest === 'importActual' ||
+    /^\.\.?([\\/]|$)/.test(specifier)
+  )
+    return;
+  const mock = runtime && dynamicMockLookups.get(runtime)?.(specifier);
   if (!mock) return;
   return Promise.resolve(mock.exports).then((exports) => {
     // mockRequire and manual CommonJS mocks can return raw module.exports.
