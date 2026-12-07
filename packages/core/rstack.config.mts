@@ -7,7 +7,10 @@ import { define } from 'rstack';
 import { rspack, type Rsbuild } from 'rstack/lib';
 import { pluginLicense } from '../../scripts/licensePlugin.ts';
 import { publishCheckPlugins } from '../../scripts/publishCheckPlugins.ts';
-import { rslibRspackConfig } from '../../scripts/rslibConfig.ts';
+import {
+  nodeBuiltinExternals,
+  rslibRspackConfig,
+} from '../../scripts/rslibConfig.ts';
 import { rsdoctorCIPlugin } from '../../scripts/rsdoctorPlugin.ts';
 import browserPackage from '../browser/package.json' with { type: 'json' };
 import packageJson from './package.json' with { type: 'json' };
@@ -34,19 +37,6 @@ if (version !== browserVersion) {
 
 const isBuildWatch = process.argv.includes('--watch');
 const enableSourceMap = process.env.SOURCEMAP === 'true';
-
-// Deduplicate bare and `node:` builtin imports across all Node libs.
-const nodeExternals = {
-  fs: 'node:fs',
-  os: 'node:os',
-  tty: 'node:tty',
-  util: 'node:util',
-  path: 'node:path',
-  url: 'node:url',
-  module: 'node:module',
-  timers: 'node:timers',
-  'timers/promises': 'node:timers/promises',
-};
 
 const readableMinifyConfig = {
   jsOptions: {
@@ -179,7 +169,7 @@ define.lib({
       },
       output: {
         sourceMap: enableSourceMap,
-        externals: nodeExternals,
+        externals: nodeBuiltinExternals,
         minify: createSplitMinify(fullyMinifiedNodeChunks),
       },
       shims: {
@@ -283,7 +273,7 @@ define.lib({
         // Shares `dist` with the other Node libs; only the first lib cleans it.
         cleanDistPath: false,
         sourceMap: enableSourceMap,
-        externals: nodeExternals,
+        externals: nodeBuiltinExternals,
         minify: createSplitMinify(fullyMinifiedWorkerChunks),
       },
       shims: {
@@ -325,7 +315,7 @@ define.lib({
       output: {
         cleanDistPath: false,
         sourceMap: enableSourceMap,
-        externals: nodeExternals,
+        externals: nodeBuiltinExternals,
         // Pure third-party code, loaded on demand by the worker.
         minify: {
           jsOptions: [{ include: /\.cjs$/ }],

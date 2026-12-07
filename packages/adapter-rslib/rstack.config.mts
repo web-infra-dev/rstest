@@ -1,7 +1,10 @@
 import { define } from 'rstack';
 import { pluginLicense } from '../../scripts/licensePlugin.ts';
 import { publishCheckPlugins } from '../../scripts/publishCheckPlugins.ts';
-import { rslibRspackConfig } from '../../scripts/rslibConfig.ts';
+import {
+  nodeBuiltinExternals,
+  rslibRspackConfig,
+} from '../../scripts/rslibConfig.ts';
 import { rsdoctorCIPlugin } from '../../scripts/rsdoctorPlugin.ts';
 
 define.lib({
@@ -12,6 +15,7 @@ define.lib({
     // runtime dependency on a core subpath; `false` opts this exact subpath out
     // of autoExternal.
     externals: {
+      ...nodeBuiltinExternals,
       '@rstest/core/internal/adapter': false,
     },
   },
