@@ -639,6 +639,17 @@ const importMockedModule = (id) => {
   return __webpack_module_cache__[id]?.rstest_mock_namespace ?? exports;
 };
 
+const getDynamicMockId = (request) =>
+  __webpack_require__.rstest_mocked_ids_by_request[request] ??
+  __webpack_require__.rstest_mocked_ids_by_request_cjs[request];
+
+__webpack_require__.rstest_lookup_dynamic_mock = (request) => {
+  const id = getDynamicMockId(request);
+  if (id === undefined || !hasOwn(originalFactories, id)) return;
+  const exports = importMockedModule(id);
+  return { exports, record: __webpack_module_cache__[id] };
+};
+
 /**
  * Resolves an externalized `await import(request)`. rspack gives the dynamic
  * import a different external module id (`id`) than the one the hoisted
@@ -648,9 +659,7 @@ const importMockedModule = (id) => {
  * request isn't mocked, behave exactly like `__webpack_require__(id)`.
  */
 __webpack_require__.rstest_dynamic_require = (id, request) => {
-  const mockedId =
-    __webpack_require__.rstest_mocked_ids_by_request[request] ??
-    __webpack_require__.rstest_mocked_ids_by_request_cjs[request];
+  const mockedId = getDynamicMockId(request);
   return mockedId !== undefined
     ? importMockedModule(mockedId)
     : __webpack_require__(id);

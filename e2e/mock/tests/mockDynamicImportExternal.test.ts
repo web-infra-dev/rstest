@@ -69,3 +69,64 @@ it('rs.unmock after a dynamic import() restores the real external module', async
   expect(real.__tag).toBeUndefined();
   expect(typeof real.gzipSync).toBe('function');
 });
+
+const load = (request: string) => import(request);
+
+it('uses the registered builtin and package mocks for a computed request', async () => {
+  expect((await load('node:child_process')).execSync()).toBe('MOCKED');
+  expect((await load('strip-ansi')).default()).toBe('MOCKED_STRIP');
+  expect((await load('node:os')).platform()).toBe(process.platform);
+});
+
+it('keeps the VM import namespace until its mock is replaced or removed', async () => {
+  const loadPath = () => eval('import("node:path")');
+  try {
+    rs.doMock('node:path', () => ({ sep: 'first' }));
+    const [first, simultaneous] = await Promise.all([loadPath(), loadPath()]);
+    expect(simultaneous).toBe(first);
+    expect(first.sep).toBe('first');
+    expect(await loadPath()).toBe(first);
+
+    rs.doMock('node:path', () => ({ sep: 'second' }));
+    const second = await loadPath();
+    expect(second.sep).toBe('second');
+    expect(second).not.toBe(first);
+    expect(first.sep).toBe('first');
+  } finally {
+    rs.doUnmock('node:path');
+  }
+  const actual = await loadPath();
+  expect(actual.sep).toBe(process.platform === 'win32' ? '\\' : '/');
+});
+
+it('loads a computed package JSON mock and retries a failed factory', async () => {
+  const payload = { name: 'replacement' };
+  const factory = rs
+    .fn()
+    .mockImplementationOnce(() => {
+      throw new Error('schema unavailable');
+    })
+    .mockReturnValue(payload);
+  const request = ['picocolors', 'package.json'].join('/');
+  rs.doMock('picocolors/package.json', factory);
+  try {
+    await expect(load(request)).rejects.toThrow('schema unavailable');
+    const imported = await load(request);
+    expect(Object.prototype.toString.call(imported)).toBe('[object Object]');
+    expect(imported.default).toBe(payload);
+    expect(imported.name).toBe(payload.name);
+    expect(factory).toHaveBeenCalledTimes(2);
+  } finally {
+    rs.doUnmock('picocolors/package.json');
+  }
+  expect((await load(request)).default.name).toBe('picocolors');
+});
+
+it('uses the raw CommonJS export as the JSON default', async () => {
+  rs.doMockRequire('picocolors/package.json', () => null);
+  try {
+    expect(await load('picocolors/package.json')).toEqual({ default: null });
+  } finally {
+    rs.doUnmockRequire('picocolors/package.json');
+  }
+});
