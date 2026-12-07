@@ -66,51 +66,30 @@ To investigate a slowdown with a Coding Agent, hand it both files: the summary f
 
 ## Experimental memory diagnostics
 
-Use `DEBUG=rstest:memory` to investigate memory growth during compilation, test execution, and coverage reporting. This is an experimental debugging capability; the namespace and output format may change.
+If Rstest runs out of memory, prefix the failing command with `DEBUG=rstest:memory`. Keep its coverage and worker settings so you can see where memory grows under the same conditions.
 
 ```bash
 DEBUG=rstest:memory npx rstest run
 ```
 
-Add `--coverage` to include coverage collection and reporting in the trace.
+The CLI prints the path to a JSONL trace of host and Node.js worker memory. Save it as a CI artifact even when the job fails. Records already written survive a process kill. The trace format is experimental.
 
-Rstest prints the path to `.rstest/trace-rss-<timestamp>-<pid>.jsonl` when collection starts. Save this file as a CI artifact, including for failed jobs. Each line is a JSON record written immediately, so records already written remain available if the Rstest process is killed.
-
-To see how far a single run got, set `trace` to the printed path and count these events with `jq`:
+To see how far a single run got, replace the path below with the printed one and count the events. An absent event has a count of zero.
 
 ```bash
-trace='.rstest/trace-rss-<timestamp>-<pid>.jsonl'
-jq -nc 'reduce inputs.event as $event (
-  {"compile:start":0, "compile:end":0, "worker:task:start":0};
-  if has($event) then .[$event] += 1 else . end
-)' "$trace"
+jq -r '.event' '.rstest/trace-rss-<timestamp>-<pid>.jsonl' | sort | uniq -c
 ```
 
-For example, an [8 GiB container run with Istanbul](https://github.com/web-infra-dev/rstest/issues/2103#issuecomment-6983173374) produced:
+Two runs with the same 8 GiB container limit produced these counts. [Original traces](https://github.com/web-infra-dev/rstest/issues/2103#issuecomment-6983173374)
 
-```json
-{ "compile:start": 35, "compile:end": 16, "worker:task:start": 0 }
-```
+| Coverage | `compile:start` | `compile:end` | `worker:task:start` |
+| -------- | --------------- | ------------- | ------------------- |
+| Istanbul | 35              | 16            | 0                   |
+| Disabled | 35              | 35            | 15                  |
 
-Only 16 of 35 compilations finished, and no worker task started. Investigate the build and Istanbul instrumentation first. With coverage disabled and the same worker and memory limits, all 35 compilations finished and 15 worker tasks started. For that run, inspect the `project` and `testPath` on the worker events. The last event tells you what Rstest observed before the kill; identifying the allocation responsible takes further investigation.
+With Istanbul, workers had yet to start, so investigate compilation and instrumentation first. With coverage disabled, tests had started. Use `project` and `testPath` on worker events to see which files were running.
 
-Both commands exited with code 137. The last sampled `cgroup.oom_kill` was still zero in both traces. Check the container's counters or kernel logs after the process exits to confirm an OOM.
-
-The log records:
-
-- Host RSS, V8 heap usage and capacity, external memory, and ArrayBuffer memory, in bytes, every second and at host operation boundaries.
-- Compilation start and end for projects running in Node.js workers (including `node`, `jsdom`, `happy-dom`, and custom test environments), host operations with project and test-file context, and coverage collection and report generation. Final executor-map merging and cloning of the collected coverage map have separate operation boundaries.
-- Worker memory at startup, every second, and before and after each test file. Per-file coverage collection and fixture cleanup inside the task share the file’s task boundaries. A separate worker-fixture cleanup request has its own start and end records. Worker records carry `role: "worker"`, `workerId`, `pool`, PID, `threadId`, and the worker-side `sampledAt` timestamp. Active tasks also include their project and test-file path. `worker:exit` records mark the end of each worker lifetime.
-- Per-project emitted asset counts and byte sizes in `project:assets` records. `jsBytes`, `sourceMapBytes`, `otherBytes`, and `totalBytes` describe the built files. `unavailableAssetCount` counts files whose sizes could not be read; totals cover the files successfully measured. Inline source maps are included in `jsBytes`.
-- On Linux with readable cgroup v2 files, current memory usage, the limit, peak usage when available, and cumulative `oom` / `oom_kill` counters at startup, periodic samples, run errors, and shutdown. These files are not read at every operation boundary. `cgroupPath` identifies the sampled cgroup.
-
-Host records carry `role: "host"`. For forks and vmForks, `rssScope: "worker-process"` identifies a separate process. For threads and vmThreads, `rssScope: "shared-process"` means the RSS already includes the host and every thread in that PID, so count it once. Heap metrics belong to each isolate and can be inspected separately. Worker ids are reused; use PID and thread id to identify a worker lifetime. Samples arrive asynchronously and may be delayed while the host is blocked. Summed RSS can count shared pages more than once. Browser processes, prebundle processes, and subprocesses spawned by tests have their own memory outside these worker records. cgroup values cover the sampled cgroup and its descendants and may include other processes or earlier activity. Periodic samples pause while the host event loop is blocked; operation-start records can still identify a synchronous operation interrupted by a kill.
-
-`DEBUG=rstest:memory` works independently of `--trace`; combine them to also collect timing traces.
-
-It requires the exact namespace in the comma-separated `DEBUG` value; `DEBUG=rstest` and `DEBUG=*` do not enable it. Used alone, it does not enable verbose logging or write build outputs to disk. For JavaScript API calls, the environment variable also enables collection, but the file path is not printed. In watch mode, collection continues until the session closes.
-
-Sampling, file-write, and file-close failures are contained so diagnostic errors do not fail the tests. Memory logging adds sampling and synchronous file I/O overhead. A missing final `stop` record means collection did not close normally. Check exit status, system logs, and changes in cgroup OOM counters to determine the cause.
+A missing final `stop` means tracing ended early. To confirm a container OOM, check the kernel logs or the change in the cgroup's `oom_kill` counter after exit. To compare peak memory across runs, see the [rstest-debugging memory guide](https://github.com/rstackjs/agent-skills/blob/main/skills/rstest-debugging/references/runtime-output-memory.md#memory).
 
 ## Using Rsdoctor
 

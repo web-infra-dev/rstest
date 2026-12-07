@@ -66,51 +66,30 @@ Rstest 会向 `<rootPath>/.rstest/` 写入两个文件，并在 watch 模式每�
 
 ## 实验性内存诊断 \{#experimental-memory-diagnostics}
 
-通过 `DEBUG=rstest:memory` 排查编译、测试执行和覆盖率报告阶段的内存增长。这是一项实验调试能力，命名空间和输出格式可能会调整。
+测试运行时内存不足，可以在原命令前加上 `DEBUG=rstest:memory`。保留原来的覆盖率和 worker 设置，看看同样条件下内存在哪个阶段上涨。
 
 ```bash
 DEBUG=rstest:memory npx rstest run
 ```
 
-排查覆盖率收集和报告生成阶段的内存占用时，可以加上 `--coverage`。
+CLI 会打印 JSONL 文件的路径，里面记录了主进程和 Node.js worker 的内存用量。即使进程被杀，已经写入的记录也能读取。建议在 CI 任务失败时也保存这份文件。trace 格式仍可能调整。
 
-开始采集时，Rstest 会打印 `.rstest/trace-rss-<timestamp>-<pid>.jsonl` 的路径。请在 CI 中保存这个文件，包括运行失败的任务。每条 JSON 记录都会立即写出，因此 Rstest 进程被强杀后，已经写出的记录仍然可读。
-
-想知道一次运行到了哪一步，可以把下面的 `trace` 换成终端打印的路径，用 `jq` 统计编译和 worker 任务的次数：
+把下面的路径换成 CLI 打印的路径，就能统计这次运行中各事件出现的次数。没有出现的事件计为 0。
 
 ```bash
-trace='.rstest/trace-rss-<timestamp>-<pid>.jsonl'
-jq -nc 'reduce inputs.event as $event (
-  {"compile:start":0, "compile:end":0, "worker:task:start":0};
-  if has($event) then .[$event] += 1 else . end
-)' "$trace"
+jq -r '.event' '.rstest/trace-rss-<timestamp>-<pid>.jsonl' | sort | uniq -c
 ```
 
-例如，[一次在 8 GiB 容器中启用 Istanbul 的运行](https://github.com/web-infra-dev/rstest/issues/2103#issuecomment-6983173374)得到以下结果：
+下面两次运行的容器内存上限都是 8 GiB。[原始 trace](https://github.com/web-infra-dev/rstest/issues/2103#issuecomment-6983173374)
 
-```json
-{ "compile:start": 35, "compile:end": 16, "worker:task:start": 0 }
-```
+| 覆盖率   | `compile:start` | `compile:end` | `worker:task:start` |
+| -------- | --------------- | ------------- | ------------------- |
+| Istanbul | 35              | 16            | 0                   |
+| 关闭     | 35              | 35            | 15                  |
 
-35 个编译任务只完成了 16 个，worker 还没开始跑测试，可以先查构建和 Istanbul 插桩。保持 worker 数和内存上限不变、关闭覆盖率后，35 个编译任务全部完成，已有 15 个 worker 任务开始执行。这时可以从 worker 事件的 `project` 和 `testPath` 入手。最后一条事件能告诉你进程被杀前记录到了哪一步，具体是哪次内存分配导致 OOM，还要继续排查。
+启用 Istanbul 时，worker 还没开始跑测试，可以先查编译和插桩。关闭覆盖率后，测试已经开始执行，可以看 worker 事件里的 `project` 和 `testPath`，找出当时在跑哪些文件。
 
-两次运行的退出码都是 137，但两份 trace 最后采到的 `cgroup.oom_kill` 都是 0。要确认是否发生 OOM，可以在进程退出后查看容器的计数器或内核日志。
-
-日志包含：
-
-- 每秒以及主进程操作边界的 RSS、V8 堆使用量和容量、external 内存、ArrayBuffer 内存，单位均为字节。
-- 各通过 Node.js worker 执行的 project（包括 `node`、`jsdom`、`happy-dom` 和自定义测试环境）的编译开始和结束、附带 project 和测试文件信息的主进程操作，以及覆盖率收集和报告生成阶段。最终各 executor 的覆盖率合并、已收集覆盖率的复制都有独立的操作边界记录。
-- worker 启动时、每秒及每个测试文件前后的内存。单个文件的覆盖率采集和任务内的 fixture 清理都计入该文件的任务，只有单独请求清理 worker fixture 时才会产生独立的清理开始和结束记录。worker 记录带有 `role: "worker"`、`workerId`、`pool`、PID、`threadId` 和采样时的 `sampledAt` 时间戳；执行任务时还包含 project 和测试文件路径。`worker:exit` 标记这个 worker 生命周期的结束。
-- `project:assets` 记录各 project 的产物数量和字节数。`jsBytes`、`sourceMapBytes`、`otherBytes`、`totalBytes` 分别表示 JS、独立 source map、其他产物和合计大小。`unavailableAssetCount` 表示未能获取大小的文件数，合计只包含成功统计的文件。内联 source map 计入 `jsBytes`。
-- Linux 上可读取 cgroup v2 文件时，于启动、周期采样、运行报错和停止时记录当前内存用量、限制、可用的峰值数据，以及累计的 `oom` / `oom_kill` 计数，不在每个操作边界读取这些文件。`cgroupPath` 标识采样的 cgroup。
-
-主进程记录带有 `role: "host"`。forks 和 vmForks 的 `rssScope: "worker-process"` 表示独立进程；threads 和 vmThreads 的 `rssScope: "shared-process"` 表示这个 PID 下所有线程共享的进程 RSS，汇总时只计一次。heap 数据属于各自的 V8 isolate，可以分开查看。workerId 会复用，需要结合 PID 和 threadId 区分生命周期。采样异步送达，主线程被阻塞时可能延迟；RSS 相加可能重复计算共享页。浏览器进程、prebundle 进程及测试自行启动的子进程拥有额外内存。cgroup 数据覆盖该组及其子组，可能包含其他进程和此前运行的数据。主线程被阻塞时，定时采样也会暂停；操作开始时写出的记录仍能帮助定位被强杀时正在执行的同步操作。
-
-`DEBUG=rstest:memory` 可以独立使用，也可以与 `--trace` 一起采集耗时信息。
-
-它要求逗号分隔的 `DEBUG` 值中包含完整命名空间，`DEBUG=rstest` 和 `DEBUG=*` 不会启用它。单独开启时，不会启用 verbose 日志或将构建产物写入磁盘。通过 JavaScript API 运行时，该环境变量同样会开启采集，但不会打印文件路径。watch 模式下会一直采集到会话关闭。
-
-采样、文件写入和关闭的异常会被隔离，不会因诊断错误导致测试失败。内存日志会增加采样和同步文件写入开销。缺少最后的 `stop` 记录表示采集未正常关闭，需要结合退出状态、系统日志和 cgroup OOM 计数变化判断原因。
+日志末尾缺少 `stop` 表示采集提前中断。要确认容器是否发生 OOM，可以在进程退出后查看内核日志，或检查 cgroup 的 `oom_kill` 计数是否增加。要比较多次运行的内存峰值，可参考 [rstest-debugging 的内存测量说明](https://github.com/rstackjs/agent-skills/blob/main/skills/rstest-debugging/references/runtime-output-memory.md#memory)。
 
 ## 使用 Rsdoctor
 
