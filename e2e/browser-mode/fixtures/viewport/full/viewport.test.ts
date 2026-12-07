@@ -10,6 +10,21 @@ test('resizes a viewport without an explicit size', async () => {
 });
 
 test.skipIf(!window.frameElement)(
+  'can hover both edges of a viewport wider than the headed preview',
+  async ({ onTestFinished }) => {
+    await page.viewport(initial.width * 2, 400);
+    const edges = document.createElement('div');
+    edges.style.cssText = 'display: flex; justify-content: space-between';
+    edges.innerHTML = '<button>Left edge</button><button>Right edge</button>';
+    document.body.append(edges);
+    onTestFinished(() => edges.remove());
+
+    await page.getByRole('button', { name: 'Right edge' }).hover();
+    await page.getByRole('button', { name: 'Left edge' }).hover();
+  },
+);
+
+test.skipIf(!window.frameElement)(
   'applies explicit dimensions after the headed panel changes',
   async () => {
     const container = window.frameElement?.parentElement?.parentElement;
