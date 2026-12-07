@@ -2,8 +2,9 @@ import { dirname, join } from 'node:path';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from '@rstest/core';
+import { prepareFixtures } from '../scripts';
 import { BROWSER_PORTS } from './fixtures/ports';
-import { runBrowserCliWithCwd } from './utils';
+import { deleteFixtureTarget, runBrowserCliWithCwd } from './utils';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -63,5 +64,40 @@ describe('browser mode - related', () => {
     expect(cli.log).toContain('tests/src/missing.ts');
     expect(cli.log).not.toContain('index.test.ts');
     expect(cli.log).not.toContain('other.test.ts');
+  });
+
+  it('should select browser test importing a deleted source file', async () => {
+    const fixturesTargetPath = join(
+      __dirname,
+      'fixtures',
+      'fixtures-test-related-deleted',
+    );
+    const { fs: fixtureFs } = await prepareFixtures({
+      fixturesPath: join(__dirname, 'fixtures', 'related'),
+      fixturesTargetPath,
+    });
+
+    try {
+      fixtureFs.delete(join(fixturesTargetPath, 'tests/src/index.ts'));
+
+      const { cli, expectExecSuccess } = await runBrowserCliWithCwd(
+        fixturesTargetPath,
+        {
+          command: 'list',
+          args: ['--related', 'tests/src/index.ts', '--filesOnly'],
+        },
+      );
+
+      await expectExecSuccess();
+
+      expect(
+        cli.stdout.split('\n').filter((line) => line.includes('.test.ts')),
+      ).toEqual(['tests/index.test.ts']);
+      expect(cli.stderr).not.toContain(
+        'Related test selection may be incomplete',
+      );
+    } finally {
+      await deleteFixtureTarget(fixtureFs, fixturesTargetPath);
+    }
   });
 });

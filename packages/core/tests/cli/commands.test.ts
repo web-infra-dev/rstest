@@ -748,6 +748,19 @@ const runGit = async (cwd: string, args: string[]) => {
   return stdout.trim();
 };
 
+const commitGitChanges = async (cwd: string, message: string) => {
+  await runGit(cwd, ['add', '-A']);
+  await runGit(cwd, [
+    '-c',
+    'user.name=rstest',
+    '-c',
+    'user.email=rstest@example.com',
+    'commit',
+    '-m',
+    message,
+  ]);
+};
+
 const createGitFixture = async () => {
   const cwd = await mkdtemp(join(tmpdir(), 'rstest-changed-'));
 
@@ -757,16 +770,7 @@ const createGitFixture = async () => {
 
   await runGit(cwd, ['init']);
   await writeFile(join(cwd, 'base.ts'), 'export const base = 1;\n');
-  await runGit(cwd, ['add', '.']);
-  await runGit(cwd, [
-    '-c',
-    'user.name=rstest',
-    '-c',
-    'user.email=rstest@example.com',
-    'commit',
-    '-m',
-    'init',
-  ]);
+  await commitGitChanges(cwd, 'init');
 
   return cwd;
 };
@@ -928,6 +932,57 @@ describe('related CLI options', () => {
       normalize(join(cwd, 'committed.ts')),
       normalize(join(cwd, 'staged.ts')),
       normalize(join(cwd, 'unstaged.ts')),
+    ]);
+  });
+
+  it('includes unstaged, staged, and committed deletions', async () => {
+    const cwd = await createGitFixture();
+    await writeFile(join(cwd, 'unstaged-del.ts'), 'export const a = 1;\n');
+    await writeFile(join(cwd, 'staged-del.ts'), 'export const b = 2;\n');
+    await writeFile(join(cwd, 'committed-del.ts'), 'export const c = 3;\n');
+    await commitGitChanges(cwd, 'add files');
+    const baseCommit = await runGit(cwd, ['rev-parse', 'HEAD']);
+
+    await rm(join(cwd, 'committed-del.ts'));
+    await commitGitChanges(cwd, 'delete committed file');
+
+    await rm(join(cwd, 'staged-del.ts'));
+    await runGit(cwd, ['add', '-A']);
+
+    await rm(join(cwd, 'unstaged-del.ts'));
+
+    await expect(resolveChangedFiles(cwd)).resolves.toEqual([
+      normalize(join(cwd, 'staged-del.ts')),
+      normalize(join(cwd, 'unstaged-del.ts')),
+    ]);
+    await expect(resolveChangedFiles(cwd, baseCommit)).resolves.toEqual([
+      normalize(join(cwd, 'committed-del.ts')),
+      normalize(join(cwd, 'staged-del.ts')),
+      normalize(join(cwd, 'unstaged-del.ts')),
+    ]);
+  });
+
+  it('includes both old and new paths for staged and committed renames', async () => {
+    const cwd = await createGitFixture();
+    await writeFile(join(cwd, 'staged-old.ts'), 'export const a = 1;\n');
+    await writeFile(join(cwd, 'committed-old.ts'), 'export const b = 2;\n');
+    await commitGitChanges(cwd, 'add files for rename');
+    const baseCommit = await runGit(cwd, ['rev-parse', 'HEAD']);
+
+    await runGit(cwd, ['mv', 'committed-old.ts', 'committed-new.ts']);
+    await commitGitChanges(cwd, 'rename committed file');
+
+    await runGit(cwd, ['mv', 'staged-old.ts', 'staged-new.ts']);
+
+    await expect(resolveChangedFiles(cwd)).resolves.toEqual([
+      normalize(join(cwd, 'staged-new.ts')),
+      normalize(join(cwd, 'staged-old.ts')),
+    ]);
+    await expect(resolveChangedFiles(cwd, baseCommit)).resolves.toEqual([
+      normalize(join(cwd, 'committed-new.ts')),
+      normalize(join(cwd, 'committed-old.ts')),
+      normalize(join(cwd, 'staged-new.ts')),
+      normalize(join(cwd, 'staged-old.ts')),
     ]);
   });
 });
