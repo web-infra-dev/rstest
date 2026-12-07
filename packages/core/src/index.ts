@@ -21,14 +21,6 @@ import type {
 export { loadConfig, mergeProjectConfig, mergeRstestConfig } from './config';
 export * from './runtime/api/public';
 
-// Node-side integrations use this hook to release resources at worker exit.
-// The registry is global-symbol backed so independently bundled Node runtime
-// entries still observe the same callbacks.
-export { registerWorkerCleanup } from './runtime/runner/workerCleanup';
-// Node-side integrations can release resources at the end of the current file.
-// Unlike suite hooks, this also runs when collection or suite execution fails.
-export { registerFileCleanup } from './runtime/runner/fileCleanup';
-
 export type {
   BrowserInstanceConfig,
   BrowserExpectConfig,
@@ -38,6 +30,7 @@ export type {
   CoverageProvider,
   ExpectConfig,
   ExpectPollConfig,
+  InlineProjectConfig,
   KnownCoverageStructure,
   NormalizedCoverageOptions,
   RawCoverageResolveOptions,
@@ -143,16 +136,20 @@ export type {
   Assertion,
   DescribeAPI as Describe,
   AsymmetricMatchersContaining,
+  ExpectPollAssertion,
   ExpectStatic,
   ExtendConfig,
   ExtendConfigFn,
+  FakeTimerInstallOpts,
   FixtureCleanup,
   FixtureLifecycle,
   FileFixtureOptions,
   WorkerFixtureOptions,
   Fixtures,
+  MatcherState,
   Matchers,
   ProjectConfig,
+  PromisifyAssertion,
   RealTimers,
   Reporter,
   ReporterContext,
@@ -163,6 +160,7 @@ export type {
   SnapshotSummary,
   CoverageMapData,
   SerializedError,
+  SuiteContext,
   TestResultStatus,
   TestRunStatus,
   TestRunStartPayload,

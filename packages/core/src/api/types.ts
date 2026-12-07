@@ -1,15 +1,17 @@
-import type { LoadConfigOptions } from '@rsbuild/core';
 import type {
   BrowserInstanceConfig,
   BrowserName,
   BrowserViewport,
-  Location as TestLocation,
+  CoverageMapData,
   NormalizedConfig,
   RstestConfig,
-  RstestOutputConfig,
+  SnapshotSummary,
+  TaskMeta,
+  TestResultStatus,
   TestRunEndPayload,
-} from '../types';
-import type { LoadedRstestConfig } from '../config';
+  TestRunStatus,
+} from '@rstest/core';
+import type { Location as TestLocation } from '../types';
 import type { LoadProjectConfig } from '../projectLoader';
 
 export type {
@@ -18,7 +20,7 @@ export type {
   TaskMeta,
   TestResultStatus,
   TestRunStatus,
-} from '../types';
+};
 
 /** @experimental Subject to change until 1.0.0. */
 export type {
@@ -28,9 +30,15 @@ export type {
   NormalizedConfig,
   RstestConfig,
   TestLocation,
-  LoadedRstestConfig,
   LoadProjectConfig,
 };
+
+/** @experimental Subject to change until 1.0.0. */
+export interface LoadedRstestConfig {
+  content: RstestConfig;
+  filePath: string | null;
+  dependencies?: string[];
+}
 
 /** @experimental Subject to change until 1.0.0. */
 export interface CreateRstestOptions {
@@ -39,7 +47,7 @@ export interface CreateRstestOptions {
   /** Inline or loaded configuration. */
   config?: RstestConfig | LoadedRstestConfig;
   /** The loader used for config files discovered through `projects`; defaults to `auto`. */
-  configLoader?: LoadConfigOptions['loader'];
+  configLoader?: 'auto' | 'jiti' | 'native';
 }
 
 /** @experimental Subject to change until 1.0.0. */
@@ -59,6 +67,13 @@ export interface RstestContext {
   readonly projects: readonly ProjectContext[];
 }
 
+type ConfigBrowser = NonNullable<RstestConfig['browser']>;
+type ConfigCoverage = NonNullable<RstestConfig['coverage']>;
+type ConfigPool = NonNullable<RstestConfig['pool']>;
+type ConfigPoolType = Extract<ConfigPool, string> | (string & {});
+type ConfigPoolOptions = Exclude<ConfigPool, string>;
+type ConfigReporterName = Extract<RstestConfig['reporters'], string>;
+
 /** @experimental Subject to change until 1.0.0. */
 export interface RunOptions {
   filters?: string[];
@@ -66,10 +81,10 @@ export interface RunOptions {
   changed?: boolean | string;
   shard?: string;
   project?: string[];
-  testNamePattern?: RegExp | string;
-  update?: boolean;
-  bail?: number | boolean;
-  passWithNoTests?: boolean;
+  testNamePattern?: RstestConfig['testNamePattern'];
+  update?: RstestConfig['update'];
+  bail?: RstestConfig['bail'] | boolean;
+  passWithNoTests?: RstestConfig['passWithNoTests'];
   /**
    * Collect a Perfetto-compatible performance trace for this run and write it
    * to disk under `.rstest/`. The Perfetto helper server is never started for
@@ -79,15 +94,16 @@ export interface RunOptions {
 
   // Config overrides: see the config option of the same name.
   // file selection
-  include?: string[];
+  include?: RstestConfig['include'];
   exclude?: string[];
   // runtime environment
-  globals?: boolean;
-  testEnvironment?: string;
+  globals?: RstestConfig['globals'];
+  testEnvironment?:
+    Extract<RstestConfig['testEnvironment'], string> | (string & {});
   browser?:
     | boolean
     | {
-        enabled?: boolean;
+        enabled?: ConfigBrowser['enabled'];
         /**
          * @deprecated Use `instances` instead. Will be removed in 1.0.
          */
@@ -99,65 +115,68 @@ export interface RunOptions {
          * configures is an error.
          */
         instances?: BrowserName | BrowserName[];
-        headless?: boolean;
-        screenshotFailures?: boolean;
-        viewport?: BrowserViewport;
-        port?: number;
-        strictPort?: boolean;
-        providerOptions?: Record<string, unknown>;
+        headless?: ConfigBrowser['headless'];
+        screenshotFailures?: ConfigBrowser['screenshotFailures'];
+        viewport?: ConfigBrowser['viewport'];
+        port?: ConfigBrowser['port'];
+        strictPort?: ConfigBrowser['strictPort'];
+        providerOptions?: ConfigBrowser['providerOptions'];
       };
-  federation?: boolean;
+  federation?: RstestConfig['federation'];
   // timeouts / retries / concurrency
-  testTimeout?: number;
-  hookTimeout?: number;
-  retry?: number;
-  repeats?: number;
-  maxConcurrency?: number;
-  slowTestThreshold?: number;
+  testTimeout?: RstestConfig['testTimeout'];
+  hookTimeout?: RstestConfig['hookTimeout'];
+  retry?: RstestConfig['retry'];
+  repeats?: RstestConfig['repeats'];
+  maxConcurrency?: RstestConfig['maxConcurrency'];
+  slowTestThreshold?: RstestConfig['slowTestThreshold'];
   // mock lifecycle
-  clearMocks?: boolean;
-  resetMocks?: boolean;
-  restoreMocks?: boolean;
-  unstubGlobals?: boolean;
-  unstubEnvs?: boolean;
+  clearMocks?: RstestConfig['clearMocks'];
+  resetMocks?: RstestConfig['resetMocks'];
+  restoreMocks?: RstestConfig['restoreMocks'];
+  unstubGlobals?: RstestConfig['unstubGlobals'];
+  unstubEnvs?: RstestConfig['unstubEnvs'];
   // output / diagnostics
-  silent?: boolean | 'passed-only';
-  printConsoleTrace?: boolean;
-  disableConsoleIntercept?: boolean;
-  logHeapUsage?: boolean;
-  detectAsyncLeaks?: boolean;
-  hideSkippedTests?: boolean;
-  hideSkippedTestFiles?: boolean;
-  includeTaskLocation?: boolean;
-  reporters?: string | string[];
-  onlyFailures?: boolean;
+  silent?: RstestConfig['silent'];
+  printConsoleTrace?: RstestConfig['printConsoleTrace'];
+  disableConsoleIntercept?: RstestConfig['disableConsoleIntercept'];
+  logHeapUsage?: RstestConfig['logHeapUsage'];
+  detectAsyncLeaks?: RstestConfig['detectAsyncLeaks'];
+  hideSkippedTests?: RstestConfig['hideSkippedTests'];
+  hideSkippedTestFiles?: RstestConfig['hideSkippedTestFiles'];
+  includeTaskLocation?: RstestConfig['includeTaskLocation'];
+  reporters?: ConfigReporterName | ConfigReporterName[];
+  onlyFailures?: RstestConfig['onlyFailures'];
   // build
-  source?: { tsconfigPath?: string };
-  dev?: { writeToDisk?: boolean };
-  output?: Pick<RstestOutputConfig, 'emitAssets' | 'cleanDistPath' | 'module'>;
+  source?: Pick<NonNullable<RstestConfig['source']>, 'tsconfigPath'>;
+  dev?: RstestConfig['dev'];
+  output?: Pick<
+    NonNullable<RstestConfig['output']>,
+    'emitAssets' | 'cleanDistPath' | 'module'
+  >;
   // root-only (applied to the root config; the engine forwards isolate and coverage to every project)
   pool?:
-    | string
+    | ConfigPoolType
     | {
-        type?: string;
-        maxWorkers?: string | number;
-        memoryLimit?: string | number;
-        execArgv?: string[] | string;
+        type?: ConfigPoolType;
+        maxWorkers?: ConfigPoolOptions['maxWorkers'];
+        memoryLimit?: ConfigPoolOptions['memoryLimit'];
+        execArgv?: ConfigPoolOptions['execArgv'] | string;
       };
-  isolate?: boolean;
+  isolate?: RstestConfig['isolate'];
   coverage?:
     | boolean
     | {
-        enabled?: boolean | string;
-        allowExternal?: boolean;
-        provider?: 'istanbul' | 'v8';
-        include?: string | string[];
-        changed?: boolean | string;
-        exclude?: string | string[];
+        enabled?: ConfigCoverage['enabled'] | string;
+        allowExternal?: ConfigCoverage['allowExternal'];
+        provider?: ConfigCoverage['provider'];
+        include?: string | ConfigCoverage['include'];
+        changed?: ConfigCoverage['changed'];
+        exclude?: string | ConfigCoverage['exclude'];
         reporters?: string | string[];
-        reportsDirectory?: string;
-        reportOnFailure?: boolean | string;
-        clean?: boolean | string;
+        reportsDirectory?: ConfigCoverage['reportsDirectory'];
+        reportOnFailure?: ConfigCoverage['reportOnFailure'] | string;
+        clean?: ConfigCoverage['clean'] | string;
       };
 }
 

@@ -6,6 +6,7 @@ import type {
   ProjectEntries,
 } from '../../types';
 import { isDebug, resolveShardedEntries } from '../../utils';
+import { fromSerializedError } from '../../utils/error';
 import { shouldRunGlobalSetup, runGlobalSetup } from '../execution/globalSetup';
 import {
   getRsbuildEnvironmentConfig,
@@ -267,7 +268,7 @@ async function compileAndRunGlobalSetup(
       ranAnySetup = true;
       Object.assign(envOverlay, envChanges);
     } else {
-      errors.push(...(setupErrors ?? []));
+      errors.push(...(setupErrors ?? []).map(fromSerializedError));
     }
   }
 

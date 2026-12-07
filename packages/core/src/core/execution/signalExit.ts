@@ -12,7 +12,7 @@ export function registerFatalSignalExit(
     interrupt,
     release,
   }: {
-    interrupt?: () => Promise<void>;
+    interrupt?: (signal: NodeJS.Signals) => Promise<void>;
     release: () => Promise<void>;
   },
 ): () => void {
@@ -26,7 +26,7 @@ export function registerFatalSignalExit(
     interrupted = true;
     context.exitCode.raise(code);
     logger.log(color.yellow(`\nReceived ${signal}, cleaning up...`));
-    await interrupt?.().catch(logCleanupError);
+    await interrupt?.(signal).catch(logCleanupError);
     await release().catch(logCleanupError);
     process.exit(context.exitCode.current);
   };

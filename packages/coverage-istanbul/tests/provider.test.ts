@@ -22,8 +22,6 @@ const createOptions = (
 });
 
 describe('coverage-istanbul provider', () => {
-  // Typed as optional so the `delete` below stays legal (the src-side
-  // `declare global var __coverage__: any` is non-optional).
   const globalWithCoverage = globalThis as { __coverage__?: unknown };
   const originalCoverage = globalWithCoverage.__coverage__;
   const originalExitCode = process.exitCode;

@@ -209,7 +209,7 @@ interface RunOptions {
         name?: BrowserName;
         instances?: BrowserName | BrowserName[];
         headless?: boolean;
-        screenshotFailures?: boolean;
+        screenshotFailures?: boolean | { clean?: boolean };
         viewport?: BrowserViewport;
         port?: number;
         strictPort?: boolean;
@@ -383,6 +383,8 @@ class ListTestsError extends Error {
   );
 }
 ```
+
+`SerializedError` 由 `@rstest/core` 导出，字段定义见 [`TestResult`](/api/javascript-api/reporter#testresult)。
 
 ## rstest.mergeReports
 

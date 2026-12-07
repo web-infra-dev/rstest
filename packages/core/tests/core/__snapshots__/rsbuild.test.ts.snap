@@ -8,7 +8,8 @@ exports[`prepareRsbuild > should generate rspack config correctly (esm output) 1
   "experiments": {
     "asyncWebAssembly": false,
     "nativeWatcher": true,
-    "runtimeMode": "webpack",
+    "newCache": true,
+    "runtimeMode": "rspack",
     "sourceImport": true,
   },
   "externals": [
@@ -724,7 +725,8 @@ exports[`prepareRsbuild > should generate rspack config correctly (jsdom) 1`] = 
   "experiments": {
     "asyncWebAssembly": false,
     "nativeWatcher": true,
-    "runtimeMode": "webpack",
+    "newCache": true,
+    "runtimeMode": "rspack",
     "sourceImport": true,
   },
   "externals": [
@@ -1425,7 +1427,8 @@ exports[`prepareRsbuild > should generate rspack config correctly (node) 1`] = `
   "experiments": {
     "asyncWebAssembly": false,
     "nativeWatcher": true,
-    "runtimeMode": "webpack",
+    "newCache": true,
+    "runtimeMode": "rspack",
     "sourceImport": true,
   },
   "externals": [
@@ -2113,7 +2116,8 @@ exports[`prepareRsbuild > should generate rspack config correctly in watch mode 
   "experiments": {
     "asyncWebAssembly": false,
     "nativeWatcher": true,
-    "runtimeMode": "webpack",
+    "newCache": true,
+    "runtimeMode": "rspack",
     "sourceImport": true,
   },
   "externals": [
@@ -2866,6 +2870,7 @@ exports[`prepareRsbuild > should generate rspack config correctly with less / sa
               },
               "sourceMap": false,
             },
+            "parallel": true,
           },
         ],
       },
@@ -2902,6 +2907,7 @@ exports[`prepareRsbuild > should generate rspack config correctly with less / sa
               },
               "sourceMap": false,
             },
+            "parallel": true,
           },
         ],
       },
@@ -2957,6 +2963,7 @@ exports[`prepareRsbuild > should generate rspack config correctly with less / sa
               },
               "sourceMap": false,
             },
+            "parallel": true,
           },
         ],
       },
@@ -3171,7 +3178,8 @@ exports[`prepareRsbuild > should generate rspack config correctly with projects 
   "experiments": {
     "asyncWebAssembly": false,
     "nativeWatcher": true,
-    "runtimeMode": "webpack",
+    "newCache": true,
+    "runtimeMode": "rspack",
     "sourceImport": true,
   },
   "externals": [
@@ -3872,7 +3880,8 @@ exports[`prepareRsbuild > should generate rspack config correctly with projects 
   "experiments": {
     "asyncWebAssembly": false,
     "nativeWatcher": true,
-    "runtimeMode": "webpack",
+    "newCache": true,
+    "runtimeMode": "rspack",
     "sourceImport": true,
   },
   "externals": [

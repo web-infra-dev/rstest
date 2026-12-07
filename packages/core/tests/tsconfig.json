@@ -1,7 +1,12 @@
 {
   "extends": "@rstest/tsconfig/base",
   "compilerOptions": {
-    "types": ["node"]
+    "types": ["node"],
+    "paths": {
+      // Keep `@rstest/core` self-imports in `src/api/*` resolving to live source
+      // so type-aware lint never splits `src/` across source and a stale `dist/`.
+      "@rstest/core": ["../src/index.ts"]
+    }
   },
   "include": ["./**/*.ts", "./rstestEnv.d.ts", "../src/env.d.ts"]
 }

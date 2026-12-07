@@ -7,3 +7,11 @@ it('preserves partial exports while evaluating an auto-mock target', async () =>
 
   expect(result).toBe('target');
 });
+
+it('uses the automock from a dependency loaded with the original', async () => {
+  const { getName } = await import('../src/mockCircularTarget');
+  const { greet } = await import('../src/mockCircularDependency');
+
+  rs.mocked(getName).mockReturnValue('mock');
+  expect(greet()).toBe('hello mock');
+});

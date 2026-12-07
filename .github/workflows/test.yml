@@ -36,7 +36,7 @@ env:
 
 jobs:
   prepare:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     permissions:
       contents: read
       actions: read
@@ -45,7 +45,7 @@ jobs:
       # 4-leg matrix (macos/24, windows/24, ubuntu/20, ubuntu/26): push to main, nightly, release PR, or manual fullRun.
       is_full_matrix: ${{ github.event_name == 'push' || github.event_name == 'schedule' || startsWith(github.event.pull_request.title, 'release:') || inputs.fullRun }}
       # Full 4x4 sweep (all 4 e2e scripts on all 4 legs): nightly, release PR, or manual fullRun.
-      # Regular main pushes run secondary modes (commonjs/no-isolate/threads) on ubuntu legs only.
+      # Regular main pushes run secondary modes (commonjs/no-isolate/threads) on e2e-ubuntu-26 only.
       is_full_modes: ${{ github.event_name == 'schedule' || startsWith(github.event.pull_request.title, 'release:') || inputs.fullRun }}
       # Opt-in macOS e2e leg on regular PRs via the `ci:macos` label.
       run_macos: ${{ contains(github.event.pull_request.labels.*.name, 'ci:macos') }}
@@ -88,6 +88,12 @@ jobs:
 
   # ======== lint ========
   lint:
+    # Always runs (never skipped as a whole job) so required-check rulesets
+    # enforce formatting, spell check, doc type sync, harness docs, syntax
+    # lint, and dependency/version checks even on docs-only PRs. Heavy steps
+    # that require built package output (package build + publish checks,
+    # type-aware lint, and knip) are gated on `changed == 'true'`.
+    needs: [prepare]
     runs-on: ubuntu-latest
 
     steps:
@@ -109,14 +115,23 @@ jobs:
         run: pnpm install --ignore-scripts
 
       - name: Build Packages
+        if: needs.prepare.outputs.changed == 'true'
         run: pnpm run build
         env:
           # Publish checks are comparatively expensive and only need to run once
           # as part of the lint/static-check gate.
           RSTEST_PUBLISH_CHECK: true
 
-      - name: Lint
-        run: pnpm run lint
+      - name: Lint (static)
+        run: pnpm run lint:static
+
+      - name: Lint & Type Check
+        if: needs.prepare.outputs.changed == 'true'
+        run: pnpm run lint:type
+
+      - name: Lint (without type-check)
+        if: needs.prepare.outputs.changed != 'true'
+        run: pnpm exec rs lint
 
       - name: Check Dependency Version
         run: pnpm run check-dependency-version
@@ -125,6 +140,9 @@ jobs:
         run: pnpm run check-version-consistency
 
       - name: Check Unused Code
+        # Knip loads workspace rstest.config.* files, which import built
+        # `@rstest/core/dist/index.js`; it also ignores `website` and docs.
+        if: needs.prepare.outputs.changed == 'true'
         run: pnpm run check-unused
 
       - name: Check pnpm Dedupe
@@ -188,7 +206,7 @@ jobs:
   #   ----------------+---------------------------------------------------------+-------------------------------------------
   #   PR (regular)    | e2e-ubuntu-24, e2e-windows-24                           | test
   #   PR (`ci:macos`) | + e2e-macos-24                                          | test
-  #   push to main    | e2e-macos-24, e2e-windows-24, e2e-ubuntu-20, -ubuntu-26 | test (all 4); cjs/no-iso/threads (ubuntu)
+  #   push to main    | e2e-macos-24, e2e-windows-24, e2e-ubuntu-20, -ubuntu-26 | test (all 4); cjs/no-iso/threads (ubuntu-26)
   #   nightly/release | e2e-macos-24, e2e-windows-24, e2e-ubuntu-20, -ubuntu-26 | test, commonjs, no-isolate, threads (all 4)
   #
   # Full runs execute all four e2e scripts sequentially in one job so they share
@@ -264,7 +282,7 @@ jobs:
         uses: ./.github/actions/run-e2e
         with:
           node-version: '20'
-          run-secondary-modes: 'true'
+          run-secondary-modes: ${{ needs.prepare.outputs.is_full_modes }}
           run-commonjs-playwright: 'true'
 
   e2e-ubuntu-26:
@@ -315,7 +333,7 @@ jobs:
       - e2e-ubuntu-20
       - e2e-ubuntu-26
     if: always() && github.event_name == 'schedule' && github.repository == 'web-infra-dev/rstest' && (needs.prepare.result != 'success' || needs.prepare.outputs.changed == 'true')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     permissions:
       actions: read
       issues: write
@@ -437,7 +455,7 @@ jobs:
                   '',
                   '### For agent',
                   `1. Inspect failure logs with \`${logCmd}\` (or the job-specific command above).`,
-                  '2. Determine whether this is a real regression (note: `macos-latest` and `windows-latest` only run secondary e2e modes `test:commonjs`, `test:no-isolate`, and `test:threads` on nightly/release runs) or a flake/timeout.',
+                  '2. Determine whether this is a real regression (note: `e2e-macos-24`, `e2e-windows-24`, and `e2e-ubuntu-20` only run secondary e2e modes `test:commonjs`, `test:no-isolate`, and `test:threads` on nightly/release runs) or a flake/timeout.',
                   '3. Identify the causing commit on `main`, reproduce and fix the root cause with tests, and open a PR.',
                 ].join('\n');
                 await github.rest.issues.create({

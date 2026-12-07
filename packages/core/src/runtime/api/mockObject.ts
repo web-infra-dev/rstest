@@ -1,9 +1,41 @@
-import type { Mock } from '../../types';
+import type { FunctionLike, Mock } from '../../types';
+import { MockWeakMap, MockWeakSet } from './mockRegistry';
 
 type Key = string | symbol;
 
+function inheritMethodProperty(
+  mock: FunctionLike,
+  parent: FunctionLike,
+  key: Key,
+) {
+  // Keep the instance spy's own helpers. A callable can carry a custom prototype.
+  const own = Object.getOwnPropertyDescriptor(mock, key);
+  if (own && (key !== 'prototype' || !own.writable)) return;
+  const descriptor = Object.getOwnPropertyDescriptor(parent, key);
+  if (!descriptor) return;
+  if (descriptor.get) {
+    let read = descriptor.get.bind(parent);
+    descriptor.get = () => {
+      const value = read();
+      return value === parent ? mock : value;
+    };
+    if (descriptor.set) {
+      descriptor.set = (value) => {
+        read = () => value;
+      };
+    }
+  }
+  Object.defineProperty(mock, key, descriptor);
+}
+
+export type InstanceMethodFactory = (
+  key: Key,
+  method: FunctionLike,
+) => FunctionLike;
+
 export type CreateMockInstanceFn = (options?: {
   prototypeMembers?: Key[];
+  automockClass?: boolean;
   name?: Key;
   originalImplementation?: (...args: any[]) => any;
   keepMembersImplementation?: boolean;
@@ -12,6 +44,7 @@ export type CreateMockInstanceFn = (options?: {
 interface MockObjectOptions {
   globalConstructors: GlobalConstructors;
   createMockInstance: CreateMockInstanceFn;
+  getInstanceFactory: (receiver: object) => InstanceMethodFactory | undefined;
   /**
    * 'automock' - Replace functions with empty mocks
    * 'autospy' - Wrap functions to track calls while keeping original behavior
@@ -176,7 +209,7 @@ function getPropertyDescriptor(
   prop: Key,
 ): PropertyDescriptor | undefined {
   let current = obj;
-  const visited = new WeakSet();
+  const visited = new MockWeakSet();
 
   while (current) {
     if (visited.has(current)) {
@@ -210,12 +243,14 @@ export function mockObject<T extends Record<Key, any>>(
   object: T,
   mockExports: Record<Key, any> = {},
 ): T {
-  const { createMockInstance, globalConstructors, type } = options;
+  const { createMockInstance, getInstanceFactory, globalConstructors, type } =
+    options;
   const isSpyMode = type === 'autospy';
 
   // Track processed object references to prevent infinite recursion from circular references
-  const processedRefs = new WeakMap();
-  const snapshotRefs = new WeakMap();
+  const processedRefs = new MockWeakMap<object, object>();
+  const snapshotRefs = new MockWeakMap<object, PropertySnapshot>();
+  const classPrototypes = new MockWeakSet<object>();
 
   const snapshotProperties = (value: any): PropertySnapshot | undefined => {
     if (
@@ -257,17 +292,25 @@ export function mockObject<T extends Record<Key, any>>(
   /**
    * Create a mock instance for a function
    */
-  const createFunctionMock = (fn: (...args: any[]) => any): Mock => {
+  const createFunctionMock = (
+    fn: (...args: any[]) => any,
+    snapshot?: PropertySnapshot,
+  ): Mock => {
     const prototypeMembers = fn.prototype
       ? collectPrototypeMethods(fn.prototype, globalConstructors)
       : [];
 
-    return createMockInstance({
+    const automockClass = !isSpyMode && prototypeMembers.length > 0;
+    const mock = createMockInstance({
+      automockClass,
       name: fn.name,
       prototypeMembers,
       originalImplementation: isSpyMode ? fn : undefined,
       keepMembersImplementation: isSpyMode,
     });
+    processProperties(fn, mock, snapshot);
+    if (automockClass) classPrototypes.add(mock.prototype);
+    return mock;
   };
 
   /**
@@ -295,10 +338,7 @@ export function mockObject<T extends Record<Key, any>>(
 
     // Handle functions
     if (isFunction(value)) {
-      const mock = createFunctionMock(value);
-      // Functions may also have properties, process them recursively
-      processProperties(value, mock, snapshot);
-      return mock;
+      return createFunctionMock(value, snapshot);
     }
 
     // Handle arrays
@@ -400,12 +440,16 @@ export function mockObject<T extends Record<Key, any>>(
       try {
         let initialized = false;
         let mockedValue: any;
+        let instanceMethods: MockWeakMap<object, FunctionLike> | undefined;
+        let methodProperties: Key[] | undefined;
         const getSourceValue = () => (hasValue ? sourceValue : source[prop]);
 
         Object.defineProperty(target, prop, {
           configurable: descriptor.configurable,
           enumerable: descriptor.enumerable,
-          get: () => {
+          get(this: object) {
+            const cached = instanceMethods?.get(this);
+            if (cached) return cached;
             if (!initialized) {
               initialized = true;
               try {
@@ -416,9 +460,46 @@ export function mockObject<T extends Record<Key, any>>(
                 mockedValue = undefined;
               }
             }
+            if (
+              this !== target &&
+              isFunction(value) &&
+              isFunction(mockedValue) &&
+              classPrototypes.has(target)
+            ) {
+              const create = getInstanceFactory(this);
+              if (!create) return mockedValue;
+              const inherited = instanceMethods?.get(create);
+              if (inherited) return inherited;
+              const method = create(prop, mockedValue);
+              if (method !== mockedValue) {
+                methodProperties ??= getEnumerableProperties(
+                  value,
+                  globalConstructors,
+                ).filter((key) => !isBuiltinReadonly(value, key));
+                for (const key of methodProperties)
+                  inheritMethodProperty(method, mockedValue, key);
+              }
+              (instanceMethods ??= new MockWeakMap()).set(create, method);
+              instanceMethods.set(this, method);
+              return method;
+            }
             return mockedValue;
           },
-          set: (newValue) => {
+          set(this: object, newValue: unknown) {
+            if (
+              this !== target &&
+              isFunction(value) &&
+              classPrototypes.has(target)
+            ) {
+              Object.defineProperty(this, prop, {
+                configurable: true,
+                enumerable: true,
+                writable: true,
+                value: newValue,
+              });
+              return;
+            }
+            instanceMethods = undefined;
             initialized = true;
             mockedValue = newValue;
           },

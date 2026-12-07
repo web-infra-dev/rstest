@@ -5,6 +5,7 @@ import { describe, expect, it, onTestFinished, rs } from '@rstest/core';
 import { createListTestsError } from '../../src/api/listTestsError';
 import {
   formatStack,
+  fromSerializedError,
   parseErrorStacktrace,
   printError,
   stackIgnores,
@@ -230,6 +231,28 @@ describe('error helpers', () => {
 
     expect(error.message).toBe('operation failed');
     expect(error).not.toHaveProperty('cause');
+  });
+
+  it('reconstructs Error instances from SerializedError without leaking host stacks', () => {
+    const reconstructed = fromSerializedError({
+      message: 'globalSetup failed',
+      name: 'TypeError',
+      stack:
+        'TypeError: globalSetup failed\n    at setup (/project/setup.ts:2:1)',
+      cause: { message: 'root cause' },
+    });
+
+    expect(reconstructed).toBeInstanceOf(Error);
+    expect(reconstructed.name).toBe('TypeError');
+    expect(reconstructed.cause).toBeInstanceOf(Error);
+    expect((reconstructed.cause as Error).stack).toBeUndefined();
+    expect(toSerializedError(reconstructed)).toMatchObject({
+      name: 'TypeError',
+      message: 'globalSetup failed',
+      stack:
+        'TypeError: globalSetup failed\n    at setup (/project/setup.ts:2:1)',
+      cause: { message: 'root cause', stack: undefined },
+    });
   });
 
   it('keeps printing the cause chain after the vitest import hint', async () => {

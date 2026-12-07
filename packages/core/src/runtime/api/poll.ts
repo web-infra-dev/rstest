@@ -18,32 +18,37 @@
  */
 import type { Assertion } from '@vitest/expect';
 import { Assertion as ChaiAssertion, util } from 'chai';
-import type { RstestExpect, RuntimeConfig, TestCase } from '../../types';
+import type {
+  ExpectPollUnsupportedMatchers,
+  RstestExpect,
+  RuntimeConfig,
+  TestCase,
+} from '../../types';
 import { SYNTHETIC_STACK_ERROR_MESSAGE } from '../../utils/constants';
 import { getRealTimers } from '../realTimers';
 import { getRemainingTestTimeout, TEST_TIMEOUT_BUFFER } from './timeout';
+import { getBuiltRstestUtilities } from './utilities';
 
-// these matchers are not supported because they don't make sense with poll
-const unsupported = [
-  // .poll is meant to retry matchers until they succeed, and
-  // snapshots will always succeed as long as the poll method doesn't throw an error
-  // in this case using the `rstest.waitFor` method is more appropriate
-  'matchSnapshot',
-  'toMatchSnapshot',
-  'toMatchInlineSnapshot',
-  'toThrowErrorMatchingSnapshot',
-  'toThrowErrorMatchingInlineSnapshot',
-  // toThrow will never succeed because we call the poll callback until it doesn't throw
-  'throws',
-  'Throw',
-  'throw',
-  'toThrow',
-  'toThrowError',
-  // these are not supported because you can call them without `.poll`,
-  // we throw an error inside the rejects/resolves methods to prevent this
-  // rejects,
-  // resolves
-];
+// These matchers are not supported because they don't make sense with poll.
+// Locked to `ExpectPollUnsupportedMatchers` so type omission and runtime rejection cannot drift.
+// `rejects` / `resolves` are handled separately in their own methods.
+const unsupported: ReadonlySet<string> = new Set(
+  Object.keys({
+    // .poll retries matchers until they succeed, and snapshots always succeed
+    // while the callback does not throw; use `rstest.waitFor` instead.
+    matchSnapshot: true,
+    toMatchSnapshot: true,
+    toMatchInlineSnapshot: true,
+    toThrowErrorMatchingSnapshot: true,
+    toThrowErrorMatchingInlineSnapshot: true,
+    // toThrow never succeeds because we retry the poll callback until it does not throw.
+    throws: true,
+    Throw: true,
+    throw: true,
+    toThrow: true,
+    toThrowError: true,
+  } satisfies Record<ExpectPollUnsupportedMatchers, true>),
+);
 
 export function createExpectPoll(
   expect: RstestExpect,
@@ -89,7 +94,7 @@ export function createExpectPoll(
           return assertionFunction;
         }
 
-        if (typeof key === 'string' && unsupported.includes(key)) {
+        if (typeof key === 'string' && unsupported.has(key)) {
           throw new SyntaxError(
             `expect.poll() is not supported in combination with .${key}(). Use rstest.waitFor() if your assertion condition is unstable.`,
           );
@@ -97,6 +102,10 @@ export function createExpectPoll(
 
         return function (this: any, ...args: any[]) {
           const STACK_TRACE_ERROR = new Error(SYNTHETIC_STACK_ERROR_MESSAGE);
+          // A poll can outlive its test (a test timeout shorter than the
+          // poll's, a lost `Promise.race`). Its retries must not then move the
+          // fake clock of a test that runs later.
+          let testFinished = false;
           const promise = () =>
             new Promise<void>((resolve, reject) => {
               const timeout = getTimeout();
@@ -115,7 +124,16 @@ export function createExpectPoll(
                 } catch (err) {
                   lastError = err;
                   if (!util.flag(assertion, '_isLastPollAttempt')) {
-                    intervalId = getRealTimers().setTimeout!(check, interval);
+                    intervalId = getRealTimers().setTimeout!(() => {
+                      // Like `rstest.waitFor` and Vitest, move fake time
+                      // forward between checks, so a value that a fake timer
+                      // changes is seen before the poll times out.
+                      const rstest = getBuiltRstestUtilities();
+                      if (!testFinished && rstest?.isFakeTimers()) {
+                        rstest.advanceTimersByTime(interval);
+                      }
+                      check();
+                    }, interval);
                   }
                 }
               };
@@ -141,6 +159,7 @@ export function createExpectPoll(
           let awaited = false;
           test.onFinished ??= [];
           test.onFinished.push(() => {
+            testFinished = true;
             if (!awaited) {
               const negated = util.flag(assertion, 'negate') ? 'not.' : '';
               const assertionString = `expect.poll(assertion).${negated}${String(key)}()`;

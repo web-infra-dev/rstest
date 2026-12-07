@@ -9,6 +9,8 @@ import type {
 } from '@rspack/core';
 import type { ExtendConfig, ExtendConfigFn } from '@rstest/core';
 import {
+  applyModifyConfig,
+  type BuildCacheOutput,
   resolveCacheDependency,
   resolveTestEnvironmentFromTarget,
 } from '@rstest/core/internal/adapter';
@@ -21,14 +23,6 @@ type PersistentRspackCacheConfig = Extract<
   RspackCacheConfig,
   { type: 'persistent' }
 >;
-type BuildCacheOutput =
-  | boolean
-  | {
-      cacheDirectory?: string;
-      cacheDigest?: Array<string | undefined>;
-      buildDependencies?: string[];
-    }
-  | undefined;
 type CacheOutput = {
   buildCache: BuildCacheOutput;
   cacheLocation?: string;
@@ -70,7 +64,7 @@ export interface WithRspackConfigOptions {
   /**
    * Modify Rspack config before converting to rstest config.
    */
-  modifyRspackConfig?: (config: RspackOptions) => RspackOptions;
+  modifyRspackConfig?: (config: RspackOptions) => RspackOptions | void;
 }
 
 const findDefaultConfig = (cwd: string): string | null => {
@@ -396,11 +390,9 @@ export function toRstestConfig({
   configName?: RspackConfigName;
   configPath?: string;
   cwd?: string;
-  modifyRspackConfig?: (config: RspackOptions) => RspackOptions;
+  modifyRspackConfig?: (config: RspackOptions) => RspackOptions | void;
 }): ExtendConfig {
-  const finalConfig = modifyRspackConfig
-    ? modifyRspackConfig(rspackConfig)
-    : rspackConfig;
+  const finalConfig = applyModifyConfig(rspackConfig, modifyRspackConfig);
 
   const testEnvironment = resolveTestEnvironmentFromTarget(finalConfig.target);
 

@@ -178,6 +178,22 @@ describe('@rstest/playwright expect', () => {
     }
   });
 
+  it('expires a locator assertion when Date.now is mocked', async () => {
+    const visibleAt = performance.now() + 150;
+    const locator = {
+      ...createLocator({ texts: ['Hello'] }),
+      isVisible: async () => performance.now() >= visibleAt,
+    } as unknown as Locator;
+    const spy = rstest.spyOn(Date, 'now').mockReturnValue(0);
+    try {
+      await rstestExpect(
+        expect(locator).toBeVisible({ timeout: 25 }),
+      ).rejects.toThrow('Expected locator to be visible');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('supports viewport assertions', async () => {
     const locator = createLocator({ texts: ['Hello'] });
 

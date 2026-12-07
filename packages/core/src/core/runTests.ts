@@ -273,7 +273,7 @@ async function executeTests(
       await Promise.all(closePromises);
     };
 
-    let isInterrupted = false;
+    let interruptedBy: NodeJS.Signals | undefined;
     let resolveRunFinished!: () => void;
     const runFinished = new Promise<void>((resolve) => {
       resolveRunFinished = resolve;
@@ -294,7 +294,7 @@ async function executeTests(
               activeTraceRun.finalize(),
             );
           }
-          if (!isInterrupted) {
+          if (!interruptedBy) {
             // On interrupt the registrar owns exit; trace must not wait for
             // another signal after the one that already started shutdown.
             disposeSignals();
@@ -311,7 +311,7 @@ async function executeTests(
       })());
 
     const unExpectedExit = (code?: number) => {
-      if (isInterrupted) {
+      if (interruptedBy) {
         process.exitCode = context.exitCode.current;
         return;
       }
@@ -335,8 +335,8 @@ async function executeTests(
     };
 
     const disposeSignals = registerFatalSignalExit(context, {
-      interrupt: async () => {
-        isInterrupted = true;
+      interrupt: async (signal) => {
+        interruptedBy = signal;
         for (const reporter of context.reporters) {
           if (reporter instanceof BlobReporter) {
             try {
@@ -381,11 +381,11 @@ async function executeTests(
         );
         executors.push(browserExecutor);
         executorsToRun.push(browserExecutor);
-        if (!isInterrupted) await browserExecutor.init();
+        if (!interruptedBy) await browserExecutor.init();
         // Core-owned pre-cycle globalSetup stage over the resolved browser
         // subset. Its context-local env changes are visible to both the browser
         // cycle and node workers dispatched below.
-        if (!isInterrupted) {
+        if (!interruptedBy) {
           browserStage = await runBrowserGlobalSetupStage(
             context,
             browserProjectsToRun,
@@ -394,7 +394,7 @@ async function executeTests(
         }
       }
 
-      const reportersStarted = !isInterrupted;
+      const reportersStarted = !interruptedBy;
       // A run-start hook observes the complete selection and may veto it.
       // A node-only run without that hook has no consumer for the barrier.
       const needsRunStartBarrier =
@@ -420,7 +420,7 @@ async function executeTests(
       // executor is still mid-cycle, truncating its tests and firing global
       // teardown early. The re-await unwraps the already-settled promises,
       // rejecting with the first failure in executor order.
-      const cyclePromises = !isInterrupted
+      const cyclePromises = !interruptedBy
         ? executorsToRun.map(async (executor, index) => {
             try {
               return executor === browserExecutor && browserStage.errors.length
@@ -443,7 +443,7 @@ async function executeTests(
       const outcomes = settledCycles.flatMap((cycle) => {
         if (cycle.status === 'fulfilled') return [cycle.value];
         // An interrupted cycle's rejection is the interrupt, not a run failure.
-        return isInterrupted
+        return interruptedBy
           ? []
           : [cycleFailureOutcome([toError(cycle.reason)])];
       });
@@ -453,7 +453,7 @@ async function executeTests(
         duration: timer.finish(),
         mode: 'all',
         isWatchMode: false,
-        isInterrupted: () => isInterrupted,
+        getInterruptSignal: () => interruptedBy,
         reportersStarted,
         coverageProvider,
         reportOnFailure: coverage.reportOnFailure,

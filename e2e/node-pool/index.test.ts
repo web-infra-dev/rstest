@@ -11,12 +11,13 @@ describe('node pool e2e', () => {
   it.for(['forks', 'threads', 'vmThreads', 'vmForks'] as const)(
     'should run tests under the %s pool',
     async (pool, { onTestFinished }) => {
-      const { expectExecSuccess } = await runRstestCli({
+      const { expectExecSuccess, expectLog } = await runRstestCli({
         command: 'rstest',
         args: [
           'run',
           '--pool',
           pool,
+          `--pool.execArgv=--import=${pathToFileURL(join(__dirname, './fixtures/preloadCleanups.mjs')).href}`,
           '--isolate',
           'true',
           ...(pool === 'vmThreads' || pool === 'vmForks'
@@ -42,6 +43,54 @@ describe('node pool e2e', () => {
         },
       });
 
+      await expectExecSuccess();
+      expectLog('PRELOAD_CLEANUP_file');
+      expectLog('PRELOAD_CLEANUP_worker');
+    },
+  );
+
+  it.for(['forks', 'threads', 'vmForks', 'vmThreads'] as const)(
+    'restores live spy targets after GC in %s',
+    async (pool, { onTestFinished }) => {
+      const { expectExecSuccess } = await runRstestCli({
+        command: process.execPath,
+        args: [
+          '--expose-gc',
+          join(__dirname, '../../packages/core/bin/rstest.js'),
+          'run',
+          '--pool',
+          pool,
+        ],
+        onTestFinished,
+        options: {
+          nodeOptions: { cwd: join(__dirname, './fixtures/spy-restore-gc') },
+        },
+      });
+      await expectExecSuccess();
+    },
+  );
+
+  it.for(['vmForks', 'vmThreads'])(
+    'preserves a spied builtin namespace with CJS output in %s',
+    async (pool, { onTestFinished }) => {
+      const { expectExecSuccess } = await runRstestCli({
+        command: 'rstest',
+        args: [
+          'run',
+          './mock/tests/mockDynamicImportExternal.test.ts',
+          '--pool',
+          pool,
+          '--isolate',
+          'true',
+        ],
+        onTestFinished,
+        options: {
+          nodeOptions: {
+            cwd: join(__dirname, '..'),
+            env: { RSTEST_OUTPUT_MODULE: 'false', ISOLATE: undefined },
+          },
+        },
+      });
       await expectExecSuccess();
     },
   );

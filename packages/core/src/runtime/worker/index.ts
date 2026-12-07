@@ -2,6 +2,7 @@ import { isMainThread, threadId } from 'node:worker_threads';
 import {
   isWorkerRequestEnvelope,
   serializeError,
+  type WorkerMemoryReport,
   type WorkerRequest,
   type WorkerResponse,
   type WorkerRssSample,
@@ -29,7 +30,7 @@ const memoryUsage = process.memoryUsage.bind(process);
 let traceRss = false;
 let memoryTask:
   Pick<WorkerRssSample, 'taskId' | 'project' | 'testPath'> | undefined;
-const sampleMemory = (event: WorkerRssSample['event']) => {
+const recordWorkerRss = (event: WorkerRssSample['event']) => {
   if (!traceRss) return;
   try {
     send({
@@ -51,7 +52,7 @@ const sampleMemory = (event: WorkerRssSample['event']) => {
 const scheduleMemorySample = () => {
   if (!traceRss) return;
   const timer = getRealTimers().setTimeout!(() => {
-    sampleMemory('sample');
+    recordWorkerRss('sample');
     scheduleMemorySample();
   }, 1000);
   timer.unref();
@@ -146,18 +147,19 @@ const handleStart = (request: Extract<WorkerRequest, { type: 'start' }>) => {
     pid: process.pid,
     ...(traceRss ? { threadId } : {}),
   });
-  sampleMemory('start');
+  recordWorkerRss('start');
 };
 
-type TaskKind = 'run' | 'collect';
-
-const RESPONSE_TYPE: Record<TaskKind, 'runFinished' | 'collectFinished'> = {
-  run: 'runFinished',
-  collect: 'collectFinished',
-};
+const sampleMemory = (
+  memoryMetric?: keyof WorkerMemoryReport,
+): WorkerMemoryReport | undefined =>
+  memoryMetric === 'heapUsed'
+    ? { heapUsed: process.memoryUsage().heapUsed }
+    : memoryMetric === 'rss'
+      ? { rss: process.memoryUsage.rss() }
+      : undefined;
 
 const runTask = async (
-  kind: TaskKind,
   request: Extract<WorkerRequest, { type: 'run' | 'collect' }>,
 ): Promise<void> => {
   if (traceRss) {
@@ -166,10 +168,10 @@ const runTask = async (
       project: request.options.context.project,
       testPath: request.options.entryInfo.testPath,
     };
-    sampleMemory('task:start');
+    recordWorkerRss('task:start');
   }
   try {
-    const result = await runInPool(request.options, {
+    const lifecycleHooks: NonNullable<Parameters<typeof runInPool>[1]> = {
       onTaskErrorHandlingChange: (active) => {
         taskHandlesErrors = active;
       },
@@ -192,19 +194,23 @@ const runTask = async (
       onTestEnvironmentFallback: (fallback) => {
         send({ type: 'testEnvironmentFallback', fallback });
       },
-    });
-    sampleMemory('task:end');
+    };
+    const response =
+      request.type === 'run'
+        ? {
+            type: 'runFinished' as const,
+            result: await runInPool(request.options, lifecycleHooks),
+          }
+        : {
+            type: 'collectFinished' as const,
+            result: await runInPool(request.options, lifecycleHooks),
+          };
+    recordWorkerRss('task:end');
     memoryTask = undefined;
     send({
-      type: RESPONSE_TYPE[kind],
+      ...response,
       taskId: request.taskId,
-      result: result as any,
-      memory:
-        request.memoryMetric === 'heapUsed'
-          ? { heapUsed: process.memoryUsage().heapUsed }
-          : request.memoryMetric === 'rss'
-            ? { rss: process.memoryUsage.rss() }
-            : undefined,
+      memory: sampleMemory(request.memoryMetric),
     });
   } catch (err) {
     // runInPool's own uncaughtException handler funnels per-test errors into
@@ -224,9 +230,9 @@ const runTask = async (
 
 const cleanupWorker = async (): Promise<void> => {
   try {
-    sampleMemory('cleanup:start');
+    recordWorkerRss('cleanup:start');
     await cleanupWorkerFixtures();
-    sampleMemory('cleanup:end');
+    recordWorkerRss('cleanup:end');
     send({ type: 'cleanupFinished' });
   } catch (error) {
     send({ type: 'cleanupFinished', error: serializeError(error) });
@@ -257,10 +263,8 @@ channel.on((message: unknown) => {
       void cleanupWorker();
       break;
     case 'run':
-      void runTask('run', request);
-      break;
     case 'collect':
-      void runTask('collect', request);
+      void runTask(request);
       break;
   }
 });

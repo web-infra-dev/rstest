@@ -331,8 +331,17 @@ export type BrowserModeConfig = {
    * @default Inferred from CI environment. `true` in CI, `false` otherwise.
    */
   headless?: boolean;
-  /** Capture a screenshot for each failed browser test. @default browser.headless */
-  screenshotFailures?: boolean;
+  /**
+   * Capture a screenshot for each failed browser test attempt.
+   * Pass an object to enable capture. Set `clean` to `false` to keep screenshots across runs.
+   * @default browser.headless
+   */
+  screenshotFailures?:
+    | boolean
+    | {
+        /** Clear previous failure screenshots when rerunning or removing a test file. @default true */
+        clean?: boolean;
+      };
   /**
    * Port for the browser mode dev server.
    *
@@ -770,7 +779,6 @@ export interface RstestConfig {
     | 'include'
     | 'exclude'
     | 'transformImport'
-    | 'assetsInclude'
   >;
 
   dev?: Pick<NonNullable<RsbuildConfig['dev']>, 'writeToDisk'>;
@@ -811,9 +819,7 @@ type OptionalKeys =
   | 'tools'
   | 'dev'
   | 'onConsoleLog'
-  | 'silent'
   | 'chaiConfig'
-  | 'hideSkippedTestFiles'
   | 'resolveSnapshotPath'
   | 'extends';
 
@@ -827,7 +833,7 @@ export type NormalizedBrowserModeConfig = {
   cliInstances?: string[];
   cliBrowserName?: string;
   headless: boolean;
-  screenshotFailures: boolean;
+  screenshotFailures: NonNullable<BrowserModeConfig['screenshotFailures']>;
   port?: number;
   strictPort: boolean;
   viewport?: BrowserViewport;

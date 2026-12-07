@@ -1,5 +1,5 @@
 import { runInNewContext } from 'node:vm';
-import { describe, expect, it } from '@rstest/core';
+import { describe, expect, it, rs } from '@rstest/core';
 import { mockObject } from '../../../src/runtime/api/mockObject';
 import { initSpy } from '../../../src/runtime/api/spy';
 import type { Mocked } from '../../../src/types';
@@ -9,19 +9,39 @@ type Key = string | symbol;
 const globalConstructors = { Object, Function, Array, Map, RegExp };
 
 const make = (type: 'automock' | 'autospy') => {
-  const { createMockInstance, isMockFunction } = initSpy();
+  const { createMockInstance, getInstanceFactory, isMockFunction } = initSpy();
   return {
     isMockFunction,
     // `mockObject` is declared as `T -> T`, but every function on the result is
     // a mock at runtime, which is what these tests assert against.
     run: <T extends Record<Key, any>>(object: T): Mocked<T> =>
       mockObject(
-        { createMockInstance, globalConstructors, type },
+        { createMockInstance, getInstanceFactory, globalConstructors, type },
         object,
         {},
       ) as Mocked<T>,
   };
 };
+
+it.each(['automock', 'autospy'] as const)(
+  'preserves shared object references in %s when WeakMap methods are spied on',
+  (mode) => {
+    const { run } = make(mode);
+    const nested = { value: 1 };
+    const has = rs.spyOn(WeakMap.prototype, 'has').mockReturnValue(false);
+    const set = rs.spyOn(WeakMap.prototype, 'set');
+    try {
+      const result = run({ a: nested, b: nested });
+      const shared = result.a === result.b;
+      const calls = [has.mock.calls.length, set.mock.calls.length];
+      expect(shared).toBe(true);
+      expect(calls).toEqual([0, 0]);
+    } finally {
+      set.mockRestore();
+      has.mockRestore();
+    }
+  },
+);
 
 describe('mockObject automock', () => {
   it('empties arrays', () => {
@@ -33,7 +53,7 @@ describe('mockObject automock', () => {
 
   it('creates auto-mocked arrays in the supplied realm', () => {
     const context = runInNewContext('globalThis', {}) as Record<string, any>;
-    const { createMockInstance } = initSpy(
+    const { createMockInstance, getInstanceFactory } = initSpy(
       () => '',
       () => context,
     );
@@ -41,6 +61,7 @@ describe('mockObject automock', () => {
     const result = mockObject(
       {
         createMockInstance,
+        getInstanceFactory,
         globalConstructors: {
           Object: context.Object,
           Function: context.Function,
@@ -180,6 +201,144 @@ describe('mockObject automock', () => {
     expect(MockedFoo.prototype.greet()).toBeUndefined();
   });
 
+  it('mocks inherited symbol methods and preserves subclass overrides', () => {
+    const { run } = make('automock');
+    const key = Symbol('read');
+    class Base {
+      [key]() {
+        return 'base';
+      }
+    }
+    class Service extends Base {}
+    const MockService = run({ Service }).Service;
+    const a = new MockService();
+    const b = new MockService();
+
+    a[key]();
+    expect(b[key]).not.toHaveBeenCalled();
+    expect(MockService.prototype[key]).toHaveBeenCalledTimes(1);
+
+    class Derived extends MockService {}
+    const read = () => 'derived';
+    let reads = 0;
+    Object.defineProperty(Derived.prototype, key, {
+      get() {
+        reads++;
+        return read;
+      },
+    });
+    const derived = new Derived();
+    expect(reads).toBe(0);
+    expect(derived[key]()).toBe('derived');
+    expect(MockService.prototype[key]).toHaveBeenCalledTimes(1);
+
+    Object.defineProperty(MockService.prototype, key, {
+      get() {
+        throw new Error('read on demand');
+      },
+    });
+    const instance = new MockService();
+    expect(() => instance[key]).toThrow('read on demand');
+  });
+
+  it('tracks thrown and settled instance results on the prototype', async () => {
+    const { run } = make('automock');
+    class Service {
+      load() {
+        return Promise.resolve(1);
+      }
+    }
+    const MockService = run({ Service }).Service;
+    const a = new MockService();
+    const b = new MockService();
+    const prototype = rs.mocked(MockService.prototype.load);
+    const error = new Error('failed');
+    const promise = Promise.resolve(42);
+    const then = rs.spyOn(promise, 'then');
+    rs.mocked(a.load).mockReturnValue(promise);
+    rs.mocked(b.load).mockImplementation(() => {
+      throw error;
+    });
+    expect(a.load()).toBe(promise);
+    expect(then).toHaveBeenCalledTimes(1);
+    expect(() => b.load()).toThrow(error);
+    expect(prototype.mock.results).toEqual([
+      { type: 'return', value: promise },
+      { type: 'throw', value: error },
+    ]);
+    rs.mocked(a.load).mockClear();
+    await promise;
+    expect(rs.mocked(a.load).mock.settledResults).toEqual([]);
+    expect(prototype.mock.settledResults).toEqual([
+      { type: 'fulfilled', value: 42 },
+    ]);
+  });
+
+  it('leaves unused callable methods untouched and respects property assignment', () => {
+    const { run } = make('automock');
+    let enumerations = 0;
+    class Service {
+      declare read: () => string;
+    }
+    Service.prototype.read = new Proxy(() => 'real', {
+      ownKeys(target) {
+        enumerations++;
+        return Reflect.ownKeys(target);
+      },
+    });
+    const MockService = run({ Service }).Service;
+    const a = new MockService();
+    const b = Object.freeze(new MockService());
+    expect(enumerations).toBe(0);
+    const override = () => 'override';
+    a.read = override;
+    expect(a.read).toBe(override);
+    expect(enumerations).toBe(0);
+    const read = b.read;
+    expect(enumerations).toBeGreaterThan(0);
+    expect(rs.isMockFunction(read)).toBe(true);
+    expect(b.read).toBe(read);
+    expect(Object.getOwnPropertyNames(b)).toEqual([]);
+    expect(Object.create(b).read).toBe(read);
+    const wrapped = Object.freeze(new MockService());
+    const proxy = new Proxy(wrapped, {});
+    expect(proxy.read).toBe(wrapped.read);
+    proxy.read();
+    expect(proxy.read).toHaveBeenCalledTimes(1);
+    expect(b.read).not.toHaveBeenCalled();
+    expect(MockService.prototype.read).toHaveBeenCalledTimes(1);
+  });
+
+  it('binds a lazy method to the project that constructed its instance', () => {
+    let project = 'first';
+    const { createMockInstance, getInstanceFactory, clearAllMocks } = initSpy(
+      () => project,
+    );
+    class Service {
+      read() {}
+    }
+    const { Service: MockService } = mockObject(
+      {
+        createMockInstance,
+        getInstanceFactory,
+        globalConstructors,
+        type: 'automock',
+      },
+      { Service },
+    );
+    const a = new MockService();
+    project = 'second';
+    const b = new MockService();
+    a.read();
+    b.read();
+    clearAllMocks();
+    expect(a.read).toHaveBeenCalledTimes(1);
+    expect(b.read).not.toHaveBeenCalled();
+    project = 'first';
+    clearAllMocks();
+    expect(a.read).not.toHaveBeenCalled();
+  });
+
   it('snapshots nested values before lazy mock initialization', () => {
     const { run, isMockFunction } = make('automock');
     const original = {
@@ -212,7 +371,7 @@ describe('mockObject automock', () => {
 describe('mockObject autospy', () => {
   it('does not mock host built-in methods through a foreign prototype chain', () => {
     const context = runInNewContext('globalThis', {}) as Record<string, any>;
-    const { createMockInstance } = initSpy(
+    const { createMockInstance, getInstanceFactory } = initSpy(
       () => '',
       () => context,
     );
@@ -224,6 +383,7 @@ describe('mockObject autospy', () => {
     const result = mockObject(
       {
         createMockInstance,
+        getInstanceFactory,
         globalConstructors: {
           Object: context.Object,
           Function: context.Function,

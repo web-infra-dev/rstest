@@ -102,6 +102,7 @@ type TestRunStatus = 'passed' | 'failed' | 'error';
 
 interface TestRunEndPayload {
   status: TestRunStatus;
+  interruptedBy?: NodeJS.Signals;
   results: TestFileResult[]; // File results; in watch mode, accumulated over the session.
   testResults: TestResult[]; // All test case results, not grouped by file.
   summary: {
@@ -131,6 +132,8 @@ interface TestRunEndPayload {
   getSourcemap: (sourcePath: string) => Promise<SourceMapInput | null>; // Resolves the source map of a built file.
 }
 ```
+
+`interruptedBy` <ApiMeta sup addedVersion="1.0.0-beta.2" /> identifies the signal that interrupted a CLI run. The summary counts completed files and reported cases, including cases from a file that was still running.
 
 In watch mode, `results`, `testResults`, and `summary` accumulate over the session: each file keeps its latest result and deleted files are removed. `rerunTestPaths` lists the files executed in the current cycle and is absent for one-shot runs. Every entry in `unhandledErrors` is a plain JSON-serializable object.
 

@@ -1,94 +1,4 @@
-import { writeFile } from 'node:fs/promises';
-
-type WebpackLicensePluginCtor =
-  (typeof import('webpack-license-plugin'))['default'];
-
-type WebpackLicensePluginOptions = NonNullable<
-  ConstructorParameters<WebpackLicensePluginCtor>[0]
->;
-
-type PackageLicenseMeta = {
-  name: string;
-  license?: string | null;
-  licenseText?: string | null;
-  repository?: string;
-};
-
-type AdditionalPackageLicenseMeta = Pick<
-  PackageLicenseMeta,
-  'name' | 'license' | 'licenseText' | 'repository'
->;
-
-type LicenseRenderOptions = {
-  packageName: string;
-  includeCodeReferences: boolean;
-};
-
-/**
- * Every lib that bundles third-party code reports into `@rstest/core`'s single
- * `LICENSE.md`, but each lib's compilation only sees its own graph. Packages
- * are accumulated here and written once after all libs are built, because the
- * libs compile in parallel and whichever compilation's file landed last would
- * otherwise decide the content.
- */
-const collectedPackages = new Map<string, PackageLicenseMeta>();
-
-const formatLicenseTitle = (packageMeta: PackageLicenseMeta) => {
-  const licenseId = packageMeta.license ?? 'undefined';
-  const repositoryUrl = packageMeta.repository;
-
-  return `Licensed under ${licenseId} license${
-    repositoryUrl ? ` in the repository at ${repositoryUrl}` : ''
-  }.`;
-};
-
-const formatLicenseText = (
-  licenseText: string | undefined,
-  includeCodeReferences: boolean,
-) => {
-  if (!licenseText) {
-    return '';
-  }
-
-  const relevantLicenseText = includeCodeReferences
-    ? licenseText
-    : licenseText.split('\n## Code references', 1)[0].trimEnd();
-
-  return relevantLicenseText
-    .split('\n')
-    .map((line) => `> ${line}`)
-    .join('\n');
-};
-
-const renderLicenses = (
-  packages: PackageLicenseMeta[],
-  { packageName, includeCodeReferences }: LicenseRenderOptions,
-) => {
-  return `MIT License
-
-Copyright (c) 2025-present ByteDance, Inc. and its affiliates.
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-${
-  includeCodeReferences
-    ? `## Code references
+## Code references
 
 This project references and adapts code from the following projects:
 
@@ -133,16 +43,16 @@ Licensed under MIT license in the repository at git+https://github.com/vitest-de
 > copies of the Software, and to permit persons to whom the Software is
 > furnished to do so, subject to the following conditions:
 >
-> The above copyright notice and this permission notice shall be included in all
-> copies or substantial portions of the Software.
+> The above copyright notice and this permission notice shall be included in
+> all copies or substantial portions of the Software.
 >
 > THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 > IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
 > FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
 > AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 > LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-> OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-> SOFTWARE.
+> OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+> THE SOFTWARE.
 
 ### Jest
 
@@ -160,16 +70,16 @@ Licensed under MIT license in the repository at https://github.com/jestjs/jest.g
 > copies of the Software, and to permit persons to whom the Software is
 > furnished to do so, subject to the following conditions:
 >
-> The above copyright notice and this permission notice shall be included in all
-> copies or substantial portions of the Software.
+> The above copyright notice and this permission notice shall be included in
+> all copies or substantial portions of the Software.
 >
 > THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 > IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
 > FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
 > AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 > LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-> OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-> SOFTWARE.
+> OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+> THE SOFTWARE.
 
 ### Playwright
 
@@ -239,7 +149,7 @@ Licensed under Apache license in the repository at https://github.com/microsoft/
 > "Contributor" shall mean Licensor and any individual or Legal Entity
 > on behalf of whom a Contribution has been received by Licensor and
 > subsequently incorporated within the Work.
-
+>
 > 2. Grant of Copyright License. Subject to the terms and conditions of
 >    this License, each Contributor hereby grants to You a perpetual,
 >    worldwide, non-exclusive, no-charge, royalty-free, irrevocable
@@ -277,7 +187,7 @@ Licensed under Apache license in the repository at https://github.com/microsoft/
 > attribution notices from the Source form of the Work,
 > excluding those notices that do not pertain to any part of
 > the Derivative Works; and
-
+>
 > (d) If the Work includes a "NOTICE" text file as part of its
 > distribution, then any Derivative Works that You distribute must
 > include a readable copy of the attribution notices contained
@@ -305,7 +215,7 @@ Licensed under Apache license in the repository at https://github.com/microsoft/
 > 5. Submission of Contributions. Unless You explicitly state otherwise,
 >    any Contribution intentionally submitted for inclusion in the Work
 >    by You to the Licensor shall be under the terms and conditions of
->    this License, without any additional terms or conditions.
+>    this License, without any additional terms and conditions.
 >    Notwithstanding the above, nothing herein shall supersede or modify
 >    the terms of any separate license agreement you may have executed
 >    with Licensor regarding such Contributions.
@@ -372,77 +282,28 @@ Licensed under Apache license in the repository at https://github.com/microsoft/
 > See the License for the specific language governing permissions and
 > limitations under the License.
 
-`
-    : ''
-}## Third-party licenses
+### MockDate
 
-The following third-party packages are bundled into ${packageName}.
+Licensed under MIT license in the repository at https://github.com/boblauer/MockDate.
 
-${packages
-  .sort((left, right) => {
-    return left.name < right.name ? -1 : 1;
-  })
-  .reduce((file, packageMeta) => {
-    return `${file}### ${packageMeta.name}${
-      packageMeta.license ? `\n\n${formatLicenseTitle(packageMeta)}` : ''
-    }${
-      packageMeta.licenseText
-        ? `\n\n${formatLicenseText(packageMeta.licenseText, includeCodeReferences)}`
-        : ''
-    }\n\n`;
-  }, '')
-  .trim()}\n`;
-};
-
-export async function licensePlugin(
-  packageName = '@rstest/core',
-  includeCodeReferences = true,
-  excludedPackages: readonly string[] = [],
-  additionalPackages: readonly AdditionalPackageLicenseMeta[] = [],
-) {
-  const { default: WebpackLicensePlugin } =
-    await import('webpack-license-plugin');
-  const renderOptions: LicenseRenderOptions = {
-    packageName,
-    includeCodeReferences,
-  };
-
-  return new WebpackLicensePlugin({
-    outputFilename: '../LICENSE.md',
-    additionalFiles: {
-      '../LICENSE.md': (packages) => {
-        const uniquePackages = new Map<string, PackageLicenseMeta>();
-        for (const pkg of [
-          ...packages.filter(({ name }) => !excludedPackages.includes(name)),
-          ...additionalPackages,
-        ]) {
-          if (!uniquePackages.has(pkg.name)) {
-            uniquePackages.set(pkg.name, pkg);
-          }
-          if (!collectedPackages.has(pkg.name)) {
-            collectedPackages.set(pkg.name, pkg);
-          }
-        }
-        return renderLicenses(
-          Array.from(uniquePackages.values()),
-          renderOptions,
-        );
-      },
-    },
-  });
-}
-
-/**
- * Write the union of every lib's third-party packages. Call this once after
- * the whole build finishes, when every lib's `licensePlugin` has reported.
- */
-export const writeCollectedLicenseFile = async (
-  outputPath: string | URL,
-  renderOptions: LicenseRenderOptions,
-): Promise<void> => {
-  await writeFile(
-    outputPath,
-    renderLicenses([...collectedPackages.values()], renderOptions),
-  );
-  collectedPackages.clear();
-};
+> The MIT License (MIT)
+>
+> Copyright (c) 2014 Bob Lauer
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy
+> of this software and associated documentation files (the "Software"), to deal
+> in the Software without restriction, including without limitation the rights
+> to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+> copies of the Software, and to permit persons to whom the Software is
+> furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in
+> all copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+> IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+> FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+> AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+> LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+> OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+> THE SOFTWARE.

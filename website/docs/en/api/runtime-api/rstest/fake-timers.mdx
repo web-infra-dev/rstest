@@ -20,7 +20,7 @@ Enables fake timers for `setTimeout`, `setInterval`, `Date`, `performance`, and 
 rs.useFakeTimers();
 ```
 
-Pass `config` (`FakeTimerInstallOpts` from `@sinonjs/fake-timers`, not re-exported by `@rstest/core`) to forward options to `@sinonjs/fake-timers`: for example, `toFake` and `toNotFake` to select timer APIs, `now` to set the initial fake time, and `shouldAdvanceTime` / `advanceTimeDelta` for automatic advancement.
+Pass `config` (`FakeTimerInstallOpts`, exported from `@rstest/core` <ApiMeta sup addedVersion="1.0.0-beta.2" />) to forward options to `@sinonjs/fake-timers`: for example, `toFake` and `toNotFake` to select timer APIs, `now` to set the initial fake time, and `shouldAdvanceTime` / `advanceTimeDelta` for automatic advancement.
 
 - **`using` syntax**
 
@@ -202,11 +202,13 @@ rs.jumpTimersByTime(5000);
 expect(cb).toHaveBeenCalledTimes(1);
 ```
 
-## rs.setTickMode
+## rs.setTimerTickMode
 
-<ApiMeta addedVersion="0.11.0" />
+<ApiMeta addedVersion="1.0.0" />
 
-- **Alias:** `rstest.setTickMode`
+When upgrading from `rs.setTickMode` (introduced in 0.11.0), rename the method and keep the same argument.
+
+- **Alias:** `rstest.setTimerTickMode`
 - **Type:** `(mode: { mode: 'manual' | 'nextAsync' } | { mode: 'interval'; delta?: number }) => RstestUtilities`
 
 Configures how fake timers advance automatically:
@@ -217,7 +219,7 @@ Configures how fake timers advance automatically:
 
 ```ts
 rs.useFakeTimers();
-rs.setTickMode({ mode: 'nextAsync' });
+rs.setTimerTickMode({ mode: 'nextAsync' });
 
 await new Promise((resolve) => setTimeout(resolve, 1000));
 ```

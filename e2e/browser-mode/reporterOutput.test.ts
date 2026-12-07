@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from '@rstest/core';
-import { runBrowserCliWithCwd } from './utils';
+import { afterEach, beforeEach, describe, expect, it } from '@rstest/core';
+import { runBrowserCliWithCwd, shouldRunHeadedBrowserTests } from './utils';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -16,14 +16,12 @@ const xmlPath = join(fixtureDir, '.tmp', 'report.xml');
 // reporter — so file-writing reporters produce complete output (verified: zero
 // `flushOutputStreams` references existed in `packages/browser/src`).
 describe('browser mode - browser-only reporter output', () => {
-  it('writes complete junit and json reporter files', async ({
-    onTestFinished,
-  }) => {
+  const removeReports = () =>
     fs.rmSync(join(fixtureDir, '.tmp'), { recursive: true, force: true });
-    onTestFinished(() => {
-      fs.rmSync(join(fixtureDir, '.tmp'), { recursive: true, force: true });
-    });
+  beforeEach(removeReports);
+  afterEach(removeReports);
 
+  it('writes complete junit and json reporter files', async () => {
     const { expectExecSuccess } = await runBrowserCliWithCwd(fixtureDir);
     await expectExecSuccess();
 
@@ -38,4 +36,31 @@ describe('browser mode - browser-only reporter output', () => {
     // A truncated file (unflushed stream) would miss the closing tag.
     expect(xml.trimEnd().endsWith('</testsuites>')).toBe(true);
   });
+
+  it.runIf(shouldRunHeadedBrowserTests && process.platform !== 'win32')(
+    'reports each finished case once when SIGTERM interrupts a headed file',
+    async () => {
+      const { cli, expectExecFailed } = await runBrowserCliWithCwd(fixtureDir, {
+        args: [
+          '--browser.headless=false',
+          '--browser.screenshotFailures=false',
+          '--include=tests/interrupted.fixture.ts',
+        ],
+      });
+      await cli.waitForStdout('ready for browser interruption');
+      cli.exec.process!.kill('SIGTERM');
+      await expectExecFailed();
+      expect(cli.exec.process!.exitCode).toBe(143);
+      const report = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
+      expect(report.summary).toMatchObject({
+        testFiles: 0,
+        tests: 1,
+        failedTests: 1,
+      });
+      expect(report.tests).toHaveLength(1);
+      const xml = fs.readFileSync(xmlPath, 'utf8');
+      expect(xml.match(/<testcase /g)).toHaveLength(1);
+      expect(xml).toContain('<failure message="failure before interruption"');
+    },
+  );
 });

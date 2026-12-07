@@ -14,7 +14,10 @@ rstestRequireHandlers.apply = function (target, thisArg, args) {
     return Reflect.apply(target, thisArg, args);
   } catch (e) {
     const errMsg = e.message ?? e.toString();
-    if (errMsg.includes('__webpack_modules__[moduleId] is not a function')) {
+    if (
+      errMsg.includes('__webpack_modules__[moduleId] is not a function') ||
+      errMsg.includes('__rspack_modules[moduleId] is not a function')
+    ) {
       throw new Error(`[Rstest] Cannot find module "${args[0]}"`);
     }
     throw e;
@@ -25,9 +28,11 @@ rstestRequireHandlers.set = (target, property, value) =>
 __webpack_require__ = new Proxy(__webpack_require__, rstestRequireHandlers);
 //#endregion
 
-__webpack_require__.rstest_original_modules = {};
-__webpack_require__.rstest_original_module_values = {};
-__webpack_require__.rstest_original_module_factories = {};
+const originalModules = (__webpack_require__.rstest_original_modules = {});
+const sharedOriginals = new Map();
+let originalRecords = sharedOriginals;
+const originalFactories =
+  (__webpack_require__.rstest_original_module_factories = {});
 
 // ESM and CommonJS conditions can resolve one package request to different
 // module ids, so keep their aliases separate. Dynamic imports use the ESM map.
@@ -41,52 +46,206 @@ const isPromise = (value) => value instanceof Promise;
 // Restore a module id to its captured original factory and drop its cache
 // entry — undoing a mock.
 const restoreOriginalFactory = (id) => {
-  const factory = __webpack_require__.rstest_original_module_factories[id];
-  if (factory) {
-    __webpack_modules__[id] = factory;
+  if (hasOwn(originalFactories, id)) {
+    if (originalFactories[id]) __webpack_modules__[id] = originalFactories[id];
+    else delete __webpack_modules__[id];
+    delete originalFactories[id];
   }
-  delete __webpack_require__.rstest_original_module_values[id];
+  delete originalModules[id];
+  originalRecords.delete(id);
+  if (originalRecords !== sharedOriginals) sharedOriginals.delete(id);
   delete __webpack_module_cache__[id];
 };
 
-// Capture a module id's current factory as its original, once — the inverse of
-// restoreOriginalFactory. No-op if already captured.
-const captureOriginalFactory = (id) => {
-  if (!hasOwn(__webpack_require__.rstest_original_module_factories, id)) {
-    __webpack_require__.rstest_original_module_factories[id] =
-      __webpack_modules__[id];
-  }
-};
-
-// Evaluate an original module in an isolated module record. Auto-mocks use
-// this only when their replacement is first required, so registering a mock
-// does not execute the target or its dependency graph.
-const evaluateOriginalModule = (id) => {
-  if (hasOwn(__webpack_require__.rstest_original_modules, id)) {
-    return __webpack_require__.rstest_original_modules[id];
-  }
-  if (hasOwn(__webpack_require__.rstest_original_module_values, id)) {
-    return __webpack_require__.rstest_original_module_values[id];
-  }
-
-  const factory = __webpack_require__.rstest_original_module_factories[id];
-  if (!factory) {
-    return undefined;
-  }
-
-  const mockedFactory = __webpack_modules__[id];
-  const mockedCacheEntry = __webpack_module_cache__[id];
-  delete __webpack_module_cache__[id];
-  __webpack_modules__[id] = factory;
+// Observe synchronous imports only for the duration of this evaluation. A
+// nested mock can install its own observer without losing its parent's edges.
+const withImportObserver = (onImport, run) => {
+  const apply = rstestRequireHandlers.apply;
+  let importer;
+  const currentImporter = () => importer;
+  rstestRequireHandlers.apply = (target, thisArg, args) => {
+    const [id] = args;
+    onImport(id, currentImporter);
+    const parent = importer;
+    importer = id;
+    try {
+      return apply(target, thisArg, args);
+    } finally {
+      importer = parent;
+    }
+  };
   try {
-    const originalModule = __webpack_require__(id);
-    __webpack_require__.rstest_original_module_values[id] = originalModule;
-    return originalModule;
+    return run();
   } finally {
-    __webpack_modules__[id] = mockedFactory;
-    delete __webpack_module_cache__[id];
-    if (mockedCacheEntry) {
-      __webpack_module_cache__[id] = mockedCacheEntry;
+    rstestRequireHandlers.apply = apply;
+  }
+};
+
+// A recursive requireActual can return before an ESM original finishes.
+// Preserve namespace identity for the completed module too. Only enumeration
+// needs a partial view: direct binding reads retain their normal TDZ errors.
+const partialActualNamespaces = new WeakMap();
+const readOriginalExports = (record) => {
+  const exports = record.exports;
+  if (
+    record.loaded ||
+    exports?.[Symbol.toStringTag] !== 'Module' ||
+    partialActualNamespaces.has(record)
+  ) {
+    return exports;
+  }
+
+  let keys;
+  let copied;
+  const handler = {
+    ownKeys(target) {
+      const names = Reflect.ownKeys(target);
+      keys = new Set(names);
+      copied = undefined;
+      return names;
+    },
+    getOwnPropertyDescriptor(target, key) {
+      const descriptor = Reflect.getOwnPropertyDescriptor(target, key);
+      copied = undefined;
+      if (
+        !keys?.delete(key) ||
+        !descriptor?.configurable ||
+        !descriptor.enumerable ||
+        !descriptor.get
+      ) {
+        return descriptor;
+      }
+      try {
+        // A spread gets the value immediately after inspecting the descriptor.
+        copied = { key, value: Reflect.get(target, key) };
+        return descriptor;
+      } catch (error) {
+        if (!(error instanceof ReferenceError) || !Object.isExtensible(target))
+          throw error;
+        view.incomplete = true;
+        return undefined;
+      }
+    },
+    get(target, key, receiver) {
+      const entry = copied;
+      copied = undefined;
+      if (entry?.key === key) return entry.value;
+      return Reflect.get(target, key, receiver);
+    },
+  };
+  const view = {
+    incomplete: false,
+    finish() {
+      for (const trap of Object.keys(handler)) delete handler[trap];
+    },
+  };
+  partialActualNamespaces.set(record, view);
+  return (record.exports = new Proxy(exports, handler));
+};
+
+// Explicit requireActual calls share the original record, while regular imports
+// (including imports made by the original factory) still resolve to the mock.
+const evaluateOriginalModule = (id) => {
+  if (hasOwn(originalModules, id)) return originalModules[id];
+  if (originalRecords.has(id))
+    return readOriginalExports(originalRecords.get(id));
+
+  const original = originalFactories[id];
+  if (!original) return undefined;
+
+  const mock = __webpack_modules__[id];
+  const cached = __webpack_module_cache__[id];
+  // Let Rspack construct the original record (including HMR and async-module
+  // state), then put the public mock back before executing user code.
+  let record;
+  delete __webpack_module_cache__[id];
+  __webpack_modules__[id] = function (module, exports, require) {
+    record = module;
+    __webpack_modules__[id] = mock;
+    if (cached) __webpack_module_cache__[id] = cached;
+    else delete __webpack_module_cache__[id];
+    originalRecords.set(id, module);
+    try {
+      return original.call(this, module, exports, require);
+    } finally {
+      partialActualNamespaces.get(module)?.finish();
+    }
+  };
+  try {
+    const result = __webpack_require__(id);
+    partialActualNamespaces.get(record)?.complete?.();
+    return result;
+  } catch (error) {
+    originalRecords.delete(id);
+    throw error;
+  } finally {
+    partialActualNamespaces.delete(record);
+    __webpack_modules__[id] = mock;
+    if (cached) __webpack_module_cache__[id] = cached;
+  }
+};
+
+// An automock needs the original export shape even when its importer is still
+// defining a base class. Evaluate unfinished modules in private records. A
+// nested automock must never return an original from its caller's evaluation.
+const buildingTemplates = new Set();
+const evaluateAutomockTemplate = (id) => {
+  const original = originalRecords.get(id);
+  if (originalRecords === sharedOriginals && original?.loaded) {
+    return original.exports;
+  }
+  const cache = __webpack_module_cache__;
+  const previousOriginals = originalRecords;
+  const scope = new Map();
+  const visited = new Map();
+  const restore = new Set();
+  const mock = __webpack_modules__[id];
+
+  const isolate = (child, currentImporter) => {
+    if (originalRecords !== scope) return;
+    // An outer template already provides partial exports for this back-edge.
+    if (child !== id && buildingTemplates.has(child)) return;
+    let entry = visited.get(child);
+    if (!entry) {
+      const previous = cache[child];
+      if (previous?.loaded) return;
+      entry = { previous, importers: new Set() };
+      visited.set(child, entry);
+      if (previous || previousOriginals !== sharedOriginals) restore.add(child);
+      if (previous) delete cache[child];
+    }
+    const parent = currentImporter();
+    if (parent !== undefined) entry.importers.add(parent);
+  };
+
+  buildingTemplates.add(id);
+  originalRecords = scope;
+  __webpack_modules__[id] = originalFactories[id];
+  try {
+    const exports = withImportObserver(isolate, () => __webpack_require__(id));
+    // Reuse a completed template only when it captured no private dependencies.
+    if (
+      previousOriginals === sharedOriginals &&
+      scope.size === 0 &&
+      restore.size === 1 &&
+      restore.has(id)
+    ) {
+      sharedOriginals.set(id, cache[id]);
+    }
+    return exports;
+  } finally {
+    __webpack_modules__[id] = mock;
+    originalRecords = previousOriginals;
+    buildingTemplates.delete(id);
+    // Keep new independent dependencies in the live graph. Discard consumers
+    // of private records, or all new records when returning to an outer probe.
+    for (const child of restore) {
+      const { previous, importers } = visited.get(child);
+      if (previous) cache[child] = previous;
+      else delete cache[child];
+      for (const parent of importers) {
+        if (visited.has(parent)) restore.add(parent);
+      }
     }
   }
 };
@@ -96,19 +255,147 @@ const evaluateOriginalModule = (id) => {
  * auto-create a `default` export for CJS-style modules that lack one.
  * This preserves `import foo from 'mod'` behavior for mocked CJS modules.
  */
-const defineExportsWithCjsInterop = (moduleObj, __webpack_exports__) => {
+const defineExportsWithCjsInterop = (
+  moduleObj,
+  __webpack_exports__,
+  commonJs = false,
+) => {
   // Rspack's `.d` defines configurable getters, which `rs.spyOn` relies on to
   // redefine exports. Do not replace these with hand-written getters.
   __webpack_require__.r(__webpack_exports__);
+  if (
+    moduleObj === null ||
+    (typeof moduleObj !== 'object' && typeof moduleObj !== 'function')
+  ) {
+    __webpack_require__.d(__webpack_exports__, { default: () => moduleObj });
+    return;
+  }
   // A null prototype keeps a `__proto__` export as an own getter key.
   const getters = Object.create(null);
   for (const key of Object.getOwnPropertyNames(moduleObj)) {
     getters[key] = () => moduleObj[key];
   }
-  if (!moduleObj.__esModule && !('default' in moduleObj)) {
+  if (!moduleObj.__esModule && (commonJs || !('default' in moduleObj))) {
     getters.default = () => moduleObj;
   }
   __webpack_require__.d(__webpack_exports__, getters);
+};
+
+const getFactoryResult = (factory) => {
+  const result = factory();
+  if (isPromise(result)) {
+    throw new Error(
+      `[Rstest] An async mock factory is not supported. ` +
+        `Use a sync factory; to keep part of the original module, ` +
+        `import it with \`with { rstest: 'importActual' }\` and spread it in.`,
+    );
+  }
+  return result;
+};
+
+const pendingOriginalRecord = (id) => {
+  const record = originalRecords.get(id);
+  if (record && !record.loaded) return record;
+};
+
+// A spy exposes initialized original exports until publication. A factory
+// publishes its replacement on a dependency's first read. The original's own
+// initializer can also read back through a dependency: re-entering its factory
+// there could spread exports that very initializer has yet to assign.
+const withPendingNamespace = (id, module, namespace, run, publishFactory) => {
+  let handler;
+  const onImport = (child, currentImporter) => {
+    if (handler || __webpack_module_cache__[child] !== module) return;
+    __webpack_require__.r(namespace);
+    handler = {};
+    for (const operation of [
+      'get',
+      'has',
+      'getOwnPropertyDescriptor',
+      'ownKeys',
+    ]) {
+      handler[operation] = (target, ...args) => {
+        const [key] = args;
+        // Rspack probes ESM markers even when merely binding an import.
+        if (operation === 'ownKeys' || !hasOwn(target, key)) {
+          const caller = currentImporter();
+          if (operation === 'get' && (!publishFactory || caller === id)) {
+            const partial = pendingOriginalRecord(id)?.exports;
+            if (partial != null && hasOwn(partial, key)) return partial[key];
+          }
+          publishFactory?.(caller);
+        }
+        return Reflect[operation](target, ...args);
+      };
+    }
+    module.exports = new Proxy(namespace, handler);
+  };
+  try {
+    return withImportObserver(onImport, run);
+  } finally {
+    if (handler) {
+      for (const trap of Object.keys(handler)) delete handler[trap];
+    }
+  }
+};
+
+const initializeNamespaceMock = (id, factory, module, namespace) => {
+  let initialized = false;
+  let partialResult;
+  const evaluating = new Set();
+
+  const publish = (result) => {
+    if (partialResult) {
+      for (const key of Reflect.ownKeys(result)) {
+        if (!hasOwn(partialResult, key)) {
+          Object.defineProperty(
+            partialResult,
+            key,
+            Object.getOwnPropertyDescriptor(result, key),
+          );
+        }
+      }
+    }
+    defineExportsWithCjsInterop(partialResult ?? result, namespace);
+    initialized = true;
+  };
+
+  const evaluate = (caller) => {
+    // A new dependency can advance the cycle. Re-entering from the same
+    // caller would only ask for the same partially initialized exports again.
+    if (initialized || evaluating.has(caller)) return;
+    evaluating.add(caller);
+    try {
+      const record = pendingOriginalRecord(id);
+      const result = getFactoryResult(factory);
+      const view = record && partialActualNamespaces.get(record);
+      if (
+        !initialized &&
+        view?.incomplete &&
+        result != null &&
+        (Object.getPrototypeOf(result) === Object.prototype ||
+          Object.getPrototypeOf(result) === null)
+      ) {
+        // The synthetic CJS default and the named exports must keep pointing
+        // to the same values when the outer factory supplies the late exports.
+        partialResult = Object.create(Object.getPrototypeOf(result));
+        // With requireActual first there is no outer mock factory to resume.
+        if (evaluating.size === 1)
+          view.complete = () => publish(getFactoryResult(factory));
+      }
+      if (!initialized || partialResult) publish(result);
+    } finally {
+      evaluating.delete(caller);
+    }
+  };
+
+  withPendingNamespace(
+    id,
+    module,
+    namespace,
+    () => evaluate(undefined),
+    evaluate,
+  );
 };
 
 const createMockedModule = (originalModule, isSpy) => {
@@ -152,7 +439,7 @@ __webpack_require__.rstest_do_unmock_require =
 
 //#region rs.requireActual
 const getActualModule = (id) => {
-  if (hasOwn(__webpack_require__.rstest_original_module_factories, id)) {
+  if (hasOwn(originalFactories, id)) {
     return evaluateOriginalModule(id);
   }
   // Use fallback module if the module is not mocked.
@@ -191,31 +478,19 @@ const getMockImplementation = (mockType = 'mock') => {
       }
     };
 
-    // Swap in a mock factory: install it, drop the stale cache entry, and
-    // alias the request to this id.
+    // Only the first registration can capture a public cache entry as real.
+    // On a re-mock the same slot belongs to the previous replacement.
+    const firstRegistration = !hasOwn(originalFactories, id);
+    const cachedOriginal = firstRegistration && __webpack_module_cache__[id];
     const installFactory = (factory) => {
+      if (firstRegistration) {
+        originalFactories[id] = __webpack_modules__[id];
+        if (cachedOriginal) originalModules[id] = cachedOriginal.exports;
+      }
       __webpack_modules__[id] = factory;
       delete __webpack_module_cache__[id];
       registerRequestAlias();
     };
-
-    // Only load the module if it's already in cache (to avoid side effects)
-    const hasCachedModule = hasOwn(__webpack_module_cache__, id);
-    let requiredModule = hasCachedModule
-      ? __webpack_module_cache__[id].exports
-      : undefined;
-    const wasAlreadyLoaded = hasCachedModule;
-
-    const hasSavedOriginalModule = hasOwn(
-      __webpack_require__.rstest_original_modules,
-      id,
-    );
-
-    if (!hasSavedOriginalModule && hasCachedModule) {
-      __webpack_require__.rstest_original_modules[id] = requiredModule;
-    }
-
-    captureOriginalFactory(id);
 
     // Handle options object: { spy: true } or { mock: true }
     if (modFactory && typeof modFactory === 'object') {
@@ -227,8 +502,13 @@ const getMockImplementation = (mockType = 'mock') => {
         );
       }
 
+      const hasLoadedOriginal = cachedOriginal || hasOwn(originalModules, id);
       const createMockFactory = (originalModule) => {
-        if (!originalModule) {
+        if (
+          originalModule === undefined &&
+          !hasLoadedOriginal &&
+          !originalFactories[id]
+        ) {
           const optionName = isSpy ? 'spy' : 'mock';
           throw new Error(
             `[Rstest] rs.${mockType}('${id}', { ${optionName}: true }) failed: cannot load original module`,
@@ -241,54 +521,67 @@ const getMockImplementation = (mockType = 'mock') => {
             )
           : createMockedModule(originalModule, isSpy);
 
-        return function (
-          __webpack_module__,
-          __webpack_exports__,
-          __webpack_require__,
-        ) {
-          if (isPromise(mockedModule)) {
-            __webpack_module__.exports = mockedModule;
+        return function (module, exports) {
+          if (isPromise(mockedModule) || isMockRequire) {
+            module.exports = mockedModule;
             return;
           }
 
-          if (isMockRequire) {
-            __webpack_module__.exports = mockedModule;
-            return;
+          const commonJs =
+            typeof originalModule === 'function' ||
+            (!originalModule?.__esModule &&
+              originalModule?.[Symbol.toStringTag] !== 'Module');
+          defineExportsWithCjsInterop(mockedModule, exports, commonJs);
+          if (commonJs) {
+            // require() reads module.exports. ESM lookups still need the namespace.
+            module.rstest_mock_namespace = exports;
+            module.exports = mockedModule;
           }
-
-          defineExportsWithCjsInterop(mockedModule, __webpack_exports__);
         };
       };
 
-      // If the target was already loaded, preserve the existing behavior and
-      // mock that instance immediately. Otherwise defer evaluation until the
-      // mocked module is first required, after all hoisted mock registrations
-      // have completed.
-      const finalModFactory = wasAlreadyLoaded
-        ? createMockFactory(requiredModule)
-        : function (
-            __webpack_module__,
-            __webpack_exports__,
-            __webpack_require__,
-          ) {
-            let originalModule;
-            try {
-              originalModule = evaluateOriginalModule(id);
-            } catch {
-              const optionName = isSpy ? 'spy' : 'mock';
-              throw new Error(
-                `[Rstest] rs.${mockType}('${id}', { ${optionName}: true }) failed: cannot load original module`,
-              );
+      if (hasLoadedOriginal) {
+        const original = cachedOriginal
+          ? cachedOriginal.exports
+          : originalModules[id];
+        installFactory(createMockFactory(original));
+        return;
+      }
+
+      let template;
+      const loadOriginal = () => {
+        try {
+          if (!isMock) return evaluateOriginalModule(id);
+          if (originalRecords !== sharedOriginals)
+            return evaluateAutomockTemplate(id);
+          return (template ??= evaluateAutomockTemplate(id));
+        } catch (cause) {
+          const optionName = isSpy ? 'spy' : 'mock';
+          throw new Error(
+            `[Rstest] rs.${mockType}('${id}', { ${optionName}: true }) failed: cannot load original module`,
+            { cause },
+          );
+        }
+      };
+
+      installFactory((module, exports) => {
+        const initialize = () =>
+          createMockFactory(loadOriginal())(module, exports);
+        if (isSpy && isMockRequire) {
+          // A CommonJS back-edge observes the original's initialized exports
+          // until the completed spy replaces the public mock record.
+          withImportObserver((child) => {
+            if (child === id) {
+              const original = pendingOriginalRecord(id);
+              if (original) module.exports = original.exports;
             }
-
-            createMockFactory(originalModule)(
-              __webpack_module__,
-              __webpack_exports__,
-              __webpack_require__,
-            );
-          };
-
-      installFactory(finalModFactory);
+          }, initialize);
+        } else if (isSpy) {
+          withPendingNamespace(id, module, exports, initialize);
+        } else {
+          initialize();
+        }
+      });
       return;
     }
 
@@ -304,30 +597,21 @@ const getMockImplementation = (mockType = 'mock') => {
 
       installFactory(finalModFactory);
     } else if (typeof modFactory === 'function') {
-      const finalModFactory = function (
-        __webpack_module__,
-        __webpack_exports__,
-        __webpack_require__,
-      ) {
-        const res = modFactory();
-
-        if (isPromise(res)) {
-          throw new Error(
-            `[Rstest] An async mock factory is not supported. ` +
-              `Use a sync factory; to keep part of the original module, ` +
-              `import it with \`with { rstest: 'importActual' }\` and spread it in.`,
-          );
+      installFactory((module, exports) => {
+        try {
+          if (isMockRequire) {
+            module.exports = getFactoryResult(modFactory);
+          } else {
+            initializeNamespaceMock(id, modFactory, module, exports);
+          }
+        } catch (error) {
+          // A factory can re-mock and load the same id before throwing.
+          if (__webpack_module_cache__[id] === module) {
+            delete __webpack_module_cache__[id];
+          }
+          throw error;
         }
-
-        if (isMockRequire) {
-          __webpack_module__.exports = res;
-          return;
-        }
-
-        defineExportsWithCjsInterop(res, __webpack_exports__);
-      };
-
-      installFactory(finalModFactory);
+      });
     }
   };
 };
@@ -350,6 +634,11 @@ __webpack_require__.rstest_do_mock_require =
 // #endregion
 
 //#region dynamic import() interception
+const importMockedModule = (id) => {
+  const exports = __webpack_require__(id);
+  return __webpack_module_cache__[id]?.rstest_mock_namespace ?? exports;
+};
+
 /**
  * Resolves an externalized `await import(request)`. rspack gives the dynamic
  * import a different external module id (`id`) than the one the hoisted
@@ -362,7 +651,9 @@ __webpack_require__.rstest_dynamic_require = (id, request) => {
   const mockedId =
     __webpack_require__.rstest_mocked_ids_by_request[request] ??
     __webpack_require__.rstest_mocked_ids_by_request_cjs[request];
-  return __webpack_require__(mockedId !== undefined ? mockedId : id);
+  return mockedId !== undefined
+    ? importMockedModule(mockedId)
+    : __webpack_require__(id);
 };
 
 const resolveRstestMockRequest = (request, origin) => {
@@ -441,7 +732,7 @@ __webpack_require__.rstest_import_mock = (id, request, origin) => {
       __webpack_require__.rstest_mocked_ids_by_request,
       __webpack_require__.rstest_mocked_ids_by_request_cjs,
     );
-    return __webpack_require__(targetId);
+    return importMockedModule(targetId);
   });
 };
 
@@ -465,7 +756,7 @@ __webpack_require__.rstest_require_mock = (id, request, origin) => {
 
 //#region rs.reset_modules
 __webpack_require__.rstest_reset_modules = () => {
-  const mockedIds = Object.keys(__webpack_require__.rstest_original_modules);
+  const mockedIds = Object.keys(originalModules);
   Object.keys(__webpack_module_cache__).forEach((id) => {
     // Do not reset mocks registry.
     if (!mockedIds.includes(id)) {

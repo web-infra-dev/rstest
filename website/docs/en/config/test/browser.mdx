@@ -43,7 +43,7 @@ type BrowserModeConfig = {
   /** @deprecated Use `instances` instead. Will be removed in 1.0. */
   browser?: BrowserName;
   headless?: boolean;
-  screenshotFailures?: boolean;
+  screenshotFailures?: boolean | { clean?: boolean };
   port?: number;
   viewport?: BrowserViewport;
   strictPort?: boolean;
@@ -61,7 +61,7 @@ type BrowserInstanceConfig = {
   browserName: BrowserName;
   headless?: boolean;
   viewport?: BrowserViewport;
-  screenshotFailures?: boolean;
+  screenshotFailures?: boolean | { clean?: boolean };
   expect?: BrowserExpectConfig;
   providerOptions?: Record<string, unknown>;
 };
@@ -261,11 +261,21 @@ Set `headless: process.env.CI === 'true'` if you want headed mode locally and he
 
 <ApiMeta addedVersion="0.12.4" />
 
-- **Type:** `boolean`
+- **Type:** `boolean | { clean?: boolean }`
 - **Default:** `browser.headless`
-- **CLI:** `--browser.screenshotFailures`
+- **CLI:** `--browser.screenshotFailures`, `--browser.screenshotFailures.clean=false`
 
-Capture a PNG screenshot for each failed browser test. Screenshots are saved under `.rstest/screenshots/` in the project root with the test file and test name in the filename. Set to `false` to disable capture.
+| `screenshotFailures`                                    | Behavior                                                                             |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `false`                                                 | Disable automatic failure screenshots.                                               |
+| `true`                                                  | Capture failures and clear the test file’s previous screenshots before rerunning it. |
+| `{ clean: false }` <ApiMeta sup addedVersion="1.0.0" /> | Capture failures and keep the test file’s screenshots across runs.                   |
+
+When capture is enabled, Rstest saves a PNG for each failed attempt under `.rstest/screenshots/` in the project root. If a retry passes or skips, you can still inspect the earlier screenshots.
+
+Each test file has its own screenshot subdirectory. Running the same file in another project or browser also uses a separate subdirectory. Filenames use the test name and UTC time (`YYYYMMDD-HHmmss`), for example `login-failed-20261127-100245.png`. If that name already exists, Rstest appends `-2`, `-3`, and so on before `.png`. The CLI prints the path of each saved screenshot.
+
+Removing a test file in watch mode also clears its screenshots unless `clean` is `false`. You can delete retained screenshots manually from `.rstest/screenshots/`.
 
 ### viewport
 

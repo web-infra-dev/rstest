@@ -4,6 +4,8 @@ description: 使用 expect 编写测试断言，支持否定断言、软断言�
 overviewHeaders: [2, 3]
 ---
 
+import { ApiMeta } from '@components/ApiMeta';
+
 # Expect
 
 `expect` 用于在测试中创建断言，支持内置匹配器、取反、软断言、轮询、快照以及自定义匹配器。
@@ -105,6 +107,8 @@ expect.soft(1 + 2).toBe(4);
 
 - **默认 `interval`：** `50` 毫秒
 - **默认 `timeout`：** `1000` 毫秒（Browser Mode 下为 `5000` 毫秒）
+
+启用 [fake timers](/api/runtime-api/rstest/fake-timers) 时，`expect.poll` 会在每次重试前将其推进 `interval` 毫秒，使改变 `actual` 返回值的定时器能够触发。
 
 可通过 [`expect.poll` 配置](/config/test/expect#expectpoll)修改默认值；单次调用传入的 `options` 优先级更高：
 
@@ -213,7 +217,7 @@ expect('secret:123').toMatchSnapshot();
   - `getState: () => MatcherState`
   - `setState: (state: Partial<MatcherState>) => void`
 
-读取或更新内部匹配器状态（`MatcherState` 为内部匹配器状态类型，未从 `@rstest/core` 直接重新导出）。
+读取或更新当前匹配器状态（`MatcherState` 从 `@rstest/core` 导出 <ApiMeta sup addedVersion="1.0.0-beta.2" />）。
 
 ```ts
 const state = expect.getState();

@@ -8,6 +8,7 @@
 // ever deemed unwanted, relocate this module to a private (unpublished)
 // workspace package the adapters depend on, instead of core.
 import { dirname, isAbsolute, normalize, resolve } from 'node:path';
+import type { RstestPerformanceConfig } from './types';
 
 /**
  * Build target shape(s) accepted across adapters: a single target string
@@ -46,29 +47,9 @@ export const resolveCacheDependency = ({
 };
 
 /**
- * Structural shape of a bundler's `performance.buildCache`, kept structural so
- * core need not import each bundler's config type — the rsbuild and rslib
- * adapters pass their own (compatible) `buildCache` value.
- */
-type AdapterBuildCache =
-  | boolean
-  | {
-      buildDependencies?: string[];
-      cacheDirectory?: string;
-      cacheDigest?: Array<string | undefined>;
-    };
-
-/**
  * Normalized `performance.buildCache` that an adapter feeds to rstest.
  */
-export type BuildCacheOutput =
-  | boolean
-  | {
-      cacheDirectory?: string;
-      cacheDigest?: Array<string | undefined>;
-      buildDependencies?: string[];
-    }
-  | undefined;
+export type BuildCacheOutput = RstestPerformanceConfig['buildCache'];
 
 /**
  * Map a bundler's `performance.buildCache` to rstest's, resolving every
@@ -82,7 +63,7 @@ export const resolveBuildCache = ({
   configPath,
   root,
 }: {
-  buildCache?: AdapterBuildCache;
+  buildCache?: BuildCacheOutput;
   configPath?: string;
   root?: string;
 }): BuildCacheOutput => {
@@ -131,3 +112,47 @@ export const isNodeTarget = (target: AdapterBuildTarget): boolean => {
 export const resolveTestEnvironmentFromTarget = (
   target: AdapterBuildTarget,
 ): 'node' | 'happy-dom' => (isNodeTarget(target) ? 'node' : 'happy-dom');
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> => {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+};
+
+const cloneConfigForModify = <T>(value: T): T => {
+  if (Array.isArray(value)) {
+    // Shallow-copy arrays so mutating methods like push/splice do not affect
+    // caller-owned config while preserving element identity (e.g. plugin objects).
+    return [...value] as T;
+  }
+
+  if (isPlainObject(value)) {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [
+        key,
+        cloneConfigForModify(item),
+      ]),
+    ) as T;
+  }
+
+  return value;
+};
+
+/**
+ * Invoke an adapter's `modify*Config` callback on a cloned copy of the config
+ * so in-place mutations do not leak back to caller-owned inline configs, while
+ * keeping the mutated copy when the callback returns `void`.
+ */
+export const applyModifyConfig = <T extends object>(
+  config: T,
+  modifyConfig?: (config: T) => T | void,
+): T => {
+  if (!modifyConfig) {
+    return config;
+  }
+
+  const draft = cloneConfigForModify(config);
+  return modifyConfig(draft) ?? draft;
+};

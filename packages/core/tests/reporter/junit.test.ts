@@ -213,6 +213,52 @@ describe('JUnitReporter', () => {
     );
   });
 
+  it('keeps completed and interrupted suites separate when projects share a file', async () => {
+    const log = rs.spyOn(console, 'log').mockImplementation(() => {});
+    const reporter = new JUnitReporter({ rootPath: '/root' });
+    const passed: TestResult = {
+      project: 'node',
+      testPath: '/root/shared.test.ts',
+      relativeTestPath: 'shared.test.ts',
+      testId: 'case-1',
+      name: 'shared case',
+      fullName: 'shared case',
+      status: 'passed',
+    };
+    const failed: TestResult = {
+      ...passed,
+      project: 'web',
+      status: 'failed',
+      errors: [{ message: 'failed in web' }],
+    };
+    await reporter.onTestRunEnd({
+      ...emptyRunEndPayload,
+      interruptedBy: 'SIGTERM',
+      results: [
+        {
+          ...passed,
+          testId: 'file-1',
+          summary: { ...emptyRunSummary.tests, total: 1, passed: 1 },
+          results: [passed],
+        },
+      ],
+      testResults: [passed, failed],
+      summary: {
+        files: { total: 1, failed: 0 },
+        tests: { ...emptyRunSummary.tests, total: 2, passed: 1, failed: 1 },
+      },
+    });
+    const xml = log.mock.calls.flat().join('\n');
+    expect(xml).toContain(
+      '<testsuite name="shared.test.ts" tests="1" failures="0"',
+    );
+    expect(xml).toContain(
+      '<testsuite name="shared.test.ts" tests="1" failures="1"',
+    );
+    expect(xml.match(/<testcase name="shared case"/g)).toHaveLength(2);
+    expect(xml).toContain('<failure message="failed in web"');
+  });
+
   it('reports a file-level failure as an errored test case', async () => {
     const logs: string[] = [];
     rs.spyOn(console, 'log').mockImplementation((...args) => {

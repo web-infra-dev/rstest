@@ -1,5 +1,6 @@
-import { format as formatSpecifier, stringify } from '@vitest/utils/display';
+import { stringify } from '@vitest/utils/display';
 import type { SerializedError, Test, TestOptions } from '../types';
+import { formatTitleValue } from './formatTitleValue';
 
 /**
  * Resolve the overloaded trailing arguments of `test` / `it` / `test.each` /
@@ -217,7 +218,7 @@ const formatTemplate = (template: string, param: unknown): string => {
         return specifier;
       }
       const value = getValue(param, key);
-      return value === null ? 'null' : String(value?.toString());
+      return formatTitleValue('$', value);
     }
 
     if (specifier === '%%') {
@@ -225,43 +226,7 @@ const formatTemplate = (template: string, param: unknown): string => {
     }
 
     const value = values[valueIndex++];
-
-    switch (specifier) {
-      case '%s':
-      case '%O':
-      case '%o':
-      case '%c':
-        try {
-          return formatSpecifier(specifier, value);
-        } catch (error) {
-          if (!(error instanceof RangeError)) {
-            throw error;
-          }
-          // The inspector does not track cycles in collections. Pretty-format
-          // preserves their contents and marks cycles instead of aborting collection.
-          return stringify(value, 10, { min: true });
-        }
-      case '%d':
-        if (typeof value === 'bigint') {
-          return `${value}n`;
-        }
-        return Number(value).toString();
-      case '%i':
-        if (typeof value === 'bigint') {
-          return `${value}n`;
-        }
-        return Number.parseInt(String(value), 10).toString();
-      case '%f':
-        return Number.parseFloat(String(value)).toString();
-      case '%j':
-        try {
-          return JSON.stringify(value);
-        } catch {
-          return '[Circular]';
-        }
-      default:
-        return String(value ?? '');
-    }
+    return formatTitleValue(specifier, value);
   });
 };
 

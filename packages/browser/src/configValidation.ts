@@ -1,4 +1,5 @@
 import {
+  BROWSER_PROVIDERS,
   browserIgnoredRuntimeConfigKeys,
   color,
   type InternalContext,
@@ -89,8 +90,6 @@ const assertIgnoredKeysCovered = (): void => {
 };
 assertIgnoredKeysCovered();
 
-const SUPPORTED_PROVIDERS = ['playwright'] as const;
-
 const isPlainObject = (value: unknown): value is Record<string, unknown> => {
   return Object.prototype.toString.call(value) === '[object Object]';
 };
@@ -101,11 +100,10 @@ const validateViewport = (viewport: unknown): void => {
   }
 
   if (typeof viewport === 'string') {
-    const presetId = viewport.trim();
-    if (!presetId) {
+    if (!viewport.trim()) {
       throw new Error('browser.viewport must be a non-empty preset id.');
     }
-    if (!resolveBrowserViewportPreset(presetId)) {
+    if (!resolveBrowserViewportPreset(viewport)) {
       throw new Error(
         `browser.viewport must be a valid preset id. Received: ${viewport}`,
       );
@@ -280,9 +278,9 @@ export const validateBrowserConfig = (context: InternalContext): void => {
       );
     }
 
-    if (!SUPPORTED_PROVIDERS.includes(browser.provider)) {
+    if (!BROWSER_PROVIDERS.includes(browser.provider)) {
       throw new Error(
-        `browser.provider must be one of: ${SUPPORTED_PROVIDERS.join(', ')}.`,
+        `browser.provider must be one of: ${BROWSER_PROVIDERS.join(', ')}.`,
       );
     }
 

@@ -2,6 +2,10 @@ import { createRequire } from 'node:module';
 import { define } from 'rstack';
 import { rspack } from 'rstack/lib';
 import { dirname, resolve } from 'pathe';
+import {
+  pluginLicense,
+  RAW_LICENSE_FILENAME,
+} from '../../scripts/licensePlugin.ts';
 import { publishCheckPlugins } from '../../scripts/publishCheckPlugins.ts';
 import { rslibRspackConfig } from '../../scripts/rslibConfig.ts';
 import { rsdoctorCIPlugin } from '../../scripts/rsdoctorPlugin.ts';
@@ -13,7 +17,12 @@ const browserUiRoot = dirname(
 const browserUiDist = resolve(browserUiRoot, 'dist');
 
 define.lib({
-  plugins: publishCheckPlugins(),
+  plugins: [
+    ...publishCheckPlugins(),
+    pluginLicense({
+      additionalLicenseFiles: [resolve(browserUiDist, RAW_LICENSE_FILENAME)],
+    }),
+  ],
   lib: [
     {
       id: 'rstest-browser',
@@ -47,7 +56,11 @@ define.lib({
                   to: 'browser-container',
                   context: browserUiDist,
                   globOptions: {
-                    ignore: ['**/*.LICENSE.txt', '**/rsdoctor-data.json'],
+                    ignore: [
+                      '**/*.LICENSE.txt',
+                      '**/rsdoctor-data.json',
+                      `**/${RAW_LICENSE_FILENAME}`,
+                    ],
                   },
                   info: { minimized: true },
                 },

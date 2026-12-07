@@ -1,5 +1,5 @@
 import { readFileSync, readdirSync, rmSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from '@rstest/core';
 import { prepareFixtures } from '../scripts';
@@ -106,13 +106,14 @@ describe('browser mode - viewport', () => {
   });
 
   it('restores the viewport after failures, timeouts and failed cleanup, after capturing screenshots', async () => {
+    const failureFile = 'viewportFailures.test.ts';
     for (const headless of shouldRunHeadedBrowserTests
       ? [true, false]
       : [true]) {
       const { cli, expectExecFailed } = await runBrowserCli('viewport', {
         args: [
           '--include',
-          'failures/**/*.test.ts',
+          `failures/${failureFile}`,
           '--browser.screenshotFailures',
           'true',
           '--browser.headless',
@@ -127,7 +128,11 @@ describe('browser mode - viewport', () => {
         }
         const screenshots = readdirSync(fixtureRoot, { recursive: true })
           .map((entry) => join(fixtureRoot, entry.toString()))
-          .filter((entry) => /viewport\.test\.ts-.*\.png$/.test(entry));
+          .filter(
+            (entry) =>
+              entry.endsWith('.png') &&
+              basename(dirname(entry)).startsWith(`${failureFile}-`),
+          );
         expect(screenshots).toHaveLength(3);
         const scale = Number(
           /VIEWPORT_DEVICE_SCALE ([\d.]+)/.exec(cli.stdout)?.[1],

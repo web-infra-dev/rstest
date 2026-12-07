@@ -93,9 +93,7 @@ export class DefaultReporter implements Reporter {
     const projectConfig = this.projectConfigs.get(project);
     return {
       hideSkippedTestFiles:
-        projectConfig?.hideSkippedTestFiles ??
-        this.config.hideSkippedTestFiles ??
-        false,
+        projectConfig?.hideSkippedTestFiles ?? this.config.hideSkippedTestFiles,
       hideSkippedTests:
         projectConfig?.hideSkippedTests ?? this.config.hideSkippedTests,
       slowTestThreshold:
@@ -152,6 +150,7 @@ export class DefaultReporter implements Reporter {
     results,
     testResults,
     duration,
+    interruptedBy,
     summary,
     getSourcemap,
     snapshotSummary,
@@ -182,6 +181,7 @@ export class DefaultReporter implements Reporter {
       showPrebundleTime: this.showPrebundleTime,
       results,
       duration,
+      interruptedBy,
       summary,
       rootPath: this.rootPath,
       snapshotSummary,

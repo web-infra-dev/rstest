@@ -148,6 +148,8 @@ npx rstest run --shard 1/3
 
 `rstest watch` 以监听模式运行测试，当测试文件或其依赖发生变化时重新执行受影响的测试文件。
 
+如果将 Rspack 的 `watchOptions.ignored` 设为函数，所有监听排除规则都由这个函数决定。开启 `dev.writeToDisk` 时，请对构建产物目录及其内容返回 `true`，避免写入产物时再次触发编译。
+
 ## rstest list
 
 `rstest list` 列出所有匹配的测试而不执行它们。默认情况下，输出每个匹配测试的完整名称：
@@ -319,7 +321,7 @@ Rstest CLI 参数按命令注册，并不是所有命令共享同一套参数。
 | `--browser.name <name>`             | （已废弃）指定单个浏览器，请改用 `--browser.instances`，详见 [browser（已废弃）](/config/test/browser#browser-deprecated)                                                      |
 | `--browser.port <port>`             | 浏览器模式开发服务器的端口，详见 [browser](/config/test/browser#port)                                                                                                          |
 | `--browser.providerOptions.*`       | 传给浏览器 provider 的额外选项，详见 [browser.providerOptions](/config/test/browser#provideroptions)                                                                           |
-| `--browser.screenshotFailures`      | 为每个失败的浏览器测试保存截图，详见 [browser](/config/test/browser#screenshotfailures)                                                                                        |
+| `--browser.screenshotFailures`      | 为每个失败的浏览器测试保存截图。使用 `--browser.screenshotFailures.clean=false` 可保留历次运行的截图。详见 [browser](/config/test/browser#screenshotfailures)。                |
 | `--browser.strictPort`              | 如果指定端口已被占用则退出，详见 [browser](/config/test/browser#strictport)                                                                                                    |
 | `--changed [commit]`                | 运行当前 Git 仓库中变更文件相关的测试，也可以指定从某个 commit 以来的变更                                                                                                      |
 | `--clearMocks`                      | 每个测试前自动清除 mock 调用、实例、上下文和结果，详见 [clearMocks](/config/test/clear-mocks)                                                                                  |

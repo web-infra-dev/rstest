@@ -55,6 +55,21 @@ const serializeError = (
 export const toSerializedError = (error: unknown): SerializedError =>
   serializeError(error, new Set());
 
+export const fromSerializedError = (serialized: SerializedError): Error => {
+  const { cause, message, name, stack, ...extra } = serialized;
+  const error = new Error(
+    message,
+    cause && cause !== serialized
+      ? { cause: fromSerializedError(cause) }
+      : undefined,
+  );
+  if (name !== undefined) {
+    error.name = name;
+  }
+  error.stack = stack;
+  return Object.assign(error, extra);
+};
+
 const isRelativePath = (p: string): boolean => /^\.\.?\//.test(p);
 
 const isHttpLikeFile = (file: string): boolean => /^https?:\/\//.test(file);

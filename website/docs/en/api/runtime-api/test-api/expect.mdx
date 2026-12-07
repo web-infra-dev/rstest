@@ -4,6 +4,8 @@ description: Assert values in tests with expect, soft assertions, polling, snaps
 overviewHeaders: [2, 3]
 ---
 
+import { ApiMeta } from '@components/ApiMeta';
+
 # Expect
 
 `expect` creates assertions in tests with built-in matchers, negation, soft assertions, polling, snapshot matchers, and custom matchers.
@@ -105,6 +107,8 @@ Repeatedly invokes `actual` and retries the chained matcher until it passes or t
 
 - **Default `interval`:** `50` ms
 - **Default `timeout`:** `1000` ms (`5000` ms in Browser Mode)
+
+When [fake timers](/api/runtime-api/rstest/fake-timers) are enabled, `expect.poll` advances them by `interval` before each retry, so the timers that change the value of `actual` can fire.
 
 Configure defaults via [`expect.poll`](/config/test/expect#expectpoll); per-call `options` override the defaults:
 
@@ -213,7 +217,7 @@ expect('secret:123').toMatchSnapshot();
   - `getState: () => MatcherState`
   - `setState: (state: Partial<MatcherState>) => void`
 
-Reads or updates the internal matcher state (`MatcherState` is the internal matcher state type and is not re-exported directly from `@rstest/core`).
+Reads or updates the current matcher state (`MatcherState` is exported from `@rstest/core` <ApiMeta sup addedVersion="1.0.0-beta.2" />).
 
 ```ts
 const state = expect.getState();

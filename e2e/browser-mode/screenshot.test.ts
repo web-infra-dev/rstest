@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from '@rstest/core';
-import { prepareFixtures } from '../scripts';
+import { prepareFixtures, runRstestCli } from '../scripts';
 import {
   deleteFixtureTarget,
   killCliProcessTree,
@@ -429,8 +429,8 @@ test('rejects a short screenshot stability timeout', async () => {
       .readdirSync(fixtureDir, { recursive: true })
       .map((entry) => path.join(fixtureDir, entry.toString()))
       .find((entry) =>
-        /failure\.test\.ts-captures-the-failed-page-state-[a-f0-9]{16}\.png$/.test(
-          entry,
+        /^captures-the-failed-page-state-\d{8}-\d{6}\.png$/.test(
+          path.basename(entry),
         ),
       );
     expect(screenshotPath).toBeDefined();
@@ -487,6 +487,45 @@ test('fails in both projects', () => {
     }
   });
 
+  it('overrides failure screenshot cleanup from the CLI', async () => {
+    const args = ['--project=project-a', 'tests/failure.test.ts'];
+
+    const first = await runScreenshot([
+      ...args,
+      '--browser.screenshotFailures.clean',
+      'false',
+    ]);
+    await first.cli.exec;
+    const screenshots = () =>
+      fs
+        .readdirSync(path.join(fixtureDir, '.rstest', 'screenshots'), {
+          recursive: true,
+          encoding: 'utf8',
+        })
+        .filter((entry) => entry.endsWith('.png'));
+    expect(first.cli.exec.exitCode).toBe(1);
+    const original = screenshots();
+    expect(original).toHaveLength(1);
+
+    const second = await runScreenshot([
+      ...args,
+      '--browser.screenshotFailures.clean=true',
+      '--browser.screenshotFailures.clean=false',
+    ]);
+    await second.cli.exec;
+    expect(second.cli.exec.exitCode).toBe(1);
+    expect(screenshots()).toHaveLength(2);
+    expect(screenshots()).toContain(original[0]);
+
+    const clean = await runScreenshot([
+      ...args,
+      '--browser.screenshotFailures.clean=true',
+    ]);
+    await clean.cli.exec;
+    expect(clean.cli.exec.exitCode).toBe(1);
+    expect(screenshots()).toHaveLength(1);
+  });
+
   it('can disable failed-test screenshots', async () => {
     const result = await runScreenshot([
       '--browser.screenshotFailures=false',
@@ -507,95 +546,177 @@ test('fails in both projects', () => {
     ).toBe(false);
   });
 
-  it('removes screenshots when a retry passes', async () => {
-    const result = await runScreenshot([
-      '--retry=1',
-      'tests/retry-pass.test.ts',
-    ]);
-    await result.expectExecSuccess();
-    expect(`${result.cli.stdout}\n${result.cli.stderr}`).not.toContain(
-      'Saved failed browser test screenshot:',
-    );
-    expect(
-      fs
-        .readdirSync(fixtureDir, { recursive: true })
-        .some((entry) => entry.toString().endsWith('.png')),
-    ).toBe(false);
-  });
+  it.each([
+    { outcome: 'passes', retries: 2, exitCode: 0 },
+    { outcome: 'fails', retries: 1, exitCode: 1 },
+  ])(
+    'keeps each failed attempt when the last retry $outcome',
+    async ({ retries, exitCode }) => {
+      const result = await runScreenshot([
+        '--project=project-a',
+        `--retry=${retries}`,
+        'tests/retry-pass.test.ts',
+      ]);
+      await result.cli.exec;
+      expect(result.cli.exec.exitCode).toBe(exitCode);
+      const directory = path.join(fixtureDir, '.rstest', 'screenshots');
+      const screenshots = fs
+        .readdirSync(directory, { recursive: true, encoding: 'utf8' })
+        .filter((name) => name.endsWith('.png'));
+      expect(screenshots).toHaveLength(2);
+      const [first, second] = screenshots.map((name) => {
+        const filepath = path.join(directory, name);
+        expect(result.cli.stdout).toContain(path.basename(name));
+        return fs.readFileSync(filepath);
+      });
+      expect(first).not.toEqual(second);
+    },
+  );
 
-  it('removes screenshots when a retry skips', async () => {
+  it('keeps the failed attempt when a retry skips', async () => {
     const result = await runScreenshot([
+      '--project=project-a',
       '--retry=1',
       'tests/retry-skip.test.ts',
     ]);
     await result.cli.exec;
     expect(result.cli.exec.exitCode).toBe(0);
     expect(`${result.cli.stdout}\n${result.cli.stderr}`).toContain('skipped');
-    expect(`${result.cli.stdout}\n${result.cli.stderr}`).not.toContain(
-      'Saved failed browser test screenshot:',
-    );
     expect(
       fs
         .readdirSync(fixtureDir, { recursive: true })
-        .some((entry) => entry.toString().endsWith('.png')),
-    ).toBe(false);
+        .filter((entry) => entry.toString().endsWith('.png')),
+    ).toHaveLength(1);
   });
 
-  it('removes stale screenshots when test and file identities change', async () => {
-    const result = await runBrowserWatchCliWithCwd(fixtureDir, {
-      args: [
-        '--browser.port=0',
-        '--project=project-a',
-        'tests/failure.test.ts',
-      ],
-    });
-    cliToKill = result.cli;
-    const getFailureScreenshots = () =>
+  it('preserves failure screenshots across runs with clean disabled', async () => {
+    const args = [
+      '--config=rstest.keep-failures.config.mts',
+      'tests/failure.test.ts',
+    ];
+    const listScreenshots = () =>
       fs
-        .readdirSync(fixtureDir, { recursive: true })
-        .map((entry) => entry.toString())
-        .filter((entry) =>
-          /failure\.test\.ts-.*-[a-f0-9]{16}\.png$/.test(entry),
+        .readdirSync(fixtureDir, { recursive: true, encoding: 'utf8' })
+        .filter((name) => name.endsWith('.png'));
+
+    const first = await runScreenshot(args, {
+      RSTEST_TEST_CAPTURE_TIME: '2026-11-27T10:02:45.087Z',
+    });
+    await first.cli.exec;
+    expect(first.cli.exec.exitCode).toBe(1);
+    const original = listScreenshots();
+    expect(original).toHaveLength(1);
+    expect(path.basename(original[0]!)).toBe(
+      'captures-the-failed-page-state-20261127-100245.png',
+    );
+    const originalPath = path.join(fixtureDir, original[0]!);
+    const originalImage = fs.readFileSync(originalPath);
+    const testPath = path.join(fixtureDir, 'tests', 'failure.test.ts');
+    const source = fs.readFileSync(testPath, 'utf8');
+    fs.writeFileSync(
+      testPath,
+      source.replace('screenshot marker', 'second run'),
+    );
+
+    const second = await runScreenshot(args, {
+      RSTEST_TEST_CAPTURE_TIME: '2026-11-27T10:02:45.999Z',
+    });
+    await second.cli.exec;
+    expect(second.cli.exec.exitCode).toBe(1);
+    const screenshots = listScreenshots();
+    expect(screenshots).toHaveLength(2);
+    expect(fs.readFileSync(originalPath)).toEqual(originalImage);
+    const secondPath = original[0]!.replace(/\.png$/, '-2.png');
+    expect(screenshots).toContain(secondPath);
+    expect(fs.readFileSync(path.join(fixtureDir, secondPath))).not.toEqual(
+      originalImage,
+    );
+
+    fs.writeFileSync(testPath, source.replace('toBe(false)', 'toBe(true)'));
+    for (const [override, expected] of [
+      [{}, screenshots],
+      [{ clean: true }, []],
+    ] as const) {
+      const run = await runRstestCli({
+        command: 'node',
+        args: ['run-with-screenshot-options.mjs', JSON.stringify(override)],
+        options: { nodeOptions: { cwd: fixtureDir } },
+      });
+      await run.expectExecSuccess();
+      expect(listScreenshots().sort()).toEqual([...expected].sort());
+    }
+  });
+
+  it.each([
+    {
+      policy: 'removes',
+      selection: '--project=project-a',
+      afterEdit: 1,
+      afterRename: 0,
+    },
+    {
+      policy: 'preserves',
+      selection: '--config=rstest.keep-failures.config.mts',
+      afterEdit: 2,
+      afterRename: 2,
+    },
+  ])(
+    '$policy stale screenshots when test and file identities change',
+    async ({ selection, afterEdit, afterRename }) => {
+      const result = await runBrowserWatchCliWithCwd(fixtureDir, {
+        args: ['--browser.port=0', selection, 'tests/failure.test.ts'],
+      });
+      cliToKill = result.cli;
+      const getFailureScreenshots = () =>
+        fs
+          .readdirSync(fixtureDir, { recursive: true })
+          .map((entry) => entry.toString())
+          .filter((entry) => entry.endsWith('.png'));
+
+      try {
+        await result.cli.waitForStdout('Saved failed browser test screenshot:');
+        await result.cli.waitForStdout('Waiting for file changes...');
+        expect(getFailureScreenshots()).toHaveLength(1);
+
+        result.cli.resetStd();
+        const testPath = path.join(fixtureDir, 'tests/failure.test.ts');
+        fs.writeFileSync(
+          testPath,
+          fs
+            .readFileSync(testPath, 'utf8')
+            .replace(
+              'captures the failed page state',
+              'renamed failed page state',
+            ),
         );
 
-    try {
-      await result.cli.waitForStdout('Saved failed browser test screenshot:');
-      await result.cli.waitForStdout('Waiting for file changes...');
-      expect(getFailureScreenshots()).toHaveLength(1);
-
-      result.cli.resetStd();
-      const testPath = path.join(fixtureDir, 'tests/failure.test.ts');
-      fs.writeFileSync(
-        testPath,
-        fs
-          .readFileSync(testPath, 'utf8')
-          .replace(
-            'captures the failed page state',
-            'renamed failed page state',
+        await result.cli.waitForStdout('Re-running 1 affected test file(s)');
+        await result.cli.waitForStdout('Saved failed browser test screenshot:');
+        await result.cli.waitForStdout('Waiting for file changes...');
+        expect(getFailureScreenshots()).toHaveLength(afterEdit);
+        expect(
+          getFailureScreenshots().some((name) =>
+            name.includes('renamed-failed-page-state'),
           ),
-      );
+        ).toBe(true);
 
-      await result.cli.waitForStdout('Re-running 1 affected test file(s)');
-      await result.cli.waitForStdout('Saved failed browser test screenshot:');
-      await result.cli.waitForStdout('Waiting for file changes...');
-      expect(getFailureScreenshots()).toHaveLength(1);
-      expect(getFailureScreenshots()[0]).toContain('renamed-failed-page-state');
-
-      result.cli.resetStd();
-      const renamedTestPath = path.join(
-        fixtureDir,
-        'tests/failure-renamed.test.ts',
-      );
-      fs.renameSync(testPath, renamedTestPath);
-      await result.cli.waitForStdout(
-        'No browser test files remain after update.',
-      );
-      await result.cli.waitForStdout('Waiting for file changes...');
-      expect(getFailureScreenshots()).toHaveLength(0);
-    } finally {
-      await killCliProcessTree(result.cli);
-    }
-  }, 60_000);
+        result.cli.resetStd();
+        const renamedTestPath = path.join(
+          fixtureDir,
+          'tests/failure-renamed.test.ts',
+        );
+        fs.renameSync(testPath, renamedTestPath);
+        await result.cli.waitForStdout(
+          'No browser test files remain after update.',
+        );
+        await result.cli.waitForStdout('Waiting for file changes...');
+        expect(getFailureScreenshots()).toHaveLength(afterRename);
+      } finally {
+        await killCliProcessTree(result.cli);
+      }
+    },
+    60_000,
+  );
 
   it('saves a screenshot when teardown fails', async () => {
     const result = await runScreenshot(['tests/teardown-failure.test.ts']);
@@ -608,8 +729,8 @@ test('fails in both projects', () => {
       fs
         .readdirSync(fixtureDir, { recursive: true })
         .some((entry) =>
-          /teardown-failure\.test\.ts-fails-in-afterEach-[a-f0-9]{16}\.png$/.test(
-            entry.toString(),
+          /^fails-in-afterEach-\d{8}-\d{6}\.png$/.test(
+            path.basename(entry.toString()),
           ),
         ),
     ).toBe(true);

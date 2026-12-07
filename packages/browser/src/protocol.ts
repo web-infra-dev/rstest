@@ -1,3 +1,4 @@
+import type { BrowserInstanceConfig } from '@rstest/core';
 import type {
   BrowserViewport,
   BrowserName,
@@ -85,7 +86,7 @@ export type BrowserProjectRuntime = {
   projectRoot: string;
   /** Setup modules are re-evaluated per file, so they cannot share a worker page. */
   hasSetupFiles: boolean;
-  screenshotFailures: boolean;
+  screenshotFailures: NonNullable<BrowserInstanceConfig['screenshotFailures']>;
   /** Host-only resolved per-entry `expect` (screenshot matcher config). */
   expect?: BrowserExpectConfig;
   runtimeConfig: SerializedRuntimeConfig;
@@ -100,16 +101,20 @@ export type BrowserProjectRuntime = {
   launchKey: string;
 };
 
-/** The row as serialized to the browser: the host-only `providerOptions` is stripped. */
+/** Only the host needs provider options and the screenshot cleanup policy. */
 export type BrowserProjectWireRow = Omit<
   BrowserProjectRuntime,
-  'providerOptions'
->;
+  'providerOptions' | 'screenshotFailures'
+> & { screenshotFailures: boolean };
 
 export const toWireRow = ({
   providerOptions: _providerOptions,
+  screenshotFailures,
   ...wire
-}: BrowserProjectRuntime): BrowserProjectWireRow => wire;
+}: BrowserProjectRuntime): BrowserProjectWireRow => ({
+  ...wire,
+  screenshotFailures: Boolean(screenshotFailures),
+});
 
 /**
  * Test file info with associated project name, and (once scheduled) the browser
@@ -220,9 +225,14 @@ export type BrowserHostConfig = {
    */
   projectRunnerUrls?: Record<string, string>;
   /**
-   * WebSocket port for container RPC.
+   * WebSocket port for container RPC (headed container only).
    */
   wsPort?: number;
+  /**
+   * Session auth token for container WebSocket RPC and `/__open-in-editor`
+   * (headed container only).
+   */
+  wsToken?: string;
   /**
    * Container identity for headed mode. Each headed `(project, browser)` row
    * opens its own container window, so the UI tags its WebSocket URL with this
@@ -384,3 +394,49 @@ export type BrowserDispatchResponse = {
 export type BrowserDispatchHandler = (
   request: BrowserDispatchRequest,
 ) => Promise<unknown>;
+
+/**
+ * RPC methods exposed by the host (server) to the container (client).
+ * Runner lifecycle events (file-start, case-result, file-complete, log,
+ * fatal, ...) do NOT get dedicated methods: the container relays every runner
+ * message as a `dispatch` request on the `runner` namespace, stamped with the
+ * envelope's run identity, so the host has exactly one inbound gate.
+ */
+export type HostRpcMethods = {
+  rerunTest: (testFile: string, testNamePattern?: string) => Promise<void>;
+  getTestFiles: () => Promise<VersionedTestFileSet>;
+  /**
+   * The container committed the frame set for this version — every iframe for
+   * the set exists in the DOM. Versions are monotonic, so a stale ack can
+   * never satisfy a newer wait (a content signature could ABA back to a
+   * previously-acked value; a counter cannot).
+   */
+  onFrameSetReady: (version: number) => Promise<void>;
+  dispatch: (
+    request: BrowserDispatchRequest,
+  ) => Promise<BrowserDispatchResponse>;
+};
+
+/** RPC methods exposed by the container (client) to the host (server) */
+export type ContainerRpcMethods = {
+  onTestFileUpdate: (
+    testFiles: TestFileInfo[],
+    version: number,
+  ) => void | Promise<void>;
+  /**
+   * Grant `runId` (host-minted, already registered host-side) to this file's
+   * frame and navigate it. Identity travels IN — the container never mints or
+   * echoes identity back.
+   */
+  reloadTestFile: (
+    testFile: string,
+    runId: string,
+    testNamePattern?: string,
+  ) => Promise<void>;
+  /**
+   * Replace the container's copy of the host config so runner iframes loaded
+   * from now on receive fresh values (e.g. the 'u' shortcut flipping
+   * `snapshot.updateSnapshot` between watch reruns).
+   */
+  onHostConfigUpdate: (config: BrowserHostConfig) => void | Promise<void>;
+};

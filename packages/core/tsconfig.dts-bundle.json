@@ -1,0 +1,12 @@
+{
+  // Used only by API Extractor (`dts.bundle.tsconfigPath` in `rstack.config.mts`).
+  // API Extractor treats a `paths` target as external only when its path
+  // contains `/node_modules/`; `externalSelfDtsStubPlugin` creates and removes
+  // this stub around bundling so `dist/api/index.d.ts` imports `@rstest/core`.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "@rstest/core": ["./.rstack/node_modules/stub.d.ts"]
+    }
+  }
+}

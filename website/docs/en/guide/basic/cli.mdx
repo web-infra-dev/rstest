@@ -148,6 +148,8 @@ Files are distributed evenly across shards, with any remainder assigned one file
 
 `rstest watch` runs tests in watch mode and reruns affected test files when test files or their dependencies change.
 
+If you set Rspack's `watchOptions.ignored` to a function, that function controls all watch exclusions. When `dev.writeToDisk` is enabled, return `true` for the build output directory and its contents so writing build artifacts does not trigger another compilation.
+
 ## rstest list
 
 `rstest list` prints matching tests without executing them. By default, it prints the full name of each matching test:
@@ -319,7 +321,7 @@ Rstest CLI options are registered per command rather than shared globally across
 | `--browser.name <name>`             | (Deprecated) Single browser to use; use `--browser.instances` instead, see [browser (deprecated)](/config/test/browser#browser-deprecated)                                                              |
 | `--browser.port <port>`             | Port for the Browser Mode dev server, see [browser](/config/test/browser#port)                                                                                                                          |
 | `--browser.providerOptions.*`       | Provider-specific browser options, see [browser.providerOptions](/config/test/browser#provideroptions)                                                                                                  |
-| `--browser.screenshotFailures`      | Save a screenshot for each failed browser test, see [browser](/config/test/browser#screenshotfailures)                                                                                                  |
+| `--browser.screenshotFailures`      | Save a screenshot for each failed browser test. Use `--browser.screenshotFailures.clean=false` to keep screenshots across runs. See [browser](/config/test/browser#screenshotfailures).                 |
 | `--browser.strictPort`              | Exit if the specified port is already in use, see [browser](/config/test/browser#strictport)                                                                                                            |
 | `--changed [commit]`                | Run tests related to changed files in the current Git repository, optionally since a commit                                                                                                             |
 | `--clearMocks`                      | Automatically clear mock calls, instances, contexts and results before every test, see [clearMocks](/config/test/clear-mocks)                                                                           |

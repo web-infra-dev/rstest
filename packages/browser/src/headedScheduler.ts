@@ -17,7 +17,7 @@ import { ContainerRpcHub, type HostRpcMethods } from './containerRpc';
 import type { HostDispatchRouter } from './dispatchRouter';
 import { createHeadedRunRegistry } from './headedRunRegistry';
 import { createSerialTaskQueue } from './serialTaskQueue';
-import { type FatalPayload, toError } from './hostPayloads';
+import { type FatalPayload, toError, toFatalError } from './hostPayloads';
 import type {
   BrowserDispatchRequest,
   BrowserHostConfig,
@@ -145,7 +145,12 @@ export const createHeadedScheduler = async ({
   watchSignals,
   setDispatchPageResolver,
 }: HeadedSchedulerDeps): Promise<HeadedLaneResult> => {
-  const { watchState, wss } = runtime;
+  const { watchState, wss, wsPort, wsToken } = runtime;
+  if (!wss || wsPort === undefined || !wsToken) {
+    throw new Error(
+      'Headed browser runtime requires an initialized WebSocket server.',
+    );
+  }
   const containerId = headedRow.instanceName;
   // A headed launch is pinned in the pool (never evicted, outside the headless
   // cap), so this lease is held until the runtime closes the pool and never
@@ -155,6 +160,8 @@ export const createHeadedScheduler = async ({
   const headedHostOptions: BrowserHostConfig = {
     ...hostOptions,
     containerId,
+    wsPort,
+    wsToken,
     projects: [toWireRow(headedRow)],
   };
   runtime.setContainerOptions(headedHostOptions, containerId);
@@ -577,7 +584,14 @@ export const createHeadedScheduler = async ({
           coverageError = toError(error);
         }
       }
-      const response = await dispatchRouter.dispatch(request);
+      const response = await dispatchRouter.dispatch({
+        ...request,
+        target: {
+          ...request.target,
+          sessionId: undefined,
+          projectName: headedRow.name,
+        },
+      });
       if (!isTerminal) {
         return response;
       }
@@ -602,11 +616,7 @@ export const createHeadedScheduler = async ({
         // survive. The cycle still fails through `fatalErrorRef`, which the
         // routed handler just set.
         const payload = request.args as FatalPayload | undefined;
-        const error = new Error(payload?.message ?? 'Fatal browser error');
-        if (payload?.stack) {
-          error.stack = payload.stack;
-        }
-        runs.reject(runId, error);
+        runs.reject(runId, toFatalError(payload));
       }
       return response;
     },

@@ -251,6 +251,29 @@ Rstest 提供了与 Jest 这两个主要环境变量对应的实现，只是变�
 fn.mockResolvedValue('foo');
 ```
 
+### 给模块导出赋值 \{#assignments-to-module-exports}
+
+有些 Jest 配置会把 ES 模块编译成 CommonJS，并允许改写导出。在 Rstest 中，如果导出只有 getter，直接给命名空间导入的属性（如 `api.getName`）赋值就会报错。
+
+如果模块已经被自动 mock，直接设置已有 mock 函数的返回值即可。
+
+```diff
+  import * as api from './api';
+- jest.mock('./api');
++ rs.mock('./api');
+
+- api.getName = jest.fn().mockReturnValue('Ada');
++ rs.mocked(api.getName).mockReturnValue('Ada');
+```
+
+如果整个测试文件都需要覆盖某个导出常量，可以在 mock 工厂中指定它的值。下面的 `./limits` 只导出 `maxItems`。
+
+```ts
+rs.mock('./limits', () => ({ maxItems: 2 }));
+```
+
+如果只有一个用例需要覆盖常量，且本地模块的这个导出在 Rstest 中是可配置的 getter，可以对命名空间导入调用 `rs.spyOn(limits, 'maxItems', 'get').mockReturnValue(2)`，并在清理时调用该 spy 的 `mockRestore()`。详见 [`rs.spyOn`](/api/runtime-api/rstest/mock-functions#rsspyon)。
+
 ### npm 包的手动 mock \{#manual-mocks-for-npm-packages}
 
 如果项目根目录下有 `__mocks__/zustand.ts`，Jest 会在测试导入 `zustand` 时自动使用这个 mock。在 Rstest 中，要使用同一个 mock 文件，需要在测试文件里调用 `rs.mock('zustand')`。如果所有测试文件都要使用它，在 [`setupFiles`](/config/test/setup-files) 指定的文件里声明一次即可。

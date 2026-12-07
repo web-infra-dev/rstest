@@ -44,6 +44,8 @@ export interface TestRunSummary {
 /** The onTestRunEnd payload. In watch mode results is the session snapshot; rerunTestPaths lists the files this cycle ran. */
 export interface TestRunEndPayload {
   status: TestRunStatus;
+  /** Signal that interrupted a CLI run before its results were finalized. */
+  interruptedBy?: NodeJS.Signals;
   results: TestFileResult[];
   testResults: TestResult[];
   summary: TestRunSummary;
@@ -59,23 +61,16 @@ export interface TestRunEndPayload {
   getSourcemap: GetSourcemap;
 }
 
-// Deliberately omit the nominal TraceMap class so declarations inlined by the
-// main and /api entries remain structurally assignable.
+// Deliberately omit the nominal TraceMap class: its private fields trigger
+// TS4094 in consumer declaration emit, and the internal browser entry still
+// bundles its own Reporter declarations separately from the main entry.
 export type SourceMapInput = Exclude<UpstreamSourceMapInput, TraceMap>;
 
 export type GetSourcemap = (
   sourcePath: string,
 ) => Promise<SourceMapInput | null>;
 
-export type BuiltInReporterNames =
-  | 'default'
-  | 'dot'
-  | 'verbose'
-  | 'md'
-  | 'github-actions'
-  | 'junit'
-  | 'json'
-  | 'blob';
+export type BuiltInReporterNames = keyof BuiltinReporterOptions;
 
 export interface ReporterContext {
   rootPath: string;
@@ -100,6 +95,11 @@ export type DefaultReporterOptions = {
    */
   showProjectName?: boolean;
 };
+
+export type DotReporterOptions = Pick<
+  DefaultReporterOptions,
+  'logger' | 'summary'
+>;
 
 export type VerboseReporterOptions = Omit<DefaultReporterOptions, 'summary'>;
 
@@ -191,7 +191,7 @@ export type MdReporterOptions = {
   errors?: boolean | { unhandled?: boolean };
 };
 
-type GithubActionsReporterOptions = {
+export type GithubActionsReporterOptions = {
   /**
    * Whether to output `::error` annotations for failed tests.
    * @default true
@@ -224,6 +224,13 @@ export type BlobReporterOptions = {
   outputDir?: string;
 };
 
+export type JUnitReporterOptions = {
+  /**
+   * Write JUnit XML report to a file instead of stdout.
+   */
+  outputPath?: string;
+};
+
 export type JsonReporterOptions = {
   /**
    * Write report JSON to a file instead of stdout.
@@ -231,13 +238,13 @@ export type JsonReporterOptions = {
   outputPath?: string;
 };
 
-type BuiltinReporterOptions = {
+export type BuiltinReporterOptions = {
   default: DefaultReporterOptions;
-  dot: Pick<DefaultReporterOptions, 'logger' | 'summary'>;
+  dot: DotReporterOptions;
   verbose: VerboseReporterOptions;
   md: MdReporterOptions;
   'github-actions': GithubActionsReporterOptions;
-  junit: Record<string, unknown>;
+  junit: JUnitReporterOptions;
   json: JsonReporterOptions;
   blob: BlobReporterOptions;
 };

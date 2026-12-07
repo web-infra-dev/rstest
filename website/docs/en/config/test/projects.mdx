@@ -7,10 +7,9 @@ description: Define multiple test projects in a single Rstest process using dire
 - **Type:**
 
 ```ts
-import type { ProjectConfig } from '@rstest/core';
+import type { InlineProjectConfig } from '@rstest/core';
 
-type InlineProjectConfig = ProjectConfig & { name: string };
-
+// InlineProjectConfig = ProjectConfig & { name: string }
 type Projects = (string | InlineProjectConfig)[];
 ```
 

@@ -56,3 +56,15 @@ it('use `rs.importActual` to import actual ../src/b', async () => {
   expect(bRsActual).toBe(2);
 });
 // #endregion
+
+it('explains how to load an actual module when the path is a variable', async () => {
+  const requireActual = (path: string) => rs.requireActual(path);
+  const importActual = async (path: string) => rs.importActual(path);
+
+  expect(() => requireActual('../src/b')).toThrow(
+    "Use a string literal for the module path, e.g. rs.requireActual('./module')",
+  );
+  await expect(importActual('../src/b')).rejects.toThrow(
+    "Use a string literal for the module path, e.g. rs.importActual('./module')",
+  );
+});

@@ -23,6 +23,7 @@ import {
   type TraceRun,
 } from '../../utils';
 import type { InternalContext } from '../../types';
+import { getFileSummary } from '../../utils/testSummary';
 import { toSerializedError } from '../../utils/error';
 import { createDeferred, getFileTaskId } from '../../utils/helper';
 import {
@@ -264,7 +265,7 @@ export async function finalizeRunCycle(
     duration,
     mode,
     isWatchMode,
-    isInterrupted = () => false,
+    getInterruptSignal = () => undefined,
     reportersStarted = true,
     coverageProvider,
     reportOnFailure,
@@ -274,7 +275,7 @@ export async function finalizeRunCycle(
     duration: Duration;
     mode: 'all' | 'on-demand';
     isWatchMode: boolean;
-    isInterrupted?: () => boolean;
+    getInterruptSignal?: () => NodeJS.Signals | undefined;
     /**
      * Whether `onTestRunStart` fired for this cycle. False finalizes state
      * without `onTestRunEnd` or a coverage report: a run cancelled before it
@@ -317,7 +318,7 @@ export async function finalizeRunCycle(
   // `map` into the run's map, then resolve the concatenated v8 `raw` batches.
   // Each executor owns its own per-file merge (node in the pool, browser at
   // outcome assembly), so nothing is read off individual results here.
-  const mergedCoverageMap = isInterrupted()
+  const mergedCoverageMap = getInterruptSignal()
     ? undefined
     : coverageProvider?.createCoverageMap();
   if (mergedCoverageMap) {
@@ -346,7 +347,7 @@ export async function finalizeRunCycle(
 
   const rawCoverageResults = outcomes.flatMap((o) => o.coverage?.raw ?? []);
   await resolveAndMergeRawCoverage({
-    coverageProvider: isInterrupted() ? null : coverageProvider,
+    coverageProvider: getInterruptSignal() ? null : coverageProvider,
     mergedCoverageMap,
     rawCoverageResults,
     resolveOptions: {
@@ -367,11 +368,22 @@ export async function finalizeRunCycle(
   const testPaths = outcomes.flatMap((o) => o.testPaths);
   const deletedTestPaths = outcomes.flatMap((o) => o.deletedTestPaths ?? []);
 
-  context.updateReporterResultState(results, testResults, deletedTestPaths);
+  if (getInterruptSignal()) {
+    // Rebuild the one-shot run's case list from the event sink. An interrupted
+    // executor may lose its batch, or publish cases for a file it never finishes.
+    const { testModules, runningModules } = context.stateManager;
+    context.reporterResults.testResults = [];
+    context.updateReporterResultState(testModules, [
+      ...testModules.flatMap((file) => file.results),
+      ...Array.from(runningModules.values()).flatMap((file) => file.results),
+    ]);
+  } else {
+    context.updateReporterResultState(results, testResults, deletedTestPaths);
+  }
 
   // Only a scope the user chose says so; a rebuild's empty scope is not a run
   // (see `InternalContext.openReporterRun`).
-  if (!isInterrupted() && noTestsDiscovered && mode === 'all') {
+  if (!getInterruptSignal() && noTestsDiscovered && mode === 'all') {
     reportNoTestFiles({ context });
   }
 
@@ -381,7 +393,7 @@ export async function finalizeRunCycle(
 
   // Only a dispatched payload can hand coverage to reporters.
   const collectedCoverage =
-    !isInterrupted() && reportersStarted && mergedCoverageMap
+    !getInterruptSignal() && reportersStarted && mergedCoverageMap
       ? await traceRun.span('coverage:clone-map', 'coverage', () =>
           cloneCoverageMapData(mergedCoverageMap),
         )
@@ -400,7 +412,7 @@ export async function finalizeRunCycle(
     // backfill, reports, and thresholds belong to the merge-reports process
     // that sees the complete coverage map rather than to every partial shard.
     if (
-      !isInterrupted() &&
+      !getInterruptSignal() &&
       reportersStarted &&
       coverageProvider &&
       !defersCoverageReport &&
@@ -410,7 +422,7 @@ export async function finalizeRunCycle(
       await runLifecycleStep(
         'coverage report generation',
         async () =>
-          !isInterrupted() &&
+          !getInterruptSignal() &&
           generateCoverage(
             context,
             mergedCoverageMap!,
@@ -427,12 +439,17 @@ export async function finalizeRunCycle(
 
   if (reportersStarted) {
     const reporterResults = context.reporterResults.results;
+    const interruptedBy = getInterruptSignal();
     const summary = computeSummary(reporterResults);
+    if (interruptedBy) {
+      summary.tests = getFileSummary(context.reporterResults.testResults);
+    }
     const unhandledErrors = errors.map(toSerializedError);
     await runLifecycleStep('reporter onTestRunEnd', () =>
       notifyReportersOnTestRunEnd({
         context,
         payload: {
+          ...(interruptedBy && { interruptedBy }),
           results: reporterResults,
           testResults: context.reporterResults.testResults,
           summary,
@@ -456,7 +473,7 @@ export async function finalizeRunCycle(
     throw finalizeError;
   }
 
-  if (!isInterrupted() && isFailure) {
+  if (!getInterruptSignal() && isFailure) {
     const bail = context.normalizedConfig.bail;
     if (bail && context.stateManager.getCountOfFailedTests() >= bail) {
       logger.log(

@@ -7,10 +7,9 @@ description: 在单个 Rstest 进程中定义多个测试项目，支持目录�
 - **类型：**
 
 ```ts
-import type { ProjectConfig } from '@rstest/core';
+import type { InlineProjectConfig } from '@rstest/core';
 
-type InlineProjectConfig = ProjectConfig & { name: string };
-
+// InlineProjectConfig = ProjectConfig & { name: string }
 type Projects = (string | InlineProjectConfig)[];
 ```
 

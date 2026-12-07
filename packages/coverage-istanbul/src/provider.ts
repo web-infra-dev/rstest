@@ -33,16 +33,15 @@ type CoverageReporterConstructor = new (
   options: Record<string, unknown>,
 ) => ReportBase;
 
-// Global type declaration for coverage
-declare global {
-  var __coverage__: any;
-}
+type CoverageGlobal = typeof globalThis & {
+  __coverage__?: Record<string, IstanbulFileCoverageData>;
+};
 
 export class CoverageProvider implements RstestCoverageProvider {
   readonly supportsDeferredCoverageFinalization = true;
 
   private coverageMap: CoverageMap | null = null;
-  private coverageGlobal: typeof globalThis = globalThis;
+  private coverageGlobal: CoverageGlobal = globalThis;
   private registries = new WeakMap<
     CoverageMap,
     Map<string, KnownCoverageStructure & Structure>
@@ -178,10 +177,9 @@ export class CoverageProvider implements RstestCoverageProvider {
     map.merge(incoming);
   }
 
-  collect(_options?: {
-    assetFiles?: Record<string, string>;
-    sourceMaps?: Record<string, string>;
-  }): CoverageMap | null {
+  collect(
+    _options?: Parameters<RstestCoverageProvider['collect']>[0],
+  ): CoverageMap | null {
     if (!this.coverageGlobal.__coverage__) {
       return null;
     }

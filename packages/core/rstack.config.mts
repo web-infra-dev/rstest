@@ -1,12 +1,15 @@
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { pluginNodePolyfill } from '@rsbuild/plugin-node-polyfill';
 import { define } from 'rstack';
 import { rspack, type Rsbuild } from 'rstack/lib';
+import { pluginLicense } from '../../scripts/licensePlugin.ts';
 import { publishCheckPlugins } from '../../scripts/publishCheckPlugins.ts';
 import { rslibRspackConfig } from '../../scripts/rslibConfig.ts';
 import { rsdoctorCIPlugin } from '../../scripts/rsdoctorPlugin.ts';
 import browserPackage from '../browser/package.json' with { type: 'json' };
-import { licensePlugin, writeCollectedLicenseFile } from './licensePlugin.ts';
 import packageJson from './package.json' with { type: 'json' };
 
 const { peerDependencies, version: browserVersion } = browserPackage;
@@ -30,7 +33,6 @@ if (version !== browserVersion) {
 }
 
 const isBuildWatch = process.argv.includes('--watch');
-const isLibBuild = process.argv.includes('build');
 const enableSourceMap = process.env.SOURCEMAP === 'true';
 
 // Deduplicate bare and `node:` builtin imports across all Node libs.
@@ -86,47 +88,6 @@ const singleChunkOptimization = {
   runtimeChunk: false,
 } as const;
 
-const shouldEmitLicense = !isBuildWatch && isLibBuild;
-const licenseRenderOptions = {
-  packageName: '@rstest/core',
-  includeCodeReferences: true,
-};
-// One instance per lib (the plugin keeps per-compilation state); skipped in
-// watch mode to avoid `ResourceData has been dropped by Rust`.
-const createLibLicensePlugin = () =>
-  licensePlugin(
-    licenseRenderOptions.packageName,
-    licenseRenderOptions.includeCodeReferences,
-  );
-const licensePlugins = shouldEmitLicense
-  ? {
-      rstest: await createLibLicensePlugin(),
-      worker: await createLibLicensePlugin(),
-      workerLazyDeps: await createLibLicensePlugin(),
-    }
-  : {};
-
-/**
- * Writes `LICENSE.md` once for all libs: each lib reports only the packages in
- * its own compilation, and they compile in parallel.
- */
-const emitMergedLicense: Rsbuild.RsbuildPlugin = {
-  name: 'rstest:merge-license',
-  setup(api) {
-    api.onAfterBuild(async ({ stats }) => {
-      // A failed compilation reports only part of its graph; writing then
-      // would overwrite the tracked file with a package subset.
-      if (!shouldEmitLicense || stats?.hasErrors()) {
-        return;
-      }
-      await writeCollectedLicenseFile(
-        new URL('./LICENSE.md', import.meta.url),
-        licenseRenderOptions,
-      );
-    });
-  },
-};
-
 /**
  * Picks worker-only loader variants for modules shared with `browser_runtime`
  * (where they stay lazy chunks). Keys match the exact relative requests inside
@@ -152,17 +113,48 @@ const jestMatchersDtsBanner = `declare global {
   }
 }`;
 
+/**
+ * Creates the temporary stub referenced by `tsconfig.dts-bundle.json` so API
+ * Extractor treats `@rstest/core` self-imports as external, then removes it.
+ * Remove once `rsbuild-plugin-dts` supports externalizing self-references.
+ */
+const externalSelfDtsStubPlugin: Rsbuild.RsbuildPlugin = {
+  name: 'rstest:external-self-dts-stub',
+  setup(api) {
+    const stubPath = fileURLToPath(
+      new URL('./.rstack/node_modules/stub.d.ts', import.meta.url),
+    );
+    const stubDir = dirname(stubPath);
+    const cleanup = () => rmSync(stubDir, { recursive: true, force: true });
+
+    api.onBeforeEnvironmentCompile(() => {
+      mkdirSync(stubDir, { recursive: true });
+      writeFileSync(stubPath, 'export {};\n');
+    });
+    api.onAfterBuild({ order: 'post', handler: cleanup });
+    api.onCloseBuild(cleanup);
+    api.onCloseDevServer(cleanup);
+  },
+};
+
 define.lib({
-  plugins: [...publishCheckPlugins(), emitMergedLicense],
+  plugins: [
+    ...publishCheckPlugins(),
+    pluginLicense({
+      additionalSectionPath: new URL('./codeReferences.md', import.meta.url),
+    }),
+  ],
   lib: [
     {
       id: 'rstest',
       syntax: 'es2023',
+      plugins: enableSourceMap ? [] : [externalSelfDtsStubPlugin],
       dts: {
         isolated: true,
-        bundle: process.env.SOURCEMAP
+        bundle: enableSourceMap
           ? false
           : {
+              tsconfigPath: './tsconfig.dts-bundle.json',
               bundledPackages: [
                 '@sinonjs/fake-timers',
                 '@types/istanbul-reports',
@@ -228,7 +220,6 @@ define.lib({
                 },
               ],
             }),
-            licensePlugins.rstest,
             rsdoctorCIPlugin({ reportDir: '.rsdoctor/main' }),
           ].filter(Boolean),
         },
@@ -317,7 +308,6 @@ define.lib({
               alias: workerRuntimeAliases,
             },
             plugins: [
-              licensePlugins.worker,
               rsdoctorCIPlugin({ reportDir: '.rsdoctor/worker' }),
             ].filter(Boolean),
           });
@@ -356,7 +346,6 @@ define.lib({
           return mergeConfig(config, {
             optimization: singleChunkOptimization,
             plugins: [
-              licensePlugins.workerLazyDeps,
               rsdoctorCIPlugin({ reportDir: '.rsdoctor/worker-lazy-deps' }),
             ].filter(Boolean),
           });
@@ -397,7 +386,7 @@ define.lib({
         ],
       },
       watchOptions: {
-        ignored: /\.git/,
+        ignored: /[\\/](?:\.git|\.rstack|dist)(?:[\\/]|$)/,
       },
     },
   },

@@ -128,6 +128,8 @@ test('overrides one export', () => {
 });
 ```
 
+When Rstest auto-mocks a class, each instance records its own method calls. Use `rs.mocked(instance.method).mockReturnValue(value)` to change the return value for one instance. The mock on `Class.prototype.method` records calls across instances and provides the default implementation.
+
 ### Load a registered mock
 
 When a test needs to load an already-registered mock (`rs.mock` / `rs.doMock` / `rs.mockRequire` / `rs.doMockRequire`, or a `__mocks__` file) imperatively instead of via `import` or `require()`, use [rs.importMock()](/api/runtime-api/rstest/mock-modules#rsimportmock) (ESM) or [rs.requireMock()](/api/runtime-api/rstest/mock-modules#rsrequiremock) (CommonJS):

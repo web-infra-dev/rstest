@@ -1,8 +1,8 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import type { LoadConfigOptions, LoadConfigResult } from '@rsbuild/core';
+import type { LoadConfigResult } from '@rsbuild/core';
 import { basename, dirname, resolve } from 'pathe';
 import { type GlobOptions, glob, isDynamicPattern } from 'tinyglobby';
-import type { RunOptions } from '../api/types';
+import type { CreateRstestOptions, RunOptions } from '../api/types';
 import {
   loadConfig,
   mergeForceRerunTriggers,
@@ -23,7 +23,7 @@ import {
 export type CommonOptions = Omit<RunOptions, 'filters'> & {
   root?: string;
   config?: string;
-  configLoader?: LoadConfigOptions['loader'];
+  configLoader?: CreateRstestOptions['configLoader'];
   teardownTimeout?: RstestConfig['teardownTimeout'];
 };
 
@@ -326,10 +326,18 @@ export function mergeWithCLIOptions(
       if (options.browser.headless !== undefined) {
         config.browser.headless = options.browser.headless;
       }
-      if (options.browser.screenshotFailures !== undefined) {
-        config.browser.screenshotFailures = coerceCliBoolean(
-          options.browser.screenshotFailures,
-        );
+      const { screenshotFailures } = options.browser;
+      if (typeof screenshotFailures === 'object') {
+        const configured = config.browser.screenshotFailures;
+        const policy = typeof configured === 'object' ? { ...configured } : {};
+        if (screenshotFailures.clean !== undefined) {
+          const { clean } = screenshotFailures;
+          policy.clean = Array.isArray(clean) ? clean.at(-1) : clean;
+        }
+        config.browser.screenshotFailures = policy;
+      } else if (screenshotFailures !== undefined) {
+        config.browser.screenshotFailures =
+          coerceCliBoolean(screenshotFailures);
       }
       if (options.browser.viewport !== undefined) {
         config.browser.viewport = options.browser.viewport;

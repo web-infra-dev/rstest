@@ -4,6 +4,7 @@ import {
   DISPATCH_RPC_REQUEST_TYPE,
   RSTEST_CONFIG_MESSAGE_TYPE,
   RSTEST_VIEWPORT_EVENT,
+  type BrowserViewport,
   type BrowserViewportChange,
 } from '@rstest/browser/protocol';
 import { App as AntdApp, theme as antdTheme, ConfigProvider } from 'antd';
@@ -180,7 +181,7 @@ const BrowserRunner: React.FC<{
     for (const project of options.projects ?? []) {
       initial[project.name] =
         readStoredViewport(project.name) ??
-        selectionFromConfig(project.viewport as any);
+        selectionFromConfig(project.viewport);
     }
     return initial;
   });
@@ -216,7 +217,7 @@ const BrowserRunner: React.FC<{
         if (!next[project.name]) {
           next[project.name] =
             readStoredViewport(project.name) ??
-            selectionFromConfig(project.viewport as any);
+            selectionFromConfig(project.viewport);
         }
       }
       return next;
@@ -280,6 +281,7 @@ const BrowserRunner: React.FC<{
     options?.wsPort,
     handleReloadTestFile,
     containerId,
+    options?.wsToken,
   );
 
   // Consolidated effect for handling testFiles changes
@@ -687,9 +689,9 @@ const BrowserRunner: React.FC<{
   const splitStorageKey = `rstest-split-${projectKey}`;
 
   const projectDefaults = useMemo(() => {
-    const map = new Map<string, unknown>();
+    const map = new Map<string, BrowserViewport | undefined>();
     for (const p of options.projects ?? []) {
-      map.set(p.name, (p as any).viewport);
+      map.set(p.name, p.viewport);
     }
     return map;
   }, [options.projects]);
@@ -709,7 +711,7 @@ const BrowserRunner: React.FC<{
     }
     return (
       viewportByProject[activeProjectName] ??
-      selectionFromConfig(projectDefaults.get(activeProjectName) as any)
+      selectionFromConfig(projectDefaults.get(activeProjectName))
     );
   }, [
     active,
@@ -901,7 +903,7 @@ const BrowserRunner: React.FC<{
                     testViewports[fileInfo.testPath] ??
                     viewportByProject[fileInfo.projectName] ??
                     selectionFromConfig(
-                      projectDefaults.get(fileInfo.projectName) as any,
+                      projectDefaults.get(fileInfo.projectName),
                     );
                   const onLoad = (
                     event: React.SyntheticEvent<HTMLIFrameElement>,
@@ -927,11 +929,16 @@ const BrowserRunner: React.FC<{
                     if (currentLease.boot !== renderedBoot) {
                       return;
                     }
+                    const {
+                      wsPort: _wsPort,
+                      wsToken: _wsToken,
+                      ...runnerOptions
+                    } = options;
                     event.currentTarget.contentWindow?.postMessage(
                       {
                         type: RSTEST_CONFIG_MESSAGE_TYPE,
                         payload: {
-                          ...options,
+                          ...runnerOptions,
                           testFile: fileInfo.testPath,
                           // Frames resolve their `(project, browser)` runtime
                           // row through both ids.

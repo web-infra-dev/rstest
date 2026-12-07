@@ -20,6 +20,7 @@ import {
   toSelectedTestFile,
   type TraceRun,
 } from '../../utils';
+import { fromSerializedError } from '../../utils/error';
 import { recordProjectAssets } from '../../utils/traceRss';
 import { writeBundleCoverageResults } from '../build/bundleCoverage';
 import { ensureTestEnvironmentDependencies } from '../environment/envDependencies';
@@ -538,7 +539,7 @@ export function createNodeExecutor(
             );
             if (!success) {
               return {
-                ...cycleFailureOutcome(errors ?? []),
+                ...cycleFailureOutcome((errors ?? []).map(fromSerializedError)),
                 bundleCoverage: [],
                 assetNames,
                 getAssetFiles,

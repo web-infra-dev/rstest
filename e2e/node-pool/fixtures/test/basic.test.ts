@@ -1,4 +1,4 @@
-import { runInNewContext } from 'node:vm';
+import { runInNewContext, runInThisContext } from 'node:vm';
 import { describe, expect, it, rs } from '@rstest/core';
 import * as source from '../src/index';
 
@@ -60,6 +60,105 @@ describe('node pool - basic', () => {
     expect(mock.mock.settledResults).toEqual([
       { type: 'fulfilled', value: 42 },
     ]);
+  });
+
+  it('preserves custom static methods and mock chaining', () => {
+    const original = Object.assign(() => 42, {
+      rename(this: { mockName(name: string): unknown }) {
+        return this.mockName('renamed');
+      },
+    });
+    const mock = rs.fn(original);
+    const rename = Object.getOwnPropertyDescriptor(mock, 'rename')!;
+
+    expect(rename.value.call(mock)).toBe(mock);
+    expect(mock.getMockName()).toBe('renamed');
+    expect(mock()).toBe(42);
+  });
+
+  it('records only user calls when spying on WeakMap methods', () => {
+    // The mock registry uses the host WeakMap even when the test runs in a VM.
+    const HostWeakMap: WeakMapConstructor = runInThisContext('WeakMap');
+    const map = new HostWeakMap<object, number>();
+    const key = {};
+    try {
+      const get = rs.spyOn(HostWeakMap.prototype, 'get');
+      const set = rs.spyOn(HostWeakMap.prototype, 'set');
+      const remove = rs.spyOn(HostWeakMap.prototype, 'delete');
+      rs.clearAllMocks();
+
+      const target = { read: () => 0 };
+      const spy = rs.spyOn(target, 'read').mockReturnValue(7);
+      const value = map.set(key, target.read()).get(key);
+      const deleted = map.delete(key);
+      spy.mockRestore();
+
+      const calls = {
+        get: get.mock.calls,
+        set: set.mock.calls,
+        delete: remove.mock.calls,
+      };
+      expect(calls).toEqual({ get: [[key]], set: [[key, 7]], delete: [[key]] });
+      expect(value).toBe(7);
+      expect(deleted).toBe(true);
+    } finally {
+      rs.restoreAllMocks();
+    }
+  });
+
+  it('dispatches bulk cleanup to overridden mock methods', () => {
+    const mock = rs.fn(() => 'initial');
+    const clear = mock.mockClear;
+    let clears = 0;
+    mock.mockClear = function () {
+      expect(this).toBe(mock);
+      clears++;
+      return clear();
+    };
+    let resets = 0;
+    const reset = rs.spyOn(mock, 'mockReset').mockImplementation(() => {
+      resets++;
+      return mock;
+    });
+    try {
+      rs.clearAllMocks();
+      expect(clears).toBe(0);
+      mock.mockReturnValue('configured');
+      rs.clearAllMocks();
+      expect(clears).toBe(0);
+      mock();
+      rs.clearAllMocks();
+      expect(clears).toBe(1);
+      mock();
+      rs.resetAllMocks();
+      expect(resets).toBe(1);
+      expect(mock).toHaveBeenCalledTimes(1);
+      expect(mock()).toBe('configured');
+    } finally {
+      reset.mockRestore();
+      mock.mockClear = clear;
+    }
+  });
+
+  it('resets an uncalled mock only when it has implementation settings', () => {
+    const mock = rs.fn(() => 'initial');
+    const reset = mock.mockReset;
+    let resets = 0;
+    mock.mockReset = () => {
+      resets++;
+      return reset();
+    };
+
+    expect(mock.mock.calls).toHaveLength(0);
+    rs.resetAllMocks();
+    expect(resets).toBe(0);
+
+    mock.mockReturnValueOnce('queued');
+    rs.resetAllMocks();
+    expect(resets).toBe(1);
+    rs.resetAllMocks();
+    expect(resets).toBe(1);
+    expect(mock()).toBe('initial');
   });
 
   it('strictly equals built-ins created in the host realm', () => {

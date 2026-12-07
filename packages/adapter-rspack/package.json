@@ -1,6 +1,6 @@
 {
   "name": "@rstest/adapter-rspack",
-  "version": "1.0.0-beta.0",
+  "version": "1.0.0-beta.2",
   "description": "Rstest adapter for rspack configuration",
   "keywords": [
     "rstest",
@@ -44,6 +44,7 @@
     "@rstest/core": "^1.0.0-beta.0"
   },
   "publishConfig": {
-    "access": "public"
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
   }
 }

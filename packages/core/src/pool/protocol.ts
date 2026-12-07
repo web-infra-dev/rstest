@@ -1,8 +1,7 @@
 import type {
-  SerializedError,
-  RunWorkerOptions,
-  RawTestInfo,
+  ListCommandResult,
   RawTestFileResult,
+  RunWorkerOptions,
 } from '../types';
 import { isError } from '../utils/isError';
 
@@ -16,22 +15,17 @@ export type WorkerRequest =
   | {
       type: 'run';
       taskId: number;
-      options: RunWorkerOptions['options'];
+      options: RunWorkerOptions['options'] & { type: 'run' };
       memoryMetric?: keyof WorkerMemoryReport;
     }
   | {
       type: 'collect';
       taskId: number;
-      options: RunWorkerOptions['options'];
+      options: RunWorkerOptions['options'] & { type: 'collect' };
       memoryMetric?: keyof WorkerMemoryReport;
     };
 
-export type CollectTaskResult = {
-  tests: RawTestInfo[];
-  testPath: string;
-  project: string;
-  errors?: SerializedError[];
-};
+export type CollectTaskResult = ListCommandResult;
 
 export type WorkerMemoryReport = {
   /** Resident set size (bytes) sampled just before the worker sent the response. */
