@@ -136,15 +136,21 @@ const getSyntheticModuleCache = (
   return cache;
 };
 
+// The bundled module record changes on re-mock and is unique to its VM realm.
+const mockSyntheticModules = new WeakMap<object, vm.SyntheticModule>();
+
 export const getOrCreateSyntheticModule = (
   something: Record<string, any>,
   resolvedId: string,
   defaultExport?: unknown,
   context?: vm.Context,
   moduleExports?: { value: unknown },
+  mockRecord?: object,
 ): vm.SyntheticModule => {
   const cache = getSyntheticModuleCache(context);
-  const cached = cache.get(resolvedId);
+  const cached = mockRecord
+    ? mockSyntheticModules.get(mockRecord)
+    : cache.get(resolvedId);
   if (cached) {
     return cached;
   }
@@ -182,7 +188,8 @@ export const getOrCreateSyntheticModule = (
     },
   );
 
-  cache.set(resolvedId, syntheticModule);
+  if (mockRecord) mockSyntheticModules.set(mockRecord, syntheticModule);
+  else cache.set(resolvedId, syntheticModule);
   return syntheticModule;
 };
 
@@ -202,12 +209,15 @@ export const asModule = async (
   resolvedId: string,
   defaultExport?: unknown,
   context?: vm.Context,
+  mockRecord?: object,
 ): Promise<vm.SyntheticModule> => {
   const syntheticModule = getOrCreateSyntheticModule(
     something,
     resolvedId,
     defaultExport,
     context,
+    undefined,
+    mockRecord,
   );
   if (syntheticModule.status === 'unlinked') {
     await syntheticModule.link(() => {

@@ -3,18 +3,51 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { RsbuildPlugin, Rspack } from '@rsbuild/core';
 import type { InternalProjectContext } from '../../types';
+import {
+  RSTEST_REGISTER_MOCK_LOOKUP,
+  importMetaHook,
+} from '../../runtime/worker/runtimeHooks';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
+// Rspack supplies a source-relative request and a compiled id at registration.
+// Associate relative imports with that id without assuming named module ids.
+const relativeMockTargets = (compilation: Rspack.Compilation) => {
+  const targets = new Map<string, string | number>();
+  for (const issuer of compilation.modules) {
+    if (!issuer.context) continue;
+    for (const dep of issuer.dependencies) {
+      if (dep.type !== 'rstest mock module id') continue;
+      const request = dep.request;
+      if (!request || !/^\.\.?[\\/]/.test(request)) continue;
+      const target = compilation.moduleGraph.getModule(dep);
+      if (!target) continue;
+      const id = compilation.chunkGraph.getModuleId(target);
+      if (id != null) {
+        const resource = target.nameForCondition();
+        if (resource) targets.set(resource.replaceAll('\\', '/'), id);
+        targets.set(
+          path.resolve(issuer.context, request).replaceAll('\\', '/'),
+          id,
+        );
+      }
+    }
+  }
+  return JSON.stringify(Object.fromEntries(targets));
+};
+
 class MockRuntimeRspackPlugin {
-  constructor(private readonly federation: boolean) {}
+  constructor(
+    private readonly federation: boolean,
+    private readonly nodeWorker: boolean,
+  ) {}
 
   apply(compiler: Rspack.Compiler) {
     const { RuntimeGlobals, RuntimeModule } = compiler.webpack;
 
-    const { federation } = this;
+    const { federation, nodeWorker } = this;
     class RetestImportRuntimeModule extends RuntimeModule {
-      constructor() {
+      constructor(private readonly getRelativeTargets: () => string) {
         super('rstest runtime');
       }
 
@@ -29,12 +62,21 @@ class MockRuntimeRspackPlugin {
               'utf8',
             )
           : '';
+        const register = compiler.options.output.module
+          ? importMetaHook(RSTEST_REGISTER_MOCK_LOOKUP)
+          : RSTEST_REGISTER_MOCK_LOOKUP;
+        const exposeMockLookup = nodeWorker
+          ? `if (typeof ${register} === "function") ${register}(__webpack_require__.rstest_lookup_dynamic_mock(${this.getRelativeTargets()}));`
+          : '';
         // The two runtime fragments share a single proxy on __webpack_require__.
-        return `const rstestRequireHandlers = {};\n${runtime}\n${federationRuntime}`;
+        return `const rstestRequireHandlers = {};\n${runtime}\n${exposeMockLookup}\n${federationRuntime}`;
       }
     }
 
     compiler.hooks.thisCompilation.tap('RstestMockPlugin', (compilation) => {
+      let relativeTargets: string | undefined;
+      const getRelativeTargets = () =>
+        (relativeTargets ??= relativeMockTargets(compilation));
       compilation.hooks.additionalTreeRuntimeRequirements.tap(
         'RstestAddMockRuntimePlugin',
         (chunk, runtimeRequirements) => {
@@ -45,7 +87,10 @@ class MockRuntimeRspackPlugin {
           runtimeRequirements.add(RuntimeGlobals.definePropertyGetters);
           // Automock discovery can reuse completed dependencies, but must isolate unfinished ones.
           runtimeRequirements.add(RuntimeGlobals.moduleLoaded);
-          compilation.addRuntimeModule(chunk, new RetestImportRuntimeModule());
+          compilation.addRuntimeModule(
+            chunk,
+            new RetestImportRuntimeModule(getRelativeTargets),
+          );
         },
       );
     });
@@ -74,6 +119,7 @@ export const createMockRuntimePlugin = (
       config.plugins.push(
         new MockRuntimeRspackPlugin(
           project?.normalizedConfig.federation === true,
+          projects !== undefined,
         ),
       );
     });

@@ -10,12 +10,16 @@ import { logger } from '../../utils/logger';
 import { clearCacheCleaners, clearSyntheticModuleCache } from './interop';
 import {
   createImportMetaResolve,
+  dynamicMockLookups,
+  type DynamicMockLookup,
+  importRegisteredMock,
   finalizeDynamicImport,
   loadWasm,
   resolveImportSpecifier,
 } from './resolveDynamicImport';
 import {
   RSTEST_DYNAMIC_IMPORT_HOOK,
+  RSTEST_REGISTER_MOCK_LOOKUP,
   RSTEST_IMPORT_META_RESOLVE_HOOK,
   RSTEST_REQUIRE_RESOLVE_HOOK,
 } from './runtimeHooks';
@@ -99,6 +103,7 @@ const createRequire = (
   vmContext?: vm.Context,
   cacheCompilation = false,
   parentModule?: Module,
+  runtimeDistPath?: string,
 ): NodeJS.Require => {
   const _require = (() => {
     try {
@@ -135,6 +140,7 @@ const createRequire = (
         return cacheableLoadModule({
           codeContent: getAssetText(assetFiles, assetName),
           testPath: joinedPath,
+          runtimeDistPath,
           distPath: joinedPath,
           rstestContext,
           assetFiles,
@@ -176,9 +182,11 @@ const defineRstestDynamicImport =
     testPath,
     interopDefault,
     returnModule = false,
+    runtimeDistPath,
     vmContext,
   }: {
     returnModule?: boolean;
+    runtimeDistPath?: string;
     testPath: string;
     interopDefault: boolean;
     vmContext?: vm.Context;
@@ -188,6 +196,17 @@ const defineRstestDynamicImport =
     importAttributes: ImportCallOptions,
     origin?: string,
   ) => {
+    if (runtimeDistPath && (origin || returnModule)) {
+      const mocked = importRegisteredMock(
+        getModuleCache(vmContext).get(runtimeDistPath),
+        specifier,
+        origin ?? testPath,
+        returnModule,
+        importAttributes,
+        vmContext,
+      );
+      if (mocked) return mocked;
+    }
     const modulePath = resolveImportSpecifier({
       specifier,
       origin,
@@ -238,6 +257,7 @@ const keptRuntimeChunks = new Set<string>();
 export const loadModule = ({
   codeContent,
   distPath,
+  runtimeDistPath,
   testPath,
   rstestContext,
   assetFiles: assetFilesArg,
@@ -248,6 +268,7 @@ export const loadModule = ({
   interopDefault: boolean;
   codeContent: string;
   distPath: string;
+  runtimeDistPath?: string;
   testPath: string;
   rstestContext: Record<string, any>;
   assetFiles: AssetFiles;
@@ -272,7 +293,9 @@ export const loadModule = ({
     path: fileDir,
   });
 
+  let lookupMock: DynamicMockLookup | undefined;
   const dynamicImport = defineRstestDynamicImport({
+    runtimeDistPath,
     testPath,
     interopDefault,
     vmContext,
@@ -289,7 +312,11 @@ export const loadModule = ({
       vmContext,
       cacheCompilation,
       vmParentModule,
+      runtimeDistPath,
     ),
+    [RSTEST_REGISTER_MOCK_LOOKUP]: (lookup: DynamicMockLookup) => {
+      lookupMock = lookup;
+    },
     // A bundled CJS external calls this host hook as its import(). Its promise
     // must belong to the caller's realm, just like a native dynamic import.
     [RSTEST_DYNAMIC_IMPORT_HOOK]: vmContext
@@ -330,6 +357,7 @@ export const loadModule = ({
     importAttributes: ImportAttributes,
   ) => {
     return defineRstestDynamicImport({
+      runtimeDistPath,
       testPath,
       interopDefault,
       returnModule: true,
@@ -364,6 +392,7 @@ export const loadModule = ({
   }
   fn(...Object.values(context)).call(localModule.exports);
   localModule.loaded = true;
+  if (lookupMock) dynamicMockLookups.set(localModule.exports, lookupMock);
 
   return localModule.exports;
 };
@@ -402,6 +431,7 @@ const compilationCache = workerCache.namespace<CommonJsCompilationCacheEntry>(
 export const cacheableLoadModule = ({
   codeContent,
   distPath,
+  runtimeDistPath,
   testPath,
   rstestContext,
   assetFiles,
@@ -412,6 +442,7 @@ export const cacheableLoadModule = ({
   interopDefault: boolean;
   codeContent: string;
   distPath: string;
+  runtimeDistPath?: string;
   testPath: string;
   rstestContext: Record<string, any>;
   assetFiles: AssetFiles;
@@ -425,6 +456,7 @@ export const cacheableLoadModule = ({
   const mod = loadModule({
     codeContent,
     distPath,
+    runtimeDistPath,
     testPath,
     rstestContext,
     assetFiles,

@@ -657,11 +657,7 @@ __webpack_require__.rstest_dynamic_require = (id, request) => {
 };
 
 const resolveRstestMockRequest = (request, origin) => {
-  if (
-    !origin ||
-    request[0] !== '.' ||
-    (request[1] !== '/' && request[1] !== '\\')
-  ) {
+  if (!origin || !/^\.\.?[\\/]/.test(request)) {
     return request;
   }
 
@@ -691,6 +687,20 @@ const findRstestMockedId = (
     fallbackMockedIdsByRequest[`${origin ?? ''}\0${request}`]
   );
 };
+
+__webpack_require__.rstest_lookup_dynamic_mock =
+  (relativeTargets) => (request, origin) => {
+    const key = resolveRstestMockRequest(request, origin);
+    const id =
+      key !== request
+        ? relativeTargets[key]
+        : (__webpack_require__.rstest_mocked_ids_by_request[request] ??
+          __webpack_require__.rstest_mocked_ids_by_request_cjs[request] ??
+          relativeTargets[key]);
+    if (id === undefined || !hasOwn(originalFactories, id)) return;
+    const exports = importMockedModule(id);
+    return { exports, record: __webpack_module_cache__[id] };
+  };
 
 const getRstestMockTargetId = (
   id,

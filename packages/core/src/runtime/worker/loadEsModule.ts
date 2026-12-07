@@ -9,12 +9,16 @@ import { logger } from '../../utils/logger';
 import { clearCacheCleaners, clearSyntheticModuleCache } from './interop';
 import {
   createImportMetaResolve,
+  dynamicMockLookups,
+  type DynamicMockLookup,
+  importRegisteredMock,
   finalizeDynamicImport,
   loadWasm,
   resolveImportSpecifier,
 } from './resolveDynamicImport';
 import {
   RSTEST_DYNAMIC_IMPORT_HOOK,
+  RSTEST_REGISTER_MOCK_LOOKUP,
   RSTEST_IMPORT_META_RESOLVE_HOOK,
   RSTEST_REQUIRE_RESOLVE_HOOK,
 } from './runtimeHooks';
@@ -134,6 +138,7 @@ const defineRstestDynamicImport =
     assetFiles,
     interopDefault,
     returnModule,
+    nativeDynamicImport = false,
     esmMode,
     runtimeDistPath,
     vmContext,
@@ -142,6 +147,7 @@ const defineRstestDynamicImport =
     esmMode: EsmMode;
     assetFiles: AssetFiles;
     returnModule?: boolean;
+    nativeDynamicImport?: boolean;
     distPath: string;
     runtimeDistPath?: string;
     testPath: string;
@@ -162,6 +168,19 @@ const defineRstestDynamicImport =
     const normalizedPath = path.normalize(
       joinedPath.startsWith('file://') ? fileURLToPath(joinedPath) : joinedPath,
     );
+
+    // Origin-less calls from generated external factories and static VM links must load the original.
+    if (runtimeDistPath && (nativeDynamicImport || (origin && !returnModule))) {
+      const mocked = importRegisteredMock(
+        getEsmCache(vmContext).get(runtimeDistPath),
+        specifier,
+        origin ?? testPath,
+        returnModule === true,
+        importAttributes,
+        vmContext,
+      );
+      if (mocked) return mocked;
+    }
 
     // `.wasm` always resolves to an on-disk source file (wasmLoader.mjs rewrites
     // direct imports; `new URL(...)` resolves source-relative, #1455). Resolve
@@ -313,7 +332,11 @@ export const loadModule = async ({
       ...(cachedData ? { cachedData } : {}),
       lineOffset: 0,
       columnOffset: 0,
-      initializeImportMeta: (meta) => {
+      initializeImportMeta: (meta, module) => {
+        Object.assign(meta, {
+          [RSTEST_REGISTER_MOCK_LOOKUP]: (lookup: DynamicMockLookup) =>
+            dynamicMockLookups.set(module, lookup),
+        });
         // @ts-expect-error Internal hook injected by RstestPlugin.
         meta[RSTEST_IMPORT_META_RESOLVE_HOOK] =
           createImportMetaResolve(vmContext);
@@ -348,6 +371,7 @@ export const loadModule = async ({
           runtimeDistPath,
           interopDefault,
           returnModule: true,
+          nativeDynamicImport: true,
           esmMode: EsmMode.Unlinked,
           vmContext,
           cacheCompilation,
