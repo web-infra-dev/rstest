@@ -12,7 +12,6 @@ import {
 import type { LoadProjectConfig } from '../projectLoader';
 import type {
   CoverageOptions,
-  EnvironmentName,
   InternalResolvedRstestConfig,
   Project,
   RstestConfig,
@@ -28,21 +27,17 @@ import {
   logger,
 } from '../utils';
 
-type CliPoolType = RstestPoolType | (string & {});
-
 export type CommonOptions = Omit<
   RunOptions,
-  'filters' | 'testEnvironment' | 'pool' | 'coverage'
+  'filters' | 'pool' | 'coverage'
 > & {
   root?: string;
   config?: string;
   configLoader?: CreateRstestOptions['configLoader'];
   teardownTimeout?: RstestConfig['teardownTimeout'];
-  testEnvironment?: EnvironmentName | (string & {});
   pool?:
-    | CliPoolType
-    | (Omit<RstestPoolOptions, 'type' | 'execArgv'> & {
-        type?: CliPoolType;
+    | RstestPoolType
+    | (Omit<RstestPoolOptions, 'execArgv'> & {
         execArgv?: string | string[];
       });
   coverage?:
@@ -409,7 +404,7 @@ export function mergeWithCLIOptions(
       }
 
       const pool = config.pool;
-      pool.type = poolFromCli as any;
+      pool.type = poolFromCli;
     } else {
       if (typeof config.pool === 'string') {
         config.pool = { type: config.pool };
@@ -423,7 +418,7 @@ export function mergeWithCLIOptions(
       const pool = config.pool;
 
       if (poolFromCli.type !== undefined) {
-        pool.type = poolFromCli.type as any;
+        pool.type = poolFromCli.type;
       }
 
       if (poolFromCli.maxWorkers !== undefined) {
