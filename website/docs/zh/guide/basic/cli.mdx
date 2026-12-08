@@ -2,8 +2,6 @@
 description: Rstest 提供了一个轻量级的命令行工具，包含 rstest watch 和 rstest run 等命令。
 ---
 
-import { ApiMeta } from '@components/ApiMeta';
-
 # 命令行工具
 
 Rstest 提供了一个轻量级的命令行工具，包含 [rstest watch](#rstest-watch) 和 [rstest run](#rstest-run) 等命令。
@@ -65,8 +63,6 @@ $ npx rstest --watch
 
 ### 运行相关测试
 
-<ApiMeta addedVersion="0.10.0" />
-
 当需要把命令行位置参数视为源码文件，并只运行依赖这些源码的测试时，可以使用 `--related`：
 
 ```bash
@@ -90,8 +86,6 @@ npx rstest list --related src/button.ts --filesOnly
 `--related` 和 `--findRelatedTests` 不支持在 watch 模式下使用，watch 模式本身已经会重跑受文件变更影响的测试。
 
 ### 运行变更相关测试
-
-<ApiMeta addedVersion="0.10.0" />
 
 使用 `--changed` 可以从当前 Git 仓库收集变更文件，并运行这些文件相关的测试。默认会包含 unstaged、staged 和 untracked 文件：
 
@@ -235,8 +229,6 @@ c.test.ts > test c it skipIf
 与 `--json` 一起使用时，`--summary` 会把 JSON 输出从数组切换为包含 `items` 和 `summary` 字段的对象。
 
 ## rstest merge-reports
-
-<ApiMeta addedVersion="0.9.3" />
 
 `rstest merge-reports` 将使用 [`--shard`](#sharding-tests) 在多台 CI 机器上并行运行生成的 blob 报告合并为统一报告。
 

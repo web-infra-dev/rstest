@@ -3,7 +3,6 @@ description: plugins is used to register Rsbuild plugins.
 overviewHeaders: []
 ---
 
-import { ApiMeta } from '@components/ApiMeta';
 import { RsbuildDocBadge } from '@components/RsbuildDocBadge';
 
 # plugins <RsbuildDocBadge path="/config/plugins" text="plugins" />
@@ -53,8 +52,6 @@ Rstest exposes its integration APIs through [`api.useExposed('rstest')`](https:/
 
 ## Read Rstest config in Rsbuild plugins \{#get-rstest-config}
 
-<ApiMeta addedVersion="0.11.2" />
-
 Use `getRstestConfig` to read the resolved Rstest config for the current Rsbuild environment. It combines the current project's normalized config with global and run-level options such as `pool`, `reporters`, `shard`, `update`, and `output.distPath`.
 
 ```ts title="rstest-plugin.ts"
@@ -91,8 +88,6 @@ In multi-project mode, `getRstestConfig` returns the effective global config mer
 **Type:** `() => Readonly<ResolvedRstestConfig>`
 
 ## Modify Rstest config in Rsbuild plugins \{#modify-rstest-config}
-
-<ApiMeta addedVersion="0.11.1" />
 
 Use `modifyRstestConfig` to adjust the Rstest config for the current project. This API is intended for framework integrations and toolchain plugins. When a plugin already knows the current framework, Rsbuild environment, or project conventions, it can centrally add project config such as test entries, exclude rules, setup files, aliases, defines, or `testEnvironment` so users do not need to duplicate the same information in their Rstest config.
 

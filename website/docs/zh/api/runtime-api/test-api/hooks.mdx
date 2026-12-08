@@ -3,8 +3,6 @@ title: Hooks
 description: 在测试或测试套件执行前后运行初始化与清理逻辑。
 ---
 
-import { ApiMeta } from '@components/ApiMeta';
-
 # Hooks
 
 为测试套件或单个测试注册初始化与清理回调。
@@ -71,8 +69,6 @@ afterAll(async (ctx) => {
 });
 ```
 
-<ApiMeta addedVersion="0.11.1" />
-
 `ctx.meta` 是当前套件的可变元数据对象。若套件通过 `describe(name, { meta }, fn)` 声明，`ctx.meta` 会以继承后的元数据作为初始值。文件级 Hook 写入的元数据出现在 `TestFileResult.meta` 中；`describe` 内的 Hook 写入的元数据出现在自定义 Reporter 收到的对应套件 `TestResult.meta` 中。
 
 ## beforeEach
@@ -102,8 +98,6 @@ beforeEach(async () => {
   };
 });
 ```
-
-<ApiMeta addedVersion="0.11.4" />
 
 `beforeEach`、`afterEach` 以及 `beforeEach` 返回的清理函数都可以使用 `test.extend` 创建的 fixture。将 fixture 接口作为 `ExtraContext` 传入，并在回调参数中通过直接对象解构声明所需的 fixture。Rstest 不会从函数体内推断 fixture 依赖，且不支持对象 rest 属性和默认值。详见[在 hook 中使用 fixture](/api/runtime-api/test-api/test#在-hook-中使用-fixture)。
 

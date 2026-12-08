@@ -145,7 +145,7 @@ export default defineConfig({
 
 ### instances
 
-<ApiMeta addedVersion="0.13.0" />
+<ApiMeta addedVersion="1.0.0" />
 
 - **类型：** `BrowserInstanceConfig[]`
 - **默认值：** `[{ browserName: 'chromium' }]`
@@ -215,8 +215,6 @@ export default defineConfig({
 
 ### browser（已废弃） \{#browser-deprecated}
 
-<ApiMeta addedVersion="0.13.0" />
-
 :::warning 已废弃
 `browser.browser` 已废弃，将在 1.0 移除。请改用 [`instances`](#instances)，例如 `instances: [{ browserName: 'firefox' }]`。设置该字段时，每次 run 会输出一次废弃警告。`--browser.name` 是对应的已废弃 CLI 形式。
 :::
@@ -259,8 +257,6 @@ export default defineConfig({
 
 ### screenshotFailures
 
-<ApiMeta addedVersion="0.12.4" />
-
 - **类型：** `boolean | { clean?: boolean }`
 - **默认值：** `browser.headless`
 - **CLI：** `--browser.screenshotFailures`、`--browser.screenshotFailures.clean=false`
@@ -278,8 +274,6 @@ export default defineConfig({
 在 watch 模式中删除测试文件也会清理该文件的截图。设置 `clean: false` 后，这些截图会保留，可以在 `.rstest/screenshots/` 下手动删除。
 
 ### viewport
-
-<ApiMeta addedVersion="0.8.4" />
 
 - **类型：** `BrowserViewport`
 - **默认值：** `undefined`
@@ -373,8 +367,6 @@ export default defineConfig({
 
 ### providerOptions
 
-<ApiMeta addedVersion="0.9.3" />
-
 - **类型：** `Record<string, unknown>`
 - **默认值：** `{}`
 - **CLI：** `--browser.providerOptions.*`
@@ -408,8 +400,6 @@ npx rstest --browser.providerOptions.launch.channel=chrome
 ```
 
 ### expect.toMatchScreenshot
-
-<ApiMeta addedVersion="0.12.4" />
 
 - **类型：** `BrowserScreenshotMatcherConfig`
 - **默认值：**

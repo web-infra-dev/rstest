@@ -2,12 +2,9 @@
 description: This E2E testing guide covers how to use @rstest/playwright to test complete pages and apps from Rstest tests running in Node.js workers.
 ---
 
-import { ApiMeta } from '@components/ApiMeta';
 import { PackageManagerTabs } from '@theme';
 
 # E2E testing
-
-<ApiMeta addedVersion="0.11.1" />
 
 End-to-end (E2E) tests verify a complete page or app the way a user would: open the page, click and type, then check what is actually rendered. Rstest integrates [Playwright](https://playwright.dev/) fixtures and Playwright-style assertions through [@rstest/playwright](https://github.com/web-infra-dev/rstest/tree/main/packages/playwright).
 
@@ -44,8 +41,6 @@ test('page title', async ({ page }) => {
 ```
 
 ### Playwright types
-
-<ApiMeta addedVersion="0.12.1" />
 
 `@rstest/playwright` re-exports commonly used Playwright types, so test helpers can use the same entry point as `test` and `expect`:
 
@@ -97,8 +92,6 @@ export default defineConfig({
 ```
 
 ## Configure Playwright options
-
-<ApiMeta addedVersion="0.12.0" />
 
 Set Playwright defaults in `rstest.config.ts` with `definePlaywrightConfig`:
 
@@ -157,8 +150,6 @@ The `playwright` fixture supports these options:
 
 ### E2E defaults
 
-<ApiMeta addedVersion="0.12.0" />
-
 Using `extends: definePlaywrightConfig({})` also provides these defaults for the current project:
 
 | Setting                                   | Default                                           |
@@ -191,8 +182,6 @@ Playwright trace saving, context closing, and browser closing each use `hookTime
 See [Basic usage](#basic-usage) and [Local app server](#local-app-server) for `page` and `serve` examples.
 
 ### Using fixtures in hooks
-
-<ApiMeta addedVersion="0.11.4" />
 
 Suite-level hooks can request fixtures provided by the tests in that suite. Specify the hook's fixture context type explicitly; a fixture used only by a hook does not need `auto: true`:
 
@@ -342,8 +331,6 @@ await expect.soft(page).toHaveTitle(/Dashboard/);
 
 ### Assertion timeout
 
-<ApiMeta addedVersion="0.12.0" />
-
 Playwright locator and page assertions read Rstest's [`expect.poll.timeout`](/config/test/expect#expectpolltimeout). Configure it once to control both these assertions and `expect.poll()`:
 
 ```ts title="rstest.config.ts"
@@ -363,8 +350,6 @@ The matcher’s `{ timeout }` takes precedence over `expect.poll.timeout`, inclu
 The outer test or hook timeout can still end the assertion sooner. Playwright assertions keep their fixed `50ms` retry interval; `expect.poll.interval` only controls `expect.poll()`. `page.setDefaultTimeout()` controls Playwright operations, not these assertion timeouts. Rstest does not read `playwright.config.ts`; migrate Playwright Test's `expect.timeout` to Rstest's `expect.poll.timeout`.
 
 ## Trace debugging
-
-<ApiMeta addedVersion="0.11.2" />
 
 Set `playwright.trace` or `RSTEST_PLAYWRIGHT_TRACE` to capture Playwright's official `trace.zip` artifact from the `context` fixture. The trace covers the default `page` fixture and pages created with `context.newPage()`. Fixture configuration takes priority over the environment variable, then falls back to `off`.
 
@@ -397,8 +382,6 @@ RSTEST_PLAYWRIGHT_TRACE=on RSTEST_PLAYWRIGHT_TRACE_OUTPUT_DIR=.rstest/playwright
 ```
 
 `trace` accepts `'off'`, `'on'`, `'retain-on-failure'`, `'on-first-retry'`, `'on-all-retries'`, or an options object:
-
-<ApiMeta addedVersion="0.11.6" />
 
 `on-first-retry` records and keeps a trace only for the first retry. `on-all-retries` records and keeps a trace for every retry. Neither mode starts tracing during the initial attempt, so passing tests avoid trace startup and temporary artifact work.
 

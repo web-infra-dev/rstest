@@ -2,12 +2,9 @@
 description: 本 E2E 测试指南介绍如何使用 @rstest/playwright，在运行于 Node.js worker 的 Rstest 测试中测试完整页面和应用。
 ---
 
-import { ApiMeta } from '@components/ApiMeta';
 import { PackageManagerTabs } from '@theme';
 
 # E2E 测试
-
-<ApiMeta addedVersion="0.11.1" />
 
 E2E 测试（端到端测试）从用户的角度验证一个完整的页面或应用：打开页面、点击、输入，然后检查页面上真实呈现的结果。Rstest 通过 [@rstest/playwright](https://github.com/web-infra-dev/rstest/tree/main/packages/playwright) 集成 [Playwright](https://playwright.dev/) fixtures 和 Playwright 风格的断言。
 
@@ -44,8 +41,6 @@ test('page title', async ({ page }) => {
 ```
 
 ### Playwright 类型 {#playwright-types}
-
-<ApiMeta addedVersion="0.12.1" />
 
 `@rstest/playwright` 会重新导出常用的 Playwright 类型，因此测试辅助函数可以和 `test`、`expect` 使用同一个入口：
 
@@ -97,8 +92,6 @@ export default defineConfig({
 ```
 
 ## 配置 Playwright 选项
-
-<ApiMeta addedVersion="0.12.0" />
 
 可以通过 `definePlaywrightConfig` 在 `rstest.config.ts` 中设置 Playwright 默认选项：
 
@@ -157,8 +150,6 @@ test('mobile page', async ({ page }) => {
 
 ### E2E 默认值 {#e2e-defaults}
 
-<ApiMeta addedVersion="0.12.0" />
-
 使用 `extends: definePlaywrightConfig({})` 时，还会为当前 project 提供以下默认值：
 
 | 配置                             | 默认值                                               |
@@ -191,8 +182,6 @@ Playwright 保存 trace、关闭 Context 和关闭 Browser 各自使用 `hookTim
 `page` 和 `serve` 的用法示例见[基本用法](#基本用法)和[本地应用 server](#本地应用-server)。
 
 ### 在 hook 中使用 fixture
-
-<ApiMeta addedVersion="0.11.4" />
 
 Suite 级 hook 可以请求该 suite 内测试所提供的 fixture。需要显式指定 hook 的 fixture context 类型；只在 hook 中使用的 fixture 不需要设置 `auto: true`：
 
@@ -342,8 +331,6 @@ await expect.soft(page).toHaveTitle(/Dashboard/);
 
 ### 断言超时 {#assertion-timeout}
 
-<ApiMeta addedVersion="0.12.0" />
-
 Playwright Locator 和 Page 断言读取 Rstest 的 [`expect.poll.timeout`](/config/test/expect#expectpolltimeout)。配置一次即可同时控制这些断言和 `expect.poll()`：
 
 ```ts title="rstest.config.ts"
@@ -363,8 +350,6 @@ matcher 的 `{ timeout }` 优先于 `expect.poll.timeout`，`.not` 和 `expect.s
 外层 test 或 hook 的超时仍可能提前结束断言。Playwright 断言保留固定的 `50ms` 重试间隔，`expect.poll.interval` 只控制 `expect.poll()`。`page.setDefaultTimeout()` 控制 Playwright 操作的超时，不控制这些断言的超时。Rstest 不读取 `playwright.config.ts`；迁移时请将 Playwright Test 的 `expect.timeout` 改为 Rstest 的 `expect.poll.timeout`。
 
 ## Trace 调试
-
-<ApiMeta addedVersion="0.11.2" />
 
 设置 `playwright.trace` 或 `RSTEST_PLAYWRIGHT_TRACE` 后，`context` fixture 会捕获 Playwright 官方的 `trace.zip` 产物。这个 trace 覆盖默认的 `page` fixture，也覆盖通过 `context.newPage()` 创建的页面。优先级是 fixture 配置高于环境变量，最后默认关闭。
 
@@ -397,8 +382,6 @@ RSTEST_PLAYWRIGHT_TRACE=on RSTEST_PLAYWRIGHT_TRACE_OUTPUT_DIR=.rstest/playwright
 ```
 
 `trace` 支持 `'off'`、`'on'`、`'retain-on-failure'`、`'on-first-retry'`、`'on-all-retries'`，也支持传入 options 对象：
-
-<ApiMeta addedVersion="0.11.6" />
 
 `on-first-retry` 只记录并保留第一次 retry 的 trace。`on-all-retries` 会记录并保留每次 retry 的 trace。两种模式在初次尝试时都不会启动 tracing，因此通过的测试不会产生 trace 启动和临时产物开销。
 

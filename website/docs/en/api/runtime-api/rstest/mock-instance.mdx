@@ -4,8 +4,6 @@ description: MockInstance is the type of all mock and spy instances, providing m
 overviewHeaders: [2, 3]
 ---
 
-import { ApiMeta } from '@components/ApiMeta';
-
 # Mock instance
 
 `MockInstance` is the type of all mock and spy instances, providing methods and state for controlling and inspecting mocks.
@@ -71,8 +69,6 @@ spy.mockRestore();
 ```
 
 ## Symbol.dispose
-
-<ApiMeta addedVersion="0.10.2" />
 
 - **Type:** `() => void`
 
@@ -181,8 +177,6 @@ expect(fn()).toBe(undefined);
 
 ## mockThrow
 
-<ApiMeta addedVersion="0.11.4" />
-
 - **Type:** `(value: unknown) => this`
 
 Configures the mock to throw `value` whenever it is called.
@@ -193,8 +187,6 @@ expect(() => fn()).toThrow('fail');
 ```
 
 ## mockThrowOnce
-
-<ApiMeta addedVersion="0.11.4" />
 
 - **Type:** `(value: unknown) => this`
 

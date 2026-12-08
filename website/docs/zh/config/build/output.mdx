@@ -3,7 +3,6 @@ description: 配置 Rstest 输出的选项，例如是否以 ES 模块格式输�
 ---
 
 import { RsbuildDocBadge } from '@components/RsbuildDocBadge';
-import { ApiMeta } from '@components/ApiMeta';
 
 # output
 
@@ -146,8 +145,6 @@ export default defineConfig({
 
 ## output.bundleDependencies
 
-<ApiMeta addedVersion="0.9.5" />
-
 - **类型：** `boolean | (string | RegExp)[]`
 - **默认值：** 取决于 `testEnvironment`
 
@@ -263,8 +260,6 @@ export default defineConfig({
 
 ## output.emitAssets <RsbuildDocBadge path="/config/output/emit-assets" text="output.emitAssets" />
 
-<ApiMeta addedVersion="0.9.7" />
-
 - **类型：** `boolean`
 - **默认值：** `true`
 - **CLI：** `--output.emitAssets`
@@ -276,8 +271,6 @@ export default defineConfig({
 如果已通过 [@rstest/adapter-rsbuild](/integration/rsbuild) 复用 Rsbuild 配置，`output.emitAssets` 会自动继承。
 
 ## output.distPath <RsbuildDocBadge path="/config/output/dist-path" text="output.distPath" />
-
-<ApiMeta addedVersion="0.9.5" />
 
 - **类型：** `string | { root?: string }`
 - **默认值：** `{ root: 'dist/.rstest-temp' }`

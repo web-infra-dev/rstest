@@ -3,8 +3,6 @@ title: Hooks
 description: Run setup and teardown logic before or after tests and test suites.
 ---
 
-import { ApiMeta } from '@components/ApiMeta';
-
 # Hooks
 
 Register setup and teardown callbacks for suites and individual tests.
@@ -71,8 +69,6 @@ afterAll(async (ctx) => {
 });
 ```
 
-<ApiMeta addedVersion="0.11.1" />
-
 `ctx.meta` is the mutable metadata object for the current suite. When a suite is declared with `describe(name, { meta }, fn)`, `ctx.meta` starts with the inherited metadata. File-level hooks write to `TestFileResult.meta`; hooks inside `describe` write to that suite's `TestResult.meta` in custom reporters.
 
 ## beforeEach
@@ -102,8 +98,6 @@ beforeEach(async () => {
   };
 });
 ```
-
-<ApiMeta addedVersion="0.11.4" />
 
 `beforeEach`, `afterEach`, and cleanups returned from `beforeEach` can consume fixtures created with `test.extend`. Pass the fixture interface as `ExtraContext` and destructure the required fixtures directly in the callback parameter. Rstest does not infer fixture dependencies from the hook body, and object rest properties or default values are not supported. See [Using fixtures in hooks](/api/runtime-api/test-api/test#using-fixtures-in-hooks).
 

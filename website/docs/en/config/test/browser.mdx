@@ -145,7 +145,7 @@ export default defineConfig({
 
 ### instances
 
-<ApiMeta addedVersion="0.13.0" />
+<ApiMeta addedVersion="1.0.0" />
 
 - **Type:** `BrowserInstanceConfig[]`
 - **Default:** `[{ browserName: 'chromium' }]`
@@ -215,8 +215,6 @@ Validation rules:
 
 ### browser (deprecated) \{#browser-deprecated}
 
-<ApiMeta addedVersion="0.13.0" />
-
 :::warning Deprecated
 `browser.browser` is deprecated and will be removed in 1.0. Use [`instances`](#instances) instead, e.g. `instances: [{ browserName: 'firefox' }]`. Rstest prints a deprecation warning once per run when this field is set. `--browser.name` is the deprecated CLI form.
 :::
@@ -259,8 +257,6 @@ Set `headless: process.env.CI === 'true'` if you want headed mode locally and he
 
 ### screenshotFailures
 
-<ApiMeta addedVersion="0.12.4" />
-
 - **Type:** `boolean | { clean?: boolean }`
 - **Default:** `browser.headless`
 - **CLI:** `--browser.screenshotFailures`, `--browser.screenshotFailures.clean=false`
@@ -278,8 +274,6 @@ Each test file has its own screenshot subdirectory. Running the same file in ano
 Removing a test file in watch mode also clears its screenshots unless `clean` is `false`. You can delete retained screenshots manually from `.rstest/screenshots/`.
 
 ### viewport
-
-<ApiMeta addedVersion="0.8.4" />
 
 - **Type:** `BrowserViewport`
 - **Default:** `undefined`
@@ -373,8 +367,6 @@ export default defineConfig({
 
 ### providerOptions
 
-<ApiMeta addedVersion="0.9.3" />
-
 - **Type:** `Record<string, unknown>`
 - **Default:** `{}`
 - **CLI:** `--browser.providerOptions.*`
@@ -408,8 +400,6 @@ npx rstest --browser.providerOptions.launch.channel=chrome
 ```
 
 ### expect.toMatchScreenshot
-
-<ApiMeta addedVersion="0.12.4" />
 
 - **Type:** `BrowserScreenshotMatcherConfig`
 - **Default:**

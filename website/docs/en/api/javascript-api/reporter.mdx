@@ -68,14 +68,12 @@ interface Reporter {
 ```
 
 - `onTestSuiteResult`: `result.errors` contains suite-level errors—suite hook failures (`beforeAll` and `afterAll`) and runner-generated suite errors (such as `No tests` for an empty suite when `passWithNoTests` is `false`)—not individual child test failures.
-- **Metadata** <ApiMeta sup addedVersion="0.11.1" />: Runtime metadata written via `context.task.meta` is available on `TestResult.meta` in `onTestCaseResult`. Hook metadata written via `ctx.meta` is available on the corresponding `TestResult.meta` in `onTestSuiteResult`, and file-level hook metadata is available on `TestFileResult.meta` in `onTestFileResult`. See [Read metadata in a custom reporter](/guide/advanced/metadata#read-metadata-in-a-custom-reporter).
-- **`onExit`** <ApiMeta sup addedVersion="0.12.0" />: Called when the reporter's owning context is released after a normal run or merge completion, watch close, startup failure, or abnormal CLI exit. Use it to release resources such as streams or renderers. Errors thrown by `onExit` do not replace the operation's result or error. (List contexts do not attach reporters, so `onExit` does not run for `listTests`.)
+- **Metadata**: Runtime metadata written via `context.task.meta` is available on `TestResult.meta` in `onTestCaseResult`. Hook metadata written via `ctx.meta` is available on the corresponding `TestResult.meta` in `onTestSuiteResult`, and file-level hook metadata is available on `TestFileResult.meta` in `onTestFileResult`. See [Read metadata in a custom reporter](/guide/advanced/metadata#read-metadata-in-a-custom-reporter).
+- **`onExit`**: Called when the reporter's owning context is released after a normal run or merge completion, watch close, startup failure, or abnormal CLI exit. Use it to release resources such as streams or renderers. Errors thrown by `onExit` do not replace the operation's result or error. (List contexts do not attach reporters, so `onExit` does not run for `listTests`.)
 
 ### onTestRunStart
 
-<ApiMeta addedVersion="0.13.0" />
-
-Called before test execution begins. In watch mode, `files` contains only the files selected for the current rerun cycle, not accumulated session results. Import `TestRunStartPayload` from `@rstest/core`.
+Called before test execution begins. In watch mode, `files` contains only the files selected for the current rerun cycle, not accumulated session results. Import `TestRunStartPayload` <ApiMeta sup addedVersion="1.0.0" /> from `@rstest/core`.
 
 - **Type:**
 
@@ -91,9 +89,7 @@ interface TestRunStartPayload {
 
 ### onTestRunEnd
 
-<ApiMeta addedVersion="0.12.0" /> <ApiMeta addedVersion="0.13.0" />
-
-Called when a run cycle finishes with that cycle's results, summary, duration, and status. See [`rstest.run`](/api/javascript-api/instance#rstestrun) for the meaning of each `status` value.
+Called when a run cycle finishes with that cycle's results, summary, duration, and `status` <ApiMeta sup addedVersion="1.0.0" />. See [`rstest.run`](/api/javascript-api/instance#rstestrun) for the meaning of each `status` value.
 
 - **Type:**
 
@@ -133,11 +129,11 @@ interface TestRunEndPayload {
 }
 ```
 
-`interruptedBy` <ApiMeta sup addedVersion="1.0.0-beta.2" /> identifies the signal that interrupted a CLI run. The summary counts completed files and reported cases, including cases from a file that was still running.
+`interruptedBy` <ApiMeta sup addedVersion="1.0.0" /> identifies the signal that interrupted a CLI run. The summary counts completed files and reported cases, including cases from a file that was still running.
 
 In watch mode, `results`, `testResults`, and `summary` accumulate over the session: each file keeps its latest result and deleted files are removed. `rerunTestPaths` lists the files executed in the current cycle and is absent for one-shot runs. Every entry in `unhandledErrors` is a plain JSON-serializable object.
 
-`duration.prebundleTime` <ApiMeta sup addedVersion="0.12.7" /> reports the time spent building each environment package prebundle in milliseconds and is included in `duration.buildTime`.
+`duration.prebundleTime` <ApiMeta sup addedVersion="1.0.0" /> reports the time spent building each environment package prebundle in milliseconds and is included in `duration.buildTime`.
 
 When test groups start as their build outputs become ready, `buildTime` runs from the start of the run until the last group is ready (including environment preparation). `testTime` covers the rest of the timed run after that point (including worker cleanup), plus any earlier time while at least one test group was executing (including worker preparation). Concurrent groups count once, and build-only gaps count toward `buildTime`. Because the two phases can overlap, their sum is at least `totalTime`; use `totalTime` for elapsed wall-clock duration.
 
@@ -283,8 +279,6 @@ interface TestFileResult extends TestResult {
 ```
 
 #### File timing
-
-<ApiMeta addedVersion="0.12.6" />
 
 In Node pools, `loadDuration` measures worker-side asset loading, setup file execution, and test module evaluation and collection in milliseconds. It is recorded even when loading fails, and is absent if loading did not start or in browser mode. `duration` measures test execution, including hooks and snapshot finalization. Their sum is used for Node test file scheduling and excludes worker startup, environment initialization, queue wait, and worker teardown.
 

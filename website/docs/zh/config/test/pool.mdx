@@ -3,7 +3,6 @@ description: 配置运行测试所用的 worker pool。
 overviewHeaders: []
 ---
 
-import { ApiMeta } from '@components/ApiMeta';
 import { Tab, Tabs } from '@theme';
 
 # pool
@@ -103,8 +102,6 @@ export default defineConfig({
 
 ### threads
 
-<ApiMeta addedVersion="0.10.0" />
-
 通过 `node:worker_threads` 运行测试。每个 worker 都有独立的 V8 isolate 和 heap，但所有线程共享同一个操作系统进程，RSS 反映的是整个进程的内存占用。
 
 相比子进程，线程通常启动更快，但有一些 Node.js API 限制。以下差异同时适用于 `threads` 和 `vmThreads`：
@@ -117,13 +114,9 @@ export default defineConfig({
 
 ### vmForks
 
-<ApiMeta addedVersion="0.12.0" />
-
 复用子进程，并为每个测试文件创建新的 `vm.Context`，减少反复启动进程的开销。`process.chdir()` 等进程 API 仍然可用，但同一子进程中的文件可能共享进程级状态。
 
 ### vmThreads
-
-<ApiMeta addedVersion="0.12.0" />
 
 复用 worker thread，并为每个测试文件创建新的 `vm.Context`，减少反复启动线程的开销。它与 `vmForks` 提供相同的 VM 隔离，同时受上述 worker thread 限制。
 
@@ -164,8 +157,6 @@ npx rstest --pool.maxWorkers 1
 `maxWorkers` 控制的是文件级并行度。它不会限制单个测试文件内的 `test.concurrent` 用例；如需限制这类用例，请使用 [`maxConcurrency`](/config/test/max-concurrency)。
 
 ### `pool.memoryLimit`
-
-<ApiMeta addedVersion="0.12.0" />
 
 VM worker 会连续运行多个文件，内存也可能随之增长。`pool.memoryLimit` 用于控制何时回收 worker：每个文件结束后，Rstest 会检查其 V8 `heapUsed`，达到阈值便回收，在新的 worker 中运行后续文件。
 
