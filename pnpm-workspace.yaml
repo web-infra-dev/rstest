@@ -19,7 +19,7 @@ catalog:
   '@rsbuild/plugin-svgr': ^2.0.6
   '@rsbuild/plugin-vue': ^2.0.1
   '@rsbuild/plugin-vue-jsx': ^2.0.1
-  '@rslib/core': ~1.1.0
+  '@rslib/core': ~1.1.1
   '@rspack/cli': ~2.3.6
   '@rspack/core': ~2.3.6
   '@rspack/dev-server': ~2.2.3
