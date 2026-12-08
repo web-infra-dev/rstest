@@ -426,7 +426,7 @@ interface RstestInstance {
 
 ## runCLI
 
-`runCLI` 在当前进程中运行 Rstest CLI，负责解析 `argv`、设置 `process.exitCode` 并注册 CLI 的信号处理。需要完整 CLI 进程行为时使用此函数；实例方法不会设置 `process.exitCode` 或注册信号处理。
+`runCLI` 在当前进程中运行 Rstest CLI，负责解析 `argv`、在派发命令后同步返回、设置 `process.exitCode`、注册 CLI 的信号与未捕获异常处理，并在发生致命错误或单次运行触发强制退出时（见 [`teardownTimeout`](/config/test/teardown-timeout)）调用 `process.exit()`。需要完整 CLI 进程生命周期时使用此函数；实例方法（`createRstest`）返回 Promise，不会接管进程退出或信号处理。
 
 ### 示例
 

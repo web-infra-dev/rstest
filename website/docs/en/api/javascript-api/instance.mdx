@@ -426,7 +426,7 @@ interface RstestInstance {
 
 ## runCLI
 
-`runCLI` runs the Rstest CLI in the current process. It parses `argv`, sets `process.exitCode`, and installs the CLI's signal handlers. Use it when you need the CLI's process behavior; instance methods do not set `process.exitCode` or install signal handlers.
+`runCLI` runs the Rstest CLI in the current process. It parses `argv`, returns synchronously after dispatching the command, sets `process.exitCode`, installs the CLI's signal and uncaught-error handlers, and calls `process.exit()` on fatal errors or when a one-shot run forces exit (see [`teardownTimeout`](/config/test/teardown-timeout)). Use it when you need the CLI's process lifecycle; instance methods (`createRstest`) return Promises and do not manage process exit or signal handlers.
 
 ### Example
 
