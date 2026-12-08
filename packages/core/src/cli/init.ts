@@ -20,11 +20,37 @@ import {
   logger,
 } from '../utils';
 
-export type CommonOptions = Omit<RunOptions, 'filters'> & {
-  root?: string;
+// Widen selected RunOptions leaves with `| string` for raw `cac` CLI values
+// (single-value flags and `--flag=true/false` strings) without re-declaring their types.
+type WithCliString<T, K extends keyof T> = {
+  [P in keyof T]: P extends K ? T[P] | string : T[P];
+};
+
+type RunPool = NonNullable<RunOptions['pool']>;
+type RunCoverage = NonNullable<RunOptions['coverage']>;
+
+export type CommonOptions = Omit<
+  RunOptions,
+  'filters' | 'pool' | 'coverage'
+> & {
+  root?: RstestConfig['root'];
   config?: string;
   configLoader?: CreateRstestOptions['configLoader'];
   teardownTimeout?: RstestConfig['teardownTimeout'];
+  pool?:
+    | Extract<RunPool, string>
+    | WithCliString<Exclude<RunPool, string>, 'execArgv'>;
+  coverage?:
+    | boolean
+    | WithCliString<
+        Exclude<RunCoverage, boolean>,
+        | 'enabled'
+        | 'include'
+        | 'exclude'
+        | 'reporters'
+        | 'reportOnFailure'
+        | 'clean'
+      >;
 };
 
 export const loadCliConfig = (
@@ -209,9 +235,7 @@ export function mergeWithCLIOptions(
         shouldEnableCoverage = true;
       }
       if (options.coverage.reporters !== undefined) {
-        config.coverage.reporters = castArray(
-          options.coverage.reporters,
-        ) as typeof config.coverage.reporters;
+        config.coverage.reporters = castArray(options.coverage.reporters);
         shouldEnableCoverage = true;
       }
       if (options.coverage.reportsDirectory !== undefined) {
@@ -373,7 +397,7 @@ export function mergeWithCLIOptions(
       }
 
       const pool = config.pool;
-      pool.type = poolFromCli as any;
+      pool.type = poolFromCli;
     } else {
       if (typeof config.pool === 'string') {
         config.pool = { type: config.pool };
@@ -387,7 +411,7 @@ export function mergeWithCLIOptions(
       const pool = config.pool;
 
       if (poolFromCli.type !== undefined) {
-        pool.type = poolFromCli.type as any;
+        pool.type = poolFromCli.type;
       }
 
       if (poolFromCli.maxWorkers !== undefined) {
