@@ -5,7 +5,8 @@ import type { PackageInstallerConfirm } from '../utils/packageInstaller';
 import type { TraceOutput } from '../utils/trace';
 import type {
   EnvironmentName,
-  NormalizedConfig,
+  InternalNormalizedConfig,
+  InternalResolvedRstestConfig,
   NormalizedProjectConfig,
   RstestConfig,
 } from './config';
@@ -26,7 +27,7 @@ export type ProjectEntries = {
 export type RstestCommand = 'watch' | 'run' | 'list' | 'merge-reports';
 
 export type Project = {
-  config: RstestConfig;
+  config: InternalResolvedRstestConfig;
   configFilePath?: string;
   configFileDependencies?: string[];
 };
@@ -80,7 +81,7 @@ export type InternalContext = {
   /** The original Rstest config passed from the createRstest method. */
   originalConfig: Readonly<RstestConfig>;
   /** The normalized Rstest config. */
-  normalizedConfig: NormalizedConfig;
+  normalizedConfig: InternalNormalizedConfig;
   /** CLI filter patterns: substring by default, exact paths when wrapped in matching quotes (see isQuotedFilter). */
   fileFilters?: string[];
   /** Original source filters passed to `--related` or resolved from `--changed`. */

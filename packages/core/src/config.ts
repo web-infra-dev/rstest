@@ -6,10 +6,11 @@ import { isCI } from 'std-env';
 import type {
   BuiltInReporterNames,
   ExtendConfig,
-  NormalizedBrowserModeConfig,
+  InternalNormalizedBrowserModeConfig,
+  InternalNormalizedConfig,
+  InternalResolvedRstestConfig,
   NormalizedConfig,
   ProjectConfig,
-  ResolvedRstestConfig,
   RstestConfig,
 } from './types';
 import {
@@ -334,12 +335,12 @@ const createDefaultConfig = (): NormalizedConfig => ({
 });
 
 type RawBrowserFields = Pick<
-  NormalizedBrowserModeConfig,
+  InternalNormalizedBrowserModeConfig,
   'instances' | 'browser' | 'cliInstances' | 'cliBrowserName'
 >;
 
 const rawBrowserFields = (
-  browser: ResolvedRstestConfig['browser'],
+  browser: InternalResolvedRstestConfig['browser'],
 ): RawBrowserFields => {
   const {
     instances,
@@ -356,12 +357,12 @@ const rawBrowserFields = (
 };
 
 export const withDefaultConfig = (
-  config: ResolvedRstestConfig,
-): NormalizedConfig => {
+  config: InternalResolvedRstestConfig,
+): InternalNormalizedConfig => {
   const merged = mergeRstestConfig(
     createDefaultConfig(),
     config,
-  ) as NormalizedConfig;
+  ) as InternalNormalizedConfig;
 
   merged.setupFiles = castArray(merged.setupFiles);
   merged.globalSetup = castArray(merged.globalSetup);

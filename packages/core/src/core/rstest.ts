@@ -16,7 +16,9 @@ import { reporterFileKey } from '../reporter/utils';
 import type {
   BuiltInReporterNames,
   InternalContext,
+  InternalNormalizedConfig,
   InternalProjectContext,
+  InternalResolvedRstestConfig,
   NormalizedConfig,
   NormalizedProjectConfig,
   Project,
@@ -126,7 +128,7 @@ export class Rstest implements InternalContext {
   public version: string;
   public rootPath: string;
   public originalConfig: RstestConfig;
-  public normalizedConfig: NormalizedConfig;
+  public normalizedConfig: InternalNormalizedConfig;
   public reporterResults: {
     results: TestFileResult[];
     testResults: TestResult[];
@@ -164,7 +166,7 @@ export class Rstest implements InternalContext {
       embedded = false,
       initializeReporters = true,
     }: Options,
-    userConfig: RstestConfig,
+    userConfig: InternalResolvedRstestConfig,
   ) {
     this.cwd = cwd;
     this.command = command;
@@ -419,9 +421,17 @@ async function createReporters(context: InternalContext): Promise<Reporter[]> {
         typeof import('@rsbuild/core').rspack.experiments.resolver.ResolverFactory
       >
     | undefined;
+  const {
+    cliInstances: _cliInstances,
+    cliBrowserName: _cliBrowserName,
+    ...publicBrowser
+  } = initConfig.config.browser;
   const reporterContext: ReporterContext = {
     rootPath: initConfig.rootPath,
-    config: initConfig.config,
+    config: {
+      ...initConfig.config,
+      browser: publicBrowser,
+    },
   };
   try {
     for (const reporter of castArray(context.normalizedConfig.reporters)) {

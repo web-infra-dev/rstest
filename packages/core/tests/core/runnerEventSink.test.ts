@@ -351,10 +351,14 @@ describe('createRunnerEventSink', () => {
         updated: 0,
       },
       results: [],
+      coverageRaw: { secret: true },
+      traceEvents: [],
     };
 
     const enriched = await sink.onTestFileResult(result);
 
+    expect(enriched).not.toHaveProperty('coverageRaw');
+    expect(enriched).not.toHaveProperty('traceEvents');
     expect(calls.stateFileResult).toEqual([enriched]);
     expect(calls.reporterFileResult).toEqual([enriched]);
     expect(calls.snapshotAdd).toEqual([result.snapshotResult]);

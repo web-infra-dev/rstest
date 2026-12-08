@@ -254,7 +254,7 @@ export type TestFileSummary = {
   flaky: number;
 };
 
-export type RawTestFileResult<Result extends RawTestResult = RawTestResult> =
+type BaseTestFileResult<Result extends RawTestResult = RawTestResult> =
   RawTestResult & {
     /**
      * Node pool loading time in milliseconds: worker-side assets, setup files,
@@ -266,6 +266,10 @@ export type RawTestFileResult<Result extends RawTestResult = RawTestResult> =
     snapshotResult?: SnapshotResult;
     /** Best-effort: semantics may change independently of the stable reporter contract. */
     coverage?: Record<string, FileCoverageData>;
+  };
+
+export type RawTestFileResult<Result extends RawTestResult = RawTestResult> =
+  BaseTestFileResult<Result> & {
     /**
      * Raw coverage payload used internally between workers and the pool.
      * Stripped at the pool boundary before results are exposed to reporters.
@@ -281,7 +285,7 @@ export type RawTestFileResult<Result extends RawTestResult = RawTestResult> =
     traceEvents?: import('../utils/trace').TraceEvent[];
   };
 
-export type TestFileResult = RawTestFileResult<TestResult> &
+export type TestFileResult = BaseTestFileResult<TestResult> &
   TestResult & {
     summary: TestFileSummary;
   };
