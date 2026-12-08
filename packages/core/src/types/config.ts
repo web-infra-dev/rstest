@@ -176,6 +176,9 @@ export type ProjectConfig = Omit<
   | 'resolveSnapshotPath'
   | 'onConsoleLog'
   | 'bail'
+  | 'onlyFailures'
+  | 'update'
+  | 'passWithNoTests'
   | 'output'
 > & {
   output?: Omit<RstestOutputConfig, 'distPath'>;

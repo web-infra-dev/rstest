@@ -152,6 +152,7 @@ describe('public types and built-in reporter options', () => {
         type MockResult,
         type MockSettledResult,
         type NormalizedConfig,
+        type ProjectConfig,
         type PromisifyAssertion,
         type ResolvedRstestConfig,
         type RstestConfig,
@@ -251,6 +252,14 @@ describe('public types and built-in reporter options', () => {
       export const invalidInlineProject: InlineProjectConfig = {
         root: './apps/web',
       };
+      export const invalidProjectGlobals: ProjectConfig[] = [
+        // @ts-expect-error onlyFailures is global-only
+        { onlyFailures: true },
+        // @ts-expect-error update is global-only
+        { update: true },
+        // @ts-expect-error passWithNoTests is global-only
+        { passWithNoTests: true },
+      ];
       export const internalFieldsStrippedFromPublicTypes = (
         normalized: NormalizedConfig,
         resolved: ResolvedRstestConfig,
@@ -471,16 +480,16 @@ describe('public types and built-in reporter options', () => {
           >,
           Assert<
             ExactSame<
-              Extract<RunOptions['testEnvironment'], string>,
-              string
-            > extends false
-              ? true
-              : false
+              RunOptions['testEnvironment'],
+              Extract<RstestConfig['testEnvironment'], string> | undefined
+            >
           >,
+          Assert<ExactSame<RunOptions['pool'], RstestConfig['pool']>>,
           Assert<
-            ExactSame<Extract<RunOptions['pool'], string>, string> extends false
-              ? true
-              : false
+            ExactSame<
+              Exclude<NonNullable<RunOptions['coverage']>, boolean>,
+              Omit<NonNullable<RstestConfig['coverage']>, 'thresholds'>
+            >
           >,
         ];
         export const getListedLocation = (
