@@ -5,12 +5,6 @@
   // `export type *` re-exports; flagging them as unused on every same-file
   // reference is noise after the knip v5 → v6 bump.
   "ignoreExportsUsedInFile": true,
-  "ignoreDependencies": [
-    // Declared in pnpm packageExtensions for @vue/test-utils peer resolution.
-    "@vue/compiler-dom",
-    "@vue/server-renderer",
-    "vue",
-  ],
   "ignore": [
     // Runtime-loaded fixtures behind nested package.json boundaries
     // (type=module, type=commonjs, and no explicit type).
@@ -98,5 +92,10 @@
       ],
     },
   },
-  "ignoreWorkspaces": ["e2e/**", "website"],
+  "ignoreWorkspaces": [
+    "e2e/**",
+    // loadEsModule tests resolve this fixture's package imports at runtime.
+    "packages/core/tests/runner/fixtures/bare-parent",
+    "website",
+  ],
 }
