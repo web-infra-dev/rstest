@@ -181,6 +181,38 @@ describe('rstest context', () => {
     }
   });
 
+  it('propagates global-only passWithNoTests, onlyFailures, and update into every project config', () => {
+    const rstestContext = new Rstest(
+      {
+        cwd: rootPath,
+        command: 'run',
+        projects: [
+          { config: { root: join(rootPath, 'a'), name: 'a' } },
+          {
+            config: {
+              root: join(rootPath, 'b'),
+              name: 'b',
+              passWithNoTests: false,
+              onlyFailures: false,
+              update: false,
+            },
+          },
+        ],
+      },
+      {
+        passWithNoTests: true,
+        onlyFailures: true,
+        update: true,
+      },
+    );
+
+    for (const project of rstestContext.projects) {
+      expect(project.normalizedConfig.passWithNoTests).toBe(true);
+      expect(project.normalizedConfig.onlyFailures).toBe(true);
+      expect(project.normalizedConfig.update).toBe(true);
+    }
+  });
+
   it('preserves the silent value of each project', () => {
     const rstestContext = new Rstest(
       {

@@ -151,6 +151,7 @@ describe('public types and built-in reporter options', () => {
         type MockInstance,
         type MockResult,
         type MockSettledResult,
+        type ProjectConfig,
         type PromisifyAssertion,
         type RstestConfig,
         type SuiteContext,
@@ -248,6 +249,14 @@ describe('public types and built-in reporter options', () => {
       export const invalidInlineProject: InlineProjectConfig = {
         root: './apps/web',
       };
+      export const invalidProjectGlobals: ProjectConfig[] = [
+        // @ts-expect-error onlyFailures is global-only
+        { onlyFailures: true },
+        // @ts-expect-error update is global-only
+        { update: true },
+        // @ts-expect-error passWithNoTests is global-only
+        { passWithNoTests: true },
+      ];
       export function captureSuiteContext() {
         let saved: SuiteContext | undefined;
         beforeAll((ctx) => {
