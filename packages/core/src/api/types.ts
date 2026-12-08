@@ -69,9 +69,6 @@ export interface RstestContext {
 
 type ConfigBrowser = NonNullable<RstestConfig['browser']>;
 type ConfigCoverage = NonNullable<RstestConfig['coverage']>;
-type ConfigPool = NonNullable<RstestConfig['pool']>;
-type ConfigPoolType = Extract<ConfigPool, string> | (string & {});
-type ConfigPoolOptions = Exclude<ConfigPool, string>;
 type ConfigReporterName = Extract<RstestConfig['reporters'], string>;
 
 /** @experimental Subject to change until 1.0.0. */
@@ -98,8 +95,7 @@ export interface RunOptions {
   exclude?: string[];
   // runtime environment
   globals?: RstestConfig['globals'];
-  testEnvironment?:
-    Extract<RstestConfig['testEnvironment'], string> | (string & {});
+  testEnvironment?: Extract<RstestConfig['testEnvironment'], string>;
   browser?:
     | boolean
     | {
@@ -155,29 +151,23 @@ export interface RunOptions {
     'emitAssets' | 'cleanDistPath' | 'module'
   >;
   // root-only (applied to the root config; the engine forwards isolate and coverage to every project)
-  pool?:
-    | ConfigPoolType
-    | {
-        type?: ConfigPoolType;
-        maxWorkers?: ConfigPoolOptions['maxWorkers'];
-        memoryLimit?: ConfigPoolOptions['memoryLimit'];
-        execArgv?: ConfigPoolOptions['execArgv'] | string;
-      };
+  pool?: RstestConfig['pool'];
   isolate?: RstestConfig['isolate'];
   coverage?:
     | boolean
-    | {
-        enabled?: ConfigCoverage['enabled'] | string;
-        allowExternal?: ConfigCoverage['allowExternal'];
-        provider?: ConfigCoverage['provider'];
-        include?: string | ConfigCoverage['include'];
-        changed?: ConfigCoverage['changed'];
-        exclude?: string | ConfigCoverage['exclude'];
-        reporters?: string | string[];
-        reportsDirectory?: ConfigCoverage['reportsDirectory'];
-        reportOnFailure?: ConfigCoverage['reportOnFailure'] | string;
-        clean?: ConfigCoverage['clean'] | string;
-      };
+    | Pick<
+        ConfigCoverage,
+        | 'enabled'
+        | 'allowExternal'
+        | 'provider'
+        | 'include'
+        | 'changed'
+        | 'exclude'
+        | 'reporters'
+        | 'reportsDirectory'
+        | 'reportOnFailure'
+        | 'clean'
+      >;
 }
 
 /** @experimental Subject to change until 1.0.0. */

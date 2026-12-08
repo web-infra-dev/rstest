@@ -134,6 +134,7 @@ describe('public types and built-in reporter options', () => {
         beforeAll,
         defineConfig,
         defineInlineProject,
+        defineProject,
         describe,
         expect,
         loadConfig,
@@ -151,9 +152,13 @@ describe('public types and built-in reporter options', () => {
         type MockInstance,
         type MockResult,
         type MockSettledResult,
+        type NormalizedConfig,
+        type ProjectConfig,
         type PromisifyAssertion,
+        type ResolvedRstestConfig,
         type RstestConfig,
         type SuiteContext,
+        type TestFileResult,
       } from '@rstest/core';
 
       type JUnitReporterTuple = Extract<
@@ -247,6 +252,43 @@ describe('public types and built-in reporter options', () => {
       // @ts-expect-error InlineProjectConfig requires name
       export const invalidInlineProject: InlineProjectConfig = {
         root: './apps/web',
+      };
+      export const projectRejectsGlobalOptions = () => {
+        defineProject({
+          // @ts-expect-error onlyFailures is global-only
+          onlyFailures: true,
+        });
+        defineProject({
+          // @ts-expect-error update is global-only
+          update: true,
+        });
+        defineProject({
+          // @ts-expect-error passWithNoTests is global-only
+          passWithNoTests: true,
+        });
+        const badProject: ProjectConfig = {
+          // @ts-expect-error global-only options are omitted from ProjectConfig
+          onlyFailures: true,
+        };
+        return badProject;
+      };
+      export const internalFieldsStrippedFromPublicTypes = (
+        normalized: NormalizedConfig,
+        resolved: ResolvedRstestConfig,
+        fileResult: TestFileResult,
+      ) => {
+        // @ts-expect-error cliInstances is internal to CLI resolution
+        void normalized.browser.cliInstances;
+        // @ts-expect-error cliBrowserName is internal to CLI resolution
+        void normalized.browser.cliBrowserName;
+        // @ts-expect-error cliInstances is internal to CLI resolution
+        void resolved.browser?.cliInstances;
+        // @ts-expect-error cliBrowserName is internal to CLI resolution
+        void resolved.browser?.cliBrowserName;
+        // @ts-expect-error coverageRaw is stripped at the pool boundary
+        void fileResult.coverageRaw;
+        // @ts-expect-error traceEvents is stripped at the pool boundary
+        void fileResult.traceEvents;
       };
       export function captureSuiteContext() {
         let saved: SuiteContext | undefined;
@@ -425,11 +467,100 @@ describe('public types and built-in reporter options', () => {
           source: options.source,
           dev: options.dev,
         });
-        export const invalidCoverageProvider: RunOptions = {
-          coverage: {
-            // @ts-expect-error coverage provider is derived from CoverageOptions['provider']
-            provider: 'invalid',
+        export const invalidRunOptions = (): RunOptions[] => [
+          {
+            // @ts-expect-error testEnvironment only accepts built-in environment names
+            testEnvironment: 'invalid',
           },
+          {
+            // @ts-expect-error pool only accepts built-in pool types
+            pool: 'invalid',
+          },
+          {
+            pool: {
+              // @ts-expect-error pool.type only accepts built-in pool types
+              type: 'invalid',
+            },
+          },
+          {
+            pool: {
+              // @ts-expect-error pool.execArgv expects string[], not a CLI scalar string
+              execArgv: '--conditions=development',
+            },
+          },
+          {
+            coverage: {
+              // @ts-expect-error coverage provider is derived from CoverageOptions['provider']
+              provider: 'invalid',
+            },
+          },
+          {
+            coverage: {
+              // @ts-expect-error coverage.enabled expects boolean, not a CLI string
+              enabled: 'true',
+            },
+          },
+          {
+            coverage: {
+              // @ts-expect-error coverage.clean expects boolean, not a CLI string
+              clean: 'false',
+            },
+          },
+          {
+            coverage: {
+              // @ts-expect-error coverage.reportOnFailure expects boolean, not a CLI string
+              reportOnFailure: 'true',
+            },
+          },
+          {
+            coverage: {
+              // @ts-expect-error coverage.include expects string[], not a CLI scalar string
+              include: 'src/**',
+            },
+          },
+          {
+            coverage: {
+              // @ts-expect-error coverage.exclude expects string[], not a CLI scalar string
+              exclude: 'dist/**',
+            },
+          },
+          {
+            coverage: {
+              // @ts-expect-error coverage.reporters expects an array, not a CLI scalar string
+              reporters: 'html',
+            },
+          },
+        ];
+        export const validTypedRunOptions: RunOptions = {
+          testEnvironment: 'jsdom',
+          pool: {
+            type: 'threads',
+            execArgv: ['--conditions=development'],
+          },
+          coverage: {
+            enabled: true,
+            clean: false,
+            reportOnFailure: true,
+            include: ['src/**'],
+            exclude: ['dist/**'],
+            reporters: ['text', ['json', { file: 'coverage.json' }]],
+          },
+        };
+        export const apiInternalFieldsStripped = (
+          ctx: RstestContext,
+          result: TestRunResult,
+        ) => {
+          // @ts-expect-error cliInstances is not part of public NormalizedConfig
+          void ctx.config.browser.cliInstances;
+          // @ts-expect-error cliBrowserName is not part of public NormalizedConfig
+          void ctx.config.browser.cliBrowserName;
+          const file = result.results[0];
+          if (file) {
+            // @ts-expect-error coverageRaw is not part of public TestFileResult
+            void file.coverageRaw;
+            // @ts-expect-error traceEvents is not part of public TestFileResult
+            void file.traceEvents;
+          }
         };
         type ExactSame<A, B> =
           (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
@@ -450,17 +581,11 @@ describe('public types and built-in reporter options', () => {
           >,
           Assert<
             ExactSame<
-              Extract<RunOptions['testEnvironment'], string>,
-              string
-            > extends false
-              ? true
-              : false
+              RunOptions['testEnvironment'],
+              Extract<RstestConfig['testEnvironment'], string> | undefined
+            >
           >,
-          Assert<
-            ExactSame<Extract<RunOptions['pool'], string>, string> extends false
-              ? true
-              : false
-          >,
+          Assert<ExactSame<RunOptions['pool'], RstestConfig['pool']>>,
         ];
         export const getListedLocation = (
           item: ListedTest,

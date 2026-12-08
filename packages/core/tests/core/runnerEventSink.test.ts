@@ -360,6 +360,38 @@ describe('createRunnerEventSink', () => {
     expect(calls.snapshotAdd).toEqual([result.snapshotResult]);
   });
 
+  it('onTestFileResult strips internal coverageRaw and traceEvents before exposing TestFileResult', async () => {
+    const { context, projectConfig, calls } = makeContext();
+    const sink = createRunnerEventSink(context, projectConfig);
+    const result: RawTestFileResult = {
+      testId: 'file:/root/a.test.ts',
+      testPath: '/root/a.test.ts',
+      project: 'test',
+      name: '',
+      status: 'passed',
+      results: [],
+      coverageRaw: { secret: true },
+      traceEvents: [
+        {
+          name: 'file:load',
+          cat: 'file',
+          ph: 'X',
+          ts: 1,
+          dur: 2,
+          pid: 1,
+          tid: 1,
+        },
+      ],
+    };
+
+    const enriched = await sink.onTestFileResult(result);
+
+    expect(enriched).not.toHaveProperty('coverageRaw');
+    expect(enriched).not.toHaveProperty('traceEvents');
+    expect(calls.reporterFileResult[0]).not.toHaveProperty('coverageRaw');
+    expect(calls.reporterFileResult[0]).not.toHaveProperty('traceEvents');
+  });
+
   it('opens the reporter run ahead of the first file start and of a console log', async () => {
     const { context, projectConfig, calls } = makeContext();
     const order: string[] = [];

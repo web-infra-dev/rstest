@@ -10,7 +10,15 @@ import {
   resolveExtends,
 } from '../config';
 import type { LoadProjectConfig } from '../projectLoader';
-import type { Project, ResolvedRstestConfig, RstestConfig } from '../types';
+import type {
+  CoverageOptions,
+  EnvironmentName,
+  InternalResolvedRstestConfig,
+  Project,
+  RstestConfig,
+  RstestPoolOptions,
+  RstestPoolType,
+} from '../types';
 import {
   castArray,
   color,
@@ -20,11 +28,41 @@ import {
   logger,
 } from '../utils';
 
-export type CommonOptions = Omit<RunOptions, 'filters'> & {
+type CliPoolType = RstestPoolType | (string & {});
+
+export type CommonOptions = Omit<
+  RunOptions,
+  'filters' | 'testEnvironment' | 'pool' | 'coverage'
+> & {
   root?: string;
   config?: string;
   configLoader?: CreateRstestOptions['configLoader'];
   teardownTimeout?: RstestConfig['teardownTimeout'];
+  testEnvironment?: EnvironmentName | (string & {});
+  pool?:
+    | CliPoolType
+    | (Omit<RstestPoolOptions, 'type' | 'execArgv'> & {
+        type?: CliPoolType;
+        execArgv?: string | string[];
+      });
+  coverage?:
+    | boolean
+    | (Omit<
+        Exclude<NonNullable<RunOptions['coverage']>, boolean>,
+        | 'enabled'
+        | 'include'
+        | 'exclude'
+        | 'reporters'
+        | 'reportOnFailure'
+        | 'clean'
+      > & {
+        enabled?: boolean | string;
+        include?: string | string[];
+        exclude?: string | string[];
+        reporters?: string | CoverageOptions['reporters'];
+        reportOnFailure?: boolean | string;
+        clean?: boolean | string;
+      });
 };
 
 export const loadCliConfig = (
@@ -90,9 +128,9 @@ const toCliBrowserNames = (
 let deprecatedBrowserNameOptionWarned = false;
 
 export function mergeWithCLIOptions(
-  config: ResolvedRstestConfig,
+  config: InternalResolvedRstestConfig,
   options: CommonOptions,
-): ResolvedRstestConfig {
+): InternalResolvedRstestConfig {
   const keys: (keyof CommonOptions & keyof RstestConfig)[] = [
     'root',
     'globals',
@@ -209,9 +247,7 @@ export function mergeWithCLIOptions(
         shouldEnableCoverage = true;
       }
       if (options.coverage.reporters !== undefined) {
-        config.coverage.reporters = castArray(
-          options.coverage.reporters,
-        ) as typeof config.coverage.reporters;
+        config.coverage.reporters = castArray(options.coverage.reporters);
         shouldEnableCoverage = true;
       }
       if (options.coverage.reportsDirectory !== undefined) {
@@ -410,8 +446,8 @@ export function mergeWithCLIOptions(
 async function resolveConfig(
   options: CommonOptions & { cwd: string },
   projectLoader: LoadProjectConfig | undefined,
-): Promise<LoadConfigResult<RstestConfig>> {
-  let result: LoadConfigResult<RstestConfig>;
+): Promise<LoadConfigResult<InternalResolvedRstestConfig>> {
+  let result: LoadConfigResult<InternalResolvedRstestConfig>;
   if (projectLoader) {
     // Glob results for directories end with `/`, so normalize with `resolve()`.
     const dirPath = resolve(options.cwd);
@@ -502,7 +538,7 @@ export async function resolveProjects({
     const projectPaths: string[] = [];
     const projectPatterns: string[] = [];
     const inlineProjectConfigPromises: Promise<
-      | LoadConfigResult<RstestConfig>
+      | LoadConfigResult<InternalResolvedRstestConfig>
       | {
           error: unknown;
         }
@@ -563,7 +599,7 @@ export async function resolveProjects({
 
     projectPaths.push(...globbedProjectPaths);
 
-    const projects: LoadConfigResult<RstestConfig>[] = [];
+    const projects: LoadConfigResult<InternalResolvedRstestConfig>[] = [];
 
     await Promise.all(
       projectPaths.map(async (project) => {
