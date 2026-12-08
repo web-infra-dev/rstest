@@ -102,13 +102,16 @@ export default defineConfig({
 
 #### 全局配置
 
-以下选项属于全局配置，在单个 project 中设置无效。请在根目录配置文件中设置，或通过对应的 [CLI 选项](/guide/basic/cli#cli-选项)（如 `--reporters`、`--pool`、`--isolate`、`--coverage`、`--bail`、`--teardownTimeout`）在命令行覆盖：
+以下选项属于全局配置，在单个 project 中设置无效。请在根目录配置文件中设置，或通过对应的 [CLI 选项](/guide/basic/cli#cli-选项)（如 `--reporters`、`--pool`、`--isolate`、`--coverage`、`--bail`、`--onlyFailures`、`--update`、`--passWithNoTests`、`--teardownTimeout`）在命令行覆盖：
 
 - `reporters`：全局报告器配置。
 - `pool`：worker pool 配置。
 - `isolate`：环境隔离开关。
 - `coverage`：代码覆盖率配置。
 - `bail`：失败次数达到阈值时提前中止运行。
+- `onlyFailures`：仅重新运行上一次失败的测试文件。
+- `update`：更新快照与截图基准。
+- `passWithNoTests`：未找到测试文件或测试用例时允许运行通过。
 - `teardownTimeout`：`rstest run` 结束后的进程退出超时时间。
 - `resolveSnapshotPath`：快照文件路径解析函数（仅配置文件支持）。
 - `onConsoleLog`：控制台日志过滤函数（仅配置文件支持）。

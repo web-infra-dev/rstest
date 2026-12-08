@@ -102,13 +102,16 @@ export default defineConfig({
 
 #### Global configuration
 
-The following options are global and cannot be set per project. Configure them in the root config file, or override the options that expose a [CLI flag](/guide/basic/cli#cli-options) (such as `--reporters`, `--pool`, `--isolate`, `--coverage`, `--bail`, or `--teardownTimeout`) from the command line:
+The following options are global and cannot be set per project. Configure them in the root config file, or override the options that expose a [CLI flag](/guide/basic/cli#cli-options) (such as `--reporters`, `--pool`, `--isolate`, `--coverage`, `--bail`, `--onlyFailures`, `--update`, `--passWithNoTests`, or `--teardownTimeout`) from the command line:
 
 - `reporters`: Global reporters configuration.
 - `pool`: Worker pool configuration.
 - `isolate`: Environment isolation toggle.
 - `coverage`: Code coverage configuration.
 - `bail`: Failure threshold to stop the run.
+- `onlyFailures`: Re-run only test files that failed in the previous run.
+- `update`: Update snapshots and screenshot references.
+- `passWithNoTests`: Allow the run to pass when no test files or test cases are found.
 - `teardownTimeout`: Process exit timeout for `rstest run`.
 - `resolveSnapshotPath`: Snapshot file path resolver (config-only).
 - `onConsoleLog`: Console log filter (config-only).
