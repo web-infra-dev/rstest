@@ -421,11 +421,8 @@ async function createReporters(context: InternalContext): Promise<Reporter[]> {
         typeof import('@rsbuild/core').rspack.experiments.resolver.ResolverFactory
       >
     | undefined;
-  const {
-    cliInstances: _cliInstances,
-    cliBrowserName: _cliBrowserName,
-    ...publicBrowser
-  } = initConfig.config.browser;
+  const { cliInstances: _cliInstances, ...publicBrowser } =
+    initConfig.config.browser;
   const reporterContext: ReporterContext = {
     rootPath: initConfig.rootPath,
     config: {

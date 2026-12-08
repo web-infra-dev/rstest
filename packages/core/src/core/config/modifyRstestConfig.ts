@@ -565,11 +565,8 @@ const createRstestExposeAPI = (
   nodeGlobalSetupCompile: boolean,
 ): RstestExposeAPI => ({
   getRstestConfig: () => {
-    const {
-      cliInstances: _cliInstances,
-      cliBrowserName: _cliBrowserName,
-      ...browser
-    } = project.normalizedConfig.browser;
+    const { cliInstances: _cliInstances, ...browser } =
+      project.normalizedConfig.browser;
     return clonePlainConfig({
       ...project.normalizedConfig,
       browser: {

@@ -337,23 +337,16 @@ const createDefaultConfig = (): NormalizedConfig => ({
 
 type RawBrowserFields = Pick<
   InternalNormalizedBrowserModeConfig,
-  'instances' | 'browser' | 'cliInstances' | 'cliBrowserName'
+  'instances' | 'cliInstances'
 >;
 
 const rawBrowserFields = (
   browser: InternalResolvedRstestConfig['browser'],
 ): RawBrowserFields => {
-  const {
-    instances,
-    browser: single,
-    cliInstances,
-    cliBrowserName,
-  } = browser ?? {};
+  const { instances, cliInstances } = browser ?? {};
   return {
     ...(instances === undefined ? {} : { instances }),
-    ...(single === undefined ? {} : { browser: single }),
     ...(cliInstances === undefined ? {} : { cliInstances }),
-    ...(cliBrowserName === undefined ? {} : { cliBrowserName }),
   };
 };
 

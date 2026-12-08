@@ -110,10 +110,6 @@ export interface RunOptions {
         | 'providerOptions'
       > & {
         /**
-         * @deprecated Use `instances` instead. Will be removed in 1.0.
-         */
-        name?: BrowserName;
-        /**
          * Run only the configured browser instances with these `browserName`
          * values. Like `project`, this only filters: a browser project with no
          * matching instance is skipped, and a name no selected browser project

@@ -182,10 +182,6 @@ const runtimeOptionDefinitions: OptionDefinition[] = [
     '--browser.instances <name>',
     'Run only the configured browser instances with these browserName values: chromium, firefox, webkit — comma-separated and/or repeat the flag (default: all configured instances)',
   ],
-  [
-    '--browser.name <name>',
-    'Single browser to use (deprecated: use --browser.instances)',
-  ],
   ['--browser.headless', 'Run browser in headless mode (default: true in CI)'],
   [screenshotFlag, 'Save a screenshot when a browser test fails'],
   [
@@ -543,7 +539,6 @@ const normalizeCliArgs = (argv: string[]): string[] =>
 const allowedWildcardOptions = {
   browser: new Set([
     'enabled',
-    'name',
     'instances',
     'headless',
     'screenshotFailures',

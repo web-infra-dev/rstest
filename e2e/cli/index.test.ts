@@ -34,7 +34,7 @@ describe.concurrent('test exit code', () => {
         'run',
         'success.test.ts',
         '--no-browser',
-        '--browser.name',
+        '--browser.instances',
         'chromium',
       ],
       onTestFinished,

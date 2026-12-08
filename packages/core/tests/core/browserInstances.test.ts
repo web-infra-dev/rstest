@@ -1,10 +1,9 @@
-import { describe, expect, it, rs } from '@rstest/core';
+import { describe, expect, it } from '@rstest/core';
 import {
   resolveBrowserInstances,
   selectCliInstanceProjects,
 } from '../../src/core/browser/browserInstances';
 import type { InternalProjectContext } from '../../src/types';
-import { logger } from '../../src/utils/logger';
 
 const makeProject = (
   browser: Record<string, unknown> = {},
@@ -129,34 +128,6 @@ describe('resolveBrowserInstances', () => {
     ]);
   });
 
-  it('resolves the deprecated browser.browser into a single entry and warns once', () => {
-    const warn = rs.spyOn(logger, 'warn').mockImplementation(() => {});
-    try {
-      expect(
-        resolveBrowserInstances(makeProject({ browser: 'firefox' })),
-      ).toMatchObject([{ browserName: 'firefox', providerOptions: {} }]);
-      resolveBrowserInstances(makeProject({ browser: 'webkit' }));
-      const deprecation = warn.mock.calls.filter(([message]) =>
-        String(message).includes('`browser.browser` is deprecated'),
-      );
-      // Once per process, not once per project.
-      expect(deprecation.length).toBeLessThanOrEqual(1);
-    } finally {
-      warn.mockRestore();
-    }
-  });
-
-  it('rejects setting browser.browser together with browser.instances', () => {
-    expect(() =>
-      resolveBrowserInstances(
-        makeProject({
-          browser: 'chromium',
-          instances: [{ browserName: 'firefox' }],
-        }),
-      ),
-    ).toThrow(/cannot be set together/);
-  });
-
   it('rejects an empty instances list', () => {
     expect(() =>
       resolveBrowserInstances(makeProject({ instances: [] })),
@@ -226,19 +197,6 @@ describe('resolveBrowserInstances', () => {
       ).toEqual(['chromium']);
     });
 
-    it('selects the instance of the deprecated browser.browser', () => {
-      expect(
-        resolveBrowserInstances(
-          makeProject({ browser: 'webkit', cliInstances: ['webkit'] }),
-        ).map((instance) => instance.browserName),
-      ).toEqual(['webkit']);
-      expect(
-        resolveBrowserInstances(
-          makeProject({ browser: 'webkit', cliInstances: ['chromium'] }),
-        ),
-      ).toEqual([]);
-    });
-
     it('rejects unknown names', () => {
       expect(() =>
         resolveBrowserInstances(makeProject({ cliInstances: ['safari'] })),
@@ -251,33 +209,6 @@ describe('resolveBrowserInstances', () => {
           makeProject({ cliInstances: ['chromium', 'chromium'] }),
         ),
       ).toThrow(/appears twice/);
-    });
-  });
-
-  describe('deprecated --browser.name', () => {
-    it('runs the configured instance with its overrides', () => {
-      expect(
-        resolveBrowserInstances(
-          makeProject({
-            instances: [
-              { browserName: 'chromium' },
-              { browserName: 'firefox', headless: false },
-            ],
-            cliBrowserName: 'firefox',
-          }),
-        ),
-      ).toMatchObject([{ name: 'p', browserName: 'firefox', headless: false }]);
-    });
-
-    it('falls back to a plain instance with project defaults', () => {
-      expect(
-        resolveBrowserInstances(
-          makeProject({
-            instances: [{ browserName: 'chromium', headless: false }],
-            cliBrowserName: 'webkit',
-          }),
-        ),
-      ).toMatchObject([{ browserName: 'webkit', headless: true }]);
     });
   });
 });

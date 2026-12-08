@@ -271,12 +271,8 @@ describe('public types and built-in reporter options', () => {
       ) => {
         // @ts-expect-error cliInstances is internal to CLI resolution
         void normalized.browser.cliInstances;
-        // @ts-expect-error cliBrowserName is internal to CLI resolution
-        void normalized.browser.cliBrowserName;
         // @ts-expect-error cliInstances is internal to CLI resolution
         void resolved.browser?.cliInstances;
-        // @ts-expect-error cliBrowserName is internal to CLI resolution
-        void resolved.browser?.cliBrowserName;
         // @ts-expect-error coverageRaw is stripped at the pool boundary
         void fileResult.coverageRaw;
         // @ts-expect-error traceEvents is stripped at the pool boundary
@@ -463,6 +459,19 @@ describe('public types and built-in reporter options', () => {
           coverage: {
             // @ts-expect-error coverage provider is derived from CoverageOptions['provider']
             provider: 'invalid',
+          },
+        };
+        export const invalidDeprecatedBrowserRunOption: RunOptions = {
+          browser: {
+            // @ts-expect-error removed in 1.0; use instances instead
+            name: 'chromium',
+          },
+        };
+        export const invalidDeprecatedBrowserConfig: RstestConfig = {
+          browser: {
+            provider: 'playwright',
+            // @ts-expect-error removed in 1.0; use instances instead
+            browser: 'chromium',
           },
         };
         type ExactSame<A, B> =
