@@ -459,10 +459,10 @@ await page.getByLabel('Choice').selectOption({ label: 'Option B' });
 
 - **Type:** `(files: string | string[], options?: LocatorSetInputFilesOptions) => Promise<void>`
 
-Set file path(s) on an `<input type="file">` element. Only `string` or `string[]` file paths are supported.
+Select one or more files for an `<input type="file">` element. Each file must be inside the test project root. Rstest resolves relative paths from that root.
 
 ```ts
-await page.locator('#upload').setInputFiles('/tmp/demo.txt');
+await page.locator('#upload').setInputFiles('fixtures/upload.txt');
 ```
 
 ## Option and helper types

@@ -459,10 +459,10 @@ await page.getByLabel('Choice').selectOption({ label: 'Option B' });
 
 - **类型：** `(files: string | string[], options?: LocatorSetInputFilesOptions) => Promise<void>`
 
-为 `<input type="file">` 元素设置文件。当前仅支持 `string` 或 `string[]` 形式的文件路径。
+为 `<input type="file">` 元素选择一个或多个文件。文件必须位于测试项目根目录内。Rstest 从该根目录解析相对路径。
 
 ```ts
-await page.locator('#upload').setInputFiles('/tmp/demo.txt');
+await page.locator('#upload').setInputFiles('fixtures/upload.txt');
 ```
 
 ## 选项与辅助类型
