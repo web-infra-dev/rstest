@@ -99,7 +99,7 @@ Not every feature needs browser mode support, but you must **consciously decide*
 
 ### If browser mode is affected
 
-1. Keep ownership clear: `@rstest/browser` = host/protocol/scheduling, `@rstest/browser-ui` = UI, runner/runtime = execution semantics, provider packages = provider behavior.
+1. Keep ownership clear: `@rstest/browser` = host/protocol/scheduling/runner/Playwright provider, `@rstest/browser-ui` = container transport bridge and UI.
 2. Update `packages/browser/` if the runtime behavior differs.
 3. Add or update browser e2e coverage via the `testing` skill.
 4. If the feature requires a new browser fixture, follow the pattern in `e2e/browser-mode/fixtures/`.
