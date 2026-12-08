@@ -3,7 +3,6 @@ description: Options for configuring the output of Rstest, such as whether to ou
 ---
 
 import { RsbuildDocBadge } from '@components/RsbuildDocBadge';
-import { ApiMeta } from '@components/ApiMeta';
 
 # output
 
@@ -148,8 +147,6 @@ export default defineConfig({
 
 ## output.bundleDependencies
 
-<ApiMeta addedVersion="0.9.5" />
-
 - **Type:** `boolean | (string | RegExp)[]`
 - **Default:** Depends on `testEnvironment`
 
@@ -265,8 +262,6 @@ Customizes CSS Modules behavior (such as `auto`, `localIdentName`, `namedExport`
 
 ## output.emitAssets <RsbuildDocBadge path="/config/output/emit-assets" text="output.emitAssets" />
 
-<ApiMeta addedVersion="0.9.7" />
-
 - **Type:** `boolean`
 - **Default:** `true`
 - **CLI:** `--output.emitAssets`
@@ -278,8 +273,6 @@ When `true`, imported asset modules are emitted into the build output file syste
 If you reuse an Rsbuild config through [@rstest/adapter-rsbuild](/integration/rsbuild), `output.emitAssets` is inherited automatically.
 
 ## output.distPath <RsbuildDocBadge path="/config/output/dist-path" text="output.distPath" />
-
-<ApiMeta addedVersion="0.9.5" />
 
 - **Type:** `string | { root?: string }`
 - **Default:** `{ root: 'dist/.rstest-temp' }`

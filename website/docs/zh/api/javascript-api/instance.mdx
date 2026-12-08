@@ -6,8 +6,6 @@ import { ApiMeta } from '@components/ApiMeta';
 
 # Rstest 实例
 
-<ApiMeta addedVersion="0.12.0" />
-
 本页介绍的 API 均由 [@rstest/core](https://github.com/web-infra-dev/rstest/tree/main/packages/core) 的 `@rstest/core/api` 入口导出，用于创建 Rstest 实例、运行或列出测试、启动 watch 会话、合并 blob 报告以及以编程方式调用 CLI。
 
 ```ts
@@ -187,11 +185,11 @@ await rstest.run(); // 恢复使用实例配置中的 2。
 
 `filters` 仅用于 API（CLI 通过位置参数传入 filter）。默认按不区分大小写的子串匹配；用成对的单引号或双引号包裹路径可精确匹配绝对路径或相对于 root 的路径，例如 `filters: ['"src/foo.test.ts"', 'utils']`，两者可混用。省略 `filters` 会选择全部文件；显式传入空数组则不选择任何文件。
 
-`trace` <ApiMeta sup addedVersion="0.12.4" /> 为本次运行采集[性能 trace](/guide/debug/profiling#using-trace)。传入 `true` 会将 trace 文件写入 `<rootPath>/.rstest/`。与 CLI 参数不同，它不会打印输出，也不会启动 Perfetto helper server，文件路径需从 `TestRunResult.trace` 读取。在 `rstest.watch()` 中对整个会话生效。
+`trace` 为本次运行采集[性能 trace](/guide/debug/profiling#using-trace)。传入 `true` 会将 trace 文件写入 `<rootPath>/.rstest/`。与 CLI 参数不同，它不会打印输出，也不会启动 Perfetto helper server，文件路径需从 `TestRunResult.trace` 读取。在 `rstest.watch()` 中对整个会话生效。
 
-`repeats` <ApiMeta sup addedVersion="0.13.0" /> 设置单个测试的额外执行次数，测试和套件自身的选项优先。详见 [repeats](/config/test/repeats)。
+`repeats` <ApiMeta sup addedVersion="1.0.0" /> 设置单个测试的额外执行次数，测试和套件自身的选项优先。详见 [repeats](/config/test/repeats)。
 
-`browser` 覆盖本次运行中 browser 项目的浏览器选项：`RunOptions.browser.instances` <ApiMeta sup addedVersion="0.13.0" /> 按与 [CLI 过滤](/config/test/browser#cli-浏览器过滤)相同的规则筛选已配置的浏览器实例——仅运行 `browserName` 在列表中的实例，无匹配实例的 browser 项目会被跳过，若指定的名称未在任何选中项目中配置则报错；传 `undefined` 保留所有已配置实例。已废弃的 `browser.name` 用于选择单个浏览器。选项语义详见 [instances](/config/test/browser#instances)。
+`browser` 覆盖本次运行中 browser 项目的浏览器选项：`RunOptions.browser.instances` <ApiMeta sup addedVersion="1.0.0" /> 按与 [CLI 过滤](/config/test/browser#cli-浏览器过滤)相同的规则筛选已配置的浏览器实例——仅运行 `browserName` 在列表中的实例，无匹配实例的 browser 项目会被跳过，若指定的名称未在任何选中项目中配置则报错；传 `undefined` 保留所有已配置实例。已废弃的 `browser.name` 用于选择单个浏览器。选项语义详见 [instances](/config/test/browser#instances)。
 
 - **类型：**
 
@@ -243,7 +241,7 @@ interface TestRunResult {
 
 `unhandledErrors` 中的每一项都是可 JSON 序列化的普通对象，而非 `Error` 实例。
 
-`trace` <ApiMeta sup addedVersion="0.12.4" /> 在启用 `trace` 时包含 Perfetto trace JSON 与 markdown 摘要的绝对路径。在 watch 模式下指向最近一轮生成的文件。
+`trace` 在启用 `trace` 时包含 Perfetto trace JSON 与 markdown 摘要的绝对路径。在 watch 模式下指向最近一轮生成的文件。
 
 ## rstest.watch
 
@@ -365,8 +363,6 @@ interface RstestInstance {
 ```
 
 ### ListTestsError
-
-<ApiMeta addedVersion="0.12.0" />
 
 当测试收集阶段出现文件级错误或未捕获异常时，`rstest.listTests()` 抛出的错误类。
 

@@ -3,7 +3,6 @@ description: Options for input source code, such as configuring decorator syntax
 ---
 
 import { RsbuildDocBadge } from '@components/RsbuildDocBadge';
-import { ApiMeta } from '@components/ApiMeta';
 
 # source
 
@@ -19,8 +18,6 @@ Configures the decorator syntax version.
 If you use TypeScript's [experimentalDecorators](https://www.typescriptlang.org/tsconfig/#experimentalDecorators), set `source.decorators.version` to `'legacy'`.
 
 ## source.assetsInclude <RsbuildDocBadge path="/config/source/assets-include" text="source.assetsInclude" />
-
-<ApiMeta addedVersion="0.9.6" />
 
 - **Type:** `Rspack.RuleSetCondition`
 - **Default:** `undefined`
@@ -67,8 +64,6 @@ To keep files out of the bundle completely, use [output.externals](/config/build
 Specifies additional JavaScript or TypeScript files (such as specific `node_modules` packages) to compile with SWC.
 
 ## source.transformImport <RsbuildDocBadge path="/config/source/transform-import" text="source.transformImport" />
-
-<ApiMeta addedVersion="0.9.6" />
 
 - **Type:**
 

@@ -2,8 +2,6 @@
 description: Rstest brings fast, build-integrated testing to JavaScript and TypeScript projects, from local development to CI.
 ---
 
-import { ApiMeta } from '@components/ApiMeta';
-
 # Features
 
 Rstest is a JavaScript and TypeScript testing framework built on Rsbuild and Rspack. Its bundle-based execution model uses Rspack's Rust-based build pipeline and SWC transforms for fast test compilation. Reuse your build configuration, test in Node.js or a browser, and run local development and CI workflows with the same runner.
@@ -57,8 +55,6 @@ Learn more about [Module Federation testing](/guide/advanced/module-federation).
 When a test file or one of its dependencies changes, Rstest analyzes the module graph and reruns only the affected test files, keeping local feedback fast as the test suite grows.
 
 ### VM mode
-
-<ApiMeta addedVersion="0.12.0" />
 
 For suites where worker startup and dependency compilation take a large share of the runtime, VM mode offers `vmForks` and `vmThreads` pools. They reuse child processes or worker threads while creating a fresh `vm.Context`, module graph, and test environment for each test file.
 

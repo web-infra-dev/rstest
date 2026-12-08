@@ -68,14 +68,12 @@ interface Reporter {
 ```
 
 - `onTestSuiteResult`：`result.errors` 仅包含套件级错误——即套件钩子（`beforeAll` 和 `afterAll`）错误以及运行器生成的套件错误（例如 `passWithNoTests` 为 `false` 时空套件产生的 `No tests` 错误），不包含子测试用例的失败错误。
-- **元数据（Metadata）** <ApiMeta sup addedVersion="0.11.1" />：通过 `context.task.meta` 写入的运行时元数据可在 `onTestCaseResult` 收到的 `TestResult.meta` 中读取；通过钩子 `ctx.meta` 写入的元数据分别在 `onTestSuiteResult` 的 `TestResult.meta` 和 `onTestFileResult` 的 `TestFileResult.meta` 中读取。详见[在自定义 Reporter 中读取 metadata](/guide/advanced/metadata#在自定义-reporter-中读取-metadata)。
-- **`onExit`** <ApiMeta sup addedVersion="0.12.0" />：Reporter 所属的上下文释放时调用，涵盖正常 run/merge 结束、watch 关闭、启动失败以及 CLI 异常退出。适合用来释放流或渲染器等资源。`onExit` 抛出的错误不会覆盖操作本身的结果或错误。（list 上下文不挂载 Reporter，因此 `listTests` 不会触发 `onExit`。）
+- **元数据（Metadata）**：通过 `context.task.meta` 写入的运行时元数据可在 `onTestCaseResult` 收到的 `TestResult.meta` 中读取；通过钩子 `ctx.meta` 写入的元数据分别在 `onTestSuiteResult` 的 `TestResult.meta` 和 `onTestFileResult` 的 `TestFileResult.meta` 中读取。详见[在自定义 Reporter 中读取 metadata](/guide/advanced/metadata#在自定义-reporter-中读取-metadata)。
+- **`onExit`**：Reporter 所属的上下文释放时调用，涵盖正常 run/merge 结束、watch 关闭、启动失败以及 CLI 异常退出。适合用来释放流或渲染器等资源。`onExit` 抛出的错误不会覆盖操作本身的结果或错误。（list 上下文不挂载 Reporter，因此 `listTests` 不会触发 `onExit`。）
 
 ### onTestRunStart
 
-<ApiMeta addedVersion="0.13.0" />
-
-在测试开始执行前调用。watch 模式下，`files` 仅包含本轮重跑选中的文件，不是整个会话的累计结果。`TestRunStartPayload` 可从 `@rstest/core` 导入。
+在测试开始执行前调用。watch 模式下，`files` 仅包含本轮重跑选中的文件，不是整个会话的累计结果。`TestRunStartPayload` <ApiMeta sup addedVersion="1.0.0" /> 可从 `@rstest/core` 导入。
 
 - **类型：**
 
@@ -91,9 +89,7 @@ interface TestRunStartPayload {
 
 ### onTestRunEnd
 
-<ApiMeta addedVersion="0.12.0" /> <ApiMeta addedVersion="0.13.0" />
-
-每轮测试运行结束时调用，携带本轮的结果、汇总、耗时和运行状态。`status` 各取值的含义见 [`rstest.run`](/api/javascript-api/instance#rstestrun)。
+每轮测试运行结束时调用，携带本轮的结果、汇总和耗时。`status` <ApiMeta sup addedVersion="1.0.0" /> 表示本轮运行状态，各取值的含义见 [`rstest.run`](/api/javascript-api/instance#rstestrun)。
 
 - **类型：**
 
@@ -133,11 +129,11 @@ interface TestRunEndPayload {
 }
 ```
 
-`interruptedBy` <ApiMeta sup addedVersion="1.0.0-beta.2" /> 记录中断 CLI 运行的信号。汇总包含已完成的文件和已上报结果的用例，其中也包括仍在运行的文件内已完成的用例。
+`interruptedBy` <ApiMeta sup addedVersion="1.0.0" /> 记录中断 CLI 运行的信号。汇总包含已完成的文件和已上报结果的用例，其中也包括仍在运行的文件内已完成的用例。
 
 watch 模式下，`results`、`testResults` 和 `summary` 会累计整个会话的结果：每个文件保留最新一次的结果，已删除的文件会被移除。`rerunTestPaths` 列出本轮执行的文件，一次性运行中不存在该字段。`unhandledErrors` 中的每一项都是可 JSON 序列化的普通对象。
 
-`duration.prebundleTime` <ApiMeta sup addedVersion="0.12.7" /> 按环境包记录预打包耗时（毫秒），已计入 `duration.buildTime`。
+`duration.prebundleTime` <ApiMeta sup addedVersion="1.0.0" /> 按环境包记录预打包耗时（毫秒），已计入 `duration.buildTime`。
 
 当测试组按构建产物就绪顺序派发时，`buildTime` 从整轮开始计到最后一组产物就绪（包含环境准备）。`testTime` 包含最后一组就绪之后的时间（含 worker 清理），以及此前至少有一组测试处于执行状态的时间（含 worker 准备）。并发执行的测试组只统计一次，仅存在构建活动的空档计入 `buildTime`。由于两个阶段可能重叠，两者之和大于等于 `totalTime`；整轮实际耗时请以 `totalTime` 为准。
 
@@ -283,8 +279,6 @@ interface TestFileResult extends TestResult {
 ```
 
 #### 文件耗时 \{#file-timing}
-
-<ApiMeta addedVersion="0.12.6" />
 
 在 Node pool 中，`loadDuration` 以毫秒记录 worker 内的产物加载、setup 文件执行以及测试模块求值与收集耗时。即使加载失败也会记录；尚未开始加载或使用 Browser Mode 时该字段缺省。`duration` 记录测试执行耗时，包含 hooks 和快照收尾。两者之和用于 Node 测试文件调度，不包含 worker 启动、环境初始化、排队和 worker 销毁耗时。
 

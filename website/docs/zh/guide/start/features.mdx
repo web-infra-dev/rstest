@@ -2,8 +2,6 @@
 description: Rstest 为 JavaScript 和 TypeScript 项目提供快速、与构建集成的测试体验，覆盖本地开发和 CI。
 ---
 
-import { ApiMeta } from '@components/ApiMeta';
-
 # 功能导航
 
 Rstest 是基于 Rsbuild 和 Rspack 的 JavaScript 与 TypeScript 测试框架，采用 bundle 执行模型，利用 Rspack 基于 Rust 的构建流程和 SWC 转换加快测试编译。你可以复用构建配置，在 Node.js 或浏览器中测试代码，并使用同一个 runner 完成本地开发和 CI 中的测试。
@@ -57,8 +55,6 @@ Rstest 可以在 Node、JSDOM 和 Browser Mode 测试中加载真实的 [Module 
 修改测试文件或其依赖模块时，Rstest 会分析模块图，仅重新运行受影响的测试文件，在测试规模增长后仍能保持较快的本地反馈。
 
 ### VM 模式 \{#vm-mode}
-
-<ApiMeta addedVersion="0.12.0" />
 
 如果 worker 启动和依赖编译占用了较多测试时间，可以尝试 VM 模式提供的 `vmForks` 和 `vmThreads` pool。它们会复用子进程或 worker 线程，同时为每个测试文件创建独立的 `vm.Context`、模块图和测试环境。
 

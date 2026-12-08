@@ -2,12 +2,9 @@
 description: Collect code coverage and generate coverage reports.
 ---
 
-import { ApiMeta } from '@components/ApiMeta';
 import { PackageManagerTabs, Tab, Tabs } from '@theme';
 
 # coverage
-
-<ApiMeta addedVersion="0.4.0" />
 
 - **Type:**
 
@@ -183,8 +180,6 @@ If an ignored snippet still receives an injected `cov_*` call, exclude the file 
 
 #### V8 provider
 
-<ApiMeta addedVersion="0.10.2" />
-
 Install [@rstest/coverage-v8](https://github.com/web-infra-dev/rstest/tree/main/packages/coverage-v8) to collect native V8 coverage:
 
 <PackageManagerTabs command="add @rstest/coverage-v8 -D" />
@@ -233,8 +228,6 @@ export default defineConfig({
 ```
 
 ### changed
-
-<ApiMeta addedVersion="0.10.0" />
 
 - **Type:** `boolean | string`
 - **Default:** `undefined`
@@ -407,8 +400,6 @@ export default defineConfig({
 ```
 
 ### allowExternal
-
-<ApiMeta addedVersion="0.9.3" />
 
 - **Type:** `boolean`
 - **Default:** `false`

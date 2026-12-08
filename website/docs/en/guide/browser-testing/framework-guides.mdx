@@ -20,7 +20,6 @@ Currently, Browser Mode only provides out-of-the-box support for React. Other fr
 :::
 
 import { PackageManagerTabs } from '@theme';
-import { ApiMeta } from '@components/ApiMeta';
 
 ## React
 
@@ -87,8 +86,6 @@ test('renders with theme context', async () => {
 ```
 
 #### Hydrating server-rendered markup
-
-<ApiMeta addedVersion="0.12.4" />
 
 For a focused hydration test, Browser Mode can create matching markup with `renderToString` and hydrate it without starting a Node server. This exercises React's hydration path, but not Node-specific SSR behavior. To test your app's actual server output, load that output into the container instead. React root options such as `onRecoverableError` go in `createRootOptions`:
 

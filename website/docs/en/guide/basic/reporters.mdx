@@ -5,8 +5,6 @@ description: Control how test results are formatted, displayed, and exported in 
 
 import { Tab, Tabs } from '@theme';
 
-import { ApiMeta } from '@components/ApiMeta';
-
 # Reporters
 
 Reporters control how Rstest formats and outputs test results. Use built-in reporters for terminal output, CI annotations, or machine-readable artifacts, or load a custom reporter for your own workflow.
@@ -113,8 +111,6 @@ export default defineConfig({
 
 ### Dot reporter
 
-<ApiMeta addedVersion="0.9.7" />
-
 Emits one character per test case as it finishes:
 
 - `·` for passed tests
@@ -194,8 +190,6 @@ export default defineConfig({
 | `annotations` | `boolean`                                  | `true`  | Whether to output `::error` annotations for failed tests. |
 | `summary`     | `boolean \| { maxCharsPerField?: number }` | `true`  | Controls Markdown summary output and per-field length.    |
 
-<ApiMeta addedVersion="0.11.6" />
-
 `summary.maxCharsPerField` defaults to `400` and caps each failure message, diff, and unhandled error message/stack. GitHub limits a step summary to [1 MiB](https://docs.github.com/en/actions/writing-workflows/choosing-what-your-workflow-does/workflow-commands-for-github-actions#step-isolation-and-limits), so keep this bounded. Set `summary: false` to disable the step summary.
 
 ```ts title="rstest.config.ts"
@@ -268,8 +262,6 @@ Status mapping:
 - Top-level `unhandledErrors`: Adds `<testsuite name="rstest unhandled errors">` with `<system-err>` and increments `errors`
 
 ### JSON reporter
-
-<ApiMeta addedVersion="0.9.6" />
 
 Generates a structured JSON document for CI tooling, dashboards, or post-processing scripts.
 
@@ -426,8 +418,6 @@ export default defineConfig({
 ```
 
 ### Blob reporter
-
-<ApiMeta addedVersion="0.9.3" />
 
 Serializes test results into JSON files for later merging with [`rstest merge-reports`](/guide/basic/cli#rstest-merge-reports). Designed for [test sharding](/guide/basic/cli#sharding-tests) in CI; not supported in watch mode.
 

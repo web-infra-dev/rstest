@@ -13,7 +13,6 @@ Node 模式下测试运行所使用的环境。
 Rstest 默认在 Node.js 环境中运行测试。如果是 Web 应用，可以将 `testEnvironment` 设为 `'jsdom'` 或 `'happy-dom'`。
 
 import { Tab, Tabs } from '@theme';
-import { ApiMeta } from '@components/ApiMeta';
 
 <Tabs defaultValue='rstest.config.ts'>
   <Tab label="CLI">
@@ -85,8 +84,6 @@ Bun 下的 `forks` 和 `vmForks` 使用 JSON IPC，因此这些选项还必须�
 
 #### 环境预打包
 
-<ApiMeta addedVersion="0.11.6" />
-
 Rstest 可以在 worker 加载测试环境前对其进行预打包。当大量测试文件使用相同的 DOM 环境时，这可以减少重复的模块解析和初始化开销。从 0.12.0 开始，这项优化默认以 `auto` 模式开启。
 
 `prebundle` 支持以下值：
@@ -122,8 +119,6 @@ export default defineConfig({
 环境包优先从当前项目的依赖解析，再回退到 Rstest workspace 根目录，最后通过 `@rstest/core` 的原生依赖解析保持向后兼容。
 
 ### 环境注释
-
-<ApiMeta addedVersion="0.10.5" />
 
 你可以在测试文件顶部附近添加环境注释，为单个测试文件覆盖测试环境：
 

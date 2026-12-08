@@ -3,8 +3,6 @@ title: Describe
 description: 使用 describe 定义测试套件，支持链式修饰符、套件级选项和参数化表格测试。
 ---
 
-import { ApiMeta } from '@components/ApiMeta';
-
 # Describe
 
 `describe` 用于将测试用例或嵌套套件组织为一个测试套件。
@@ -40,8 +38,6 @@ describe('async setup', async () => {
 });
 ```
 
-<ApiMeta addedVersion="0.12.3" />
-
 可以直接将函数作为 `name` 传入。Rstest 会读取它的 `name` 属性而不会调用该函数（匿名函数显示为 `<anonymous>`）。`describe.each` 和 `describe.for` 也支持此写法。
 
 ```ts
@@ -58,14 +54,12 @@ describe(add, () => {
 
 ### TestOptions
 
-<ApiMeta addedVersion="0.11.0" />
-
 将 [`TestOptions`](/api/runtime-api/test-api/test#testoptions) 对象作为**第二个参数**（位于套件函数之前）传入，为子套件和测试用例设置可继承的默认值（`timeout`、`retry`、`repeats` 与 `meta`）。将数字作为**最后一个参数**传入等价于 `{ timeout: n }`。
 
 - 测试级别的选项始终优先于套件级别的值。
 - 嵌套的 `describe` 会继承父级选项，由最内层的值覆盖外层。
 - 若测试和外层套件均未设置 `timeout`，则回退到 [`test.testTimeout`](/config/test/test-timeout)。
-- `meta` <ApiMeta sup addedVersion="0.11.1" /> 会从父套件向子套件或测试合并：子级顶层同名字段覆盖父级字段，继承值会为每个子级创建独立副本。详见[为套件添加 metadata](/guide/advanced/metadata#为套件添加-metadata)。
+- `meta` 会从父套件向子套件或测试合并：子级顶层同名字段覆盖父级字段，继承值会为每个子级创建独立副本。详见[为套件添加 metadata](/guide/advanced/metadata#为套件添加-metadata)。
 
 ```ts
 describe('parent', { retry: 2, timeout: 100 }, () => {

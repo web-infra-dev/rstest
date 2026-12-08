@@ -5,8 +5,6 @@ description: 控制 Rstest 中测试结果的格式化、展示与导出方式�
 
 import { Tab, Tabs } from '@theme';
 
-import { ApiMeta } from '@components/ApiMeta';
-
 # Reporters
 
 Reporter 控制 Rstest 如何格式化与输出测试结果。你可以使用内置报告器输出终端日志、CI 注解或机器可读产物，也可以接入自定义报告器。
@@ -113,8 +111,6 @@ export default defineConfig({
 
 ### Dot 报告器
 
-<ApiMeta addedVersion="0.9.7" />
-
 每个测试用例完成后输出一个紧凑字符：
 
 - `·`：通过
@@ -194,8 +190,6 @@ export default defineConfig({
 | `annotations` | `boolean`                                  | `true` | 是否为失败的测试输出 `::error` 注解。 |
 | `summary`     | `boolean \| { maxCharsPerField?: number }` | `true` | 控制 Markdown 摘要输出和单字段长度。  |
 
-<ApiMeta addedVersion="0.11.6" />
-
 `summary.maxCharsPerField` 默认为 `400`，用于限制每条失败消息、diff 以及每个未处理错误消息和堆栈的最大字符数。GitHub 限制单个 step 的 Summary 总大小为 [1 MiB](https://docs.github.com/zh/actions/writing-workflows/choosing-what-your-workflow-does/workflow-commands-for-github-actions#步骤隔离和限制)，请合理控制上限；设为 `summary: false` 可关闭 Markdown 摘要。
 
 ```ts title="rstest.config.ts"
@@ -268,8 +262,6 @@ export default defineConfig({
 - 顶层 `unhandledErrors`：追加 `<testsuite name="rstest unhandled errors">` 与 `<system-err>` 节点，并累加 `errors` 计数
 
 ### JSON 报告器
-
-<ApiMeta addedVersion="0.9.6" />
 
 生成结构化的 JSON 文档，供 CI 工具、dashboard 或后处理脚本读取。
 
@@ -426,8 +418,6 @@ export default defineConfig({
 ```
 
 ### Blob 报告器
-
-<ApiMeta addedVersion="0.9.3" />
 
 将测试结果序列化为 JSON 文件，供 [`rstest merge-reports`](/guide/basic/cli#rstest-merge-reports) 后续合并。专用于 CI 环境中的[测试分片](/guide/basic/cli#sharding-tests)，不支持 watch 模式。
 

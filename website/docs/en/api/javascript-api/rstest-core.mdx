@@ -2,8 +2,6 @@
 description: Core JavaScript APIs exported from @rstest/core for defining, merging, and loading configurations.
 ---
 
-import { ApiMeta } from '@components/ApiMeta';
-
 # Rstest core
 
 Core configuration functions exported from `@rstest/core`.
@@ -142,8 +140,6 @@ Use `defineProject` for the top-level export of a project config file. Object it
 Unlike `defineInlineProject`, `defineProject` does not require `name` on the top-level project. When omitted, Rstest resolves `name` using the [name](/config/test/name) option rules: first from the project's `package.json`, then from its directory name.
 
 ## defineInlineProject
-
-<ApiMeta addedVersion="0.9.6" />
 
 Provides type inference for an inline project entry inside `defineConfig({ projects: [...] })`. Inline projects must specify `name` because they do not have a standalone config file to infer it from.
 

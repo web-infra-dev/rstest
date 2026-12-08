@@ -64,7 +64,7 @@ Type of `page`. Provides element queries, DOM-to-Locator conversion, [`keyboard`
 
 ## page.viewport
 
-<ApiMeta addedVersion="0.13.0" />
+<ApiMeta addedVersion="1.0.0" />
 
 - **Type:** `(width: number, height: number) => Promise<void>`
 
@@ -98,7 +98,7 @@ All query methods return a `Locator` and support chaining.
 
 - **Type:** `(selector: string, options?: LocatorOptions) => Locator`
 
-Query elements by CSS selector, optionally passing `options` <ApiMeta sup addedVersion="1.0.0-beta.1" /> to filter by descendant `Locator` or text conditions (`has`, `hasNot`, `hasText`, `hasNotText`).
+Query elements by CSS selector, optionally passing `options` <ApiMeta sup addedVersion="1.0.0" /> to filter by descendant `Locator` or text conditions (`has`, `hasNot`, `hasText`, `hasNotText`).
 
 ```ts
 const item = page.locator('.todo-item');
@@ -177,8 +177,6 @@ const settingsPanel = page.getByTestId('settings-panel');
 
 ### elementLocator
 
-<ApiMeta addedVersion="0.12.5" />
-
 - **Type:** `(element: Element) => Locator`
 
 Synchronously wrap a DOM `Element` from the current test document in a `Locator`, allowing elements from Testing Library or DOM queries to use browser actions and assertions. HTML and SVG elements, including elements inside shadow DOM, are supported.
@@ -225,7 +223,7 @@ export default defineConfig({
 
 - **Type:** `(options: LocatorFilterOptions) => Locator`
 
-Narrow an existing `Locator` by text, descendant `Locator`, or visibility (`visible` <ApiMeta sup addedVersion="1.0.0-beta.1" />) matches.
+Narrow an existing `Locator` by text, descendant `Locator`, or visibility (`visible` <ApiMeta sup addedVersion="1.0.0" />) matches.
 
 ```ts
 const profileSave = page
@@ -264,7 +262,7 @@ Select a single element by 0-based index, first match, or last match from a `Loc
 
 ### count
 
-<ApiMeta addedVersion="1.0.0-beta.1" />
+<ApiMeta addedVersion="1.0.0" />
 
 - **Type:** `() => Promise<number>`
 
@@ -276,7 +274,7 @@ const total = await page.getByRole('listitem').count();
 
 ### all
 
-<ApiMeta addedVersion="1.0.0-beta.1" />
+<ApiMeta addedVersion="1.0.0" />
 
 - **Type:** `() => Promise<Locator[]>`
 
@@ -317,8 +315,6 @@ await page.getByText('Open details').dblclick();
 ```
 
 ### dragTo
-
-<ApiMeta addedVersion="0.12.5" />
 
 - **Type:** `(target: Locator, options?: LocatorDragToOptions) => Promise<void>`
 
@@ -372,7 +368,7 @@ await page.getByPlaceholder('Email').fill('dev@rstest.rs');
 
 - **Type:** `(options?: LocatorClearOptions) => Promise<void>`
 
-Clear the value of an input element. Accepts optional `options` <ApiMeta sup addedVersion="1.0.0-beta.1" /> (`force`, `timeout`).
+Clear the value of an input element. Accepts optional `options` <ApiMeta sup addedVersion="1.0.0" /> (`force`, `timeout`).
 
 ```ts
 await page.getByPlaceholder('Email').clear();
@@ -442,7 +438,7 @@ await page.getByText('Ready').waitFor();
 
 - **Type:** `(type: string, eventInit?: LocatorDispatchEventInit, options?: LocatorDispatchEventOptions) => Promise<void>`
 
-Dispatch a DOM event on the matched element. `type` must be a non-empty string, `eventInit` must be JSON-serializable (`BrowserSerializable`), and `options` <ApiMeta sup addedVersion="1.0.0-beta.1" /> accepts `{ timeout? }`.
+Dispatch a DOM event on the matched element. `type` must be a non-empty string, `eventInit` must be JSON-serializable (`BrowserSerializable`), and `options` <ApiMeta sup addedVersion="1.0.0" /> accepts `{ timeout? }`.
 
 ```ts
 await page.getByRole('button', { name: 'Event' }).dispatchEvent('custom');
@@ -452,7 +448,7 @@ await page.getByRole('button', { name: 'Event' }).dispatchEvent('custom');
 
 - **Type:** `(values: LocatorSelectOptionValue, options?: LocatorSelectOptionOptions) => Promise<string[]>`
 
-Select option(s) on a `<select>` element by value string, or <ApiMeta sup addedVersion="1.0.0-beta.1" /> `{ value?, label?, index? }`, an array of those values, or `null` to clear selections. Resolves with the array of selected option values <ApiMeta sup addedVersion="1.0.0-beta.1" />.
+Select option(s) on a `<select>` element by value string, or <ApiMeta sup addedVersion="1.0.0" /> `{ value?, label?, index? }`, an array of those values, or `null` to clear selections. Resolves with the array of selected option values <ApiMeta sup addedVersion="1.0.0" />.
 
 ```ts
 await page.getByLabel('Choice').selectOption('b');

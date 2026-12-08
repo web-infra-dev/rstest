@@ -2,8 +2,6 @@
 description: Mock functions, object methods, ESM modules, CommonJS modules, environment variables, globals, and timers in Rstest.
 ---
 
-import { ApiMeta } from '@components/ApiMeta';
-
 # Mocking
 
 Mocking replaces dependencies in tests, controls return values, and records how functions or modules are called. All mocking, stubbing, and timer APIs live on `rs` (an alias for `rstest`) imported from `@rstest/core` or injected via [`globals`](/config/test/globals); Rstest does not provide `vi` or `jest` globals.
@@ -276,8 +274,6 @@ test('logs a warning when validation fails', () => {
 Pass `'get'` or `'set'` as the third argument (`rs.spyOn(obj, 'prop', 'get')`) to spy on a property getter or setter.
 
 ### `using` syntax
-
-<ApiMeta addedVersion="0.10.2" />
 
 Rstest supports `using` to restore spies, env/global stubs, and fake timers automatically when a block exits; see [Scoped cleanup](/guide/advanced/scoped-cleanup) for examples.
 
