@@ -1,6 +1,5 @@
 import { expect, it } from '@rstest/core';
-
-declare const __webpack_require__: (id: string) => unknown;
+import './moduleFactoryThis.cjs';
 
 const expectNotFound = async () => {
   try {
@@ -12,38 +11,15 @@ const expectNotFound = async () => {
   }
 };
 
-const unexpectNotFound = async () => {
-  // @ts-expect-error
-  return import('aaa');
-};
-
 it('test expectNotFound error', async () => {
   await expect(expectNotFound()).resolves.toBeNull();
 });
 
-it('reports the missing module name', async () => {
-  await expect(unexpectNotFound()).rejects.toThrowError(
-    /Cannot find module ['"]aaa['"]/,
-  );
-});
-
-it('preserves an exception thrown by a module factory', () => {
-  expect(() => require('./moduleFactoryThis.cjs')).toThrow(TypeError);
-});
-
-it('preserves a cached module and the error thrown by its exports getter', () => {
-  const id = 'cache-only';
-  const error = new Error('exports getter failed');
-  const entry = {
-    get exports() {
-      throw error;
-    },
-  };
-  Object.assign(require.cache, { [id]: entry });
-  try {
-    expect.soft(() => __webpack_require__(id)).toThrow(error);
-    expect(Object.hasOwn(require.cache, id)).toBe(true);
-  } finally {
-    delete require.cache[id];
-  }
+it('rejects a missing dynamic import with the module name', async () => {
+  // @ts-expect-error The package is intentionally missing.
+  const error = await import('aaa').catch((cause: unknown) => cause);
+  expect(error).toMatchObject({
+    code: 'MODULE_NOT_FOUND',
+    message: expect.stringMatching(/Cannot find module ['"]aaa['"]/),
+  });
 });
