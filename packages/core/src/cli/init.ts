@@ -11,12 +11,9 @@ import {
 } from '../config';
 import type { LoadProjectConfig } from '../projectLoader';
 import type {
-  CoverageOptions,
   InternalResolvedRstestConfig,
   Project,
   RstestConfig,
-  RstestPoolOptions,
-  RstestPoolType,
 } from '../types';
 import {
   castArray,
@@ -27,6 +24,15 @@ import {
   logger,
 } from '../utils';
 
+// Widen selected RunOptions leaves with `| string` for raw `cac` CLI values
+// (single-value flags and `--flag=true/false` strings) without re-declaring their types.
+type WithCliString<T, K extends keyof T> = {
+  [P in keyof T]: P extends K ? T[P] | string : T[P];
+};
+
+type RunPool = NonNullable<RunOptions['pool']>;
+type RunCoverage = NonNullable<RunOptions['coverage']>;
+
 export type CommonOptions = Omit<
   RunOptions,
   'filters' | 'pool' | 'coverage'
@@ -36,28 +42,19 @@ export type CommonOptions = Omit<
   configLoader?: CreateRstestOptions['configLoader'];
   teardownTimeout?: RstestConfig['teardownTimeout'];
   pool?:
-    | RstestPoolType
-    | (Omit<RstestPoolOptions, 'execArgv'> & {
-        execArgv?: string | string[];
-      });
+    | Extract<RunPool, string>
+    | WithCliString<Exclude<RunPool, string>, 'execArgv'>;
   coverage?:
     | boolean
-    | (Omit<
-        Exclude<NonNullable<RunOptions['coverage']>, boolean>,
+    | WithCliString<
+        Exclude<RunCoverage, boolean>,
         | 'enabled'
         | 'include'
         | 'exclude'
         | 'reporters'
         | 'reportOnFailure'
         | 'clean'
-      > & {
-        enabled?: boolean | string;
-        include?: string | string[];
-        exclude?: string | string[];
-        reporters?: string | CoverageOptions['reporters'];
-        reportOnFailure?: boolean | string;
-        clean?: boolean | string;
-      });
+      >;
 };
 
 export const loadCliConfig = (
