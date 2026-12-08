@@ -151,9 +151,12 @@ describe('public types and built-in reporter options', () => {
         type MockInstance,
         type MockResult,
         type MockSettledResult,
+        type NormalizedConfig,
         type PromisifyAssertion,
+        type ResolvedRstestConfig,
         type RstestConfig,
         type SuiteContext,
+        type TestFileResult,
       } from '@rstest/core';
 
       type JUnitReporterTuple = Extract<
@@ -247,6 +250,24 @@ describe('public types and built-in reporter options', () => {
       // @ts-expect-error InlineProjectConfig requires name
       export const invalidInlineProject: InlineProjectConfig = {
         root: './apps/web',
+      };
+      export const internalFieldsStrippedFromPublicTypes = (
+        normalized: NormalizedConfig,
+        resolved: ResolvedRstestConfig,
+        fileResult: TestFileResult,
+      ) => {
+        // @ts-expect-error cliInstances is internal to CLI resolution
+        void normalized.browser.cliInstances;
+        // @ts-expect-error cliBrowserName is internal to CLI resolution
+        void normalized.browser.cliBrowserName;
+        // @ts-expect-error cliInstances is internal to CLI resolution
+        void resolved.browser?.cliInstances;
+        // @ts-expect-error cliBrowserName is internal to CLI resolution
+        void resolved.browser?.cliBrowserName;
+        // @ts-expect-error coverageRaw is stripped at the pool boundary
+        void fileResult.coverageRaw;
+        // @ts-expect-error traceEvents is stripped at the pool boundary
+        void fileResult.traceEvents;
       };
       export function captureSuiteContext() {
         let saved: SuiteContext | undefined;

@@ -10,7 +10,11 @@ import {
   resolveExtends,
 } from '../config';
 import type { LoadProjectConfig } from '../projectLoader';
-import type { Project, ResolvedRstestConfig, RstestConfig } from '../types';
+import type {
+  InternalResolvedRstestConfig,
+  Project,
+  RstestConfig,
+} from '../types';
 import {
   castArray,
   color,
@@ -90,9 +94,9 @@ const toCliBrowserNames = (
 let deprecatedBrowserNameOptionWarned = false;
 
 export function mergeWithCLIOptions(
-  config: ResolvedRstestConfig,
+  config: InternalResolvedRstestConfig,
   options: CommonOptions,
-): ResolvedRstestConfig {
+): InternalResolvedRstestConfig {
   const keys: (keyof CommonOptions & keyof RstestConfig)[] = [
     'root',
     'globals',
@@ -410,8 +414,8 @@ export function mergeWithCLIOptions(
 async function resolveConfig(
   options: CommonOptions & { cwd: string },
   projectLoader: LoadProjectConfig | undefined,
-): Promise<LoadConfigResult<RstestConfig>> {
-  let result: LoadConfigResult<RstestConfig>;
+): Promise<LoadConfigResult<InternalResolvedRstestConfig>> {
+  let result: LoadConfigResult<InternalResolvedRstestConfig>;
   if (projectLoader) {
     // Glob results for directories end with `/`, so normalize with `resolve()`.
     const dirPath = resolve(options.cwd);
@@ -502,7 +506,7 @@ export async function resolveProjects({
     const projectPaths: string[] = [];
     const projectPatterns: string[] = [];
     const inlineProjectConfigPromises: Promise<
-      | LoadConfigResult<RstestConfig>
+      | LoadConfigResult<InternalResolvedRstestConfig>
       | {
           error: unknown;
         }
@@ -563,7 +567,7 @@ export async function resolveProjects({
 
     projectPaths.push(...globbedProjectPaths);
 
-    const projects: LoadConfigResult<RstestConfig>[] = [];
+    const projects: LoadConfigResult<InternalResolvedRstestConfig>[] = [];
 
     await Promise.all(
       projectPaths.map(async (project) => {

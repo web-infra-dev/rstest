@@ -801,13 +801,27 @@ export interface RstestConfig {
  */
 export type ShardConfig = { count: number; index: number };
 
+type CliBrowserFilterFields = {
+  cliInstances?: string[];
+  cliBrowserName?: string;
+};
+
 /**
  * `RstestConfig` after CLI options are merged in. Carries the resolved
  * `shard` value, which the CLI injects but the public config type omits.
  */
 export type ResolvedRstestConfig = RstestConfig & {
   shard?: ShardConfig;
-  browser?: { cliInstances?: string[]; cliBrowserName?: string };
+};
+
+/**
+ * Internal resolved config carrying raw CLI browser selection flags before
+ * normalization.
+ *
+ * @internal
+ */
+export type InternalResolvedRstestConfig = ResolvedRstestConfig & {
+  browser?: CliBrowserFilterFields;
 };
 
 type OptionalKeys =
@@ -823,23 +837,23 @@ type OptionalKeys =
   | 'resolveSnapshotPath'
   | 'extends';
 
-export type NormalizedBrowserModeConfig = {
-  enabled: boolean;
-  provider: BrowserProvider;
-  // `instances`/`browser`/`cliInstances`/`cliBrowserName` hold the raw user and
-  // CLI values; only `resolveBrowserInstances` resolves them.
-  instances?: BrowserModeConfig['instances'];
-  browser?: BrowserModeConfig['browser'];
-  cliInstances?: string[];
-  cliBrowserName?: string;
-  headless: boolean;
-  screenshotFailures: NonNullable<BrowserModeConfig['screenshotFailures']>;
-  port?: number;
-  strictPort: boolean;
-  viewport?: BrowserViewport;
-  providerOptions: Record<string, unknown>;
-  expect?: BrowserExpectConfig;
-};
+type OptionalBrowserKeys =
+  'instances' | 'browser' | 'port' | 'viewport' | 'expect';
+
+// `instances`/`browser` hold the raw user values; only `resolveBrowserInstances` resolves them.
+export type NormalizedBrowserModeConfig = Required<
+  Omit<BrowserModeConfig, OptionalBrowserKeys>
+> &
+  Pick<BrowserModeConfig, OptionalBrowserKeys>;
+
+/**
+ * Internal normalized browser config carrying raw CLI selection flags consumed
+ * only by `resolveBrowserInstances` and `selectCliInstanceProjects`.
+ *
+ * @internal
+ */
+export type InternalNormalizedBrowserModeConfig = NormalizedBrowserModeConfig &
+  CliBrowserFilterFields;
 
 // Exported from `/api` as `RstestContext.config`; shape changes are public API changes.
 export type NormalizedConfig = Required<
@@ -878,9 +892,14 @@ export type NormalizedConfig = Required<
     output: NormalizedOutputConfig;
   };
 
+/** @internal */
+export type InternalNormalizedConfig = Omit<NormalizedConfig, 'browser'> & {
+  browser: InternalNormalizedBrowserModeConfig;
+};
+
 export type NormalizedProjectConfig = Required<
   Omit<
-    NormalizedConfig,
+    InternalNormalizedConfig,
     | OptionalKeys
     | 'projects'
     | 'reporters'
@@ -892,7 +911,7 @@ export type NormalizedProjectConfig = Required<
     | 'output'
   >
 > &
-  Pick<NormalizedConfig, OptionalKeys> & {
+  Pick<InternalNormalizedConfig, OptionalKeys> & {
     setupFiles: string[];
     globalSetup: string[];
     output?: Omit<NormalizedOutputConfig, 'distPath'>;

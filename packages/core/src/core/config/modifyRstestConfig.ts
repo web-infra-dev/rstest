@@ -564,14 +564,17 @@ const createRstestExposeAPI = (
   modifyRstestConfigCallbacks: Map<string, ModifyRstestConfigCallback[]>,
   nodeGlobalSetupCompile: boolean,
 ): RstestExposeAPI => ({
-  getRstestConfig: () =>
-    clonePlainConfig({
+  getRstestConfig: () => {
+    const {
+      cliInstances: _cliInstances,
+      cliBrowserName: _cliBrowserName,
+      ...browser
+    } = project.normalizedConfig.browser;
+    return clonePlainConfig({
       ...project.normalizedConfig,
       browser: {
-        ...project.normalizedConfig.browser,
-        enabled: nodeGlobalSetupCompile
-          ? false
-          : project.normalizedConfig.browser.enabled,
+        ...browser,
+        enabled: nodeGlobalSetupCompile ? false : browser.enabled,
       },
       projects: context.originalConfig.projects,
       pool: context.normalizedConfig.pool,
@@ -596,7 +599,8 @@ const createRstestExposeAPI = (
         ...project.normalizedConfig.output,
         distPath: context.normalizedConfig.output.distPath,
       },
-    }),
+    });
+  },
   modifyRstestConfig: (callback) => {
     const callbacks =
       modifyRstestConfigCallbacks.get(project.environmentName) ?? [];
