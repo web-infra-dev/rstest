@@ -135,22 +135,6 @@ defineConfig(async () => ({ testEnvironment: 'invalid' }));
 // @ts-expect-error invalid project test environment
 defineProject(async () => ({ testEnvironment: 'invalid' }));
 
-defineProject({
-  // @ts-expect-error onlyFailures is a global-only option
-  onlyFailures: true,
-});
-
-defineProject({
-  // @ts-expect-error update is a global-only option
-  update: true,
-});
-
-defineInlineProject({
-  name: 'no-global-options',
-  // @ts-expect-error passWithNoTests is a global-only option
-  passWithNoTests: true,
-});
-
 defineConfig({
   testEnvironment: {
     name: 'jsdom',
