@@ -668,7 +668,9 @@ const toRunOptions = (options: CommonOptions): RunOptions => {
     teardownTimeout: _teardownTimeout,
     ...runOptions
   } = options;
-  return runOptions;
+  // `cac` hands raw CLI strings/scalars (e.g. `--coverage.enabled=false`,
+  // single/repeated flags) that `mergeWithCLIOptions` normalizes inside `run()`.
+  return runOptions as RunOptions;
 };
 
 const runOnce = async ({

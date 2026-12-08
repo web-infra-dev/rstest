@@ -450,16 +450,16 @@ describe('public types and built-in reporter options', () => {
           >,
           Assert<
             ExactSame<
-              Extract<RunOptions['testEnvironment'], string>,
-              string
-            > extends false
-              ? true
-              : false
+              RunOptions['testEnvironment'],
+              Extract<RstestConfig['testEnvironment'], string> | undefined
+            >
           >,
+          Assert<ExactSame<RunOptions['pool'], RstestConfig['pool']>>,
           Assert<
-            ExactSame<Extract<RunOptions['pool'], string>, string> extends false
-              ? true
-              : false
+            ExactSame<
+              Exclude<NonNullable<RunOptions['coverage']>, boolean>,
+              Omit<NonNullable<RstestConfig['coverage']>, 'thresholds'>
+            >
           >,
         ];
         export const getListedLocation = (
