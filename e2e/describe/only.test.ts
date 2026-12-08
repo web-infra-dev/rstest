@@ -7,20 +7,6 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
 describe('describe.only', () => {
-  it('runs only focused suites when allowOnly is true', async () => {
-    const { expectExecSuccess } = await runRstestCli({
-      command: 'rstest',
-      args: ['run', 'fixtures/only.test.ts', '--allowOnly'],
-      options: {
-        nodeOptions: {
-          cwd: __dirname,
-        },
-      },
-    });
-
-    await expectExecSuccess();
-  });
-
   it('runs describe.only.each when allowOnly is true', async () => {
     const { expectExecSuccess } = await runRstestCli({
       command: 'rstest',

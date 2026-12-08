@@ -42,4 +42,22 @@ describe('test snapshot', () => {
 
     expect(logs.find((log) => log.includes('1 obsolete'))).toBeFalsy();
   });
+
+  it('should not mark snapshot obsolete when focused case is rejected by allowOnly', async () => {
+    const { cli, expectExecFailed } = await runRstestCli({
+      command: 'rstest',
+      args: ['run', 'fixtures/allowOnly.test.ts', '--allowOnly=false'],
+      options: {
+        nodeOptions: {
+          cwd: __dirname,
+        },
+      },
+    });
+
+    await expectExecFailed();
+
+    const output = `${cli.stdout}\n${cli.stderr}`;
+    expect(output).toContain('Unexpected .only modifier');
+    expect(output).not.toContain('1 obsolete');
+  });
 });

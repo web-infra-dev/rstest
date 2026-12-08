@@ -923,6 +923,7 @@ export class TestRunner {
             });
 
             if (!allowOnly && test.only) {
+              snapshotClient.skipTest(testPath, getTaskNameWithPrefix(test));
               result.status = 'failed';
               result.duration = Math.round(monotonicNow() - start);
               result.errors = await formatTestError(createAllowOnlyError(test));

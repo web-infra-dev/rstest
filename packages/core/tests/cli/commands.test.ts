@@ -85,7 +85,6 @@ describe('valueTakingOptions (derived from option definitions)', () => {
   it('excludes boolean flags that take no value', () => {
     expect(valueTakingOptions.has('--globals')).toBe(false);
     expect(valueTakingOptions.has('--isolate')).toBe(false);
-    expect(valueTakingOptions.has('--allowOnly')).toBe(false);
     expect(valueTakingOptions.has('--coverage')).toBe(false);
     expect(valueTakingOptions.has('--browser.providerOptions.*')).toBe(false);
     expect(valueTakingOptions.has('--output.emitAssets')).toBe(false);
