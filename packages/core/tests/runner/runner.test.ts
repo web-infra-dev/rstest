@@ -433,4 +433,122 @@ describe('traverseUpdateTest', () => {
 
     expect(globalRegexTests).toEqual(stringPatternTests);
   });
+
+  it('ignores .only inside skipped or todo suites while preserving the only marker', () => {
+    const skippedSuite = {
+      name: 'level A',
+      runMode: 'skip',
+      type: 'suite',
+      tests: [
+        {
+          name: 'only in skip',
+          type: 'case',
+          runMode: 'only',
+        },
+        {
+          name: 'nested only suite in skip',
+          type: 'suite',
+          runMode: 'only',
+          tests: [
+            {
+              name: 'nested child',
+              type: 'case',
+              runMode: 'run',
+            },
+          ],
+        },
+      ],
+    } as TestSuite;
+    const todoSuite = {
+      name: 'level B',
+      runMode: 'todo',
+      type: 'suite',
+      tests: [
+        {
+          name: 'only in todo',
+          type: 'case',
+          runMode: 'only',
+        },
+      ],
+    } as TestSuite;
+    const activeSuite = {
+      name: 'level E',
+      runMode: 'run',
+      type: 'suite',
+      tests: [
+        {
+          name: 'sibling test',
+          type: 'case',
+          runMode: 'run',
+        },
+      ],
+    } as TestSuite;
+
+    updateTestModes([skippedSuite, todoSuite, activeSuite]);
+
+    expect(skippedSuite.runMode).toBe('skip');
+    expect(skippedSuite.tests[0]?.runMode).toBe('skip');
+    expect(skippedSuite.tests[0]?.only).toBe(true);
+    expect(skippedSuite.tests[1]?.runMode).toBe('skip');
+    expect(skippedSuite.tests[1]?.only).toBe(true);
+    expect(todoSuite.runMode).toBe('todo');
+    expect(todoSuite.tests[0]?.runMode).toBe('todo');
+    expect(todoSuite.tests[0]?.only).toBe(true);
+    expect(activeSuite.runMode).toBe('run');
+    expect(activeSuite.tests[0]?.runMode).toBe('run');
+  });
+
+  it('does not let .only inside a skipped child suite skip siblings of an enclosing describe.only', () => {
+    const suite = {
+      name: 'outer only',
+      runMode: 'only',
+      type: 'suite',
+      tests: [
+        {
+          name: 'inner skip',
+          runMode: 'skip',
+          type: 'suite',
+          tests: [
+            {
+              name: 'inner only',
+              type: 'case',
+              runMode: 'only',
+            },
+          ],
+        },
+        {
+          name: 'outer sibling',
+          type: 'case',
+          runMode: 'run',
+        },
+      ],
+    } as TestSuite;
+
+    updateTestModes([suite]);
+
+    expect(suite.runMode).toBe('only');
+    expect(suite.only).toBe(true);
+    expect(suite.tests[0]?.runMode).toBe('skip');
+    expect((suite.tests[0] as TestSuite).tests[0]?.only).toBe(true);
+    expect(suite.tests[1]?.runMode).toBe('run');
+  });
+
+  it('preserves the only marker when testNamePattern filters out a focused test', () => {
+    const focusedCase = {
+      name: 'focused',
+      type: 'case',
+      runMode: 'only',
+    } as TestCase;
+    const otherCase = {
+      name: 'other',
+      type: 'case',
+      runMode: 'run',
+    } as TestCase;
+
+    traverseUpdateTest([focusedCase, otherCase], 'other');
+
+    expect(focusedCase.runMode).toBe('skip');
+    expect(focusedCase.only).toBe(true);
+    expect(otherCase.runMode).toBe('skip');
+  });
 });

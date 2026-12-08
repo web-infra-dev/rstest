@@ -82,6 +82,7 @@ export interface RunOptions {
   update?: RstestConfig['update'];
   bail?: RstestConfig['bail'] | boolean;
   passWithNoTests?: RstestConfig['passWithNoTests'];
+  allowOnly?: RstestConfig['allowOnly'];
   /**
    * Collect a Perfetto-compatible performance trace for this run and write it
    * to disk under `.rstest/`. The Perfetto helper server is never started for

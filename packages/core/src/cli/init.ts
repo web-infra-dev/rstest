@@ -33,9 +33,9 @@ type WithCliString<T, K extends keyof T> = {
 type RunPool = NonNullable<RunOptions['pool']>;
 type RunCoverage = NonNullable<RunOptions['coverage']>;
 
-export type CommonOptions = Omit<
-  RunOptions,
-  'filters' | 'pool' | 'coverage'
+export type CommonOptions = WithCliString<
+  Omit<RunOptions, 'filters' | 'pool' | 'coverage'>,
+  'allowOnly'
 > & {
   root?: RstestConfig['root'];
   config?: string;
@@ -157,6 +157,11 @@ export function mergeWithCLIOptions(
     if (options[key] !== undefined) {
       (config[key] as any) = options[key];
     }
+  }
+
+  const allowOnly = coerceCliBoolean(options.allowOnly);
+  if (allowOnly !== undefined) {
+    config.allowOnly = allowOnly;
   }
 
   if (

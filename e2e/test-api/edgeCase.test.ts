@@ -253,25 +253,43 @@ describe('Test Edge Cases', () => {
     expectLog(/To enable support for Less/, logsErr);
   });
 
-  it('only in skip suite', async () => {
+  it('only in skip suite runs sibling suites when allowOnly is true', async () => {
     const { cli, expectExecSuccess } = await runRstestCli({
       command: 'rstest',
-      args: ['run', 'fixtures/onlyInSkip.test.ts'],
+      args: ['run', 'fixtures/onlyInSkip.test.ts', '--allowOnly'],
       options: {
         nodeOptions: {
           cwd: __dirname,
         },
       },
     });
-    await cli.exec;
     await expectExecSuccess();
 
     const logs = cli.stdout.split('\n').filter(Boolean);
 
-    // This behavior is the same as Vitest & Playwright, but it is different from Jest...
+    expect(logs.filter((log) => log.startsWith('[test]'))).toEqual([
+      '[test] in level E-A',
+    ]);
     expect(
-      logs.find((log) => log.includes('Test Files 1 skipped')),
+      logs.find((log) => log.includes('Tests 1 passed | 2 skipped')),
     ).toBeTruthy();
+  });
+
+  it('fails when .only is inside a skipped suite and allowOnly is false', async () => {
+    const { cli, expectExecFailed } = await runRstestCli({
+      command: 'rstest',
+      args: ['run', 'fixtures/onlyInSkip.test.ts', '--allowOnly=false'],
+      options: {
+        nodeOptions: {
+          cwd: __dirname,
+        },
+      },
+    });
+    await expectExecFailed();
+
+    const output = `${cli.stdout}\n${cli.stderr}`;
+    expect(output).toContain('Unexpected .only modifier');
+    expect(cli.stdout).not.toContain('[test] in level A');
   });
 
   it('should handle circular reference in error object correctly', async () => {

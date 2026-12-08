@@ -10,7 +10,12 @@ describe('test testNamePattern', () => {
   it('should filter test case name success', async () => {
     const { cli, expectExecSuccess } = await runRstestCli({
       command: 'rstest',
-      args: ['run', 'fixtures/testNamePattern.test.ts', '-t=level-B-A'],
+      args: [
+        'run',
+        'fixtures/testNamePattern.test.ts',
+        '--allowOnly',
+        '-t=level-B-A',
+      ],
       options: {
         nodeOptions: {
           cwd: __dirname,
@@ -32,7 +37,12 @@ describe('test testNamePattern', () => {
   it('should filter test suite name success', async () => {
     const { cli, expectExecSuccess } = await runRstestCli({
       command: 'rstest',
-      args: ['run', 'fixtures/testNamePattern.test.ts', '-t=level-B'],
+      args: [
+        'run',
+        'fixtures/testNamePattern.test.ts',
+        '--allowOnly',
+        '-t=level-B',
+      ],
       options: {
         nodeOptions: {
           cwd: __dirname,
@@ -58,6 +68,7 @@ describe('test testNamePattern', () => {
       args: [
         'run',
         'fixtures/testNamePattern.test.ts',
+        '--allowOnly',
         '-t',
         'level-A > level-B > it in level-B-A',
       ],
@@ -85,6 +96,7 @@ describe('test testNamePattern', () => {
       args: [
         'run',
         'fixtures/testNamePattern.test.ts',
+        '--allowOnly',
         '-t',
         'level-B it in level-B-A',
       ],
@@ -109,7 +121,12 @@ describe('test testNamePattern', () => {
   it('should not run tests when filter test skipped', async () => {
     const { cli, expectExecSuccess } = await runRstestCli({
       command: 'rstest',
-      args: ['run', 'fixtures/testNamePattern.test.ts', '-t=level-B-B'],
+      args: [
+        'run',
+        'fixtures/testNamePattern.test.ts',
+        '--allowOnly',
+        '-t=level-B-B',
+      ],
       options: {
         nodeOptions: {
           cwd: __dirname,

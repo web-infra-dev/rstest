@@ -187,6 +187,8 @@ await rstest.run(); // 恢复使用实例配置中的 2。
 
 `trace` 为本次运行采集[性能 trace](/guide/debug/profiling#using-trace)。传入 `true` 会将 trace 文件写入 `<rootPath>/.rstest/`。与 CLI 参数不同，它不会打印输出，也不会启动 Perfetto helper server，文件路径需从 `TestRunResult.trace` 读取。在 `rstest.watch()` 中对整个会话生效。
 
+`allowOnly` <ApiMeta sup addedVersion="1.0.0" /> 覆盖是否允许运行标记了 `.only` 的测试和套件，详见 [allowOnly](/config/test/allow-only)。
+
 `repeats` <ApiMeta sup addedVersion="1.0.0" /> 设置单个测试的额外执行次数，测试和套件自身的选项优先。详见 [repeats](/config/test/repeats)。
 
 `browser` 覆盖本次运行中 browser 项目的浏览器选项：`RunOptions.browser.instances` <ApiMeta sup addedVersion="1.0.0" /> 按与 [CLI 过滤](/config/test/browser#cli-浏览器过滤)相同的规则筛选已配置的浏览器实例——仅运行 `browserName` 在列表中的实例，无匹配实例的 browser 项目会被跳过，若指定的名称未在任何选中项目中配置则报错；传 `undefined` 保留所有已配置实例。已废弃的 `browser.name` 用于选择单个浏览器。选项语义详见 [instances](/config/test/browser#instances)。
@@ -197,6 +199,7 @@ await rstest.run(); // 恢复使用实例配置中的 2。
 interface RunOptions {
   filters?: string[];
   trace?: boolean;
+  allowOnly?: boolean;
   repeats?: number;
   // `true` 为 `{ enabled: true }` 的简写。
   browser?:

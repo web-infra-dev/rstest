@@ -81,7 +81,7 @@ describe('parent', { retry: 2, timeout: 100 }, () => {
 
 ## describe.only
 
-只运行当前文件中标记了 `only` 的 `describe` 块。
+只运行当前文件中标记了 `only` 的 `describe` 块。在 CI 环境中默认禁用，详见 [`allowOnly`](/config/test/allow-only)。
 
 ```ts
 describe.only('只运行这个套件', () => {

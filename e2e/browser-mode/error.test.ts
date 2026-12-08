@@ -288,6 +288,32 @@ describe('browser mode - error handling', () => {
     expect(output).toMatch(/Test Files.*1 failed.*1 passed/);
   });
 
+  it('enforces allowOnly in browser mode and allows list when false', async () => {
+    const disallowed = await runBrowserCli('error', {
+      args: ['tests/allowOnly.test.ts', '--allowOnly=false'],
+    });
+    await disallowed.expectExecFailed();
+    const disallowedOutput = `${disallowed.cli.stdout}\n${disallowed.cli.stderr}`;
+    expect(disallowedOutput).toContain('Unexpected .only modifier');
+    expect(disallowedOutput).toContain(
+      'Unexpected .only modifier in suite "focused browser suite"',
+    );
+    expect(disallowed.cli.stdout).not.toContain('[browser-hook]');
+    expect(disallowed.cli.stdout).not.toContain('[browser-body]');
+
+    const allowed = await runBrowserCli('error', {
+      args: ['tests/allowOnly.test.ts', '--allowOnly'],
+    });
+    await allowed.expectExecSuccess();
+
+    const listed = await runBrowserCli('error', {
+      command: 'list',
+      args: ['tests/allowOnly.test.ts', '--allowOnly=false'],
+    });
+    await listed.expectExecSuccess();
+    expect(listed.cli.stdout).toContain('focused browser test');
+  });
+
   it.runIf(shouldRunHeadedBrowserTests)(
     'continues headed execution after one file fixture cleanup times out',
     async () => {

@@ -169,7 +169,7 @@ This command runs only tests whose names contain `login` across `.test.ts` files
 
 Control which suites and test cases run directly in test code with [`test`](/api/runtime-api/test-api/test) and [`describe`](/api/runtime-api/test-api/describe) modifiers:
 
-- `.only`: runs only the marked suites or test cases inside the current file (combine with a CLI file filter to isolate one file).
+- `.only`: runs only the marked suites or test cases inside the current file (combine with a CLI file filter to isolate one file). Disallowed by default in CI environments; see [`allowOnly`](/config/test/allow-only).
 - `.skip` / `.todo`: skips suites or test cases, or marks them as todo.
 - `.skipIf(condition)` / `.runIf(condition)`: conditionally skips or runs suites or test cases.
 - `context.skip()`: skips a test dynamically during execution.

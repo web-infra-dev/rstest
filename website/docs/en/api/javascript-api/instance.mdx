@@ -187,6 +187,8 @@ await rstest.run(); // Uses the configured 2 again.
 
 `trace` collects a [performance trace](/guide/debug/profiling#using-trace) for the run. Setting `true` writes the trace files under `<rootPath>/.rstest/`. Unlike the CLI flag, it prints nothing and never starts the Perfetto helper server; read file paths from `TestRunResult.trace` instead. In `rstest.watch()`, it applies to the whole session.
 
+`allowOnly` <ApiMeta sup addedVersion="1.0.0" /> overrides whether tests and suites marked with `.only` are allowed to run; see [allowOnly](/config/test/allow-only).
+
 `repeats` <ApiMeta sup addedVersion="1.0.0" /> sets the number of additional runs for each individual test. Test and suite options take precedence; see [repeats](/config/test/repeats).
 
 `browser` overrides browser options for browser projects on this run: `RunOptions.browser.instances` <ApiMeta sup addedVersion="1.0.0" /> filters configured browser instances like the [CLI filter](/config/test/browser#cli-browser-filters) — only instances whose `browserName` is listed run, a browser project with no match is skipped, and a name no selected browser project configures is an error; `undefined` keeps all configured instances. The deprecated `browser.name` selects a single browser. See [instances](/config/test/browser#instances) for option semantics.
@@ -197,6 +199,7 @@ await rstest.run(); // Uses the configured 2 again.
 interface RunOptions {
   filters?: string[];
   trace?: boolean;
+  allowOnly?: boolean;
   repeats?: number;
   // `true` is shorthand for `{ enabled: true }`.
   browser?:

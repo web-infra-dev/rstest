@@ -258,6 +258,7 @@ const createDefaultConfig = (): NormalizedConfig => ({
   isolate: true,
   globals: false,
   passWithNoTests: false,
+  allowOnly: !isCI,
   onlyFailures: false,
   update: false,
   testTimeout: DEFAULT_TEST_TIMEOUT,

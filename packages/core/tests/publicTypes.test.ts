@@ -247,7 +247,11 @@ describe('public types and built-in reporter options', () => {
       };
       export const project: InlineProjectConfig = defineInlineProject({
         name: 'unit',
+        allowOnly: false,
       });
+      export const projectAllowOnly: ProjectConfig = {
+        allowOnly: true,
+      };
       // @ts-expect-error InlineProjectConfig requires name
       export const invalidInlineProject: InlineProjectConfig = {
         root: './apps/web',

@@ -305,6 +305,7 @@ Rstest CLI 参数按命令注册，并不是所有命令共享同一套参数。
 
 | 参数                                | 说明                                                                                                                                                                           |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `--allowOnly`                       | 允许运行标记了 `.only` 的测试和套件（CI 环境默认：`false`），详见 [allowOnly](/config/test/allow-only)                                                                         |
 | `--bail [number]`                   | 指定个数的测试失败后停止运行，详见 [bail](/config/test/bail)                                                                                                                   |
 | `--browser, --browser.enabled`      | 在浏览器模式下运行测试，详见 [browser](/config/test/browser)                                                                                                                   |
 | `--browser.headless`                | 在无头模式下运行浏览器（CI 环境默认：`true`），详见 [browser](/config/test/browser#headless)                                                                                   |

@@ -53,6 +53,32 @@ describe('mergeWithCLIOptions', () => {
     expect(mergeWithCLIOptions({ repeats: 2 }, {}).repeats).toBe(2);
   });
 
+  it('merges and coerces allowOnly CLI overrides across projects', async () => {
+    expect(mergeWithCLIOptions({}, { allowOnly: true }).allowOnly).toBe(true);
+    expect(mergeWithCLIOptions({}, { allowOnly: false }).allowOnly).toBe(false);
+    expect(mergeWithCLIOptions({}, { allowOnly: 'true' }).allowOnly).toBe(true);
+    expect(mergeWithCLIOptions({}, { allowOnly: 'false' }).allowOnly).toBe(
+      false,
+    );
+    expect(mergeWithCLIOptions({ allowOnly: false }, {}).allowOnly).toBe(false);
+
+    const projects = await resolveProjects({
+      config: {
+        allowOnly: true,
+        projects: [
+          { name: 'strict', allowOnly: false },
+          { name: 'relaxed', allowOnly: true },
+        ],
+      },
+      root: rootPath,
+      options: { allowOnly: false },
+    });
+    expect(projects.map((project) => project.config.allowOnly)).toEqual([
+      false,
+      false,
+    ]);
+  });
+
   it('creates simple nested build config objects from CLI', () => {
     const config = mergeWithCLIOptions(
       {},

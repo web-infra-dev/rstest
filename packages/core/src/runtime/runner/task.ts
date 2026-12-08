@@ -48,20 +48,29 @@ type TestModeContext = {
 const collectOnlyTests = (
   tests: Test[],
   suiteHasOnlyDescendants: WeakMap<TestSuite, boolean>,
+  insideSkippedOrTodo = false,
 ): boolean => {
   let hasOnly = false;
 
   for (const test of tests) {
-    const childrenHaveOnly =
-      test.type === 'suite'
-        ? collectOnlyTests(test.tests, suiteHasOnlyDescendants)
-        : false;
+    if (test.runMode === 'only') {
+      test.only = true;
+    }
 
+    const isSkippedOrTodo =
+      insideSkippedOrTodo || test.runMode === 'skip' || test.runMode === 'todo';
+
+    let childrenHaveOnly = false;
     if (test.type === 'suite') {
+      childrenHaveOnly = collectOnlyTests(
+        test.tests,
+        suiteHasOnlyDescendants,
+        isSkippedOrTodo,
+      );
       suiteHasOnlyDescendants.set(test, childrenHaveOnly);
     }
 
-    if (test.runMode === 'only' || childrenHaveOnly) {
+    if (!isSkippedOrTodo && (test.runMode === 'only' || childrenHaveOnly)) {
       hasOnly = true;
     }
   }
@@ -190,7 +199,11 @@ export const traverseUpdateTestRunMode = (
   testNamePattern?: RegExp | string,
 ): void => {
   const suiteHasOnlyDescendants = new WeakMap<TestSuite, boolean>();
-  collectOnlyTests([testSuite], suiteHasOnlyDescendants);
+  collectOnlyTests(
+    [testSuite],
+    suiteHasOnlyDescendants,
+    parentRunMode === 'skip' || parentRunMode === 'todo',
+  );
 
   traverseUpdateTestRunModeWithContext(testSuite, parentRunMode, runOnly, {
     shouldSkipByName: createShouldSkipByName(testNamePattern),
