@@ -37,7 +37,7 @@ export type CommonOptions = Omit<
   RunOptions,
   'filters' | 'pool' | 'coverage'
 > & {
-  root?: string;
+  root?: RstestConfig['root'];
   config?: string;
   configLoader?: CreateRstestOptions['configLoader'];
   teardownTimeout?: RstestConfig['teardownTimeout'];

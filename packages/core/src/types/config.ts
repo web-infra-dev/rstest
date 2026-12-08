@@ -840,20 +840,14 @@ type OptionalKeys =
   | 'resolveSnapshotPath'
   | 'extends';
 
-export type NormalizedBrowserModeConfig = {
-  enabled: boolean;
-  provider: BrowserProvider;
-  // `instances`/`browser` hold the raw user values; only `resolveBrowserInstances` resolves them.
-  instances?: BrowserModeConfig['instances'];
-  browser?: BrowserModeConfig['browser'];
-  headless: boolean;
-  screenshotFailures: NonNullable<BrowserModeConfig['screenshotFailures']>;
-  port?: number;
-  strictPort: boolean;
-  viewport?: BrowserViewport;
-  providerOptions: Record<string, unknown>;
-  expect?: BrowserExpectConfig;
-};
+type OptionalBrowserKeys =
+  'instances' | 'browser' | 'port' | 'viewport' | 'expect';
+
+// `instances`/`browser` hold the raw user values; only `resolveBrowserInstances` resolves them.
+export type NormalizedBrowserModeConfig = Required<
+  Omit<BrowserModeConfig, OptionalBrowserKeys>
+> &
+  Pick<BrowserModeConfig, OptionalBrowserKeys>;
 
 /**
  * Internal normalized browser config carrying raw CLI selection flags consumed

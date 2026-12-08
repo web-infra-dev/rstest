@@ -98,8 +98,16 @@ export interface RunOptions {
   testEnvironment?: Extract<RstestConfig['testEnvironment'], string>;
   browser?:
     | boolean
-    | {
-        enabled?: ConfigBrowser['enabled'];
+    | (Pick<
+        ConfigBrowser,
+        | 'enabled'
+        | 'headless'
+        | 'screenshotFailures'
+        | 'viewport'
+        | 'port'
+        | 'strictPort'
+        | 'providerOptions'
+      > & {
         /**
          * @deprecated Use `instances` instead. Will be removed in 1.0.
          */
@@ -111,13 +119,7 @@ export interface RunOptions {
          * configures is an error.
          */
         instances?: BrowserName | BrowserName[];
-        headless?: ConfigBrowser['headless'];
-        screenshotFailures?: ConfigBrowser['screenshotFailures'];
-        viewport?: ConfigBrowser['viewport'];
-        port?: ConfigBrowser['port'];
-        strictPort?: ConfigBrowser['strictPort'];
-        providerOptions?: ConfigBrowser['providerOptions'];
-      };
+      });
   federation?: RstestConfig['federation'];
   // timeouts / retries / concurrency
   testTimeout?: RstestConfig['testTimeout'];
