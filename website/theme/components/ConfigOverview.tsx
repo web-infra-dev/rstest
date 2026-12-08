@@ -1,5 +1,6 @@
 import { type Group, OverviewGroup } from '@rspress/core/theme';
 import testConfigPages from '@en/config/test/_meta.json';
+import styles from './ConfigOverview.module.scss';
 import { useI18nUrl } from './utils';
 
 export interface GroupItem {
@@ -148,7 +149,11 @@ export default function Overview() {
     })),
   };
 
-  return <OverviewGroup group={group} />;
+  return (
+    <div className={styles.overview}>
+      <OverviewGroup group={group} />
+    </div>
+  );
 }
 
 const BUILD_OVERVIEW_GROUPS: BasicGroup[] = [
@@ -230,5 +235,9 @@ export function BuildOverview() {
     })),
   };
 
-  return <OverviewGroup group={group} />;
+  return (
+    <div className={styles.overview}>
+      <OverviewGroup group={group} />
+    </div>
+  );
 }
