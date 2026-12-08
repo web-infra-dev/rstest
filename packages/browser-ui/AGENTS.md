@@ -1,44 +1,28 @@
 # @rstest/browser-ui
 
-Prebuilt browser container UI for Rstest's browser mode testing.
-
-## Tech stack
-
-- React 19
-- Tailwind CSS v4
-- Ant Design v6
-- Lucide React icons
-- birpc for RPC communication
+Prebuilt browser container UI for Rstest's headed browser mode.
 
 ## Role and contracts
 
-This package owns transport bridging and UI state projection only — host scheduling and protocol semantics belong to `@rstest/browser` (boundary map: `packages/browser/AGENTS.md`).
+This package owns transport bridging and UI state projection only — host scheduling and protocol semantics belong to `@rstest/browser` (see `packages/browser/AGENTS.md`).
 
-- `src/core/channel.ts` is the validation boundary for messages forwarded between the runner iframe and the host.
-- `src/core/treeNodeKey.ts` is the single owner of the test-tree node-key grammar — never re-encode it elsewhere (the byte-for-byte producer/consumer contract is documented in its header).
-- The container adjudicates nothing about a run — not staleness, not liveness. It holds host-minted run leases per frame (`src/core/frames.ts`), confers the lease over the config handshake — but only to the browsing context the grant re-keyed (the boot-match check at `onLoad`; a superseded context's document gets nothing and is unmounted at commit) — and relays runner messages with the identity the runner stamped; every judgement about that identity happens at the host's dispatch gate. Never derive identity from a frame URL or React state, and never add container-side per-run bookkeeping (timers, liveness maps): the host sees every relayed message and owns the settlement. Each grant re-keys the runner iframe (a fresh boot counter), so one browsing context can never serve two runs, and a leaseless frame's document gets no config and stays silent by design.
+- **No run adjudication** (`src/core/frames.ts`): the container holds host-minted leases per frame, confers `runId` over the config handshake only to the matching `boot` context, and relays runner messages with the identity the runner stamped. Never derive identity from a frame URL or React state, and never add container-side liveness or staleness bookkeeping — the host's dispatch gate is the sole adjudicator.
+- **Token and payload boundaries**: strip `wsPort` and `wsToken` before posting runner config (`RSTEST_CONFIG_MESSAGE_TYPE`) to runner iframes (`src/main.tsx`), and strip `screenshotComparison` payloads into the frame lease map in `src/core/channel.ts` so large base64 images never cross back into runner results.
+- **Frame and config stability**: `ViewportFrame` must keep a single DOM tree across viewport modes so switching viewport modes never remounts the runner iframe; `onHostConfigUpdate` (`src/hooks/useRpc.ts`) mutates `window.__RSTEST_BROWSER_OPTIONS__` in place because `BrowserRunner` and iframe `onLoad` hold it by reference; file-set version guards (`lastAppliedVersion`) stay connection-scoped so host restarts can resync.
+- **Single tree-key grammar**: `src/core/treeNodeKey.ts` is the sole owner of Ant Design Tree node keys — never re-encode them elsewhere (the byte-for-byte producer/enumerator contract is documented in its header).
+
+## UI conventions
+
+- Treat `data-testid` and `data-test-*` attributes as headed E2E contract — keep them stable on interactive surfaces and tree/frame elements.
+- Do not introduce additional UI or icon libraries without discussion (use Ant Design, Lucide React, and Tailwind).
+- Customize Ant Design via `ConfigProvider` seed tokens; avoid `!important` (including Tailwind `!`) and Ant Design `Typography` (use semantic HTML with Tailwind).
 
 ## Commands
 
 ```bash
-pnpm --filter @rstest/browser-ui dev      # Start dev server
-pnpm --filter @rstest/browser-ui build    # Build for production
+pnpm --filter @rstest/browser-ui dev
+pnpm --filter @rstest/browser-ui build
+pnpm rstest packages/browser-ui/src/core/frames.test.ts   # Single unit test from repo root
 ```
 
-## Do
-
-- Use Tailwind utility classes for styling
-- Use Ant Design components for complex UI (Tree, etc.)
-- Use Lucide React for icons
-- Resolve Ant Design styling conflicts via `ConfigProvider` theme tokens (prefer seed tokens over low-level tokens)
-- Follow the [Vercel Geist design system](https://vercel.com/geist) for colors and spacing — use Geist CSS variables (`var(--ds-*)`, `var(--accents-*)`, etc.) instead of hard-coded colors
-- Treat `data-testid` attributes as public API — add them to every interactive surface (buttons, inputs, tabs, tree rows, etc.); use `data-test-*` for dynamic identifiers; skip decorative elements
-
-## Don't
-
-- Don't use inline styles; prefer Tailwind classes
-- Don't install additional UI libraries without discussion
-- Don't hard-code colors; use Geist CSS variables
-- Don't create class-based components; use functional components with hooks
-- Don't use `!important` or the Tailwind `!` modifier unless explicitly approved
-- Don't use Ant Design `Typography` (including `Typography.Text`); use semantic HTML elements with Tailwind
+Headless browser runs do not load this package — verify behavioral changes with a headed E2E run (`RSTEST_E2E_RUN_HEADED=true`, see the `testing` skill).

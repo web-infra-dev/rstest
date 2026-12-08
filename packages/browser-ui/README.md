@@ -6,7 +6,7 @@ Prebuilt browser container UI for Rstest's browser mode testing. This package pr
 
 - **React 19** - UI framework
 - **Tailwind CSS v4** - Styling
-- **Ant Design v5** - UI components (Tree, etc.)
+- **Ant Design v6** - UI components (Tree, etc.)
 - **Lucide React** - Icons
 - **birpc** - RPC communication with host
 
@@ -21,8 +21,8 @@ pnpm --filter @rstest/browser-ui dev
 # Build for production
 pnpm --filter @rstest/browser-ui build
 
-# Type check
-pnpm --filter @rstest/browser-ui typecheck
+# Type check (from repository root)
+pnpm typecheck
 ```
 
 ### Developing with browser mode projects
