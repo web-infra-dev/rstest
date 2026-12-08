@@ -52,41 +52,35 @@ describe('@rstest/playwright', () => {
           },
         },
       });
-      // This deadline belongs to the parent process, independently of fixture hooks.
-      const deadline = setTimeout(() => cli.exec.kill(), 15_000);
-      try {
-        await cli.exec;
-        expect(cli.exec.process?.signalCode).toBeNull();
-        expect(cli.exec.process?.exitCode).toBe(1);
-        expect(cli.log).toContain(`RSTEST_PLAYWRIGHT_STALLED_${stage}`);
-        const operation = stage.startsWith('trace')
-          ? 'tracing.stop'
-          : stage === 'close'
-            ? 'context.close'
-            : 'browser.close';
-        expect(cli.log).toContain(`Playwright ${operation} timed out in 200ms`);
-        if (stage !== 'browser') {
-          expect(cli.stdout).toContain(
-            'RSTEST_PLAYWRIGHT_TIMEOUT_BROWSER_CLOSED',
-          );
-          expect(cli.stdout).toContain('RSTEST_PLAYWRIGHT_TIMEOUT_RECOVERED');
-        }
-        if (stage.startsWith('trace')) {
-          expect(cli.stdout).toContain(
-            'RSTEST_PLAYWRIGHT_TIMEOUT_CONTEXT_CLOSED',
-          );
-        }
-        if (stage === 'trace-and-close') {
-          expect(cli.log).toContain('injected context close failure');
-        }
-        if (result === 'fail') {
-          expect(cli.log).toContain('original body failure');
-        } else if (result === 'timeout') {
-          expect(cli.log).toContain('test timed out in 2000ms');
-        }
-      } finally {
-        clearTimeout(deadline);
-        await cli.killProcessTree();
+      // If the CLI hangs, the outer test timeout triggers runRstestCli's process-tree cleanup.
+      await cli.exec;
+      expect(cli.exec.process?.signalCode).toBeNull();
+      expect(cli.exec.process?.exitCode).toBe(1);
+      expect(cli.log).toContain(`RSTEST_PLAYWRIGHT_STALLED_${stage}`);
+      const operation = stage.startsWith('trace')
+        ? 'tracing.stop'
+        : stage === 'close'
+          ? 'context.close'
+          : 'browser.close';
+      expect(cli.log).toContain(`Playwright ${operation} timed out in 200ms`);
+      if (stage !== 'browser') {
+        expect(cli.stdout).toContain(
+          'RSTEST_PLAYWRIGHT_TIMEOUT_BROWSER_CLOSED',
+        );
+        expect(cli.stdout).toContain('RSTEST_PLAYWRIGHT_TIMEOUT_RECOVERED');
+      }
+      if (stage.startsWith('trace')) {
+        expect(cli.stdout).toContain(
+          'RSTEST_PLAYWRIGHT_TIMEOUT_CONTEXT_CLOSED',
+        );
+      }
+      if (stage === 'trace-and-close') {
+        expect(cli.log).toContain('injected context close failure');
+      }
+      if (result === 'fail') {
+        expect(cli.log).toContain('original body failure');
+      } else if (result === 'timeout') {
+        expect(cli.log).toContain('test timed out in 2000ms');
       }
     },
   );
