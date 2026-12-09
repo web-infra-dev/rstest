@@ -119,17 +119,21 @@ export interface SuiteContext {
 
 export type AfterAllListener = (ctx: SuiteContext) => MaybePromise<void>;
 
-export type BeforeAllListener = (
-  ctx: SuiteContext,
-) => MaybePromise<void | AfterAllListener>;
+// The cleanup signature contextually types returned functions; the void
+// signature also accepts setup callbacks whose return value is ignored.
+type BeforeHook<Context, Cleanup> =
+  ((ctx: Context) => MaybePromise<void | Cleanup>) | ((ctx: Context) => void);
+
+export type BeforeAllListener = BeforeHook<SuiteContext, AfterAllListener>;
 
 export type AfterEachListener<ExtraContext = object> = (
   ctx: TestContext & ExtraContext,
 ) => MaybePromise<void>;
 
-export type BeforeEachListener<ExtraContext = object> = (
-  ctx: TestContext & ExtraContext,
-) => MaybePromise<void | AfterEachListener<ExtraContext>>;
+export type BeforeEachListener<ExtraContext = object> = BeforeHook<
+  TestContext & ExtraContext,
+  AfterEachListener<ExtraContext>
+>;
 
 export type RawTestSuiteInfo = {
   testId: string;

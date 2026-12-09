@@ -17,15 +17,7 @@ interface SuiteContext {
   meta: TaskMeta;
 }
 
-type BeforeAll = (
-  fn: (
-    ctx: SuiteContext,
-  ) =>
-    | void
-    | ((ctx: SuiteContext) => void | Promise<void>)
-    | Promise<void | ((ctx: SuiteContext) => void | Promise<void>)>,
-  timeout?: number,
-) => void;
+type BeforeAll = (fn: (ctx: SuiteContext) => unknown, timeout?: number) => void;
 ```
 
 Runs once before any test in the current suite (or once for the file when called at top level).
@@ -41,7 +33,7 @@ beforeAll(async (ctx) => {
 });
 ```
 
-Returning a function from `beforeAll` registers a suite cleanup callback that runs after the suite's `afterAll` hooks, in the order configured by [`sequence.hooks`](/config/test/sequence#sequencehooks):
+Rstest awaits the hook and ignores any non-function result. Returning a function from `beforeAll` registers a suite cleanup callback that runs after the suite's `afterAll` hooks, in the order configured by [`sequence.hooks`](/config/test/sequence#sequencehooks):
 
 ```ts
 import { beforeAll } from '@rstest/core';
@@ -73,7 +65,7 @@ afterAll(async (ctx) => {
 
 ## beforeEach
 
-- **Type:** `<ExtraContext = object>(fn: (ctx: TestContext & ExtraContext) => void | ((ctx: TestContext & ExtraContext) => void | Promise<void>) | Promise<void | ((ctx: TestContext & ExtraContext) => void | Promise<void>)>, timeout?: number) => void`
+- **Type:** `<ExtraContext = object>(fn: (ctx: TestContext & ExtraContext) => unknown, timeout?: number) => void`
 
 Runs before each test in the current suite. See [`TestContext`](/api/runtime-api/test-api/test#testcontext) for the fields on `ctx` (same for `afterEach`, `onTestFinished`, and `onTestFailed`).
 
@@ -85,7 +77,7 @@ beforeEach(async () => {
 });
 ```
 
-Returning a function from `beforeEach` registers a per-test cleanup callback that runs after all `afterEach` hooks for that test, in the order configured by [`sequence.hooks`](/config/test/sequence#sequencehooks):
+Rstest awaits the hook and ignores any non-function result. Returning a function from `beforeEach` registers a per-test cleanup callback that runs after all `afterEach` hooks for that test, in the order configured by [`sequence.hooks`](/config/test/sequence#sequencehooks):
 
 ```ts
 import { beforeEach } from '@rstest/core';

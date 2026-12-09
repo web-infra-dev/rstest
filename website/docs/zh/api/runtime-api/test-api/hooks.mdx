@@ -17,15 +17,7 @@ interface SuiteContext {
   meta: TaskMeta;
 }
 
-type BeforeAll = (
-  fn: (
-    ctx: SuiteContext,
-  ) =>
-    | void
-    | ((ctx: SuiteContext) => void | Promise<void>)
-    | Promise<void | ((ctx: SuiteContext) => void | Promise<void>)>,
-  timeout?: number,
-) => void;
+type BeforeAll = (fn: (ctx: SuiteContext) => unknown, timeout?: number) => void;
 ```
 
 在当前套件的所有测试执行前运行一次（位于文件顶层时则在文件内所有测试前运行一次）。
@@ -41,7 +33,7 @@ beforeAll(async (ctx) => {
 });
 ```
 
-`beforeAll` 返回的函数会注册为套件级清理回调，在所属套件的 `afterAll` 之后执行，执行顺序由 [`sequence.hooks`](/config/test/sequence#sequencehooks) 控制：
+Rstest 会等待钩子执行完毕，并忽略函数以外的返回值。`beforeAll` 返回的函数会注册为套件级清理回调，在所属套件的 `afterAll` 之后执行，执行顺序由 [`sequence.hooks`](/config/test/sequence#sequencehooks) 控制：
 
 ```ts
 import { beforeAll } from '@rstest/core';
@@ -73,7 +65,7 @@ afterAll(async (ctx) => {
 
 ## beforeEach
 
-- **类型：** `<ExtraContext = object>(fn: (ctx: TestContext & ExtraContext) => void | ((ctx: TestContext & ExtraContext) => void | Promise<void>) | Promise<void | ((ctx: TestContext & ExtraContext) => void | Promise<void>)>, timeout?: number) => void`
+- **类型：** `<ExtraContext = object>(fn: (ctx: TestContext & ExtraContext) => unknown, timeout?: number) => void`
 
 在当前套件的每个测试执行前运行。`ctx` 上的字段见 [`TestContext`](/api/runtime-api/test-api/test#testcontext)（`afterEach`、`onTestFinished` 与 `onTestFailed` 同理）。
 
@@ -85,7 +77,7 @@ beforeEach(async () => {
 });
 ```
 
-`beforeEach` 返回的函数会注册为单测清理回调，在该测试的所有 `afterEach` 之后执行，执行顺序由 [`sequence.hooks`](/config/test/sequence#sequencehooks) 控制：
+Rstest 会等待钩子执行完毕，并忽略函数以外的返回值。`beforeEach` 返回的函数会注册为单测清理回调，在该测试的所有 `afterEach` 之后执行，执行顺序由 [`sequence.hooks`](/config/test/sequence#sequencehooks) 控制：
 
 ```ts
 import { beforeEach } from '@rstest/core';

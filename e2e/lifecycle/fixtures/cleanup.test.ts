@@ -5,8 +5,13 @@ import {
   describe,
   expect,
   it,
+  rs,
 } from '@rstest/core';
 import { sleep } from '../../scripts';
+
+// Only functions returned by setup hooks register a cleanup.
+beforeAll(async () => ({ ready: true }));
+beforeEach(() => rs.clearAllMocks());
 
 beforeAll(() => {
   return async () => {
