@@ -1649,8 +1649,8 @@ importers:
         specifier: 'catalog:'
         version: 0.10.1(@microsoft/api-extractor@7.60.2(@types/node@22.18.6))(@module-federation/runtime-tools@2.9.7)(@rspress/core@2.1.6(@module-federation/runtime-tools@2.9.7)(@rspack/core@2.3.7(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(micromark-util-types@2.0.2)(micromark@4.0.2(supports-color@8.1.1))(supports-color@8.1.1))(happy-dom@21.0.4)(jiti@2.7.0)(jsdom@30.1.3)(typescript@6.0.3)
       swc-plugin-coverage-instrument:
-        specifier: https://pkg.pr.new/9aoy/swc-plugin-coverage-instrument/swc-plugin-coverage-instrument@c65eb43
-        version: https://pkg.pr.new/9aoy/swc-plugin-coverage-instrument/swc-plugin-coverage-instrument@c65eb43
+        specifier: https://pkg.pr.new/9aoy/swc-plugin-coverage-instrument/swc-plugin-coverage-instrument@604c502
+        version: https://pkg.pr.new/9aoy/swc-plugin-coverage-instrument/swc-plugin-coverage-instrument@604c502
       typescript:
         specifier: ^6.0.3
         version: 6.0.3
@@ -7849,8 +7849,8 @@ packages:
     engines: {node: '>=14.0.0'}
     hasBin: true
 
-  swc-plugin-coverage-instrument@https://pkg.pr.new/9aoy/swc-plugin-coverage-instrument/swc-plugin-coverage-instrument@c65eb43:
-    resolution: {integrity: sha512-3HzsYI5jIyHq7fm6WGwI0MB8992OZKVmYiCovFgdv/o+ismlSiKBFnNoejfIFt4vcwjSBUAMd8tRnpYf3AG3RA==, tarball: https://pkg.pr.new/9aoy/swc-plugin-coverage-instrument/swc-plugin-coverage-instrument@c65eb43}
+  swc-plugin-coverage-instrument@https://pkg.pr.new/9aoy/swc-plugin-coverage-instrument/swc-plugin-coverage-instrument@604c502:
+    resolution: {integrity: sha512-l3Ddht0RCsmz6ehMEggiWSJJxXBUlgFaG55FO5BRVLVhwBEvi5kIyX7Sxneh9iLbU9LTSd2p7R6htRwnjp4ASQ==, tarball: https://pkg.pr.new/9aoy/swc-plugin-coverage-instrument/swc-plugin-coverage-instrument@604c502}
     version: 0.0.33
 
   symbol-tree@3.2.4:
@@ -15137,7 +15137,7 @@ snapshots:
       picocolors: 1.1.1
       sax: 1.6.0
 
-  swc-plugin-coverage-instrument@https://pkg.pr.new/9aoy/swc-plugin-coverage-instrument/swc-plugin-coverage-instrument@c65eb43: {}
+  swc-plugin-coverage-instrument@https://pkg.pr.new/9aoy/swc-plugin-coverage-instrument/swc-plugin-coverage-instrument@604c502: {}
 
   symbol-tree@3.2.4: {}
 
