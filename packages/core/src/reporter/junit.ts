@@ -148,10 +148,12 @@ export class JUnitReporter implements Reporter {
     getSourcemap: GetSourcemap,
   ): Promise<{ message: string; type: string; details: string }> {
     const lines: string[] = [];
-    for (const { error: item, label } of walkErrorTree(error)) {
+    for (const { error: item, indent, label } of walkErrorTree(error)) {
       const details = await this.formatErrorDetails(item, getSourcemap);
       lines.push(
-        label ? `${label}${item.name || 'Error'}: ${details}` : details,
+        item === error
+          ? details
+          : `${indent}${label}${item.name || 'Error'}: ${details}`,
       );
     }
     return {

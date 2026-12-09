@@ -119,7 +119,7 @@ export async function printError(
       entry.error,
       getSourcemap,
       rootPath,
-      entry.label,
+      entry.indent + entry.label,
     );
   }
 }

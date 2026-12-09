@@ -230,13 +230,10 @@ export const logCase = (
     const message = error.message || (error.errors ? 'AggregateError' : '');
     logger.log(color.red(`    ${prefix}${message}`));
     for (const member of error.errors ?? []) {
-      for (const { error: nested, label } of walkErrorTree(
-        member,
-        'Contained error: ',
-      )) {
+      for (const { error: nested, indent, label } of walkErrorTree(member)) {
         logger.log(
           color.red(
-            `      ${label}${nested.name || 'Error'}: ${nested.message}`,
+            `      ${indent}${label}${nested.name || 'Error'}: ${nested.message}`,
           ),
         );
       }

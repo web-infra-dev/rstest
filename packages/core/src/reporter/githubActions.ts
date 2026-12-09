@@ -126,10 +126,10 @@ export class GithubActionsReporter {
 
           const message = Array.from(
             walkErrorTree(error),
-            ({ error: item, label }) =>
-              label
-                ? `${label}${item.name || 'Error'}: ${formatMessage(item)}`
-                : formatMessage(item),
+            ({ error: item, indent, label }) =>
+              item === error
+                ? formatMessage(item)
+                : `${indent}${label}${item.name || 'Error'}: ${formatMessage(item)}`,
           ).join('\n');
           const type = 'error';
 

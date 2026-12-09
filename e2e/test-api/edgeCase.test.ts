@@ -56,8 +56,8 @@ describe('Test Edge Cases', () => {
     expect(cli.stdout).toContain(
       [
         '    AggregateError',
-        '      Contained error: TypeError: read failed',
-        '      Contained error: Error: close failed',
+        '      TypeError: read failed',
+        '      Error: close failed',
       ].join('\n'),
     );
     expect(cli.log).not.toContain('Summary of all failing tests');
@@ -68,8 +68,8 @@ describe('Test Edge Cases', () => {
     const options = { nodeOptions: { cwd: __dirname } };
     const terminal = await runRstestCli({ command: 'rstest', args, options });
     await terminal.expectExecFailed();
-    terminal.expectStderrLog('Contained error: TypeError: read failed');
-    terminal.expectStderrLog('Contained error: Error: close failed');
+    expect(terminal.cli.stderr).toMatch(/^ {2}TypeError: read failed$/m);
+    expect(terminal.cli.stderr).toMatch(/^ {2}Error: close failed$/m);
 
     const json = await runRstestCli({
       command: 'rstest',
