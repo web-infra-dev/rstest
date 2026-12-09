@@ -314,7 +314,7 @@ describe('error helpers', () => {
     expect(toSerializedError(self)).not.toHaveProperty('cause');
   });
 
-  it('source-maps the cause of a list error', async () => {
+  it('source-maps causes and aggregate members of a list error', async () => {
     const error = await createListTestsError({
       list: [],
       errors: [
@@ -323,10 +323,17 @@ describe('error helpers', () => {
           message: 'wrapper',
           stack: 'Error: wrapper\n    at load (/project/generated.js:1:1)',
           cause: {
-            name: 'TypeError',
+            name: 'AggregateError',
             message: 'root',
             stack:
-              'TypeError: root\n    at connect (/project/generated.js:1:1)',
+              'AggregateError: root\n    at connect (/project/generated.js:1:1)',
+            errors: [
+              {
+                name: 'Error',
+                message: 'member',
+                stack: 'Error: member\n    at open (/project/generated.js:1:1)',
+              },
+            ],
           },
         },
       ],
@@ -343,9 +350,10 @@ describe('error helpers', () => {
 
     const [wrapper] = error.unhandledErrors;
     expect(wrapper!.stack).toContain('source.ts:1:');
-    expect(wrapper!.cause!.stack).toContain('TypeError: root');
+    expect(wrapper!.cause!.stack).toContain('AggregateError: root');
     expect(wrapper!.cause!.stack).toContain('source.ts:1:');
     expect(wrapper!.cause!.stack).not.toContain('generated.js');
+    expect(wrapper!.cause!.errors![0]!.stack).toContain('source.ts:1:');
   });
 
   it('does not read the error message as a frame', async () => {

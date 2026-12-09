@@ -357,6 +357,11 @@ describe('programmatic createRstest', () => {
     expect(
       result.collectionError.files[0].errors[0].stack.split('\n')[1],
     ).toContain(`${join('fixtures-collection-error', 'error-source.ts')}:1:7)`);
+    const [member] = result.collectionError.files[0].errors[0].errors;
+    expect(member.message).toBe('invalid test declaration');
+    expect(member.stack.split('\n')[1]).toContain(
+      `${join('fixtures-collection-error', 'error-source.ts')}:2:4)`,
+    );
     expect(result.skippedDeclarations).toEqual([
       {
         testPath: 'only-skipped.test.ts',

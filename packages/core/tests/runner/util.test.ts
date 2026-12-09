@@ -862,10 +862,30 @@ describe('formatTestError', () => {
     expect(error.message).toBe('foo is not defined');
   });
 
-  it('preserves nested aggregate members across realms and stops at cycles', async () => {
+  it('preserves the members of a renamed AggregateError subclass from another realm', async () => {
+    const failure = runInNewContext(`
+      class CleanupError extends AggregateError {
+        name = 'CleanupError';
+      }
+      new CleanupError([new TypeError('close failed')], 'cleanup failed')
+    `);
+    expect(failure).not.toBeInstanceOf(AggregateError);
+    expect(await formatTestError(failure)).toMatchObject([
+      {
+        name: 'CleanupError',
+        errors: [{ name: 'TypeError', message: 'close failed' }],
+      },
+    ]);
+
+    const ordinary = Object.assign(new Error('validation failed'), {
+      errors: ['missing field'],
+    });
+    expect((await formatTestError(ordinary))[0]).not.toHaveProperty('errors');
+  });
+
+  it('preserves shared aggregate members and stops at cycles', async () => {
     const root = new AggregateError([], 'root');
     const shared = new TypeError('shared failure', { cause: root });
-    // A different realm has a different AggregateError constructor.
     const nested = {
       name: 'AggregateError',
       message: 'nested',
