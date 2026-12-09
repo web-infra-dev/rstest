@@ -1,5 +1,5 @@
 ---
-description: 通过提示词、Agent Skills、llms.txt、Markdown 文档、Markdown 报告器和 AGENTS.md，让 Coding Agent 更准确地配置、运行和排查 Rstest 测试。
+description: 通过提示词、Agent Skills、llms.txt、Markdown 文档和 Markdown 报告器，让 Coding Agent 更准确地配置、运行和排查 Rstest 测试。
 ---
 
 import { Prompt } from '@rspress/core/theme';
@@ -14,7 +14,6 @@ Rstest 提供面向 Coding Agent 的提示词、Agent Skills、纯文本文档�
 - [llms.txt](#llmstxt)
 - [Markdown 文档](#markdown-文档)
 - [Markdown 报告器](#markdown-报告器)
-- [AGENTS.md](#agentsmd)
 
 ## Agent prompt
 
@@ -99,26 +98,3 @@ https://rstest.rs/guide/start/index.md
 在 Agent 环境中未显式配置报告器时，Rstest 默认启用 `md` 报告器（`['md']`），向 stdout 输出精简的 Markdown 文档供 LLM 解析。设置 `RSTEST_NO_AGENT=1` 可关闭 Agent 环境检测并保留默认的控制台报告器。
 
 预设、CLI 参数与配置项详情见 [Markdown 报告器](/guide/basic/reporters#markdown-报告器)。
-
-## AGENTS.md
-
-在项目根目录创建遵循 [AGENTS.md](https://agents.md/) 规范的 `AGENTS.md` 文件，向 Coding Agent 提供项目测试命令与文档链接：
-
-```markdown wrapCode
-# AGENTS.md
-
-You are an expert in JavaScript, Rspack, Rsbuild, and Rstest. You write maintainable, performant, and accessible tests.
-
-## Tools
-
-### Rstest
-
-- Run `npm run test` to run tests (`npx rstest`)
-- Run `npm run test:watch` to run tests in watch mode (`npx rstest --watch`)
-
-## Docs
-
-- Rstest: https://rstest.rs/llms.txt
-```
-
-可以根据项目实际情况补充目录结构、约定和自定义脚本说明。

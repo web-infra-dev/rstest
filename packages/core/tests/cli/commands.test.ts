@@ -43,7 +43,6 @@ describe('valueTakingOptions (derived from option definitions)', () => {
         '-t',
         '--bail',
         '--browser.instances',
-        '--browser.name',
         '--browser.port',
         '--changed',
         '--config',
@@ -97,7 +96,6 @@ describe('requiredDotOptions (derived from option definitions)', () => {
     expect([...requiredDotOptions].sort()).toEqual(
       [
         '--browser.instances',
-        '--browser.name',
         '--browser.port',
         '--coverage.exclude',
         '--coverage.include',
@@ -386,37 +384,44 @@ describe('CLI help output', () => {
 
   it('allows --browser shorthand to be mixed with nested browser options', () => {
     const parsed = createCli().parse(
-      ['node', 'rstest', 'run', '--browser', '--browser.name', 'chromium'],
+      ['node', 'rstest', 'run', '--browser', '--browser.instances', 'chromium'],
       { run: false },
     );
 
     expect(parsed.options.browser).toEqual({
       enabled: true,
-      name: 'chromium',
+      instances: 'chromium',
     });
   });
 
   it('preserves nested browser options when followed by --browser', () => {
     const parsed = createCli().parse(
-      ['node', 'rstest', 'run', '--browser.name', 'chromium', '--browser'],
+      ['node', 'rstest', 'run', '--browser.instances', 'chromium', '--browser'],
       { run: false },
     );
 
     expect(parsed.options.browser).toEqual({
-      name: 'chromium',
+      instances: 'chromium',
       enabled: true,
     });
   });
 
   it('allows browser disabling shorthand to be mixed with nested browser options', () => {
     const parsed = createCli().parse(
-      ['node', 'rstest', 'run', '--no-browser', '--browser.name', 'chromium'],
+      [
+        'node',
+        'rstest',
+        'run',
+        '--no-browser',
+        '--browser.instances',
+        'chromium',
+      ],
       { run: false },
     );
 
     expect(parsed.options.browser).toEqual({
       enabled: false,
-      name: 'chromium',
+      instances: 'chromium',
     });
   });
 
@@ -500,11 +505,21 @@ describe('CLI help output', () => {
     const cli = createCli();
 
     expect(() =>
-      cli.parse(['node', 'rstest', 'run', '--browser.name'], { run: false }),
-    ).toThrow('option `--browser.name <name>` value is missing');
+      cli.parse(['node', 'rstest', 'run', '--browser.instances'], {
+        run: false,
+      }),
+    ).toThrow('option `--browser.instances <name>` value is missing');
     expect(() =>
       cli.parse(['node', 'rstest', 'run', '--browser.port'], { run: false }),
     ).toThrow('option `--browser.port <port>` value is missing');
+  });
+
+  it('rejects removed --browser.name flag as an unknown option', () => {
+    expect(() =>
+      createCli().parse(['node', 'rstest', 'run', '--browser.name=chromium'], {
+        run: false,
+      }),
+    ).toThrow('Unknown option `--browser.name`');
   });
 
   it('accepts --reporters and populates options.reporters', () => {
@@ -552,6 +567,22 @@ describe('CLI help output', () => {
       cleanDistPath: true,
       module: false,
     });
+  });
+
+  it('accepts --allowOnly flag in positive, negated, and kebab-case forms', () => {
+    for (const [flag, expected] of [
+      ['--allowOnly', true],
+      ['--allowOnly=false', false],
+      ['--no-allowOnly', false],
+      ['--allow-only', true],
+      ['--no-allow-only', false],
+      ['--allow-only=false', 'false'],
+    ] as const) {
+      expect(
+        createCli().parse(['node', 'rstest', 'run', flag], { run: false })
+          .options.allowOnly,
+      ).toBe(expected);
+    }
   });
 
   it('rejects missing values for required source dot-notation options', () => {
@@ -748,6 +779,19 @@ const runGit = async (cwd: string, args: string[]) => {
   return stdout.trim();
 };
 
+const commitGitChanges = async (cwd: string, message: string) => {
+  await runGit(cwd, ['add', '-A']);
+  await runGit(cwd, [
+    '-c',
+    'user.name=rstest',
+    '-c',
+    'user.email=rstest@example.com',
+    'commit',
+    '-m',
+    message,
+  ]);
+};
+
 const createGitFixture = async () => {
   const cwd = await mkdtemp(join(tmpdir(), 'rstest-changed-'));
 
@@ -757,16 +801,7 @@ const createGitFixture = async () => {
 
   await runGit(cwd, ['init']);
   await writeFile(join(cwd, 'base.ts'), 'export const base = 1;\n');
-  await runGit(cwd, ['add', '.']);
-  await runGit(cwd, [
-    '-c',
-    'user.name=rstest',
-    '-c',
-    'user.email=rstest@example.com',
-    'commit',
-    '-m',
-    'init',
-  ]);
+  await commitGitChanges(cwd, 'init');
 
   return cwd;
 };
@@ -928,6 +963,57 @@ describe('related CLI options', () => {
       normalize(join(cwd, 'committed.ts')),
       normalize(join(cwd, 'staged.ts')),
       normalize(join(cwd, 'unstaged.ts')),
+    ]);
+  });
+
+  it('includes unstaged, staged, and committed deletions', async () => {
+    const cwd = await createGitFixture();
+    await writeFile(join(cwd, 'unstaged-del.ts'), 'export const a = 1;\n');
+    await writeFile(join(cwd, 'staged-del.ts'), 'export const b = 2;\n');
+    await writeFile(join(cwd, 'committed-del.ts'), 'export const c = 3;\n');
+    await commitGitChanges(cwd, 'add files');
+    const baseCommit = await runGit(cwd, ['rev-parse', 'HEAD']);
+
+    await rm(join(cwd, 'committed-del.ts'));
+    await commitGitChanges(cwd, 'delete committed file');
+
+    await rm(join(cwd, 'staged-del.ts'));
+    await runGit(cwd, ['add', '-A']);
+
+    await rm(join(cwd, 'unstaged-del.ts'));
+
+    await expect(resolveChangedFiles(cwd)).resolves.toEqual([
+      normalize(join(cwd, 'staged-del.ts')),
+      normalize(join(cwd, 'unstaged-del.ts')),
+    ]);
+    await expect(resolveChangedFiles(cwd, baseCommit)).resolves.toEqual([
+      normalize(join(cwd, 'committed-del.ts')),
+      normalize(join(cwd, 'staged-del.ts')),
+      normalize(join(cwd, 'unstaged-del.ts')),
+    ]);
+  });
+
+  it('includes both old and new paths for staged and committed renames', async () => {
+    const cwd = await createGitFixture();
+    await writeFile(join(cwd, 'staged-old.ts'), 'export const a = 1;\n');
+    await writeFile(join(cwd, 'committed-old.ts'), 'export const b = 2;\n');
+    await commitGitChanges(cwd, 'add files for rename');
+    const baseCommit = await runGit(cwd, ['rev-parse', 'HEAD']);
+
+    await runGit(cwd, ['mv', 'committed-old.ts', 'committed-new.ts']);
+    await commitGitChanges(cwd, 'rename committed file');
+
+    await runGit(cwd, ['mv', 'staged-old.ts', 'staged-new.ts']);
+
+    await expect(resolveChangedFiles(cwd)).resolves.toEqual([
+      normalize(join(cwd, 'staged-new.ts')),
+      normalize(join(cwd, 'staged-old.ts')),
+    ]);
+    await expect(resolveChangedFiles(cwd, baseCommit)).resolves.toEqual([
+      normalize(join(cwd, 'committed-new.ts')),
+      normalize(join(cwd, 'committed-old.ts')),
+      normalize(join(cwd, 'staged-new.ts')),
+      normalize(join(cwd, 'staged-old.ts')),
     ]);
   });
 });

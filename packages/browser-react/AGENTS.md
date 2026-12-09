@@ -1,6 +1,6 @@
 # @rstest/browser-react
 
-React component testing support for Rstest browser mode. Provides `render`, `renderHook`, `cleanup`, and `act` utilities for testing React components in a real browser environment.
+React component testing support for Rstest browser mode. Provides `render`, `renderHook`, `cleanup`, `act`, and `configure` utilities for testing React components in a real browser environment.
 
 ## Do
 
@@ -11,7 +11,7 @@ React component testing support for Rstest browser mode. Provides `render`, `ren
 ## Don't
 
 - Don't add DOM query utilities (users should use `@testing-library/dom`)
-- Don't add dependencies beyond React peer deps
+- Don't add dependencies beyond React and `@rstest/core` peer deps
 - Don't add React 17 compatibility shims; widen peer deps only after discussion
 - Don't use React version-specific APIs without fallbacks across the supported range (18.x–19.x)
 
@@ -22,8 +22,8 @@ React component testing support for Rstest browser mode. Provides `render`, `ren
 pnpm --filter @rstest/browser-react build
 pnpm --filter @rstest/browser-react dev     # Watch mode
 
-# Run tests
-pnpm --filter @rstest/browser-react test
+# Run E2E tests (package behavior is covered in e2e/browser-mode/browserReact.test.ts)
+cd e2e && pnpm test browser-mode/browserReact.test.ts
 ```
 
 ## Entry contract

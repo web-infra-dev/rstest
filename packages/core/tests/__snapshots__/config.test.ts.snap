@@ -2,6 +2,7 @@
 
 exports[`mergeRstestConfig > should merge config correctly with default config 1`] = `
 {
+  "allowOnly": true,
   "bail": 0,
   "browser": {
     "enabled": false,

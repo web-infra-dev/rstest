@@ -13,6 +13,7 @@ import type { BrowserElementExpect } from './augmentExpect';
 import { callBrowserRpc } from './browserRpc';
 import { isDomElement } from './elementLocator';
 import {
+  getLocatorIr,
   isLocator,
   isBrowserPage,
   Locator,
@@ -63,7 +64,7 @@ const createElementExpect = (
     const matcherOptions = options ? pickDefinedOptions(options) : undefined;
     await callBrowserRpc<void>({
       kind: 'expect',
-      locator: locator.ir,
+      locator: getLocatorIr(locator),
       method,
       args: matcherOptions ? [...args, matcherOptions] : args,
       isNot,
@@ -366,7 +367,7 @@ expect.extend({
 
     await callBrowserRpc<ScreenshotMatchOutcome>({
       kind: 'screenshot',
-      locator: receivedLocator?.ir ?? { steps: [] },
+      locator: receivedLocator ? getLocatorIr(receivedLocator) : { steps: [] },
       method: 'toMatchScreenshot',
       ...(isPageScreenshot ? { screenshotTarget: 'page' as const } : {}),
       timeout: getCurrentTestTimeout(
@@ -376,7 +377,7 @@ expect.extend({
       ),
       args: [
         screenshotName,
-        { ...serializedOptions, mask: mask.map((item) => item.ir) },
+        { ...serializedOptions, mask: mask.map((item) => getLocatorIr(item)) },
         ...(screenshotAssertionOrdinal === undefined
           ? []
           : [screenshotAssertionOrdinal]),

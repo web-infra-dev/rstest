@@ -3,7 +3,6 @@ description: 与输入的源代码相关的选项，如配置装饰器语法等�
 ---
 
 import { RsbuildDocBadge } from '@components/RsbuildDocBadge';
-import { ApiMeta } from '@components/ApiMeta';
 
 # source
 
@@ -19,8 +18,6 @@ import { ApiMeta } from '@components/ApiMeta';
 如果项目使用了 TypeScript 的 [experimentalDecorators](https://www.typescriptlang.org/tsconfig/#experimentalDecorators)，请将 `source.decorators.version` 设为 `'legacy'`。
 
 ## source.assetsInclude <RsbuildDocBadge path="/config/source/assets-include" text="source.assetsInclude" />
-
-<ApiMeta addedVersion="0.9.6" />
 
 - **类型：** `Rspack.RuleSetCondition`
 - **默认值：** `undefined`
@@ -67,8 +64,6 @@ export default defineConfig({
 指定额外需要由 SWC 编译的 JavaScript 或 TypeScript 文件（例如特定的 `node_modules` 依赖包）。
 
 ## source.transformImport <RsbuildDocBadge path="/config/source/transform-import" text="source.transformImport" />
-
-<ApiMeta addedVersion="0.9.6" />
 
 - **类型：**
 

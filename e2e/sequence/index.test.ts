@@ -10,6 +10,15 @@ import {
 } from '@rstest/core';
 import { runRstestCli } from '../scripts/';
 
+type TraceEvent = {
+  name: string;
+  cat: string;
+  ph: string;
+  ts: number;
+  dur?: number;
+  args?: Record<string, unknown>;
+};
+
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const fixtures = join(__dirname, './fixtures');
 const cacheDir = join(fixtures, 'node_modules/.cache/.rstest-results');
@@ -82,9 +91,9 @@ describe('perf-first test sequencing', () => {
           /Perfetto trace file:\s*(.*\.json)/,
         )?.[1];
         expect(tracePath).toBeTruthy();
-        const trace: {
-          traceEvents: NonNullable<TestFileResult['traceEvents']>;
-        } = JSON.parse(readFileSync(tracePath!, 'utf-8'));
+        const trace: { traceEvents: TraceEvent[] } = JSON.parse(
+          readFileSync(tracePath!, 'utf-8'),
+        );
         const loading = trace.traceEvents.filter(
           (event) =>
             event.name === 'file:load' &&
@@ -143,8 +152,9 @@ describe('perf-first test sequencing', () => {
         /Perfetto trace file:\s*(.*\.json)/,
       )?.[1];
       expect(tracePath).toBeTruthy();
-      const trace: { traceEvents: NonNullable<TestFileResult['traceEvents']> } =
-        JSON.parse(readFileSync(tracePath!, 'utf-8'));
+      const trace: { traceEvents: TraceEvent[] } = JSON.parse(
+        readFileSync(tracePath!, 'utf-8'),
+      );
       const loading = trace.traceEvents.filter(
         (event) =>
           event.name === 'file:load' && event.args?.testPath === beta.testPath,

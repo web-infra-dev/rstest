@@ -119,17 +119,21 @@ export interface SuiteContext {
 
 export type AfterAllListener = (ctx: SuiteContext) => MaybePromise<void>;
 
-export type BeforeAllListener = (
-  ctx: SuiteContext,
-) => MaybePromise<void | AfterAllListener>;
+// The cleanup signature contextually types returned functions; the void
+// signature also accepts setup callbacks whose return value is ignored.
+type BeforeHook<Context, Cleanup> =
+  ((ctx: Context) => MaybePromise<void | Cleanup>) | ((ctx: Context) => void);
+
+export type BeforeAllListener = BeforeHook<SuiteContext, AfterAllListener>;
 
 export type AfterEachListener<ExtraContext = object> = (
   ctx: TestContext & ExtraContext,
 ) => MaybePromise<void>;
 
-export type BeforeEachListener<ExtraContext = object> = (
-  ctx: TestContext & ExtraContext,
-) => MaybePromise<void | AfterEachListener<ExtraContext>>;
+export type BeforeEachListener<ExtraContext = object> = BeforeHook<
+  TestContext & ExtraContext,
+  AfterEachListener<ExtraContext>
+>;
 
 export type RawTestSuiteInfo = {
   testId: string;
@@ -153,6 +157,10 @@ export type TestSuiteInfo = RawTestSuiteInfo & {
 export type TestSuite = RawTestSuiteInfo & {
   /** @internal */
   hasRunnableTests?: boolean;
+  /** @internal Preserved when `runMode` is rewritten to `skip` (e.g. inside `describe.skip` or by `-t`). */
+  only?: boolean;
+  /** @internal Registration stack captured for `.only` suites to point errors at the call site. */
+  stackTraceError?: Error;
   each?: boolean;
   inTestEach?: boolean;
   concurrent?: boolean;
@@ -254,7 +262,7 @@ export type TestFileSummary = {
   flaky: number;
 };
 
-export type RawTestFileResult<Result extends RawTestResult = RawTestResult> =
+type BaseTestFileResult<Result extends RawTestResult = RawTestResult> =
   RawTestResult & {
     /**
      * Node pool loading time in milliseconds: worker-side assets, setup files,
@@ -266,6 +274,10 @@ export type RawTestFileResult<Result extends RawTestResult = RawTestResult> =
     snapshotResult?: SnapshotResult;
     /** Best-effort: semantics may change independently of the stable reporter contract. */
     coverage?: Record<string, FileCoverageData>;
+  };
+
+export type RawTestFileResult<Result extends RawTestResult = RawTestResult> =
+  BaseTestFileResult<Result> & {
     /**
      * Raw coverage payload used internally between workers and the pool.
      * Stripped at the pool boundary before results are exposed to reporters.
@@ -281,7 +293,7 @@ export type RawTestFileResult<Result extends RawTestResult = RawTestResult> =
     traceEvents?: import('../utils/trace').TraceEvent[];
   };
 
-export type TestFileResult = RawTestFileResult<TestResult> &
+export type TestFileResult = BaseTestFileResult<TestResult> &
   TestResult & {
     summary: TestFileSummary;
   };

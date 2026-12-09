@@ -70,6 +70,7 @@ export type RuntimeConfig = Pick<
   | 'testNamePattern'
   | 'globals'
   | 'passWithNoTests'
+  | 'allowOnly'
   | 'retry'
   | 'repeats'
   | 'clearMocks'

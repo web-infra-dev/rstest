@@ -121,23 +121,6 @@ describe('browser mode - multi-browser launch rules', () => {
     );
   });
 
-  it.runIf(shouldRunFirefoxBrowserTests)(
-    'warns once per run that browser.browser is deprecated',
-    async () => {
-      const { expectExecSuccess, cli } = await runBrowserCli('multi-browser', {
-        args: ['-c', 'rstest.deprecated-browser.config.mts'],
-      });
-      await expectExecSuccess();
-      const output = `${cli.stdout}\n${cli.stderr}`;
-      expect(output).toContain('`browser.browser` is deprecated');
-      // Warned once per run, not per layer or per file.
-      expect(
-        output.match(/browser\.browser` is deprecated/g) ?? [],
-      ).toHaveLength(1);
-    },
-    60_000,
-  );
-
   it('rejects v8 coverage when a non-chromium browser stays selected', async () => {
     const { expectExecFailed, cli } = await runBrowserCli('multi-browser', {
       args: ['-c', 'rstest.v8-coverage.config.mts'],

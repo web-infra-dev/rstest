@@ -1,6 +1,6 @@
 {
   "name": "@rstest/browser-react",
-  "version": "1.0.0-beta.1",
+  "version": "1.0.0-beta.2",
   "description": "React component testing support for Rstest browser mode",
   "keywords": [
     "rstest",
@@ -9,6 +9,7 @@
     "browser",
     "component"
   ],
+  "homepage": "https://rstest.rs",
   "bugs": {
     "url": "https://github.com/web-infra-dev/rstest/issues"
   },
@@ -24,8 +25,6 @@
     "./pure": "./dist/pure.js",
     "./package.json": "./package.json"
   },
-  "main": "./dist/index.js",
-  "types": "./dist/index.d.ts",
   "files": [
     "dist"
   ],
@@ -37,7 +36,7 @@
   "devDependencies": {
     "@rstest/core": "workspace:*",
     "@rstest/tsconfig": "workspace:*",
-    "@types/react": "^19.3.0",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

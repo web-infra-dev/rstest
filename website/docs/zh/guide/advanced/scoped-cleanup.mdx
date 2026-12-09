@@ -2,15 +2,11 @@
 description: 使用 `using` 在代码块退出时自动恢复 spy、环境变量、全局变量和 fake timers。
 ---
 
-import { ApiMeta } from '@components/ApiMeta';
-
 # 作用域清理
 
 Rstest 支持对测试中的临时变更做作用域清理。当运行时或工具链支持 explicit resource management 时，使用 `using` 可以在代码块退出时自动恢复资源。
 
 ## `using` 语法
-
-<ApiMeta addedVersion="0.10.3" />
 
 [`rs.spyOn()`](/api/runtime-api/rstest/mock-functions#rsspyon)、[`rs.stubEnv()`](/api/runtime-api/rstest/utilities#rsstubenv)、[`rs.stubGlobal()`](/api/runtime-api/rstest/utilities#rsstubglobal) 和 [`rs.useFakeTimers()`](/api/runtime-api/rstest/fake-timers#rsusefaketimers) 会返回可释放资源，可配合 `using` 语法自动清理。
 

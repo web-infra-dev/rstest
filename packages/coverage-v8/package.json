@@ -1,12 +1,13 @@
 {
   "name": "@rstest/coverage-v8",
-  "version": "1.0.0-beta.1",
+  "version": "1.0.0-beta.2",
   "description": "V8 coverage provider for Rstest",
   "keywords": [
     "rstest",
     "coverage",
     "v8"
   ],
+  "homepage": "https://rstest.rs",
   "bugs": {
     "url": "https://github.com/web-infra-dev/rstest/issues"
   },
@@ -18,20 +19,21 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./dist/index.js"
+    ".": "./dist/index.js",
+    "./package.json": "./package.json"
   },
-  "types": "./dist/index.d.ts",
   "files": [
     "dist"
   ],
   "scripts": {
     "build": "rs lib build",
+    "dev": "rs lib build --watch",
     "test": "rstest"
   },
   "dependencies": {
     "@jridgewell/trace-mapping": "0.3.31",
-    "@swc-next/parser": "0.5.0",
-    "@swc-next/walker": "0.5.0",
+    "@swc-next/parser": "0.9.1",
+    "@swc-next/walker": "0.9.1",
     "@types/istanbul-lib-coverage": "^2.0.6",
     "istanbul-lib-coverage": "^3.2.2",
     "istanbul-lib-report": "^3.0.1",
@@ -51,6 +53,9 @@
   },
   "peerDependencies": {
     "@rstest/core": "^1.0.0-beta.0"
+  },
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
   },
   "publishConfig": {
     "access": "public",

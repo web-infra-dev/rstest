@@ -4,8 +4,6 @@ description: MockInstance 是所有 mock 和 spy 实例的类型，提供用于�
 overviewHeaders: [2, 3]
 ---
 
-import { ApiMeta } from '@components/ApiMeta';
-
 # Mock instance
 
 `MockInstance` 是所有 mock 和 spy 实例的类型，提供用于控制和检查 mock 状态的方法与属性。
@@ -71,8 +69,6 @@ spy.mockRestore();
 ```
 
 ## Symbol.dispose
-
-<ApiMeta addedVersion="0.10.2" />
 
 - **类型：** `() => void`
 
@@ -181,8 +177,6 @@ expect(fn()).toBe(undefined);
 
 ## mockThrow
 
-<ApiMeta addedVersion="0.11.4" />
-
 - **类型：** `(value: unknown) => this`
 
 使 mock 在每次调用时抛出 `value`。
@@ -193,8 +187,6 @@ expect(() => fn()).toThrow('fail');
 ```
 
 ## mockThrowOnce
-
-<ApiMeta addedVersion="0.11.4" />
 
 - **类型：** `(value: unknown) => this`
 

@@ -3,8 +3,6 @@ title: Test
 description: 使用 test（别名 it）定义测试用例，支持单测选项、参数化表格、链式修饰符与 test.extend fixture 扩展。
 ---
 
-import { ApiMeta } from '@components/ApiMeta';
-
 # Test
 
 `test`（别名：`it`）用于定义测试用例，支持单测选项、参数化测试、链式修饰符以及通过 `test.extend` 扩展自定义 fixture。
@@ -29,13 +27,9 @@ test('adds two numbers', () => {
 });
 ```
 
-<ApiMeta addedVersion="0.12.3" />
-
 `name` 可以是字符串或具名函数。Rstest 会读取函数的 `name` 属性作为测试名称，不会调用该函数（匿名函数显示为 `<anonymous>`）。`test.each` 和 `test.for` 也支持此写法。
 
 ### TestOptions
-
-<ApiMeta addedVersion="0.11.1" />
 
 将 `TestOptions` 对象作为**第二个参数**（位于测试函数之前）传入，用于配置单个测试的运行行为：
 
@@ -91,7 +85,7 @@ test('records metadata', { meta: { owner: 'team-a' } }, (context) => {
 
 ## test.only
 
-只运行当前文件中标记了 `only` 的测试。
+只运行当前文件中标记了 `only` 的测试。在 CI 环境中默认禁用，详见 [`allowOnly`](/config/test/allow-only)。
 
 ```ts
 test.only('run only this test', () => {
@@ -374,8 +368,6 @@ const testWithDb = test.extend<{ db: Database }>({
 
 ### 具名 fixture 写法
 
-<ApiMeta addedVersion="0.11.7" />
-
 具名 fixture 写法接收 `(name, fixture)`，直接返回 fixture 值而无需调用 `use`。由于 fixture 值通过返回值提供，TypeScript 会自动推断其类型，无需显式传入泛型。第二个参数提供 `onCleanup` 用于注册清理回调（两个函数均支持异步）：
 
 ```ts
@@ -398,8 +390,6 @@ const apiTest = test
 
 ### File scope 具名 fixtures
 
-<ApiMeta addedVersion="0.11.7" />
-
 传入 `{ scope: 'file' }` 为当前测试文件惰性创建单个 fixture 实例，在文件内所有测试、重试、重复运行及并发测试间共享，并在所有测试和 `afterAll` 结束后按初始化的反序执行清理。
 
 ```ts
@@ -421,8 +411,6 @@ const apiTest = test
 - setup 受首次请求它的测试或 Hook 的超时限制；文件清理受 Node 或浏览器宿主超时保护。
 
 ### Worker scope 具名 fixtures
-
-<ApiMeta addedVersion="0.11.9" />
 
 传入 `{ scope: 'worker' }` 为当前测试 worker 惰性创建单个 fixture 实例。当同一 worker 执行的多个文件复用同一个扩展 test API/fixture 定义时，它们共享该实例；worker 退出或回收时执行清理。
 
@@ -470,8 +458,6 @@ testWithApi('fetch profile', async ({ baseURL, token, expect }) => {
 ```
 
 ### 在 hook 中使用 fixture
-
-<ApiMeta addedVersion="0.11.4" />
 
 `beforeEach`、`afterEach` 及 `beforeEach` 返回的清理函数均可通过直接参数解构请求 fixture（例如 `beforeEach(({ db }) => {})`）。
 
@@ -613,13 +599,9 @@ export interface TestContext {
 }
 ```
 
-<ApiMeta addedVersion="0.11.6" />
-
 `context.task.retryCount` 在首次尝试时为 `0`，每次重试递增，在 `repeats` 的每次重复执行中重新从 `0` 开始计数。
 
 #### signal
-
-<ApiMeta addedVersion="0.11.9" />
 
 当前测试尝试超时时（包括测试回调、单测 Hook 与 fixture 超时），`context.signal` 会以超时错误作为 reason 中止。每次重试和重复执行都会收到一个新的 `AbortSignal`。
 

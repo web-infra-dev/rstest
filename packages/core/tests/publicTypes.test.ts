@@ -151,9 +151,13 @@ describe('public types and built-in reporter options', () => {
         type MockInstance,
         type MockResult,
         type MockSettledResult,
+        type NormalizedConfig,
+        type ProjectConfig,
         type PromisifyAssertion,
+        type ResolvedRstestConfig,
         type RstestConfig,
         type SuiteContext,
+        type TestFileResult,
       } from '@rstest/core';
 
       type JUnitReporterTuple = Extract<
@@ -243,10 +247,36 @@ describe('public types and built-in reporter options', () => {
       };
       export const project: InlineProjectConfig = defineInlineProject({
         name: 'unit',
+        allowOnly: false,
       });
+      export const projectAllowOnly: ProjectConfig = {
+        allowOnly: true,
+      };
       // @ts-expect-error InlineProjectConfig requires name
       export const invalidInlineProject: InlineProjectConfig = {
         root: './apps/web',
+      };
+      export const invalidProjectGlobals: ProjectConfig[] = [
+        // @ts-expect-error onlyFailures is global-only
+        { onlyFailures: true },
+        // @ts-expect-error update is global-only
+        { update: true },
+        // @ts-expect-error passWithNoTests is global-only
+        { passWithNoTests: true },
+      ];
+      export const internalFieldsStrippedFromPublicTypes = (
+        normalized: NormalizedConfig,
+        resolved: ResolvedRstestConfig,
+        fileResult: TestFileResult,
+      ) => {
+        // @ts-expect-error cliInstances is internal to CLI resolution
+        void normalized.browser.cliInstances;
+        // @ts-expect-error cliInstances is internal to CLI resolution
+        void resolved.browser?.cliInstances;
+        // @ts-expect-error coverageRaw is stripped at the pool boundary
+        void fileResult.coverageRaw;
+        // @ts-expect-error traceEvents is stripped at the pool boundary
+        void fileResult.traceEvents;
       };
       export function captureSuiteContext() {
         let saved: SuiteContext | undefined;
@@ -431,6 +461,19 @@ describe('public types and built-in reporter options', () => {
             provider: 'invalid',
           },
         };
+        export const invalidDeprecatedBrowserRunOption: RunOptions = {
+          browser: {
+            // @ts-expect-error removed in 1.0; use instances instead
+            name: 'chromium',
+          },
+        };
+        export const invalidDeprecatedBrowserConfig: RstestConfig = {
+          browser: {
+            provider: 'playwright',
+            // @ts-expect-error removed in 1.0; use instances instead
+            browser: 'chromium',
+          },
+        };
         type ExactSame<A, B> =
           (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
             ? true
@@ -450,16 +493,16 @@ describe('public types and built-in reporter options', () => {
           >,
           Assert<
             ExactSame<
-              Extract<RunOptions['testEnvironment'], string>,
-              string
-            > extends false
-              ? true
-              : false
+              RunOptions['testEnvironment'],
+              Extract<RstestConfig['testEnvironment'], string> | undefined
+            >
           >,
+          Assert<ExactSame<RunOptions['pool'], RstestConfig['pool']>>,
           Assert<
-            ExactSame<Extract<RunOptions['pool'], string>, string> extends false
-              ? true
-              : false
+            ExactSame<
+              Exclude<NonNullable<RunOptions['coverage']>, boolean>,
+              Omit<NonNullable<RstestConfig['coverage']>, 'thresholds'>
+            >
           >,
         ];
         export const getListedLocation = (

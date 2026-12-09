@@ -2,12 +2,9 @@
 description: 收集代码覆盖率并生成覆盖率报告，支持 istanbul 和 v8。
 ---
 
-import { ApiMeta } from '@components/ApiMeta';
 import { PackageManagerTabs, Tab, Tabs } from '@theme';
 
 # coverage
-
-<ApiMeta addedVersion="0.4.0" />
 
 - **类型：**
 
@@ -185,8 +182,6 @@ if (hasNativeFeature()) {
 
 #### V8 provider
 
-<ApiMeta addedVersion="0.10.2" />
-
 安装 [@rstest/coverage-v8](https://github.com/web-infra-dev/rstest/tree/main/packages/coverage-v8) 以收集原生 V8 覆盖率：
 
 <PackageManagerTabs command="add @rstest/coverage-v8 -D" />
@@ -235,8 +230,6 @@ export default defineConfig({
 ```
 
 ### changed
-
-<ApiMeta addedVersion="0.10.0" />
 
 - **类型：** `boolean | string`
 - **默认值：** `undefined`
@@ -409,8 +402,6 @@ export default defineConfig({
 ```
 
 ### allowExternal
-
-<ApiMeta addedVersion="0.9.3" />
 
 - **类型：** `boolean`
 - **默认值：** `false`

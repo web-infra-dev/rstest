@@ -40,8 +40,6 @@ type DevicePreset =
 type BrowserModeConfig = {
   enabled?: boolean;
   provider: 'playwright';
-  /** @deprecated 请改用 `instances`，将在 1.0 移除。 */
-  browser?: BrowserName;
   headless?: boolean;
   screenshotFailures?: boolean | { clean?: boolean };
   port?: number;
@@ -145,7 +143,7 @@ export default defineConfig({
 
 ### instances
 
-<ApiMeta addedVersion="0.13.0" />
+<ApiMeta addedVersion="1.0.0" />
 
 - **类型：** `BrowserInstanceConfig[]`
 - **默认值：** `[{ browserName: 'chromium' }]`
@@ -213,21 +211,7 @@ export default defineConfig({
 - `instances` 不能为空——移除该选项即可使用默认的 Chromium。
 - [`coverage.provider: 'v8'`](/config/test/coverage) 要求选中的浏览器全部为 Chromium，见[启动规则](#launch-rules)。
 
-### browser（已废弃） \{#browser-deprecated}
-
-<ApiMeta addedVersion="0.13.0" />
-
-:::warning 已废弃
-`browser.browser` 已废弃，将在 1.0 移除。请改用 [`instances`](#instances)，例如 `instances: [{ browserName: 'firefox' }]`。设置该字段时，每次 run 会输出一次废弃警告。`--browser.name` 是对应的已废弃 CLI 形式。
-:::
-
-- **类型：** `'chromium' | 'firefox' | 'webkit'`
-- **默认值：** `'chromium'`
-- **CLI：** `--browser.name <name>`（已废弃）
-
-用于测试的单个浏览器类型。设置该字段后会被规范化为 `instances: [{ browserName: browser }]`。
-
-在同一个项目中同时设置 `browser` 和 `instances` 属于配置错误。
+支持的 `browserName` 取值：
 
 - `chromium`：Google Chrome、Microsoft Edge
 - `firefox`：Mozilla Firefox
@@ -259,8 +243,6 @@ export default defineConfig({
 
 ### screenshotFailures
 
-<ApiMeta addedVersion="0.12.4" />
-
 - **类型：** `boolean | { clean?: boolean }`
 - **默认值：** `browser.headless`
 - **CLI：** `--browser.screenshotFailures`、`--browser.screenshotFailures.clean=false`
@@ -278,8 +260,6 @@ export default defineConfig({
 在 watch 模式中删除测试文件也会清理该文件的截图。设置 `clean: false` 后，这些截图会保留，可以在 `.rstest/screenshots/` 下手动删除。
 
 ### viewport
-
-<ApiMeta addedVersion="0.8.4" />
 
 - **类型：** `BrowserViewport`
 - **默认值：** `undefined`
@@ -373,8 +353,6 @@ export default defineConfig({
 
 ### providerOptions
 
-<ApiMeta addedVersion="0.9.3" />
-
 - **类型：** `Record<string, unknown>`
 - **默认值：** `{}`
 - **CLI：** `--browser.providerOptions.*`
@@ -408,8 +386,6 @@ npx rstest --browser.providerOptions.launch.channel=chrome
 ```
 
 ### expect.toMatchScreenshot
-
-<ApiMeta addedVersion="0.12.4" />
 
 - **类型：** `BrowserScreenshotMatcherConfig`
 - **默认值：**
@@ -503,13 +479,11 @@ npx rstest --browser.instances webkit
 
 ## CLI 浏览器过滤
 
-`--browser.instances <names>`（可重复和/或逗号分隔）与 `--project` 一样只做过滤，仅运行 `browserName` 在列表中的已配置 instance，不会根据名字新建 instance。未配置 `instances` 时的默认 Chromium，以及已废弃的 `browser.browser` 对应的 instance，均计入已配置的 instance。
+`--browser.instances <names>`（可重复和/或逗号分隔）与 `--project` 一样只做过滤，仅运行 `browserName` 在列表中的已配置 instance，不会根据名字新建 instance。未配置 `instances` 时的默认 Chromium 也计入已配置的 instance。
 
 - 某个 browser 项目没有匹配到任何 instance 时，该项目在本次 run 中被跳过；Node 项目不受影响。
 - 若传入的名称未被任何选中的 browser 项目配置，会报错并列出该名称及各项目已配置的浏览器。
 - 重复的名称以及 `chromium`、`firefox`、`webkit` 之外的名称都会报错。
-
-`--browser.name <name>` 作为已废弃选项保留，每次 run 输出一次废弃警告。它仅运行指定的单个浏览器（若配置了同名 `instances` 项则沿用其覆盖项，否则继承项目级默认值），且不能与 `--browser.instances` 同时使用。
 
 ## 多浏览器的 reporter 表现
 

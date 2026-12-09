@@ -113,6 +113,10 @@ const runtimeOptionDefinitions: OptionDefinition[] = [
     'Allows the test suite to pass when no files are found',
   ],
   [
+    '--allowOnly',
+    'Allow tests and suites that are marked as only (default: false in CI)',
+  ],
+  [
     '--silent [value]',
     'Silence intercepted test console output (true | false | passed-only)',
   ],
@@ -177,10 +181,6 @@ const runtimeOptionDefinitions: OptionDefinition[] = [
   [
     '--browser.instances <name>',
     'Run only the configured browser instances with these browserName values: chromium, firefox, webkit — comma-separated and/or repeat the flag (default: all configured instances)',
-  ],
-  [
-    '--browser.name <name>',
-    'Single browser to use (deprecated: use --browser.instances)',
   ],
   ['--browser.headless', 'Run browser in headless mode (default: true in CI)'],
   [screenshotFlag, 'Save a screenshot when a browser test fails'],
@@ -539,7 +539,6 @@ const normalizeCliArgs = (argv: string[]): string[] =>
 const allowedWildcardOptions = {
   browser: new Set([
     'enabled',
-    'name',
     'instances',
     'headless',
     'screenshotFailures',
@@ -668,7 +667,9 @@ const toRunOptions = (options: CommonOptions): RunOptions => {
     teardownTimeout: _teardownTimeout,
     ...runOptions
   } = options;
-  return runOptions;
+  // `cac` hands raw CLI strings/scalars (e.g. `--coverage.enabled=false`,
+  // single/repeated flags) that `mergeWithCLIOptions` normalizes inside `run()`.
+  return runOptions as RunOptions;
 };
 
 const runOnce = async ({

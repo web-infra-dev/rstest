@@ -256,22 +256,18 @@ describe('Test Edge Cases', () => {
   it('only in skip suite', async () => {
     const { cli, expectExecSuccess } = await runRstestCli({
       command: 'rstest',
-      args: ['run', 'fixtures/onlyInSkip.test.ts'],
+      args: ['run', 'fixtures/onlyInSkip.test.ts', '--allowOnly'],
       options: {
         nodeOptions: {
           cwd: __dirname,
         },
       },
     });
-    await cli.exec;
     await expectExecSuccess();
 
-    const logs = cli.stdout.split('\n').filter(Boolean);
-
-    // This behavior is the same as Vitest & Playwright, but it is different from Jest...
-    expect(
-      logs.find((log) => log.includes('Test Files 1 skipped')),
-    ).toBeTruthy();
+    expect(cli.stdout).toContain('Tests 1 passed | 2 skipped');
+    expect(cli.stdout).toContain('[test] in level E-A');
+    expect(cli.stdout).not.toContain('[test] in level A');
   });
 
   it('should handle circular reference in error object correctly', async () => {

@@ -2,6 +2,7 @@
 
 exports[`rstest context > should generate rstest context correctly 1`] = `
 {
+  "allowOnly": true,
   "bail": 0,
   "browser": {
     "enabled": false,
@@ -118,6 +119,7 @@ exports[`rstest context > should generate rstest context correctly 1`] = `
 
 exports[`rstest context > should generate rstest context correctly with multiple projects 1`] = `
 {
+  "allowOnly": true,
   "bail": 0,
   "browser": {
     "enabled": false,
@@ -239,6 +241,7 @@ exports[`rstest context > should generate rstest context correctly with multiple
 
 exports[`rstest context > should generate rstest context correctly with multiple projects 2`] = `
 {
+  "allowOnly": true,
   "bail": 0,
   "browser": {
     "enabled": false,

@@ -2,8 +2,6 @@
 description: 在 Rstest 中 mock 函数、对象方法、ESM 模块、CommonJS 模块、环境变量、全局变量和定时器。
 ---
 
-import { ApiMeta } from '@components/ApiMeta';
-
 # Mocking
 
 Mocking 用于在测试中替换依赖、控制返回值，并记录函数或模块的调用情况。所有 mock、stub 和定时器 API 都挂载在 `rs`（`rstest` 的别名）上，从 `@rstest/core` 导入或通过 [`globals`](/config/test/globals) 注入；Rstest 不提供 `vi` 或 `jest` 全局对象。
@@ -276,8 +274,6 @@ test('logs a warning when validation fails', () => {
 传入第三个参数 `'get'` 或 `'set'`（`rs.spyOn(obj, 'prop', 'get')`）可对属性的 getter 或 setter 进行 spy。
 
 ### `using` 语法
-
-<ApiMeta addedVersion="0.10.2" />
 
 Rstest 支持使用 `using` 在代码块退出时自动恢复 spy、环境变量/全局变量 stub 以及 fake timers，示例见[作用域清理](/guide/advanced/scoped-cleanup)。
 

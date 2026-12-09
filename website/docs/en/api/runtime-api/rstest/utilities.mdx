@@ -2,8 +2,6 @@
 description: Runtime utility functions provided by Rstest for stubbing environment variables and globals, updating runtime config, and polling async conditions.
 ---
 
-import { ApiMeta } from '@components/ApiMeta';
-
 # Utilities
 
 Runtime utilities on `rs` (`rstest`) for stubbing environment variables and globals, modifying runtime config, and polling async conditions.
@@ -30,8 +28,6 @@ expect(import.meta.env.MY_VAR).toBeUndefined();
 ```
 
 - **`using` syntax**
-
-<ApiMeta addedVersion="0.10.3" />
 
 `rs.stubEnv()` returns a `Disposable` that restores that stub when the `using` block exits (`using` requires a binding variable such as `_env`):
 
@@ -79,8 +75,6 @@ expect(globalThis[Symbol.for('foo')]).toBe('bar');
 ```
 
 - **`using` syntax**
-
-<ApiMeta addedVersion="0.10.3" />
 
 `rs.stubGlobal()` returns a `Disposable` that restores that stub when the `using` block exits:
 
@@ -164,8 +158,6 @@ type GetConfig = () => RuntimeOptions & {
 ```
 
 Returns the active runtime configuration for the current test file.
-
-<ApiMeta addedVersion="0.12.0" />
 
 The return value also includes a copy of the resolved `expect.poll` configuration. Mutating this copy does not affect runtime behavior.
 

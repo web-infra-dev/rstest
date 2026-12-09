@@ -40,8 +40,6 @@ type DevicePreset =
 type BrowserModeConfig = {
   enabled?: boolean;
   provider: 'playwright';
-  /** @deprecated Use `instances` instead. Will be removed in 1.0. */
-  browser?: BrowserName;
   headless?: boolean;
   screenshotFailures?: boolean | { clean?: boolean };
   port?: number;
@@ -145,7 +143,7 @@ export default defineConfig({
 
 ### instances
 
-<ApiMeta addedVersion="0.13.0" />
+<ApiMeta addedVersion="1.0.0" />
 
 - **Type:** `BrowserInstanceConfig[]`
 - **Default:** `[{ browserName: 'chromium' }]`
@@ -213,21 +211,7 @@ Validation rules:
 - `instances` cannot be empty — omit the option to run the default Chromium instance.
 - [`coverage.provider: 'v8'`](/config/test/coverage) requires every selected browser to be Chromium; see [Launch rules](#launch-rules).
 
-### browser (deprecated) \{#browser-deprecated}
-
-<ApiMeta addedVersion="0.13.0" />
-
-:::warning Deprecated
-`browser.browser` is deprecated and will be removed in 1.0. Use [`instances`](#instances) instead, e.g. `instances: [{ browserName: 'firefox' }]`. Rstest prints a deprecation warning once per run when this field is set. `--browser.name` is the deprecated CLI form.
-:::
-
-- **Type:** `'chromium' | 'firefox' | 'webkit'`
-- **Default:** `'chromium'`
-- **CLI:** `--browser.name <name>` (deprecated)
-
-Single browser type to use for testing. Normalized to `instances: [{ browserName: browser }]`.
-
-Setting both `browser` and `instances` on a project is a config error.
+Supported `browserName` values:
 
 - `chromium`: Google Chrome, Microsoft Edge
 - `firefox`: Mozilla Firefox
@@ -259,8 +243,6 @@ Set `headless: process.env.CI === 'true'` if you want headed mode locally and he
 
 ### screenshotFailures
 
-<ApiMeta addedVersion="0.12.4" />
-
 - **Type:** `boolean | { clean?: boolean }`
 - **Default:** `browser.headless`
 - **CLI:** `--browser.screenshotFailures`, `--browser.screenshotFailures.clean=false`
@@ -278,8 +260,6 @@ Each test file has its own screenshot subdirectory. Running the same file in ano
 Removing a test file in watch mode also clears its screenshots unless `clean` is `false`. You can delete retained screenshots manually from `.rstest/screenshots/`.
 
 ### viewport
-
-<ApiMeta addedVersion="0.8.4" />
 
 - **Type:** `BrowserViewport`
 - **Default:** `undefined`
@@ -373,8 +353,6 @@ export default defineConfig({
 
 ### providerOptions
 
-<ApiMeta addedVersion="0.9.3" />
-
 - **Type:** `Record<string, unknown>`
 - **Default:** `{}`
 - **CLI:** `--browser.providerOptions.*`
@@ -408,8 +386,6 @@ npx rstest --browser.providerOptions.launch.channel=chrome
 ```
 
 ### expect.toMatchScreenshot
-
-<ApiMeta addedVersion="0.12.4" />
 
 - **Type:** `BrowserScreenshotMatcherConfig`
 - **Default:**
@@ -503,13 +479,11 @@ npx rstest --browser.instances webkit
 
 ## CLI browser filters
 
-`--browser.instances <names>` (repeatable and/or comma-separated) filters configured instances by `browserName`, like `--project`; it never creates new instances. The default Chromium instance (when `instances` is omitted) and an instance from the deprecated `browser.browser` field count as configured instances.
+`--browser.instances <names>` (repeatable and/or comma-separated) filters configured instances by `browserName`, like `--project`; it never creates new instances. The default Chromium instance (when `instances` is omitted) counts as a configured instance.
 
 - A browser project with no matching instances is skipped for the run; Node projects are unaffected.
 - Listing a browser name that no selected browser project configures throws an error naming the invalid name and each project's configured browsers.
 - Duplicate names and names other than `chromium`, `firefox`, and `webkit` are errors.
-
-`--browser.name <name>` remains as a deprecated alias and prints a deprecation warning once per run. It selects that single browser (reusing the matching configured `instances` entry's overrides if present, or project-level defaults otherwise) and cannot be combined with `--browser.instances`.
 
 ## Multi-browser reporting
 

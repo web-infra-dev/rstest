@@ -6,10 +6,11 @@ import { isCI } from 'std-env';
 import type {
   BuiltInReporterNames,
   ExtendConfig,
-  NormalizedBrowserModeConfig,
+  InternalNormalizedBrowserModeConfig,
+  InternalNormalizedConfig,
+  InternalResolvedRstestConfig,
   NormalizedConfig,
   ProjectConfig,
-  ResolvedRstestConfig,
   RstestConfig,
 } from './types';
 import {
@@ -257,6 +258,7 @@ const createDefaultConfig = (): NormalizedConfig => ({
   isolate: true,
   globals: false,
   passWithNoTests: false,
+  allowOnly: !isCI,
   onlyFailures: false,
   update: false,
   testTimeout: DEFAULT_TEST_TIMEOUT,
@@ -334,34 +336,27 @@ const createDefaultConfig = (): NormalizedConfig => ({
 });
 
 type RawBrowserFields = Pick<
-  NormalizedBrowserModeConfig,
-  'instances' | 'browser' | 'cliInstances' | 'cliBrowserName'
+  InternalNormalizedBrowserModeConfig,
+  'instances' | 'cliInstances'
 >;
 
 const rawBrowserFields = (
-  browser: ResolvedRstestConfig['browser'],
+  browser: InternalResolvedRstestConfig['browser'],
 ): RawBrowserFields => {
-  const {
-    instances,
-    browser: single,
-    cliInstances,
-    cliBrowserName,
-  } = browser ?? {};
+  const { instances, cliInstances } = browser ?? {};
   return {
     ...(instances === undefined ? {} : { instances }),
-    ...(single === undefined ? {} : { browser: single }),
     ...(cliInstances === undefined ? {} : { cliInstances }),
-    ...(cliBrowserName === undefined ? {} : { cliBrowserName }),
   };
 };
 
 export const withDefaultConfig = (
-  config: ResolvedRstestConfig,
-): NormalizedConfig => {
+  config: InternalResolvedRstestConfig,
+): InternalNormalizedConfig => {
   const merged = mergeRstestConfig(
     createDefaultConfig(),
     config,
-  ) as NormalizedConfig;
+  ) as InternalNormalizedConfig;
 
   merged.setupFiles = castArray(merged.setupFiles);
   merged.globalSetup = castArray(merged.globalSetup);

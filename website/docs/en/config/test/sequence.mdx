@@ -2,8 +2,6 @@
 description: Configure the execution order of lifecycle hooks and setup files.
 ---
 
-import { ApiMeta } from '@components/ApiMeta';
-
 # sequence
 
 - **Type:** `{ hooks?: 'stack' | 'list' | 'parallel'; setupFiles?: 'list' | 'parallel' }`
@@ -12,8 +10,6 @@ import { ApiMeta } from '@components/ApiMeta';
 Configure the execution order of Rstest lifecycle hooks and setup files.
 
 ## sequence.hooks
-
-<ApiMeta addedVersion="0.12.6" />
 
 - **Type:** `'stack' | 'list' | 'parallel'`
 - **Default:** `'stack'`
@@ -45,8 +41,6 @@ export default defineConfig({
 ```
 
 ## sequence.setupFiles
-
-<ApiMeta addedVersion="0.12.6" />
 
 - **Type:** `'list' | 'parallel'`
 - **Default:** `'list'`

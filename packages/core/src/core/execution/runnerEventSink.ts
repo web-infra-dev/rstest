@@ -327,9 +327,14 @@ export function createRunnerEventSink(
       );
       if (pending) await joinHooks(() => [pending]);
       const results = result.results.map(enrichTask);
+      const {
+        coverageRaw: _coverageRaw,
+        traceEvents: _traceEvents,
+        ...fileResult
+      } = result;
       const enriched: TestFileResult = {
         summary: getFileSummary(results),
-        ...enrichTask(result),
+        ...enrichTask(fileResult),
         results,
       };
       context.stateManager.onTestFileResult(enriched);

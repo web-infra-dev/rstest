@@ -29,6 +29,57 @@ import {
  * resolution rules and the post-import interop decision now live in one place.
  */
 
+export type DynamicMockLookup = (
+  request: string,
+) => { exports: unknown; record: object } | undefined;
+
+// Cache ownership follows the actual runtime chunk, including under isolate: false.
+export const dynamicMockLookups: WeakMap<object, DynamicMockLookup> =
+  new WeakMap();
+
+// Keep the plain-object view used by bundled JSON imports, including primitive JSON.
+const withDefaultExport = (value: unknown) => ({
+  ...Object(value),
+  default: value,
+});
+
+const isMockNamespace = (value: unknown): value is Record<string, unknown> =>
+  value !== null &&
+  typeof value === 'object' &&
+  (('__esModule' in value && value.__esModule === true) ||
+    (Symbol.toStringTag in value && value[Symbol.toStringTag] === 'Module'));
+
+export const importRegisteredMock = (
+  runtime: object | undefined,
+  specifier: string,
+  returnModule: boolean,
+  importAttributes: ImportCallOptions & { rstest?: string; type?: string },
+  vmContext?: vm.Context,
+): Promise<unknown> | undefined => {
+  const attributes = importAttributes?.with ?? importAttributes;
+  // A relative request string can name a different module in each source file.
+  if (
+    attributes?.rstest === 'importActual' ||
+    /^\.\.?([\\/]|$)/.test(specifier)
+  )
+    return;
+  const mock = runtime && dynamicMockLookups.get(runtime)?.(specifier);
+  if (!mock) return;
+  return Promise.resolve(mock.exports).then((exports) => {
+    // mockRequire and manual CommonJS mocks can return raw module.exports.
+    const namespace = isMockNamespace(exports)
+      ? exports
+      : withDefaultExport(exports);
+    const view =
+      specifier.endsWith('.json') || attributes?.type === 'json'
+        ? withDefaultExport(namespace.default)
+        : namespace;
+    return returnModule
+      ? asModule(view, specifier, view.default, vmContext, mock.record)
+      : view;
+  });
+};
+
 const importMetaResolve = import.meta.resolve?.bind(import.meta);
 
 const isBuiltinSpecifier = (specifier: string): boolean =>
@@ -234,10 +285,7 @@ export const finalizeDynamicImport = async ({
           importedModule.default,
           vmContext,
         )
-      : {
-          ...importedModule.default,
-          default: importedModule.default,
-        };
+      : withDefaultExport(importedModule.default);
   }
 
   if (

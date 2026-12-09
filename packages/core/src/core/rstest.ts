@@ -16,7 +16,9 @@ import { reporterFileKey } from '../reporter/utils';
 import type {
   BuiltInReporterNames,
   InternalContext,
+  InternalNormalizedConfig,
   InternalProjectContext,
+  InternalResolvedRstestConfig,
   NormalizedConfig,
   NormalizedProjectConfig,
   Project,
@@ -126,7 +128,7 @@ export class Rstest implements InternalContext {
   public version: string;
   public rootPath: string;
   public originalConfig: RstestConfig;
-  public normalizedConfig: NormalizedConfig;
+  public normalizedConfig: InternalNormalizedConfig;
   public reporterResults: {
     results: TestFileResult[];
     testResults: TestResult[];
@@ -164,7 +166,7 @@ export class Rstest implements InternalContext {
       embedded = false,
       initializeReporters = true,
     }: Options,
-    userConfig: RstestConfig,
+    userConfig: InternalResolvedRstestConfig,
   ) {
     this.cwd = cwd;
     this.command = command;
@@ -234,6 +236,9 @@ export class Rstest implements InternalContext {
           config.isolate = rstestConfig.isolate;
           config.coverage = rstestConfig.coverage;
           config.bail = rstestConfig.bail;
+          config.onlyFailures = rstestConfig.onlyFailures;
+          config.update = rstestConfig.update;
+          config.passWithNoTests = rstestConfig.passWithNoTests;
           // `resolveSnapshotPath` and `onConsoleLog` are omitted from
           // ProjectConfig (root-only), so they must be copied down; otherwise the
           // per-project event pump reads `undefined` and silently drops the root
@@ -416,9 +421,14 @@ async function createReporters(context: InternalContext): Promise<Reporter[]> {
         typeof import('@rsbuild/core').rspack.experiments.resolver.ResolverFactory
       >
     | undefined;
+  const { cliInstances: _cliInstances, ...publicBrowser } =
+    initConfig.config.browser;
   const reporterContext: ReporterContext = {
     rootPath: initConfig.rootPath,
-    config: initConfig.config,
+    config: {
+      ...initConfig.config,
+      browser: publicBrowser,
+    },
   };
   try {
     for (const reporter of castArray(context.normalizedConfig.reporters)) {

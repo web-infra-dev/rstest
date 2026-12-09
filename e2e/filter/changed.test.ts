@@ -60,9 +60,8 @@ const runGit = async (cwd: string, args: string[]) => {
   await execFileAsync('git', args, { cwd });
 };
 
-const initGitFixture = async (cwd: string) => {
-  await runGit(cwd, ['-c', 'init.defaultBranch=main', 'init']);
-  await runGit(cwd, ['add', '.']);
+const commitGitFixture = async (cwd: string, message: string) => {
+  await runGit(cwd, ['add', '-A']);
   await runGit(cwd, [
     '-c',
     'user.name=rstest',
@@ -70,9 +69,17 @@ const initGitFixture = async (cwd: string) => {
     'user.email=rstest@example.com',
     'commit',
     '-m',
-    'init',
+    message,
   ]);
 };
+
+const initGitFixture = async (cwd: string) => {
+  await runGit(cwd, ['-c', 'init.defaultBranch=main', 'init']);
+  await commitGitFixture(cwd, 'init');
+};
+
+const collectListedFiles = (stdout: string) =>
+  stdout.split('\n').filter(Boolean);
 
 describe('changed test filtering', () => {
   it('should ignore compilation errors in unrelated files for --related', async () => {
@@ -747,5 +754,214 @@ export default defineConfig({
 
     await expectExecSuccess();
     await expect(readCoverageFiles(fixturesTargetPath)).resolves.toEqual([]);
+  });
+
+  it('should select and fail importing test across unstaged, staged, and committed deletions', async () => {
+    const { fixturesTargetPath } =
+      await prepareChangedFixture('changed-deleted');
+
+    await initGitFixture(fixturesTargetPath);
+    await rm(join(fixturesTargetPath, 'src/index.ts'));
+
+    const listUnstaged = await runRstestCli({
+      command: 'rstest',
+      args: ['list', '--filesOnly', '--changed'],
+      options: { nodeOptions: { cwd: fixturesTargetPath } },
+    });
+    await listUnstaged.expectExecSuccess();
+    expect(collectListedFiles(listUnstaged.cli.stdout)).toEqual([
+      'index.test.ts',
+    ]);
+    expect(listUnstaged.cli.stderr).not.toContain(
+      'Related test selection may be incomplete',
+    );
+
+    await runGit(fixturesTargetPath, ['add', '-A']);
+
+    const listStaged = await runRstestCli({
+      command: 'rstest',
+      args: ['list', '--filesOnly', '--changed'],
+      options: { nodeOptions: { cwd: fixturesTargetPath } },
+    });
+    await listStaged.expectExecSuccess();
+    expect(collectListedFiles(listStaged.cli.stdout)).toEqual([
+      'index.test.ts',
+    ]);
+
+    await commitGitFixture(fixturesTargetPath, 'delete src/index.ts');
+
+    const executed = await runRstestCli({
+      command: 'rstest',
+      args: ['run', '--changed=HEAD~1', '--passWithNoTests'],
+      options: { nodeOptions: { cwd: fixturesTargetPath } },
+    });
+    await executed.expectExecFailed();
+    expect(executed.cli.log).toContain('index.test.ts');
+    expect(executed.cli.log).not.toContain('other.test.ts');
+    expect(executed.cli.stdout).not.toContain('No changed files found');
+    expect(executed.cli.stderr).not.toContain(
+      'Related test selection may be incomplete',
+    );
+  });
+
+  it('should select importers of deleted .json and .mjs source files', async () => {
+    const { fixturesTargetPath } = await prepareChangedFixture(
+      'changed-deleted-json-mjs',
+    );
+
+    await writeFile(
+      join(fixturesTargetPath, 'src/data.json'),
+      '{"label":"index"}\n',
+    );
+    await writeFile(
+      join(fixturesTargetPath, 'src/helper.mjs'),
+      "export const label = 'other';\n",
+    );
+    await writeFile(
+      join(fixturesTargetPath, 'index.test.ts'),
+      `import { describe, expect, it } from '@rstest/core';
+import data from './src/data.json';
+
+describe('index', () => {
+  it('reads json', () => {
+    expect(data.label).toBe('index');
+  });
+});
+`,
+    );
+    await writeFile(
+      join(fixturesTargetPath, 'other.test.ts'),
+      `import { describe, expect, it } from '@rstest/core';
+import { label } from './src/helper.mjs';
+
+describe('other', () => {
+  it('reads mjs', () => {
+    expect(label).toBe('other');
+  });
+});
+`,
+    );
+
+    await initGitFixture(fixturesTargetPath);
+
+    await rm(join(fixturesTargetPath, 'src/data.json'));
+    await runGit(fixturesTargetPath, ['add', '-A']);
+
+    const listJson = await runRstestCli({
+      command: 'rstest',
+      args: ['list', '--filesOnly', '--changed'],
+      options: { nodeOptions: { cwd: fixturesTargetPath } },
+    });
+    await listJson.expectExecSuccess();
+    expect(collectListedFiles(listJson.cli.stdout)).toEqual(['index.test.ts']);
+    expect(listJson.cli.stderr).not.toContain(
+      'Related test selection may be incomplete',
+    );
+
+    await runGit(fixturesTargetPath, ['reset', '--hard', 'HEAD']);
+
+    await rm(join(fixturesTargetPath, 'src/helper.mjs'));
+    await runGit(fixturesTargetPath, ['add', '-A']);
+
+    const listMjs = await runRstestCli({
+      command: 'rstest',
+      args: ['list', '--filesOnly', '--changed'],
+      options: { nodeOptions: { cwd: fixturesTargetPath } },
+    });
+    await listMjs.expectExecSuccess();
+    expect(collectListedFiles(listMjs.cli.stdout)).toEqual(['other.test.ts']);
+    expect(listMjs.cli.stderr).not.toContain(
+      'Related test selection may be incomplete',
+    );
+  });
+
+  it('should select and fail importing test across staged and committed git mv renames', async () => {
+    const { fixturesTargetPath } =
+      await prepareChangedFixture('changed-rename');
+
+    await initGitFixture(fixturesTargetPath);
+    await runGit(fixturesTargetPath, ['mv', 'src/index.ts', 'src/renamed.ts']);
+
+    const listStaged = await runRstestCli({
+      command: 'rstest',
+      args: ['list', '--filesOnly', '--changed'],
+      options: { nodeOptions: { cwd: fixturesTargetPath } },
+    });
+    await listStaged.expectExecSuccess();
+    expect(collectListedFiles(listStaged.cli.stdout)).toEqual([
+      'index.test.ts',
+    ]);
+    expect(listStaged.cli.stderr).not.toContain(
+      'Related test selection may be incomplete',
+    );
+
+    await commitGitFixture(fixturesTargetPath, 'rename src/index.ts');
+
+    const executed = await runRstestCli({
+      command: 'rstest',
+      args: ['run', '--changed=HEAD~1', '--passWithNoTests'],
+      options: { nodeOptions: { cwd: fixturesTargetPath } },
+    });
+    await executed.expectExecFailed();
+    expect(executed.cli.log).toContain('index.test.ts');
+    expect(executed.cli.log).not.toContain('other.test.ts');
+    expect(executed.cli.stderr).not.toContain(
+      'Related test selection may be incomplete',
+    );
+  });
+
+  it('should run all tests when a forceRerunTriggers file is deleted', async () => {
+    const { fixturesTargetPath } = await prepareChangedFixture(
+      'changed-deleted-trigger',
+    );
+
+    await writeFile(
+      join(fixturesTargetPath, 'package.json'),
+      `${JSON.stringify({ name: 'changed-deleted-trigger', version: '1.0.0' })}\n`,
+    );
+    await initGitFixture(fixturesTargetPath);
+
+    await rm(join(fixturesTargetPath, 'package.json'));
+    await commitGitFixture(fixturesTargetPath, 'delete package.json');
+
+    const { cli, expectExecSuccess } = await runRstestCli({
+      command: 'rstest',
+      args: ['run', '--changed=HEAD~1'],
+      options: { nodeOptions: { cwd: fixturesTargetPath } },
+    });
+
+    await expectExecSuccess();
+    expect(cli.stdout).toContain(
+      'Changed file(package.json) matched forceRerunTriggers, running all test files.',
+    );
+    expect(collectRunTestFileLogs(cli.stdout)).toEqual([
+      ' ✓ index.test.ts (1)',
+      ' ✓ other.test.ts (1)',
+    ]);
+  });
+
+  it('should select no tests when an unreferenced file is deleted', async () => {
+    const { fixturesTargetPath } = await prepareChangedFixture(
+      'changed-deleted-unused',
+    );
+
+    await writeFile(
+      join(fixturesTargetPath, 'src/unused.ts'),
+      'export const unused = true;\n',
+    );
+    await initGitFixture(fixturesTargetPath);
+
+    await rm(join(fixturesTargetPath, 'src/unused.ts'));
+    await commitGitFixture(fixturesTargetPath, 'delete src/unused.ts');
+
+    const { cli, expectExecSuccess } = await runRstestCli({
+      command: 'rstest',
+      args: ['run', '--changed=HEAD~1', '--passWithNoTests'],
+      options: { nodeOptions: { cwd: fixturesTargetPath } },
+    });
+    await expectExecSuccess();
+    expect(cli.stdout).toContain(
+      'No test files found for changed files, exiting with code 0.',
+    );
   });
 });

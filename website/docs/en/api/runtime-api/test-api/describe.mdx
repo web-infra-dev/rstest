@@ -3,8 +3,6 @@ title: Describe
 description: Define test suites with describe, chainable modifiers, suite options, and parameterized tables.
 ---
 
-import { ApiMeta } from '@components/ApiMeta';
-
 # Describe
 
 `describe` groups tests and nested suites into a test suite.
@@ -40,8 +38,6 @@ describe('async setup', async () => {
 });
 ```
 
-<ApiMeta addedVersion="0.12.3" />
-
 You can pass a function as `name`. Rstest reads its `name` property without calling it (anonymous functions display as `<anonymous>`). This also applies to `describe.each` and `describe.for`.
 
 ```ts
@@ -58,14 +54,12 @@ describe(add, () => {
 
 ### TestOptions
 
-<ApiMeta addedVersion="0.11.0" />
-
 Pass a [`TestOptions`](/api/runtime-api/test-api/test#testoptions) object as the **second argument** (before the suite callback) to set inheritable defaults (`timeout`, `retry`, `repeats`, and `meta`) for descendant suites and tests. Passing a number as the **last argument** sets `{ timeout: n }`.
 
 - A test-level option always overrides the suite-level value.
 - Nested `describe` blocks inherit parent options; the nearest enclosing value wins.
 - If no `timeout` is set on a test or enclosing suite, Rstest falls back to [`test.testTimeout`](/config/test/test-timeout).
-- `meta` <ApiMeta sup addedVersion="0.11.1" /> merges from parent suite to child suite or test: child top-level keys override parent keys, and inherited values are copied per descendant. See [Add metadata to a suite](/guide/advanced/metadata#add-metadata-to-a-suite).
+- `meta` merges from parent suite to child suite or test: child top-level keys override parent keys, and inherited values are copied per descendant. See [Add metadata to a suite](/guide/advanced/metadata#add-metadata-to-a-suite).
 
 ```ts
 describe('parent', { retry: 2, timeout: 100 }, () => {
@@ -87,7 +81,7 @@ describe('parent', { retry: 2, timeout: 100 }, () => {
 
 ## describe.only
 
-Runs only the `describe` block(s) marked with `only` in the file.
+Runs only the `describe` block(s) marked with `only` in the file. Disallowed by default in CI environments; see [`allowOnly`](/config/test/allow-only).
 
 ```ts
 describe.only('only this suite', () => {

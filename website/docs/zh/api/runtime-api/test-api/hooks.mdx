@@ -3,8 +3,6 @@ title: Hooks
 description: 在测试或测试套件执行前后运行初始化与清理逻辑。
 ---
 
-import { ApiMeta } from '@components/ApiMeta';
-
 # Hooks
 
 为测试套件或单个测试注册初始化与清理回调。
@@ -19,15 +17,7 @@ interface SuiteContext {
   meta: TaskMeta;
 }
 
-type BeforeAll = (
-  fn: (
-    ctx: SuiteContext,
-  ) =>
-    | void
-    | ((ctx: SuiteContext) => void | Promise<void>)
-    | Promise<void | ((ctx: SuiteContext) => void | Promise<void>)>,
-  timeout?: number,
-) => void;
+type BeforeAll = (fn: (ctx: SuiteContext) => unknown, timeout?: number) => void;
 ```
 
 在当前套件的所有测试执行前运行一次（位于文件顶层时则在文件内所有测试前运行一次）。
@@ -43,7 +33,7 @@ beforeAll(async (ctx) => {
 });
 ```
 
-`beforeAll` 返回的函数会注册为套件级清理回调，在所属套件的 `afterAll` 之后执行，执行顺序由 [`sequence.hooks`](/config/test/sequence#sequencehooks) 控制：
+Rstest 会等待钩子执行完毕，并忽略函数以外的返回值。`beforeAll` 返回的函数会注册为套件级清理回调，在所属套件的 `afterAll` 之后执行，执行顺序由 [`sequence.hooks`](/config/test/sequence#sequencehooks) 控制：
 
 ```ts
 import { beforeAll } from '@rstest/core';
@@ -71,13 +61,11 @@ afterAll(async (ctx) => {
 });
 ```
 
-<ApiMeta addedVersion="0.11.1" />
-
 `ctx.meta` 是当前套件的可变元数据对象。若套件通过 `describe(name, { meta }, fn)` 声明，`ctx.meta` 会以继承后的元数据作为初始值。文件级 Hook 写入的元数据出现在 `TestFileResult.meta` 中；`describe` 内的 Hook 写入的元数据出现在自定义 Reporter 收到的对应套件 `TestResult.meta` 中。
 
 ## beforeEach
 
-- **类型：** `<ExtraContext = object>(fn: (ctx: TestContext & ExtraContext) => void | ((ctx: TestContext & ExtraContext) => void | Promise<void>) | Promise<void | ((ctx: TestContext & ExtraContext) => void | Promise<void>)>, timeout?: number) => void`
+- **类型：** `<ExtraContext = object>(fn: (ctx: TestContext & ExtraContext) => unknown, timeout?: number) => void`
 
 在当前套件的每个测试执行前运行。`ctx` 上的字段见 [`TestContext`](/api/runtime-api/test-api/test#testcontext)（`afterEach`、`onTestFinished` 与 `onTestFailed` 同理）。
 
@@ -89,7 +77,7 @@ beforeEach(async () => {
 });
 ```
 
-`beforeEach` 返回的函数会注册为单测清理回调，在该测试的所有 `afterEach` 之后执行，执行顺序由 [`sequence.hooks`](/config/test/sequence#sequencehooks) 控制：
+Rstest 会等待钩子执行完毕，并忽略函数以外的返回值。`beforeEach` 返回的函数会注册为单测清理回调，在该测试的所有 `afterEach` 之后执行，执行顺序由 [`sequence.hooks`](/config/test/sequence#sequencehooks) 控制：
 
 ```ts
 import { beforeEach } from '@rstest/core';
@@ -102,8 +90,6 @@ beforeEach(async () => {
   };
 });
 ```
-
-<ApiMeta addedVersion="0.11.4" />
 
 `beforeEach`、`afterEach` 以及 `beforeEach` 返回的清理函数都可以使用 `test.extend` 创建的 fixture。将 fixture 接口作为 `ExtraContext` 传入，并在回调参数中通过直接对象解构声明所需的 fixture。Rstest 不会从函数体内推断 fixture 依赖，且不支持对象 rest 属性和默认值。详见[在 hook 中使用 fixture](/api/runtime-api/test-api/test#在-hook-中使用-fixture)。
 

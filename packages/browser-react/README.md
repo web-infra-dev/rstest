@@ -1,6 +1,6 @@
 # @rstest/browser-react
 
-React component testing utilities for [Rstest](https://rstest.dev) browser mode.
+React component testing utilities for [Rstest](https://rstest.rs) browser mode.
 
 This package provides `render` and `renderHook` functions for testing React components in a real browser environment. Tests run in an actual browser rather than a simulated DOM like jsdom.
 

@@ -200,7 +200,7 @@ export default defineConfig({
 | `plugins`          | 过滤掉 `HtmlRspackPlugin` 后追加 `plugins`；同时适配器会移除 Rsbuild 内置的 CSS 插件（`rsbuild:css`、`rsbuild:less`、`rsbuild:sass`）                                                                         |
 | `output`           | 合并 `output` 选项，同时保留 Rstest 的 `output.path`；Rstest 仍会保留 `iife`、`importFunctionName` 和 `devtoolModuleFilenameTemplate`                                                                         |
 | `resolve`          | 合并 `fallback`、`byDependency`、`extensionAlias`、`preferRelative`、`tsConfig` 等 Rspack 专属选项；`alias: false` 会在编译器层清除别名，Rstest 仍保留 `.cjs`、`extensionAlias` 和 Node/CommonJS 默认解析规则 |
-| `experiments`      | 合并 `experiments`，但 Rstest 会保留 `runtimeMode: 'webpack'` 并禁用 `asyncWebAssembly`                                                                                                                       |
+| `experiments`      | 合并 `experiments`。`runtimeMode` 默认为 `'rspack'`，设为 `'webpack'` 可使用 webpack 运行时。Rstest 会禁用 `asyncWebAssembly`。                                                                               |
 | `optimization`     | 合并 `optimization`，但 Rstest 会保留共享的 `runtimeChunk` 和 `emitOnErrors: true`                                                                                                                            |
 | `devtool`          | 保留 inline 类型的 source map；非 inline 或未设置时由 Rstest 归一化为 `'nosources-source-map'`                                                                                                                |
 | `watchOptions`     | 合并 Rstest 在 watch 模式下使用的监听选项                                                                                                                                                                     |

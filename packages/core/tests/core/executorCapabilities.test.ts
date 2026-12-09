@@ -13,6 +13,7 @@ const makeProject = (): InternalProjectContext =>
       testNamePattern: undefined,
       testTimeout: 5000,
       passWithNoTests: false,
+      allowOnly: true,
       retry: 0,
       repeats: 0,
       globals: false,
@@ -77,5 +78,14 @@ describe('executorCapabilities', () => {
     expect(executorCapabilities.federation.browser).toBe('supported');
     expect(browserStrippedRuntimeConfigKeys).not.toContain('federation');
     expect(browserIgnoredRuntimeConfigKeys).not.toContain('federation');
+  });
+
+  it('supports allowOnly in both node and browser modes', () => {
+    expect(executorCapabilities.allowOnly).toEqual({
+      node: 'supported',
+      browser: 'supported',
+    });
+    expect(browserStrippedRuntimeConfigKeys).not.toContain('allowOnly');
+    expect(browserIgnoredRuntimeConfigKeys).not.toContain('allowOnly');
   });
 });

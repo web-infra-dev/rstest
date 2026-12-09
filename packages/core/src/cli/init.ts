@@ -10,7 +10,11 @@ import {
   resolveExtends,
 } from '../config';
 import type { LoadProjectConfig } from '../projectLoader';
-import type { Project, ResolvedRstestConfig, RstestConfig } from '../types';
+import type {
+  InternalResolvedRstestConfig,
+  Project,
+  RstestConfig,
+} from '../types';
 import {
   castArray,
   color,
@@ -20,11 +24,37 @@ import {
   logger,
 } from '../utils';
 
-export type CommonOptions = Omit<RunOptions, 'filters'> & {
-  root?: string;
+// Widen selected RunOptions leaves with `| string` for raw `cac` CLI values
+// (single-value flags and `--flag=true/false` strings) without re-declaring their types.
+type WithCliString<T, K extends keyof T> = {
+  [P in keyof T]: P extends K ? T[P] | string : T[P];
+};
+
+type RunPool = NonNullable<RunOptions['pool']>;
+type RunCoverage = NonNullable<RunOptions['coverage']>;
+
+export type CommonOptions = WithCliString<
+  Omit<RunOptions, 'filters' | 'pool' | 'coverage'>,
+  'allowOnly'
+> & {
+  root?: RstestConfig['root'];
   config?: string;
   configLoader?: CreateRstestOptions['configLoader'];
   teardownTimeout?: RstestConfig['teardownTimeout'];
+  pool?:
+    | Extract<RunPool, string>
+    | WithCliString<Exclude<RunPool, string>, 'execArgv'>;
+  coverage?:
+    | boolean
+    | WithCliString<
+        Exclude<RunCoverage, boolean>,
+        | 'enabled'
+        | 'include'
+        | 'exclude'
+        | 'reporters'
+        | 'reportOnFailure'
+        | 'clean'
+      >;
 };
 
 export const loadCliConfig = (
@@ -73,26 +103,21 @@ const normalizeBooleanLikeCliValue = (
  * options: values may be comma-separated and the flags may be repeated. The
  * names are not validated here; `@rstest/browser` owns that.
  */
-const toCliBrowserNames = (
-  values: string | string[] | undefined,
-  source: '`--browser.instances`' | '`--browser.name`',
-): string[] => {
+const toCliBrowserNames = (values: string | string[] | undefined): string[] => {
   const names = castArray(values)
     .flatMap((value) => String(value).split(','))
     .map((name) => name.trim())
     .filter(Boolean);
   if (names.length === 0) {
-    throw new Error(`${source} needs at least one browser name.`);
+    throw new Error('`--browser.instances` needs at least one browser name.');
   }
   return names;
 };
 
-let deprecatedBrowserNameOptionWarned = false;
-
 export function mergeWithCLIOptions(
-  config: ResolvedRstestConfig,
+  config: InternalResolvedRstestConfig,
   options: CommonOptions,
-): ResolvedRstestConfig {
+): InternalResolvedRstestConfig {
   const keys: (keyof CommonOptions & keyof RstestConfig)[] = [
     'root',
     'globals',
@@ -127,6 +152,11 @@ export function mergeWithCLIOptions(
     if (options[key] !== undefined) {
       (config[key] as any) = options[key];
     }
+  }
+
+  const allowOnly = coerceCliBoolean(options.allowOnly);
+  if (allowOnly !== undefined) {
+    config.allowOnly = allowOnly;
   }
 
   if (
@@ -209,9 +239,7 @@ export function mergeWithCLIOptions(
         shouldEnableCoverage = true;
       }
       if (options.coverage.reporters !== undefined) {
-        config.coverage.reporters = castArray(
-          options.coverage.reporters,
-        ) as typeof config.coverage.reporters;
+        config.coverage.reporters = castArray(options.coverage.reporters);
         shouldEnableCoverage = true;
       }
       if (options.coverage.reportsDirectory !== undefined) {
@@ -291,37 +319,12 @@ export function mergeWithCLIOptions(
       if (browserEnabled !== undefined) {
         config.browser.enabled = browserEnabled;
       }
-      const cliInstanceNames = options.browser.instances;
-      const cliBrowserName = options.browser.name;
-      if (cliInstanceNames !== undefined && cliBrowserName !== undefined) {
-        throw new Error(
-          'Use `--browser.instances` (or `RunOptions.browser.instances`) — `browser.name` / `--browser.name` is its deprecated alias and they cannot be set together.',
-        );
-      }
       // Raw selection; `resolveBrowserInstances` filters this layer's
       // configured instances by it.
-      if (cliInstanceNames !== undefined) {
+      if (options.browser.instances !== undefined) {
         config.browser.cliInstances = toCliBrowserNames(
-          cliInstanceNames,
-          '`--browser.instances`',
+          options.browser.instances,
         );
-      } else if (cliBrowserName !== undefined) {
-        if (!deprecatedBrowserNameOptionWarned) {
-          deprecatedBrowserNameOptionWarned = true;
-          logger.warn(
-            '`--browser.name` (and `RunOptions.browser.name`) is deprecated and will be removed in 1.0: use `--browser.instances` / `browser.instances` instead.',
-          );
-        }
-        const [name, ...rest] = toCliBrowserNames(
-          cliBrowserName,
-          '`--browser.name`',
-        );
-        if (rest.length > 0) {
-          throw new Error(
-            '`--browser.name` takes a single browser name: use `--browser.instances` to select several.',
-          );
-        }
-        config.browser.cliBrowserName = name;
       }
       if (options.browser.headless !== undefined) {
         config.browser.headless = options.browser.headless;
@@ -373,7 +376,7 @@ export function mergeWithCLIOptions(
       }
 
       const pool = config.pool;
-      pool.type = poolFromCli as any;
+      pool.type = poolFromCli;
     } else {
       if (typeof config.pool === 'string') {
         config.pool = { type: config.pool };
@@ -387,7 +390,7 @@ export function mergeWithCLIOptions(
       const pool = config.pool;
 
       if (poolFromCli.type !== undefined) {
-        pool.type = poolFromCli.type as any;
+        pool.type = poolFromCli.type;
       }
 
       if (poolFromCli.maxWorkers !== undefined) {
@@ -410,8 +413,8 @@ export function mergeWithCLIOptions(
 async function resolveConfig(
   options: CommonOptions & { cwd: string },
   projectLoader: LoadProjectConfig | undefined,
-): Promise<LoadConfigResult<RstestConfig>> {
-  let result: LoadConfigResult<RstestConfig>;
+): Promise<LoadConfigResult<InternalResolvedRstestConfig>> {
+  let result: LoadConfigResult<InternalResolvedRstestConfig>;
   if (projectLoader) {
     // Glob results for directories end with `/`, so normalize with `resolve()`.
     const dirPath = resolve(options.cwd);
@@ -502,7 +505,7 @@ export async function resolveProjects({
     const projectPaths: string[] = [];
     const projectPatterns: string[] = [];
     const inlineProjectConfigPromises: Promise<
-      | LoadConfigResult<RstestConfig>
+      | LoadConfigResult<InternalResolvedRstestConfig>
       | {
           error: unknown;
         }
@@ -563,7 +566,7 @@ export async function resolveProjects({
 
     projectPaths.push(...globbedProjectPaths);
 
-    const projects: LoadConfigResult<RstestConfig>[] = [];
+    const projects: LoadConfigResult<InternalResolvedRstestConfig>[] = [];
 
     await Promise.all(
       projectPaths.map(async (project) => {

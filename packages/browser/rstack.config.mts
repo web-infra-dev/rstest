@@ -1,4 +1,4 @@
-import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import { define } from 'rstack';
 import { rspack } from 'rstack/lib';
 import { dirname, resolve } from 'pathe';
@@ -6,19 +6,19 @@ import {
   pluginLicense,
   RAW_LICENSE_FILENAME,
 } from '../../scripts/licensePlugin.ts';
-import { publishCheckPlugins } from '../../scripts/publishCheckPlugins.ts';
-import { rslibRspackConfig } from '../../scripts/rslibConfig.ts';
 import { rsdoctorCIPlugin } from '../../scripts/rsdoctorPlugin.ts';
+import { nodeLibConfig } from '../../scripts/rslibConfig.ts';
+import packageJson from './package.json' with { type: 'json' };
 
-const require = createRequire(import.meta.url);
 const browserUiRoot = dirname(
-  require.resolve('@rstest/browser-ui/package.json'),
+  fileURLToPath(import.meta.resolve('@rstest/browser-ui/package.json')),
 );
 const browserUiDist = resolve(browserUiRoot, 'dist');
 
+define.extends([nodeLibConfig]);
+
 define.lib({
   plugins: [
-    ...publishCheckPlugins(),
     pluginLicense({
       additionalLicenseFiles: [resolve(browserUiDist, RAW_LICENSE_FILENAME)],
     }),
@@ -26,18 +26,15 @@ define.lib({
   lib: [
     {
       id: 'rstest-browser',
-      syntax: 'es2023',
       dts: {
         isolated: true,
-        bundle: false,
+        bundle: true,
       },
       output: {
         externals: {
           // Keep @rstest/core as external
           '@rstest/core': '@rstest/core',
           '@rstest/core/internal/browser': '@rstest/core/internal/browser',
-          // Keep @rsbuild/core as external (provided by @rstest/core)
-          '@rsbuild/core': '@rsbuild/core',
         },
       },
       source: {
@@ -73,10 +70,9 @@ define.lib({
     },
     {
       id: 'rstest-browser-client',
-      syntax: 'es2023',
       dts: {
         isolated: true,
-        bundle: false,
+        bundle: true,
       },
       output: {
         target: 'web',
@@ -102,10 +98,7 @@ define.lib({
   ],
   source: {
     define: {
-      RSTEST_VERSION: JSON.stringify(require('./package.json').version),
+      RSTEST_VERSION: JSON.stringify(packageJson.version),
     },
-  },
-  tools: {
-    rspack: rslibRspackConfig,
   },
 });

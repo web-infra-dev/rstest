@@ -13,7 +13,6 @@ The runtime environment used for Node-mode test execution.
 Rstest runs tests in Node.js by default. For web apps, set `testEnvironment` to `'jsdom'` or `'happy-dom'` instead.
 
 import { Tab, Tabs } from '@theme';
-import { ApiMeta } from '@components/ApiMeta';
 
 <Tabs defaultValue='rstest.config.ts'>
   <Tab label="CLI">
@@ -85,8 +84,6 @@ On Bun, `forks` and `vmForks` use JSON IPC, so their options must also be JSON-c
 
 #### Environment prebundle
 
-<ApiMeta addedVersion="0.11.6" />
-
 Rstest can prebundle a test environment before workers load it. This reduces repeated module resolution and initialization work when many test files use the same DOM environment. Since 0.12.0, this optimization is enabled by default in `auto` mode.
 
 The `prebundle` option accepts:
@@ -122,8 +119,6 @@ Rstest automatically falls back to native loading if it cannot build, load, or v
 The environment package is resolved from the project's dependencies first, then the Rstest workspace root, and finally through `@rstest/core`'s native dependency resolution for backward compatibility.
 
 ### Environment comments
-
-<ApiMeta addedVersion="0.10.5" />
 
 You can override the environment for a single test file by adding an environment comment near the top of the file:
 

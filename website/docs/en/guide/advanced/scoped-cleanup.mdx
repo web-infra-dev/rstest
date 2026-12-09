@@ -2,15 +2,11 @@
 description: Use `using` to automatically restore spies, environment variables, globals, and fake timers when a block exits.
 ---
 
-import { ApiMeta } from '@components/ApiMeta';
-
 # Scoped cleanup
 
 Rstest supports scoped cleanup for temporary test changes. When your runtime or toolchain supports explicit resource management, `using` automatically restores resources when a block exits.
 
 ## `using` syntax
-
-<ApiMeta addedVersion="0.10.3" />
 
 [`rs.spyOn()`](/api/runtime-api/rstest/mock-functions#rsspyon), [`rs.stubEnv()`](/api/runtime-api/rstest/utilities#rsstubenv), [`rs.stubGlobal()`](/api/runtime-api/rstest/utilities#rsstubglobal), and [`rs.useFakeTimers()`](/api/runtime-api/rstest/fake-timers#rsusefaketimers) return disposable resources that work with the `using` syntax.
 

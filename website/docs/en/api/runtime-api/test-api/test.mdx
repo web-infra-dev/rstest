@@ -3,8 +3,6 @@ title: Test
 description: Define test cases with test (alias it), options, parameterized tables, chainable modifiers, and test.extend fixtures.
 ---
 
-import { ApiMeta } from '@components/ApiMeta';
-
 # Test
 
 `test` (alias: `it`) defines a test case and supports per-test options, parameterized runs, chainable modifiers, and custom fixtures via `test.extend`.
@@ -29,13 +27,9 @@ test('adds two numbers', () => {
 });
 ```
 
-<ApiMeta addedVersion="0.12.3" />
-
 `name` can be a string or a named function. Rstest reads the function's `name` property without calling it (anonymous functions display as `<anonymous>`). This also applies to `test.each` and `test.for`.
 
 ### TestOptions
-
-<ApiMeta addedVersion="0.11.1" />
 
 Pass a `TestOptions` object as the **second argument** (before the test callback) to configure a single test:
 
@@ -91,7 +85,7 @@ Mutating `context.task.meta` during execution updates the `TestResult.meta` obje
 
 ## test.only
 
-Runs only the tests marked with `only` in the file.
+Runs only the tests marked with `only` in the file. Disallowed by default in CI environments; see [`allowOnly`](/config/test/allow-only).
 
 ```ts
 test.only('run only this test', () => {
@@ -374,8 +368,6 @@ const testWithDb = test.extend<{ db: Database }>({
 
 ### Named fixture form
 
-<ApiMeta addedVersion="0.11.7" />
-
 The named fixture form takes `(name, fixture)` and returns the fixture value directly instead of calling `use`. Because the fixture value is returned, TypeScript infers its type automatically without explicit generics. Its second parameter provides `onCleanup` to register a cleanup callback (both functions may be async):
 
 ```ts
@@ -398,8 +390,6 @@ Constraints for named fixtures:
 
 ### File-scoped named fixtures
 
-<ApiMeta addedVersion="0.11.7" />
-
 Pass `{ scope: 'file' }` to lazily create one fixture instance shared by all tests, retries, repeats, and concurrent tests in the current file. Cleanup runs after all tests and `afterAll` hooks finish, in reverse initialization order.
 
 ```ts
@@ -421,8 +411,6 @@ const apiTest = test
 - Setup is bounded by the timeout of the requesting test or hook; file cleanup is bounded by the Node or browser host.
 
 ### Worker-scoped named fixtures
-
-<ApiMeta addedVersion="0.11.9" />
 
 Pass `{ scope: 'worker' }` to lazily create one fixture instance shared across files running on the same worker that reuse the same extended test API/fixture definition. Cleanup runs when the worker is retired.
 
@@ -470,8 +458,6 @@ testWithApi('fetch profile', async ({ baseURL, token, expect }) => {
 ```
 
 ### Using fixtures in hooks
-
-<ApiMeta addedVersion="0.11.4" />
 
 `beforeEach`, `afterEach`, and cleanup functions returned by `beforeEach` can request fixtures via direct parameter destructuring (`beforeEach(({ db }) => {})`).
 
@@ -613,13 +599,9 @@ export interface TestContext {
 }
 ```
 
-<ApiMeta addedVersion="0.11.6" />
-
 `context.task.retryCount` starts at `0` for the initial attempt, increments on each retry, and resets to `0` for each `repeats` run.
 
 #### signal
-
-<ApiMeta addedVersion="0.11.9" />
 
 `context.signal` aborts with the timeout error when the current attempt times out (including timeouts in the test callback, per-test hooks, and fixtures). Each retry and repeat receives a fresh `AbortSignal`.
 

@@ -75,7 +75,7 @@ export const ViewportFrame: React.FC<ViewportFrameProps> = ({
     <div
       className={
         size
-          ? 'flex h-full w-full items-start justify-center p-4 overflow-auto'
+          ? 'flex h-full w-full items-start justify-center-safe p-4 overflow-auto'
           : 'h-full w-full'
       }
     >

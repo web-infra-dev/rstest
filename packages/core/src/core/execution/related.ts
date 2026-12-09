@@ -387,7 +387,9 @@ const collectProjectEntries = async (
   return entries;
 };
 
-const createRelatedBuildSafeguardsPlugin = (): RsbuildPlugin => ({
+const createRelatedBuildSafeguardsPlugin = (
+  missingSources: readonly string[],
+): RsbuildPlugin => ({
   name: 'rstest:related-build-safeguards',
   setup(api) {
     api.modifyRsbuildConfig((config) => ({
@@ -401,12 +403,23 @@ const createRelatedBuildSafeguardsPlugin = (): RsbuildPlugin => ({
         buildCache: false,
       },
     }));
-    api.modifyRspackConfig((rspackConfig) => {
+    api.modifyRspackConfig((rspackConfig, { rspack }) => {
       // Related-file graph collection needs a complete, fresh graph.
       // Keep it independent from user-enabled lazy compilation and
       // persistent cache settings.
       rspackConfig.lazyCompilation = false;
       rspackConfig.cache = false;
+
+      // Stub missing targets only in the analysis build so reverse import
+      // edges survive; the real execution build still reads disk and fails
+      // on broken imports.
+      if (missingSources.length > 0) {
+        rspackConfig.plugins.push(
+          new rspack.experiments.VirtualModulesPlugin(
+            Object.fromEntries(missingSources.map((file) => [file, ''])),
+          ),
+        );
+      }
     });
   },
 });
@@ -528,6 +541,14 @@ export async function resolveRelatedTestFiles(
   let devServer:
     Awaited<ReturnType<RsbuildInstance['createDevServer']>> | undefined;
 
+  const missingSources = Array.from(
+    new Set(
+      sourceFilters
+        .map((source) => normalize(resolve(context.rootPath, source)))
+        .filter((source) => !existsSync(source)),
+    ),
+  );
+
   try {
     const rsbuildInstance = await prepareRsbuild({
       context,
@@ -535,7 +556,7 @@ export async function resolveRelatedTestFiles(
       setupFileState,
       targetProjects: relatedProjects,
       exposeRstestAPIProjects: relatedProjects,
-      extraPlugins: [createRelatedBuildSafeguardsPlugin()],
+      extraPlugins: [createRelatedBuildSafeguardsPlugin(missingSources)],
       logLevel: 'silent',
       getSetupFileProjects: () => ({
         setupProjects: relatedProjects,
@@ -607,11 +628,12 @@ export async function resolveRelatedTestFiles(
         reasons: true,
       });
 
-      const virtualModulePaths = new Set(
-        Object.keys(
+      const virtualModulePaths = new Set([
+        ...missingSources,
+        ...Object.keys(
           setupFileState.virtualModules[project.environmentName] || {},
         ),
-      );
+      ]);
       const moduleGraph = collectModuleGraph({
         modules,
         projectRoot: project.rootPath,

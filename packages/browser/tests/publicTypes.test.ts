@@ -35,6 +35,8 @@ const consumerSource = `
   } from '@rstest/browser';
 
   export function expectElement(locator: Locator) {
+    // @ts-expect-error internal IR must not leak onto the public Locator type
+    void locator.ir;
     return expect.element(locator);
   }
 

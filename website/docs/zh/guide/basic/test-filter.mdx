@@ -169,7 +169,7 @@ rstest --include "test/**/*.test.ts" --exclude "test/legacy/**" --testNamePatter
 
 在测试代码中，可以通过 [`test`](/api/runtime-api/test-api/test) 和 [`describe`](/api/runtime-api/test-api/describe) 的修饰符控制要执行的套件或用例：
 
-- `.only`：仅运行当前文件内标记了 `.only` 的套件或测试用例（只调试单个文件时可配合 CLI 文件过滤使用）。
+- `.only`：仅运行当前文件内标记了 `.only` 的套件或测试用例（只调试单个文件时可配合 CLI 文件过滤使用）。在 CI 环境中默认禁用，详见 [`allowOnly`](/config/test/allow-only)。
 - `.skip` / `.todo`：跳过套件或测试用例，或将其标记为待实现。
 - `.skipIf(condition)` / `.runIf(condition)`：根据布尔表达式按条件跳过或运行套件和测试用例。
 - `context.skip()`：在测试执行过程中动态跳过当前测试。

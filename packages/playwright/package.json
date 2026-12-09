@@ -1,6 +1,6 @@
 {
   "name": "@rstest/playwright",
-  "version": "1.0.0-beta.1",
+  "version": "1.0.0-beta.2",
   "description": "Playwright fixture integration for Rstest",
   "keywords": [
     "rstest",
@@ -8,6 +8,7 @@
     "testing",
     "browser"
   ],
+  "homepage": "https://rstest.rs",
   "bugs": {
     "url": "https://github.com/web-infra-dev/rstest/issues"
   },
@@ -23,8 +24,6 @@
     "./config": "./dist/config.js",
     "./package.json": "./package.json"
   },
-  "main": "./dist/index.js",
-  "types": "./dist/index.d.ts",
   "files": [
     "dist"
   ],
@@ -36,7 +35,7 @@
   "devDependencies": {
     "@rstest/core": "workspace:*",
     "@rstest/tsconfig": "workspace:*",
-    "playwright": "^1.65.0",
+    "playwright": "^1.65.2",
     "rstack": "catalog:",
     "typescript": "^6.0.3"
   },

@@ -3,7 +3,6 @@ description: Configure the worker pool used to run tests.
 overviewHeaders: []
 ---
 
-import { ApiMeta } from '@components/ApiMeta';
 import { Tab, Tabs } from '@theme';
 
 # pool
@@ -103,8 +102,6 @@ With the default isolation setting, each file incurs process startup and initial
 
 ### threads
 
-<ApiMeta addedVersion="0.10.0" />
-
 Runs tests through `node:worker_threads`. Each worker has its own V8 isolate and heap, but all threads share one operating-system process. RSS therefore measures memory usage across the entire process.
 
 Threads generally start faster than child processes, but have some Node.js API restrictions. The following differences apply to both `threads` and `vmThreads`:
@@ -117,13 +114,9 @@ See the [Node.js Worker documentation](https://nodejs.org/api/worker_threads.htm
 
 ### vmForks
 
-<ApiMeta addedVersion="0.12.0" />
-
 Reuses child processes and creates a fresh `vm.Context` for each test file, reducing repeated process startup. Process APIs such as `process.chdir()` remain available, but files in the same child process can share process-level state.
 
 ### vmThreads
-
-<ApiMeta addedVersion="0.12.0" />
 
 Reuses worker threads and creates a fresh `vm.Context` for each test file, reducing repeated thread startup. It provides the same VM isolation as `vmForks`, with the worker-thread restrictions described above.
 
@@ -164,8 +157,6 @@ Common values:
 `maxWorkers` is about file-level parallelism. It does not limit `test.concurrent` cases inside a single test file — use [`maxConcurrency`](/config/test/max-concurrency) for that.
 
 ### `pool.memoryLimit`
-
-<ApiMeta addedVersion="0.12.0" />
 
 As a VM worker runs successive files, its memory usage can grow. `pool.memoryLimit` controls when to recycle it: after each file, Rstest checks the worker's V8 `heapUsed`. If it reaches the threshold, Rstest recycles the worker and runs subsequent files in a new one.
 

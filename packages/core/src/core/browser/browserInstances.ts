@@ -6,7 +6,6 @@ import type {
   InternalProjectContext,
 } from '../../types';
 import { BROWSER_NAMES, isBrowserName } from '../../utils/browserNames';
-import { logger } from '../../utils/logger';
 
 /**
  * A `browser.instances` item after defaults are merged: the shape this package
@@ -29,19 +28,14 @@ const browserNameList = (): string =>
 
 /**
  * The project's configured instances, shape-checked: raw `browser.instances`,
- * else the deprecated `browser.browser`, else the default Chromium instance.
+ * else the default Chromium instance.
  */
 const configuredInstancesOf = (
   browser: ProjectBrowserConfig,
 ): BrowserInstanceConfig[] => {
   const { instances } = browser;
-  if (instances !== undefined && browser.browser !== undefined) {
-    throw new Error(
-      "`browser.browser` and `browser.instances` cannot be set together: `browser.browser` is deprecated and superseded by `instances`. Configure `browser.instances` only, e.g. `instances: [{ browserName: 'chromium' }]`.",
-    );
-  }
   if (instances === undefined) {
-    return [{ browserName: browser.browser ?? 'chromium' }];
+    return [{ browserName: 'chromium' }];
   }
   if (!Array.isArray(instances)) {
     throw new Error(
@@ -79,10 +73,10 @@ const configuredInstancesOf = (
   return instances;
 };
 
-const assertCliBrowserName = (name: string, source: string): BrowserName => {
+const assertCliBrowserName = (name: string): BrowserName => {
   if (!isBrowserName(name)) {
     throw new Error(
-      `Unknown browser value ${JSON.stringify(name)} for ${source}. Accepted values: ${browserNameList()}.`,
+      `Unknown browser value ${JSON.stringify(name)} for \`--browser.instances\`. Accepted values: ${browserNameList()}.`,
     );
   }
   return name;
@@ -90,29 +84,19 @@ const assertCliBrowserName = (name: string, source: string): BrowserName => {
 
 /**
  * CLI selection against the configured instances. `--browser.instances` only
- * filters (an instance is never created from a name); the deprecated
- * `--browser.name` runs that one browser, with the configured instance's
- * overrides when there is one and project defaults otherwise.
+ * filters (an instance is never created from a name).
  */
 const selectCliInstances = (
   browser: ProjectBrowserConfig,
   configured: BrowserInstanceConfig[],
 ): BrowserInstanceConfig[] => {
-  const { cliInstances, cliBrowserName } = browser;
-  if (cliBrowserName !== undefined) {
-    const name = assertCliBrowserName(cliBrowserName, '`--browser.name`');
-    return [
-      configured.find((item) => item.browserName === name) ?? {
-        browserName: name,
-      },
-    ];
-  }
+  const { cliInstances } = browser;
   if (cliInstances === undefined) {
     return configured;
   }
   const seen = new Set<string>();
   for (const name of cliInstances) {
-    assertCliBrowserName(name, '`--browser.instances`');
+    assertCliBrowserName(name);
     if (seen.has(name)) {
       throw new Error(
         `Browser '${name}' appears twice in \`--browser.instances\`: list each browser at most once.`,
@@ -145,17 +129,6 @@ const resolveInstance = (
   },
 });
 
-let deprecatedBrowserFieldWarned = false;
-const warnDeprecatedBrowserField = (): void => {
-  if (deprecatedBrowserFieldWarned) {
-    return;
-  }
-  deprecatedBrowserFieldWarned = true;
-  logger.warn(
-    "`browser.browser` is deprecated and will be removed in 1.0: use `browser.instances` instead, e.g. `instances: [{ browserName: 'chromium' }]`.",
-  );
-};
-
 /**
  * One `(project, browser)` pair of a browser project. Everything outside
  * `@rstest/browser` sees an instance as a plain project named {@link name}:
@@ -171,22 +144,18 @@ export type BrowserInstance = ResolvedBrowserInstance & {
 
 /**
  * The only place a project's browser instances are resolved: raw
- * `browser.instances` / deprecated `browser.browser` / CLI selection (stored
- * untouched by config normalization) → one instance per browser with the
- * project-level defaults merged. A CLI selection that matches none of the
- * project's instances yields an empty list: see
- * {@link selectCliInstanceProjects}. Shape errors throw here; browser
- * validation calls it for every browser project, so they surface before any
- * test or browser launch.
+ * `browser.instances` / CLI selection (stored untouched by config
+ * normalization) → one instance per browser with the project-level defaults
+ * merged. A CLI selection that matches none of the project's instances yields
+ * an empty list: see {@link selectCliInstanceProjects}. Shape errors throw
+ * here; browser validation calls it for every browser project, so they surface
+ * before any test or browser launch.
  */
 export const resolveBrowserInstances = (
   project: Pick<InternalProjectContext, 'name' | 'normalizedConfig'>,
 ): BrowserInstance[] => {
   const { browser } = project.normalizedConfig;
   const configured = configuredInstancesOf(browser);
-  if (browser.browser !== undefined && browser.cliBrowserName === undefined) {
-    warnDeprecatedBrowserField();
-  }
   const resolved = selectCliInstances(browser, configured).map((instance) =>
     resolveInstance(instance, browser),
   );
