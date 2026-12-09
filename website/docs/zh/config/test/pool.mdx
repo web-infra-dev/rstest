@@ -132,7 +132,7 @@ export default defineConfig({
 
 在 [Browser Mode](/config/test/browser) 下，`maxWorkers` 还会限制同时打开的浏览器数量。浏览器在第一个测试文件需要它时才会启动，空闲的浏览器会在其他浏览器需要名额时关闭，因此有三个浏览器且 `maxWorkers: 1` 时，同一时间只会打开一个浏览器。headed 浏览器窗口不计入该数量，它会在整个 run 期间保持打开。
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -171,7 +171,7 @@ VM worker 会连续运行多个文件，内存也可能随之增长。`pool.memo
 
 例如，下面的配置最多运行 4 个 VM worker。每个文件结束后，heap 使用量达到 `256MB` 的 worker 会被回收：
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -197,7 +197,7 @@ npx rstest --pool vmThreads --pool.memoryLimit 256MB
 
 使用 `pool.execArgv` 向 worker 传递 Node.js 启动参数。这些参数会追加在 worker 从主进程继承的参数之后：对于单值参数，例如 `forks` 或 `vmForks` 下的 `--max-old-space-size`，以配置的值为准；`--conditions`、`--require` 等可重复参数则会叠加生效。例如，下面的配置启用 `development` condition：
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -218,7 +218,7 @@ export default defineConfig({
 
 调试时可以配合 `maxWorkers: 1` 使用，让测试文件逐个运行，便于跟踪执行过程：
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({

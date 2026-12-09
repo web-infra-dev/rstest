@@ -113,7 +113,7 @@ Importing `@rstest/browser-react` registers automatic cleanup in `beforeEach`. T
 
 To control cleanup timing, import from `@rstest/browser-react/pure`, which exports the same functions and types without registering automatic cleanup. For example, clean up after each test:
 
-```ts title="rstest.setup.ts"
+```ts filename="rstest.setup.ts"
 import { cleanup } from '@rstest/browser-react/pure';
 import { afterEach } from '@rstest/core';
 
@@ -134,7 +134,7 @@ Set defaults used by subsequent renders. `RenderConfiguration` is exported from 
 
 For example, enable StrictMode in a [setup file](/config/test/setup-files):
 
-```ts title="rstest.setup.ts"
+```ts filename="rstest.setup.ts"
 import { configure } from '@rstest/browser-react';
 
 configure({ reactStrictMode: true });

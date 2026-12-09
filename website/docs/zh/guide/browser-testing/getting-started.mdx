@@ -92,7 +92,7 @@ npx playwright install
 
 创建或更新 `rstest.config.ts` 配置文件：
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -107,7 +107,7 @@ export default defineConfig({
 
 创建一个浏览器测试文件。推荐使用 Locator API 进行元素定位和交互：
 
-```ts title="tests/counter.test.ts"
+```ts filename="tests/counter.test.ts"
 import { page } from '@rstest/browser';
 import { expect, test } from '@rstest/core';
 

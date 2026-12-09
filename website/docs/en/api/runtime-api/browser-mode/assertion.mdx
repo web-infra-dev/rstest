@@ -10,7 +10,7 @@ import { ApiMeta } from '@components/ApiMeta';
 
 `expect.element` creates auto-retrying DOM assertions for a [Locator](/api/runtime-api/browser-mode/locator) or DOM `Element` in Browser Mode. Importing `@rstest/browser` in a Browser Mode test extends `@rstest/core`'s `expect` with `expect.element()` and `expect(target).toMatchScreenshot()`.
 
-```ts title="src/assertion.test.ts"
+```ts filename="src/assertion.test.ts"
 import { page } from '@rstest/browser';
 import { expect, test } from '@rstest/core';
 

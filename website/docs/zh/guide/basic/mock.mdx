@@ -18,7 +18,7 @@ Mocking 用于在测试中替换依赖、控制返回值，并记录函数或模
 
 `rs.mock()` 会被提升到文件顶部，让静态 `import` 在被测模块执行前就拿到 mock 模块。工厂函数必须是同步的；返回 `Promise` 会抛出错误。
 
-```ts title="user-service.test.ts"
+```ts filename="user-service.test.ts"
 import { expect, rs, test } from '@rstest/core';
 import { loadUserName } from './user-service';
 import { fetchUser } from './api';
@@ -47,7 +47,7 @@ rs.mock(import('./api'), () => ({
 
 `rs.doMock()` 不会被提升，只对在它之后执行的 `import()` 生效。适用于前面的 `import` 保持真实实现、后面的再切换成 mock 的场景：
 
-```ts title="feature.test.ts"
+```ts filename="feature.test.ts"
 import { expect, rs, test } from '@rstest/core';
 import { readFeatureFlag } from './feature';
 
@@ -67,7 +67,7 @@ test('only mocks later imports', async () => {
 
 由于 `rs.mock()` 会被提升，它的 factory 无法读取模块按正常顺序执行时才初始化的变量。当 factory 和测试断言需要共享同一个 mock 函数或值时，可以使用 [rs.hoisted()](/api/runtime-api/rstest/mock-modules#rshoisted)：
 
-```ts title="api.test.ts"
+```ts filename="api.test.ts"
 import { expect, rs, test } from '@rstest/core';
 import { fetchUser } from './api';
 
@@ -93,7 +93,7 @@ test('shares the mock with the factory', async () => {
 
 `rs.mockRequire()` 会被提升到文件顶部，用于 CommonJS 模块的文件级 mock：
 
-```js title="math.test.cjs"
+```js filename="math.test.cjs"
 const { expect, rs, test } = require('@rstest/core');
 const { sum } = require('./math.cjs');
 
@@ -114,7 +114,7 @@ test('mocks a CommonJS module loaded with require', () => {
 
 如果希望先把模块中的函数导出替换为 mock 函数，再在测试中按需配置少数导出的行为，可以只传模块路径调用 `rs.mock()`。Rstest 会先检查 `__mocks__` 中是否存在匹配的手写 mock；如果不存在，则回退为自动 mock 该模块。传入 `{ mock: true }` 可跳过 `__mocks__` 查找并直接自动 mock：
 
-```ts title="math.test.ts"
+```ts filename="math.test.ts"
 import { expect, rs, test } from '@rstest/core';
 import { add } from './math';
 
@@ -132,7 +132,7 @@ Rstest 自动 mock 一个类时，每个实例会单独记录方法调用。用 
 
 当测试需要显式加载已注册的 mock（通过 `rs.mock` / `rs.doMock`、`rs.mockRequire` / `rs.doMockRequire` 或 `__mocks__` 文件注册），而不是通过 `import` 或 `require()` 加载时，可以使用 [rs.importMock()](/api/runtime-api/rstest/mock-modules#rsimportmock)（ESM）或 [rs.requireMock()](/api/runtime-api/rstest/mock-modules#rsrequiremock)（CommonJS）：
 
-```ts title="math.test.ts"
+```ts filename="math.test.ts"
 import { expect, rs, test } from '@rstest/core';
 
 test('loads an auto-mocked module', async () => {
@@ -150,7 +150,7 @@ test('loads an auto-mocked module', async () => {
 
 传入 `{ spy: true }` 可以在保留原始实现的同时追踪导出函数的调用：
 
-```ts title="calculator.test.ts"
+```ts filename="calculator.test.ts"
 import { expect, rs, test } from '@rstest/core';
 import { calculate } from './calculator';
 
@@ -174,7 +174,7 @@ spy 包装的是模块的**导出**——同一模块内部函数之间的直接
 
 对于不含 top-level `await` 的模块依赖图，静态 ESM 形式适合只替换部分导出并保留其余导出。下面的示例在测试中通过 `await import()` 加载 mock 模块，因此也适用于真实模块依赖图含有 top-level `await` 的情况：
 
-```ts title="date-utils.test.ts"
+```ts filename="date-utils.test.ts"
 import { expect, rs, test } from '@rstest/core';
 import * as actualDateUtils from './date-utils' with { rstest: 'importActual' };
 
@@ -209,7 +209,7 @@ tests/
   user-service.test.ts
 ```
 
-```ts title="user-service.test.ts"
+```ts filename="user-service.test.ts"
 import { rs } from '@rstest/core';
 
 rs.mock('../src/api');
@@ -231,7 +231,7 @@ rs.mock('../src/api');
 
 对于回调或注入依赖，使用 [rs.fn()](/api/runtime-api/rstest/mock-functions#rsfn) 创建 mock 函数：
 
-```ts title="user.test.ts"
+```ts filename="user.test.ts"
 import { expect, rs, test } from '@rstest/core';
 
 test('passes the selected id to the callback', () => {
@@ -258,7 +258,7 @@ fetchUser.mockResolvedValueOnce({ id: '1', role: 'admin' });
 
 使用 [rs.spyOn()](/api/runtime-api/rstest/mock-functions#rsspyon) 在保留真实对象的同时跟踪调用或临时覆盖方法与属性访问器：
 
-```ts title="logger.test.ts"
+```ts filename="logger.test.ts"
 import { expect, rs, test } from '@rstest/core';
 
 test('logs a warning when validation fails', () => {
@@ -281,7 +281,7 @@ Rstest 支持使用 `using` 在代码块退出时自动恢复 spy、环境变量
 
 使用 [rs.mockObject()](/api/runtime-api/rstest/mock-functions#rsmockobject) 可以将已有对象的嵌套方法递归转换为 mock（传入 `{ spy: true }` 可保留原实现并记录调用）：
 
-```ts title="service.test.ts"
+```ts filename="service.test.ts"
 import { expect, rs, test } from '@rstest/core';
 
 test('mocks nested methods', async () => {
@@ -308,7 +308,7 @@ test('mocks nested methods', async () => {
 
 使用 [rs.stubEnv()](/api/runtime-api/rstest/utilities#rsstubenv) 和 [rs.stubGlobal()](/api/runtime-api/rstest/utilities#rsstubglobal) 在测试期间临时覆盖 `process.env` / `import.meta.env` 或 `globalThis` 属性：
 
-```ts title="env.test.ts"
+```ts filename="env.test.ts"
 import { expect, rs, test } from '@rstest/core';
 
 test('stubs env and global values', () => {
@@ -330,7 +330,7 @@ test('stubs env and global values', () => {
 
 使用 [Fake timers](/api/runtime-api/rstest/fake-timers) 替换全局定时器函数和 `Date`，以确定性地推进时间：
 
-```ts title="timer.test.ts"
+```ts filename="timer.test.ts"
 import { expect, rs, test } from '@rstest/core';
 
 test('advances timers without waiting', () => {

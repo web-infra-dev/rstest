@@ -61,7 +61,7 @@ https://rstest.rs/guide/start/agent-install.md`}
 
 接着在 `package.json` 中添加 `test` 脚本：
 
-```json title="package.json"
+```json filename="package.json"
 {
   "scripts": {
     "test": "rstest"
@@ -77,11 +77,11 @@ Rstest 内置了 `watch`、`run`、`list` 等命令，完整命令与选项见 [
 
 创建源码文件与对应的测试文件（也可以使用类似 [Rust 测试](https://doc.rust-lang.org/book/ch11-03-test-organization.html#the-tests-module-and-cfgtest)的[源码内联测试](/config/test/include-source)）：
 
-```ts title="src/index.ts"
+```ts filename="src/index.ts"
 export const sayHi = () => 'hi';
 ```
 
-```ts title="test/index.test.ts"
+```ts filename="test/index.test.ts"
 import { expect, test } from '@rstest/core';
 import { sayHi } from '../src/index';
 
@@ -106,7 +106,7 @@ Rstest 会转换 TypeScript 代码以运行测试，但不会检查类型。测�
 
 请单独运行项目的类型检查。对于已安装 TypeScript 并包含 `tsconfig.json` 的项目，可以添加以下脚本：
 
-```json title="package.json"
+```json filename="package.json"
 {
   "scripts": {
     "test": "rstest",

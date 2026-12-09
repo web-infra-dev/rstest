@@ -22,7 +22,7 @@ import { PackageManagerTabs } from '@theme';
 
 Create `rstest.config.ts`:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { pluginReact } from '@rsbuild/plugin-react';
 import { defineConfig } from '@rstest/core';
 
@@ -36,7 +36,7 @@ export default defineConfig({
 
 To use `jest-dom` DOM assertions, create a setup file:
 
-```ts title="rstest.setup.ts"
+```ts filename="rstest.setup.ts"
 import { afterEach, expect } from '@rstest/core';
 import { cleanup } from '@testing-library/react';
 import * as jestDomMatchers from '@testing-library/jest-dom/matchers';
@@ -51,7 +51,7 @@ afterEach(() => {
 
 Then add it to your config:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { pluginReact } from '@rsbuild/plugin-react';
 import { defineConfig } from '@rstest/core';
 
@@ -64,7 +64,7 @@ export default defineConfig({
 
 #### 4. Write your first test
 
-```tsx title="src/App.test.tsx"
+```tsx filename="src/App.test.tsx"
 import { expect, test } from '@rstest/core';
 import { render, screen } from '@testing-library/react';
 import App from './App';
@@ -81,7 +81,7 @@ If your project already uses Rsbuild, you can reuse your existing configuration 
 
 <PackageManagerTabs command="add @rstest/adapter-rsbuild -D" />
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { withRsbuildConfig } from '@rstest/adapter-rsbuild';
 import { defineConfig } from '@rstest/core';
 
@@ -98,7 +98,7 @@ This will automatically inherit your Rsbuild plugins, aliases, and other build c
 
 Use [@testing-library/react](https://testing-library.com/docs/react-testing-library/intro/) to render and query components:
 
-```tsx title="src/Counter.test.tsx"
+```tsx filename="src/Counter.test.tsx"
 import { expect, test } from '@rstest/core';
 import { render, screen, fireEvent } from '@testing-library/react';
 import Counter from './Counter';
@@ -118,7 +118,7 @@ test('increments counter on click', () => {
 
 Use `rs.mock()` to mock dependencies:
 
-```tsx title="src/UserProfile.test.tsx"
+```tsx filename="src/UserProfile.test.tsx"
 import { expect, rs, test } from '@rstest/core';
 import { render, screen } from '@testing-library/react';
 import UserProfile from './UserProfile';
@@ -137,7 +137,7 @@ test('renders user name', async () => {
 
 Test React Server-Side Rendering (SSR) functions directly in Node.js (`testEnvironment: 'node'`, the default) using `react-dom/server`:
 
-```tsx title="src/index.server.tsx"
+```tsx filename="src/index.server.tsx"
 import { StrictMode } from 'react';
 import { renderToString } from 'react-dom/server';
 import App from './App';
@@ -153,7 +153,7 @@ export function render() {
 
 Then test the rendered HTML:
 
-```ts title="test/ssr.test.ts"
+```ts filename="test/ssr.test.ts"
 import { expect, test } from '@rstest/core';
 import { render } from '../src/index.server';
 

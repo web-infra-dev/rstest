@@ -31,7 +31,7 @@ In debug mode, Rstest writes the resolved configs to `dist/.rstest-temp/.rsbuild
 
 For the default configuration, `dist/.rstest-temp/.rsbuild/rstest.config.mjs` looks similar to:
 
-```js title="dist/.rstest-temp/.rsbuild/rstest.config.mjs"
+```js filename="dist/.rstest-temp/.rsbuild/rstest.config.mjs"
 export default {
   root: '/path/to/project',
   name: 'rstest',
@@ -103,7 +103,7 @@ You can debug tests in VS Code using `debugger` statements or editor breakpoints
 
 To debug the current test file with `F5` or the `Run and Debug` panel, add a launch configuration to `.vscode/launch.json`:
 
-```json title=".vscode/launch.json"
+```json filename=".vscode/launch.json"
 {
   "version": "0.2.0",
   "configurations": [

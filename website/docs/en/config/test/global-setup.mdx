@@ -9,7 +9,7 @@ description: The globalSetup option in Rstest allows you to run setup and teardo
 
 Run setup and teardown code once before and after a project's tests, such as starting a database or test server and cleaning up resources afterward.
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -135,7 +135,7 @@ export async function teardown() {
 }
 ```
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({

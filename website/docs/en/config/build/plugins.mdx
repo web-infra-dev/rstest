@@ -16,7 +16,7 @@ import { RsbuildDocBadge } from '@components/RsbuildDocBadge';
 
 You can register Rsbuild plugins in `rstest.config.*` using the `plugins` option, see [Rsbuild - plugins](https://rsbuild.rs/config/plugins).
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 import { pluginReact } from '@rsbuild/plugin-react';
 
@@ -33,7 +33,7 @@ Check out the Rsbuild [plugin list](https://rsbuild.rs/plugins/list#official-plu
 
 Rsbuild plugins can run in different tools. Use [`api.context.callerName`](https://rsbuild.rs/api/javascript-api/instance#contextcallername) to detect whether the current plugin is running in Rstest before using Rstest-specific behavior.
 
-```ts title="rstest-plugin.ts"
+```ts filename="rstest-plugin.ts"
 import type { RsbuildPlugin } from '@rsbuild/core';
 
 export const myPlugin = (): RsbuildPlugin => ({
@@ -54,7 +54,7 @@ Rstest exposes its integration APIs through [`api.useExposed('rstest')`](https:/
 
 Use `getRstestConfig` to read the resolved Rstest config for the current Rsbuild environment. It combines the current project's normalized config with global and run-level options such as `pool`, `reporters`, `shard`, `update`, and `output.distPath`.
 
-```ts title="rstest-plugin.ts"
+```ts filename="rstest-plugin.ts"
 import type { RsbuildPlugin } from '@rsbuild/core';
 import type { RstestExposeAPI } from '@rstest/core';
 
@@ -91,7 +91,7 @@ In multi-project mode, `getRstestConfig` returns the effective global config mer
 
 Use `modifyRstestConfig` to adjust the Rstest config for the current project. This API is intended for framework integrations and toolchain plugins. When a plugin already knows the current framework, Rsbuild environment, or project conventions, it can centrally add project config such as test entries, exclude rules, setup files, aliases, defines, or `testEnvironment` so users do not need to duplicate the same information in their Rstest config.
 
-```ts title="rstest-plugin.ts"
+```ts filename="rstest-plugin.ts"
 import type { RsbuildPlugin } from '@rsbuild/core';
 import type { RstestExposeAPI } from '@rstest/core';
 
@@ -109,7 +109,7 @@ export const myPlugin = (): RsbuildPlugin => ({
 
 In multi-project mode, a plugin registered in one project can only modify that project's Rstest config and does not affect other projects.
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 import { myPlugin } from './rstest-plugin';
 

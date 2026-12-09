@@ -25,7 +25,7 @@ Rstest 在 `rs`（别名 `rstest`）上提供了用于 mock ESM 和 CommonJS 模
 
 <div style={{ display: 'flex', gap: '1rem' }}>
   <div>
-    ```ts title="src/sum.test.ts"
+    ```ts filename="src/sum.test.ts"
     import { expect, rs } from '@rstest/core';
     import { sum } from './sum';
 
@@ -38,7 +38,7 @@ Rstest 在 `rs`（别名 `rstest`）上提供了用于 mock ESM 和 CommonJS 模
 
   </div>
   <div>
-    ```ts title="src/sum.ts"
+    ```ts filename="src/sum.ts"
     export const sum = (a: number, b: number) => a + b;
     ```
   </div>
@@ -50,7 +50,7 @@ Rstest 可以 mock 磁盘上不存在的模块（如生成模块、原生模块�
 
 1. 为 TypeScript 声明模块类型：
 
-```ts title="src/types/native-runtime.d.ts"
+```ts filename="src/types/native-runtime.d.ts"
 declare module 'native-runtime' {
   export const platform: string;
 }
@@ -58,7 +58,7 @@ declare module 'native-runtime' {
 
 2. 将该 specifier 映射为 `false`，使打包工具跳过磁盘解析：
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -72,7 +72,7 @@ export default defineConfig({
 
 3. 使用工厂函数（或匹配的 `__mocks__` 文件）提供运行时导出：
 
-```ts title="src/native-runtime.test.ts"
+```ts filename="src/native-runtime.test.ts"
 import { expect, rs, test } from '@rstest/core';
 import { platform } from 'native-runtime';
 
@@ -95,7 +95,7 @@ Rstest 不使用 Jest 的第三个 `{ virtual: true }` 参数。请在类型声�
 
 通过 [import attribute](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/import/with) `with { rstest: 'importActual' }` 加载未 mock 的原始模块，并将其导出展开到工厂函数返回值中：
 
-```ts title="src/utils.test.ts"
+```ts filename="src/utils.test.ts"
 import { expect, rs, test } from '@rstest/core';
 import * as dateUtils from './dateUtils' with { rstest: 'importActual' };
 import { formatDate, parseDate } from './dateUtils';
@@ -113,7 +113,7 @@ test('formatDate 被 mock，parseDate 保持原实现', () => {
 
 如果真实模块或其依赖使用了 top-level `await`，请不要在同一测试文件中静态导入被 mock 的模块——否则工厂函数可能在真实模块求值完成前执行。请保留 `importActual` 导入，并在异步测试中通过 `await import()` 动态导入被 mock 的模块：
 
-```ts title="src/api.test.ts"
+```ts filename="src/api.test.ts"
 import { expect, it, rs } from '@rstest/core';
 import * as apiActual from './api' with { rstest: 'importActual' };
 
@@ -150,7 +150,7 @@ it('使用真实导出', async () => {
     └── multiple.test.ts
 ```
 
-```ts title="src/multiple.test.ts"
+```ts filename="src/multiple.test.ts"
 import { rs } from '@rstest/core';
 import lodash from 'lodash';
 import { multiple } from '../src/multiple';
@@ -165,7 +165,7 @@ lodash.random(multiple(1, 2), multiple(3, 4));
 
 将模块的所有导出包装为 spy 函数，同时保留原始实现。
 
-```ts title="src/calculator.test.ts"
+```ts filename="src/calculator.test.ts"
 import { expect, rs, test } from '@rstest/core';
 import { calculate } from './calculator';
 
@@ -197,7 +197,7 @@ spy 包装的是模块的**导出**。同一模块内某个导出直接调用另
 
 跳过 `__mocks__` 查找，直接自动 mock 模块，将所有导出的函数替换为默认返回 `undefined` 的 mock 函数。
 
-```ts title="src/math.test.ts"
+```ts filename="src/math.test.ts"
 import { expect, rs, test } from '@rstest/core';
 import { add, multiply } from './math';
 
@@ -236,7 +236,7 @@ rs.mock(import('../src/b'), () => ({
 
 第二个参数支持与 `rs.mock` 相同的选项（工厂函数、`__mocks__` 回退、`{ spy: true }` 或 `{ mock: true }`）。
 
-```ts title="src/sum.test.ts"
+```ts filename="src/sum.test.ts"
 import { expect, it, rs } from '@rstest/core';
 import { sum } from './sum';
 
@@ -263,7 +263,7 @@ mock 通过 CommonJS `require()` 加载的模块。与 `rs.mock` 一样，调用
 - `rs.mockRequire()` 作用于 **CJS 入口**（`require()` 使用）。
   :::
 
-```ts title="src/math.test.cjs"
+```ts filename="src/math.test.cjs"
 const { sum } = require('./math.cjs');
 
 rs.mockRequire('./math.cjs', () => ({
@@ -281,7 +281,7 @@ test('使用 require mock cjs 模块', () => {
 
 `rs.mockRequire` 的非提升版本，仅对执行后的 `require()` 调用生效。
 
-```ts title="src/math.test.cjs"
+```ts filename="src/math.test.cjs"
 test('doMockRequire 只影响后续 require 调用', () => {
   const { sum } = require('./math.cjs');
   expect(sum(1, 2)).toBe(3);
@@ -301,7 +301,7 @@ test('doMockRequire 只影响后续 require 调用', () => {
 
 移除通过 `require()` 加载模块的 mock。与 `rs.mockRequire` 一样，调用会被提升到文件顶部，使后续 `require()` 加载原始 CommonJS 模块。
 
-```ts title="src/math.test.cjs"
+```ts filename="src/math.test.cjs"
 const { sum } = require('./math.cjs');
 
 rs.mockRequire('./math.cjs', () => ({
@@ -321,7 +321,7 @@ test('unmockRequire 恢复原始 CommonJS 模块', () => {
 
 `rs.unmockRequire` 的非提升版本，仅影响执行后的 `require()` 调用。
 
-```ts title="src/math.test.cjs"
+```ts filename="src/math.test.cjs"
 test('doUnmockRequire 只影响后续 require 调用', () => {
   rs.doMockRequire('./math.cjs', () => ({
     sum: (a, b) => a + b + 100,
@@ -343,7 +343,7 @@ test('doUnmockRequire 只影响后续 require 调用', () => {
 
 将 `fn` 提升到模块顶部执行（作用域内可访问 `rs`）并返回其结果。用于在被提升的 `rs.mock` 工厂函数与测试断言之间共享 mock 函数或变量。
 
-```ts title="src/sum.test.ts"
+```ts filename="src/sum.test.ts"
 import { expect, it, rs } from '@rstest/core';
 import { foo } from './sum';
 
@@ -369,7 +369,7 @@ it('hoisted', () => {
 
 异步加载 ESM 模块的原始实现，绕过已注册的 mock。对于通过 `require()` 加载的 CommonJS 模块，请使用 [`rs.requireActual`](#rsrequireactual)；在同步 `rs.mock` 工厂函数中进行部分 mock 时，请使用 `with { rstest: 'importActual' }`（参见 [使用 `importActual` 部分 mock](#使用-importactual-部分-mock)）。
 
-```ts title="src/sum.test.ts"
+```ts filename="src/sum.test.ts"
 import { expect, it, rs } from '@rstest/core';
 
 rs.mock('./sum');
@@ -386,7 +386,7 @@ it('加载原始模块', async () => {
 
 同步加载 CommonJS 模块的原始实现，绕过已注册的 mock。若模块的依赖图使用了 top-level `await`，该方法会抛出错误，请改用异步的 [`rs.importActual`](#rsimportactual)。
 
-```js title="src/math.test.cjs"
+```js filename="src/math.test.cjs"
 const { expect, rs, test } = require('@rstest/core');
 
 rs.mockRequire('./math.cjs', () => ({
@@ -415,7 +415,7 @@ test('加载原始 CommonJS 模块', () => {
 
 如需自动 mock 模块，请先调用 `rs.mock('./sum', { mock: true })` 注册。
 
-```ts title="src/sum.test.ts"
+```ts filename="src/sum.test.ts"
 import { expect, rs, test } from '@rstest/core';
 
 rs.mock('./sum', () => ({
@@ -433,7 +433,7 @@ test('加载已注册的 mock', async () => {
 
 当 `path` 为变量时，`rs.importMock` 只会查找此前通过字面量路径注册的 mock（`rs.mock` 会被提升；`rs.doMock` 需在 `rs.importMock` 之前执行）。相对路径以调用所在文件为基准解析。变量路径不会在运行时查找未 mock 的模块或 `__mocks__` 文件。
 
-```ts title="src/sum.test.ts"
+```ts filename="src/sum.test.ts"
 import { expect, rs, test } from '@rstest/core';
 
 test('通过变量加载自动 mock 的模块', async () => {
@@ -455,7 +455,7 @@ test('通过变量加载自动 mock 的模块', async () => {
 
 传入变量路径时，`rs.requireMock` 仅查找已注册的 mock（相对路径以调用文件为基准解析），不会在运行时查找 `__mocks__` 文件。
 
-```js title="src/math.test.cjs"
+```js filename="src/math.test.cjs"
 const { expect, rs, test } = require('@rstest/core');
 
 rs.mockRequire('./math.cjs', () => ({
@@ -478,7 +478,7 @@ test('加载已注册的 CommonJS mock', () => {
 
 <div style={{ display: 'flex', gap: '1rem' }}>
   <div>
-    ```ts title="sum.test.ts"
+    ```ts filename="sum.test.ts"
     import { expect, rs } from '@rstest/core';
     import { sum } from './src/sum';
 
@@ -489,7 +489,7 @@ test('加载已注册的 CommonJS mock', () => {
 
   </div>
   <div>
-    ```ts title="rstest.setup.ts"
+    ```ts filename="rstest.setup.ts"
     import { rs } from '@rstest/core';
 
     rs.mock('./src/sum', () => ({

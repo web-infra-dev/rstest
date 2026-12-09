@@ -17,7 +17,7 @@ description: 介绍如何配置 Rstest 及其底层的 Rsbuild 和 Rspack 构建
 
 TypeScript 项目建议使用 `.ts` 或 `.mts` 配置文件，并从 `@rstest/core` 导入 [`defineConfig`](/api/javascript-api/rstest-core#defineconfig) 以获得类型检查和自动补全；非 TypeScript 项目可使用 `.mjs`：
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -27,7 +27,7 @@ export default defineConfig({
 
 如果需要动态计算配置，`defineConfig` 也支持传入同步或异步工厂函数：
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig(async () => ({
@@ -41,7 +41,7 @@ export default defineConfig(async () => ({
 
 通过 `--config`（或缩写 `-c`）指定配置文件的相对路径或绝对路径：
 
-```json title="package.json"
+```json filename="package.json"
 {
   "scripts": {
     "test": "rstest --config scripts/rstest.config.mjs"
@@ -80,7 +80,7 @@ Rstest 默认使用 Rspack 的 [builtin:swc-loader](https://rspack.rs/zh/guide/f
 - [source.include](/config/build/source#sourceinclude)：指定需要经由 SWC 编译的文件
 - [source.exclude](/config/build/source#sourceexclude)：排除不需要 SWC 编译的文件
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -119,7 +119,7 @@ if (import.meta.env.RSTEST === 'true') {
 
 生产构建源码时，需要在构建配置（如 `rsbuild.config.ts`）中将用到的表达式定义为 `false`，以便打包工具将测试分支作为死代码消除：
 
-```diff title="rsbuild.config.ts"
+```diff filename="rsbuild.config.ts"
 import { defineConfig } from '@rsbuild/core';
 
 export default defineConfig({

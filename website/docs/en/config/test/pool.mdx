@@ -132,7 +132,7 @@ The default is computed from the CPU count and the command mode. You can provide
 
 In [Browser Mode](/config/test/browser), `maxWorkers` also limits how many browsers are open at the same time. A browser launches the first time a test file needs it, and an idle browser is closed when another one needs its slot, so with three browsers and `maxWorkers: 1` only one browser is open at a time. A headed browser window is not counted: it stays open for the whole run.
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -171,7 +171,7 @@ To set a threshold, use one of these formats:
 
 For example, this configuration runs up to 4 VM workers. After each file, a worker whose heap usage reaches `256MB` is recycled:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -197,7 +197,7 @@ Lowering `memoryLimit` may increase loading and compilation work.
 
 Use `pool.execArgv` to pass Node.js startup flags to workers. They are appended after the flags workers inherit from the host: for a single-value flag such as `--max-old-space-size` (with `forks` or `vmForks`) the configured value wins, while repeatable flags such as `--conditions` or `--require` accumulate. For example, this configuration enables the `development` condition:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -218,7 +218,7 @@ Pass other flags to thread workers through `pool.execArgv` or `NODE_OPTIONS`.
 
 When debugging, combine it with `maxWorkers: 1` to run files one at a time and make execution easier to follow:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({

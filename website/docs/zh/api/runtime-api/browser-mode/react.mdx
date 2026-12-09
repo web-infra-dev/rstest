@@ -113,7 +113,7 @@ test('updates hook state', async () => {
 
 如果需要控制清理时机，请从 `@rstest/browser-react/pure` 导入。该入口导出相同的函数和类型，但不会注册自动清理。例如，可以在每个测试结束后清理：
 
-```ts title="rstest.setup.ts"
+```ts filename="rstest.setup.ts"
 import { cleanup } from '@rstest/browser-react/pure';
 import { afterEach } from '@rstest/core';
 
@@ -134,7 +134,7 @@ afterEach(async () => {
 
 例如，在 [setup 文件](/config/test/setup-files)中启用 StrictMode：
 
-```ts title="rstest.setup.ts"
+```ts filename="rstest.setup.ts"
 import { configure } from '@rstest/browser-react';
 
 configure({ reactStrictMode: true });

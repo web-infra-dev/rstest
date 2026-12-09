@@ -102,7 +102,7 @@ Rstest 0.11 upgrades to `@sinonjs/fake-timers@15.4.0` and aligns the fake timers
 - `rstest.jumpTimersByTime(ms)` jumps the clock forward by `ms` without running the timers in between, so any timer scheduled within that span fires at most once, at the destination.
 - `rstest.setTickMode({ mode })` switches the clock between manual and auto-advancing modes.
 
-```ts title="example.test.ts"
+```ts filename="example.test.ts"
 import { expect, rstest, test } from '@rstest/core';
 
 test('jump without running intermediate timers', () => {

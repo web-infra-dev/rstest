@@ -82,7 +82,7 @@ import { PackageManagerTabs } from '@theme';
 
 2. 在 CLI 命令前添加 `RSDOCTOR=true` 环境变量：
 
-```json title="package.json"
+```json filename="package.json"
 {
   "scripts": {
     "test:rsdoctor": "RSDOCTOR=true rstest run"
@@ -92,7 +92,7 @@ import { PackageManagerTabs } from '@theme';
 
 由于 Windows 不支持上述用法，你也可以使用 [cross-env](https://npmjs.com/package/cross-env) 来设置环境变量，这可以确保在不同的操作系统中都能正常使用：
 
-```json title="package.json"
+```json filename="package.json"
 {
   "scripts": {
     "test:rsdoctor": "cross-env RSDOCTOR=true rstest run"

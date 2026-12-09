@@ -14,7 +14,7 @@ Rstest 支持对测试中的临时变更做作用域清理。当运行时或工�
 
 Mock 和 spy 实现了 `Symbol.dispose`，因此通过 [`rs.spyOn()`](/api/runtime-api/rstest/mock-functions#rsspyon) 创建的 spy 会在 `using` 代码块退出时自动恢复。
 
-```ts title="logger.test.ts"
+```ts filename="logger.test.ts"
 import { expect, rs, test } from '@rstest/core';
 
 test('logs a warning', () => {
@@ -35,7 +35,7 @@ test('logs a warning', () => {
 
 [`rs.stubEnv()`](/api/runtime-api/rstest/utilities#rsstubenv) 会返回一个可释放资源。当它离开 `using` 作用域时，只会恢复当前作用域内的 env stub。
 
-```ts title="env.test.ts"
+```ts filename="env.test.ts"
 import { expect, rs, test } from '@rstest/core';
 
 test('uses test env', () => {
@@ -69,7 +69,7 @@ expect(process.env.FEATURE_FLAG).toBe('on');
 
 [`rs.stubGlobal()`](/api/runtime-api/rstest/utilities#rsstubglobal) 同样会返回一个可释放资源，适合临时替换全局 API。
 
-```ts title="global.test.ts"
+```ts filename="global.test.ts"
 import { expect, rs, test } from '@rstest/core';
 
 test('uses a global feature flag', () => {
@@ -89,7 +89,7 @@ test('uses a global feature flag', () => {
 
 [`rs.useFakeTimers()`](/api/runtime-api/rstest/fake-timers#rsusefaketimers) 会返回一个可释放资源，在代码块退出时恢复真实定时器。
 
-```ts title="timer.test.ts"
+```ts filename="timer.test.ts"
 import { expect, rs, test } from '@rstest/core';
 
 test('runs delayed work', () => {

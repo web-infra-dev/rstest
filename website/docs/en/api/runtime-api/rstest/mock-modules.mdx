@@ -25,7 +25,7 @@ When a factory function is passed as the second argument, the module resolves to
 
 <div style={{ display: 'flex', gap: '1rem' }}>
   <div>
-    ```ts title="src/sum.test.ts"
+    ```ts filename="src/sum.test.ts"
     import { expect, rs } from '@rstest/core';
     import { sum } from './sum';
 
@@ -38,7 +38,7 @@ When a factory function is passed as the second argument, the module resolves to
 
   </div>
   <div>
-    ```ts title="src/sum.ts"
+    ```ts filename="src/sum.ts"
     export const sum = (a: number, b: number) => a + b;
     ```
   </div>
@@ -50,7 +50,7 @@ Rstest can mock modules that do not exist on disk (such as generated or native m
 
 1. Declare the module types for TypeScript:
 
-```ts title="src/types/native-runtime.d.ts"
+```ts filename="src/types/native-runtime.d.ts"
 declare module 'native-runtime' {
   export const platform: string;
 }
@@ -58,7 +58,7 @@ declare module 'native-runtime' {
 
 2. Map the specifier to `false` so the bundler ignores resolving it from disk:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -72,7 +72,7 @@ export default defineConfig({
 
 3. Provide runtime exports with a factory (or a matching `__mocks__` file):
 
-```ts title="src/native-runtime.test.ts"
+```ts filename="src/native-runtime.test.ts"
 import { expect, rs, test } from '@rstest/core';
 import { platform } from 'native-runtime';
 
@@ -95,7 +95,7 @@ Use [`rs.fn()`](/api/runtime-api/rstest/mock-functions#rsfn) or [`rs.mockObject(
 
 Add the [import attribute](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/import/with) `with { rstest: 'importActual' }` to load the unmocked module and spread its exports into the factory:
 
-```ts title="src/utils.test.ts"
+```ts filename="src/utils.test.ts"
 import { expect, rs, test } from '@rstest/core';
 import * as dateUtils from './dateUtils' with { rstest: 'importActual' };
 import { formatDate, parseDate } from './dateUtils';
@@ -113,7 +113,7 @@ test('formatDate is mocked, parseDate is real', () => {
 
 If the actual module or one of its dependencies uses top-level `await`, do not statically import the mocked module in the same file — the mock factory may run before the actual module finishes evaluating. Keep the `importActual` import, then dynamically import the mocked module inside an async test:
 
-```ts title="src/api.test.ts"
+```ts filename="src/api.test.ts"
 import { expect, it, rs } from '@rstest/core';
 import * as apiActual from './api' with { rstest: 'importActual' };
 
@@ -150,7 +150,7 @@ When a CommonJS module exports a function directly, auto-mocking it gives the de
     └── multiple.test.ts
 ```
 
-```ts title="src/multiple.test.ts"
+```ts filename="src/multiple.test.ts"
 import { rs } from '@rstest/core';
 import lodash from 'lodash';
 import { multiple } from '../src/multiple';
@@ -165,7 +165,7 @@ lodash.random(multiple(1, 2), multiple(3, 4));
 
 Wraps all module exports in spy functions while keeping their original implementations.
 
-```ts title="src/calculator.test.ts"
+```ts filename="src/calculator.test.ts"
 import { expect, rs, test } from '@rstest/core';
 import { calculate } from './calculator';
 
@@ -197,7 +197,7 @@ The spy wraps the module's **exports**. When one export calls another function i
 
 Auto-mocks the module directly without checking `__mocks__`, replacing all exported functions with mock functions that return `undefined` by default.
 
-```ts title="src/math.test.ts"
+```ts filename="src/math.test.ts"
 import { expect, rs, test } from '@rstest/core';
 import { add, multiply } from './math';
 
@@ -236,7 +236,7 @@ Non-hoisted version of `rs.mock`. Takes effect only when executed, so imports ev
 
 Accepts the same second argument as `rs.mock` (factory function, `__mocks__` fallback, `{ spy: true }`, or `{ mock: true }`).
 
-```ts title="src/sum.test.ts"
+```ts filename="src/sum.test.ts"
 import { expect, it, rs } from '@rstest/core';
 import { sum } from './sum';
 
@@ -263,7 +263,7 @@ When a package exposes separate ESM and CommonJS entries:
 - `rs.mockRequire()` mocks the **CJS entry** (used by `require()`).
   :::
 
-```ts title="src/math.test.cjs"
+```ts filename="src/math.test.cjs"
 const { sum } = require('./math.cjs');
 
 rs.mockRequire('./math.cjs', () => ({
@@ -281,7 +281,7 @@ test('mock cjs module with require', () => {
 
 Non-hoisted version of `rs.mockRequire`. Applies only to `require()` calls executed after `rs.doMockRequire`.
 
-```ts title="src/math.test.cjs"
+```ts filename="src/math.test.cjs"
 test('doMockRequire only affects later require calls', () => {
   const { sum } = require('./math.cjs');
   expect(sum(1, 2)).toBe(3);
@@ -301,7 +301,7 @@ test('doMockRequire only affects later require calls', () => {
 
 Removes the mock for a module loaded via `require()`. Like `rs.mockRequire`, calls are hoisted to the top of the file so later `require()` calls load the original CommonJS module.
 
-```ts title="src/math.test.cjs"
+```ts filename="src/math.test.cjs"
 const { sum } = require('./math.cjs');
 
 rs.mockRequire('./math.cjs', () => ({
@@ -321,7 +321,7 @@ test('unmockRequire restores the original CommonJS module', () => {
 
 Non-hoisted version of `rs.unmockRequire`. Only subsequent `require()` calls load the original module.
 
-```ts title="src/math.test.cjs"
+```ts filename="src/math.test.cjs"
 test('doUnmockRequire only affects later require calls', () => {
   rs.doMockRequire('./math.cjs', () => ({
     sum: (a, b) => a + b + 100,
@@ -343,7 +343,7 @@ test('doUnmockRequire only affects later require calls', () => {
 
 Hoists `fn` to the top of the module (with `rs` available) and returns its result. Use it to create mock functions or values shared between a hoisted `rs.mock` factory and test assertions.
 
-```ts title="src/sum.test.ts"
+```ts filename="src/sum.test.ts"
 import { expect, it, rs } from '@rstest/core';
 import { foo } from './sum';
 
@@ -369,7 +369,7 @@ it('hoisted', () => {
 
 Asynchronously loads the original implementation of an ESM module, bypassing any registered mock. For CommonJS modules loaded with `require()`, use [`rs.requireActual`](#rsrequireactual). For partial mocks inside a synchronous `rs.mock` factory, use `with { rstest: 'importActual' }` (see [Partial mock with `importActual`](#partial-mock-with-importactual)).
 
-```ts title="src/sum.test.ts"
+```ts filename="src/sum.test.ts"
 import { expect, it, rs } from '@rstest/core';
 
 rs.mock('./sum');
@@ -386,7 +386,7 @@ it('loads the actual module', async () => {
 
 Synchronously loads the original implementation of a CommonJS module, bypassing any registered mock. Throws if the module's dependency graph uses top-level `await`; use [`rs.importActual`](#rsimportactual) in that case.
 
-```js title="src/math.test.cjs"
+```js filename="src/math.test.cjs"
 const { expect, rs, test } = require('@rstest/core');
 
 rs.mockRequire('./math.cjs', () => ({
@@ -415,7 +415,7 @@ Resolution order:
 
 To obtain an auto-mocked module, register it with `rs.mock('./sum', { mock: true })` first.
 
-```ts title="src/sum.test.ts"
+```ts filename="src/sum.test.ts"
 import { expect, rs, test } from '@rstest/core';
 
 rs.mock('./sum', () => ({
@@ -433,7 +433,7 @@ test('loads the registered mock', async () => {
 
 When `path` is a variable, `rs.importMock` looks up mocks previously registered with a literal path via `rs.mock` (hoisted) or `rs.doMock` (must run before `rs.importMock`). Relative paths resolve from the calling file. Variable paths do not discover unmocked modules or `__mocks__` files at runtime.
 
-```ts title="src/sum.test.ts"
+```ts filename="src/sum.test.ts"
 import { expect, rs, test } from '@rstest/core';
 
 test('loads an auto-mocked module through a variable', async () => {
@@ -455,7 +455,7 @@ Synchronously loads the mocked exports of a CommonJS module registered via `rs.m
 
 When given a variable path, `rs.requireMock` only looks up already-registered mocks (resolving relative paths from the calling file) and does not discover `__mocks__` files at runtime.
 
-```js title="src/math.test.cjs"
+```js filename="src/math.test.cjs"
 const { expect, rs, test } = require('@rstest/core');
 
 rs.mockRequire('./math.cjs', () => ({
@@ -478,7 +478,7 @@ Cancels the mock for the specified module so subsequent `import` calls load the 
 
 <div style={{ display: 'flex', gap: '1rem' }}>
   <div>
-    ```ts title="sum.test.ts"
+    ```ts filename="sum.test.ts"
     import { expect, rs } from '@rstest/core';
     import { sum } from './src/sum';
 
@@ -489,7 +489,7 @@ Cancels the mock for the specified module so subsequent `import` calls load the 
 
   </div>
   <div>
-    ```ts title="rstest.setup.ts"
+    ```ts filename="rstest.setup.ts"
     import { rs } from '@rstest/core';
 
     rs.mock('./src/sum', () => ({

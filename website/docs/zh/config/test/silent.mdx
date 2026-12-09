@@ -37,7 +37,7 @@ import { Tab, Tabs } from '@theme';
 
 当 `silent` 设为 `'passed-only'` 时，通过任务的被拦截日志会被缓冲并丢弃，失败任务的日志会随失败输出一起回放。
 
-```ts title="example.test.ts"
+```ts filename="example.test.ts"
 import { describe, expect, it } from '@rstest/core';
 
 describe('math', () => {

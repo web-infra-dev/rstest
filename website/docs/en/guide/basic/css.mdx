@@ -31,7 +31,7 @@ User loaders, aliases, and resource types retain their behavior. Imports with a 
 
 For example, `.css` and `.module.css` imports work without additional CSS configuration:
 
-```tsx title="Button.tsx"
+```tsx filename="Button.tsx"
 import styles from './Button.module.css';
 import './reset.css';
 
@@ -40,7 +40,7 @@ export function Button() {
 }
 ```
 
-```ts title="Button.test.tsx"
+```ts filename="Button.test.tsx"
 import { expect, test } from '@rstest/core';
 import styles from './Button.module.css';
 
@@ -59,7 +59,7 @@ To compile preprocessor styles, enable a corresponding Rsbuild plugin. The examp
 
 <PackageManagerTabs command="add @rsbuild/plugin-less -D" />
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { pluginLess } from '@rsbuild/plugin-less';
 import { defineConfig } from '@rstest/core';
 
@@ -72,7 +72,7 @@ export default defineConfig({
 
 <PackageManagerTabs command="add @rsbuild/plugin-sass -D" />
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { pluginSass } from '@rsbuild/plugin-sass';
 import { defineConfig } from '@rstest/core';
 
@@ -101,7 +101,7 @@ For a small number of known CSS Modules imports, use [`resolve.alias`](/config/b
 
 <PackageManagerTabs command="add identity-obj-proxy -D" />
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { createRequire } from 'node:module';
 import { defineConfig } from '@rstest/core';
 
@@ -124,7 +124,7 @@ The `$` suffix makes the alias match the complete import request. It is a marker
 
 For many style imports, use `NormalModuleReplacementPlugin` to replace files by extension. The following Node.js setup replaces both CSS Modules and side-effect-only style imports with `identity-obj-proxy`:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({

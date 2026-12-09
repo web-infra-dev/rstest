@@ -9,7 +9,7 @@ description: 配置 expect.poll 的重试间隔，以及轮询断言和浏览器
 
 配置 [`expect.poll()`](/api/runtime-api/test-api/expect#expectpoll) 的默认值，以及 Browser Mode [`expect.element()`](/api/runtime-api/browser-mode/assertion) 的默认超时时间。Browser Mode 默认轮询超时为 `5000ms`，Node Mode 为 `1000ms`。调用处未显式传入 timeout 时，配置的超时时间会受当前测试阶段剩余时间限制；直接传给 `expect.poll()` 的选项优先级更高，不受此限制。`expect.poll()` 只能在测试阶段调用：它可以使用单个测试的 Hook 和 fixture 的有效超时时间，但不能在 `beforeAll` 或 `afterAll` 中使用。
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({

@@ -10,7 +10,7 @@ import { ApiMeta } from '@components/ApiMeta';
 
 `expect.element` 用于在 Browser Mode 中对 [Locator](/api/runtime-api/browser-mode/locator) 或 DOM `Element` 创建自动重试的 DOM 断言。在 Browser Mode 测试中导入 `@rstest/browser` 后，`@rstest/core` 的 `expect` 会自动扩展 `expect.element()` 和 `expect(target).toMatchScreenshot()`。
 
-```ts title="src/assertion.test.ts"
+```ts filename="src/assertion.test.ts"
 import { page } from '@rstest/browser';
 import { expect, test } from '@rstest/core';
 

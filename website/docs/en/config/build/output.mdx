@@ -16,7 +16,7 @@ Controls whether Rstest outputs JavaScript test bundles in ES module format.
 
 By default, Rstest emits and executes test bundles as ES modules. Setting `federation: true` forces this option to `false`. To output CommonJS bundles directly, set `output.module` to `false`:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -47,7 +47,7 @@ exports.default = () => {
 };
 ```
 
-```ts title="test/index.test.ts"
+```ts filename="test/index.test.ts"
 import defaultExport, { a } from 'cjs-module';
 ```
 
@@ -67,7 +67,7 @@ import { VERSION } from 'lodash'; // ❌
 
 In that case, explicitly mark the dependency as CommonJS via [specifying external type](#specify-external-type):
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -91,7 +91,7 @@ Prevents specified dependencies from being bundled so Rstest resolves them at ru
 
 To externalize a specific dependency, add it to `output.externals`:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -103,7 +103,7 @@ export default defineConfig({
 
 To bundle all third-party dependencies instead of externalizing them, set [`output.bundleDependencies`](#outputbundledependencies) to `true`:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -119,7 +119,7 @@ You can use `${externalsType} ${libraryName}` syntax to specify the external typ
 
 For example, you can use `commonjs lodash` to specify that `lodash` should be externalized as a CommonJS module:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -133,7 +133,7 @@ export default defineConfig({
 
 You can also specify the default external type for all dependencies through the [`externalsType` configuration option](https://rspack.rs/config/externals#externalstype).
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -167,7 +167,7 @@ This option only applies to non-browser mode. In [browser mode](/guide/browser-t
 
 This option provides a simple way to override the default bundling strategy that is tied to `testEnvironment`. For example, if you use `jsdom` but want the same externalization behavior as the `node` environment:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -180,7 +180,7 @@ export default defineConfig({
 
 Or if you want to bundle all dependencies in the `node` environment to benefit from optimizations like [lazy barrel](https://rspack.rs/guide/optimization/lazy-barrel):
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -193,7 +193,7 @@ export default defineConfig({
 
 If you only want to bundle a few packages while keeping the rest externalized, pass their package names:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -205,7 +205,7 @@ export default defineConfig({
 
 You can also target subpaths or patterns:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -240,7 +240,7 @@ Which one to use depends on the behavior most of your dependencies should keep:
 
 `output.externals` is a native Rspack capability and takes effect before Rstest's overall strategy. So you can use `bundleDependencies` to set a broad baseline, then use `externals` to precisely override individual packages:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -285,7 +285,7 @@ In multi-project runs, Rstest uses a single global output root and creates per-p
 
 To change the temporary output directory, set `output.distPath.root`:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({

@@ -38,7 +38,7 @@ if (import.meta.env.RSTEST === 'true') {
 
 可用于在并发 worker 之间隔离外部资源，例如数据库 schema、端口或临时目录。
 
-```ts title="db.test.ts"
+```ts filename="db.test.ts"
 import { afterAll, beforeAll, test } from '@rstest/core';
 
 const dbName = `myapp_test_${process.env.RSTEST_WORKER_ID}`;

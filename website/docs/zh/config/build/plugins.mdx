@@ -16,7 +16,7 @@ import { RsbuildDocBadge } from '@components/RsbuildDocBadge';
 
 你可以在 `rstest.config.*` 中通过 `plugins` 选项来注册 Rsbuild 插件，详见 [Rsbuild - plugins](https://rsbuild.rs/zh/config/plugins)。
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 import { pluginReact } from '@rsbuild/plugin-react';
 
@@ -33,7 +33,7 @@ export default defineConfig({
 
 Rsbuild 插件可以在不同的工具中运行。使用 [`api.context.callerName`](https://rsbuild.rs/zh/api/javascript-api/instance#contextcallername) 判断当前插件是否运行在 Rstest 中，再执行 Rstest 特有的逻辑。
 
-```ts title="rstest-plugin.ts"
+```ts filename="rstest-plugin.ts"
 import type { RsbuildPlugin } from '@rsbuild/core';
 
 export const myPlugin = (): RsbuildPlugin => ({
@@ -54,7 +54,7 @@ Rstest 通过 [`api.useExposed('rstest')`](https://rsbuild.rs/zh/plugins/dev/cor
 
 使用 `getRstestConfig` 读取当前 Rsbuild environment 最终生效的 Rstest 配置。返回值由当前 project 的规范化配置与 `pool`、`reporters`、`shard`、`update`、`output.distPath` 等全局配置和运行级配置合并而成。
 
-```ts title="rstest-plugin.ts"
+```ts filename="rstest-plugin.ts"
 import type { RsbuildPlugin } from '@rsbuild/core';
 import type { RstestExposeAPI } from '@rstest/core';
 
@@ -91,7 +91,7 @@ export const myPlugin = (): RsbuildPlugin => ({
 
 使用 `modifyRstestConfig` 调整当前 project 的 Rstest 配置。这个 API 适合框架集成或工具链插件使用：当插件已经了解当前 framework、Rsbuild environment 或项目约定时，可以集中补充测试入口、排除规则、setup files、alias、define 或 `testEnvironment` 等 project 配置，避免用户在 Rstest 配置中重复声明同一套信息。
 
-```ts title="rstest-plugin.ts"
+```ts filename="rstest-plugin.ts"
 import type { RsbuildPlugin } from '@rsbuild/core';
 import type { RstestExposeAPI } from '@rstest/core';
 
@@ -109,7 +109,7 @@ export const myPlugin = (): RsbuildPlugin => ({
 
 在多 project 模式下，注册在某个 project 中的插件只会修改该 project 的 Rstest 配置，不会影响其他 project。
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 import { myPlugin } from './rstest-plugin';
 

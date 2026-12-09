@@ -25,7 +25,7 @@ import { PackageManagerTabs } from '@theme';
 
 If you enable [`globals: true`](/config/test/globals) in Rstest, include `rstestPlugin.configs.env` so Rslint recognizes global test APIs without explicit imports:
 
-```ts title="rslint.config.ts"
+```ts filename="rslint.config.ts"
 import { defineConfig, rstestPlugin } from '@rslint/core';
 
 export default defineConfig([
@@ -41,7 +41,7 @@ export default defineConfig([
 
 If your tests live in dedicated `*.test.*` or `*.spec.*` files, scope the preset with `files`:
 
-```ts title="rslint.config.ts"
+```ts filename="rslint.config.ts"
 import { defineConfig, rstestPlugin } from '@rslint/core';
 
 export default defineConfig([
@@ -58,7 +58,7 @@ None of the `rstestPlugin` presets declare a `files` pattern by default, so addi
 
 With [in-source testing](/config/test/include-source), tests live inside production files and use `import.meta.rstest`. Apply the preset without restricting `files` so Rslint checks both in-source and dedicated tests:
 
-```ts title="rslint.config.ts"
+```ts filename="rslint.config.ts"
 import { defineConfig, rstestPlugin } from '@rslint/core';
 
 export default defineConfig([rstestPlugin.configs.recommended]);

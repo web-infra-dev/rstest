@@ -28,7 +28,7 @@ Enables Rsbuild persistent build cache for Rstest test builds.
 Rspack's persistent cache is still experimental and may change across versions, so Rstest does not enable `performance.buildCache` by default.
 :::
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -52,7 +52,7 @@ You can customize these fields to override or extend the defaults:
 
 For example:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({

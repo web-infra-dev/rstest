@@ -17,7 +17,7 @@ type Projects = (string | InlineProjectConfig)[];
 
 在单个 Rstest 进程中运行多个测试项目，并将所有项目的测试结果合并展示。数组中的每一项可以是目录路径、配置文件路径、glob 模式或内联项目配置对象。
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig, defineInlineProject } from '@rstest/core';
 
 export default defineConfig({

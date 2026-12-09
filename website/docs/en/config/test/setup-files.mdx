@@ -9,7 +9,7 @@ description: Module paths that run before each test file to configure or set up 
 
 Module paths that run before each test file to configure or set up the test environment.
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -21,7 +21,7 @@ export default defineConfig({
 
 Setup files run in the test environment before the test file is loaded, so you can import Rstest APIs to register hooks or extend matchers. For example, restore spies after each test:
 
-```ts title="scripts/rstest.setup.ts"
+```ts filename="scripts/rstest.setup.ts"
 import { afterEach, rs } from '@rstest/core';
 
 afterEach(() => {

@@ -30,7 +30,7 @@ In parallel hooks, polling assertions use their configured timeout instead of a 
 
 This option does not change fixture teardown, `onTestFinished`, or `onTestFailed`.
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -54,7 +54,7 @@ Use `'parallel'` only when setup files do not depend on each other's side effect
 
 If a parallel setup fails, Rstest waits for the other started setups to settle, reports the first failed setup in configuration order, and does not load the test file. This option does not affect `globalSetup`. Hooks registered by setup files follow `sequence.hooks`; their registration order can change when setup files run in parallel.
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({

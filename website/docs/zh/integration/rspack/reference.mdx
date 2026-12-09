@@ -21,7 +21,7 @@ description: Rstest Rspack 适配器的 API 和配置映射参考。
 
 当 Rspack 配置文件位于其他目录（例如 monorepo 中的某个子包）时，可通过 `cwd` 指定工作目录：
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 export default defineConfig({
   extends: withRspackConfig({
     cwd: './packages/my-app',
@@ -49,7 +49,7 @@ Rspack 配置文件路径。相对路径基于 `cwd` 解析。
 
 假设你的 Rspack 配置导出了多个配置：
 
-```ts title="rspack.config.ts"
+```ts filename="rspack.config.ts"
 export default [
   {
     name: 'client',
@@ -68,7 +68,7 @@ export default [
 
 通过 `configName` 选择其中一项：
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 export default defineConfig({
   extends: withRspackConfig({
     configName: 'client',
@@ -78,7 +78,7 @@ export default defineConfig({
 
 如果需要用不同 Rspack 配置独立测试多个目标，可以定义多个 Rstest `projects`：
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 export default defineConfig({
   projects: [
     {
@@ -100,7 +100,7 @@ export default defineConfig({
 
 当 Rspack 配置文件导出函数时，传递给该函数的 `env` 参数：
 
-```ts title="rspack.config.ts"
+```ts filename="rspack.config.ts"
 export default (env) => {
   console.log(env); // 接收传入的 `env` 值
   return {/* ... */};
@@ -121,7 +121,7 @@ export default (env) => {
 
 在将选中的 Rspack 配置转换为 Rstest 配置之前对其进行修改。你可以直接原地修改该配置对象，也可以返回一个新的 `RspackOptions` 对象：
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 export default defineConfig({
   extends: withRspackConfig({
     modifyRspackConfig: (rspackConfig) => {
@@ -135,7 +135,7 @@ export default defineConfig({
 
 将内存中的 `RspackOptions` 对象直接转换为 Rstest 配置，不从磁盘读取配置文件。
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import type { RspackOptions } from '@rspack/core';
 import { defineConfig } from '@rstest/core';
 import { toRstestConfig } from '@rstest/adapter-rspack';

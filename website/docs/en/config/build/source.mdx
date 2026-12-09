@@ -24,7 +24,7 @@ If you use TypeScript's [experimentalDecorators](https://www.typescriptlang.org/
 
 Specifies additional file types to treat as static assets, beyond Rsbuild's built-in asset rules (such as `.txt` or `.md`).
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -93,7 +93,7 @@ type TransformImportConfig =
 
 Configures on-demand import transforms (for example, rewriting barrel imports from a component library into direct subpath imports).
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
