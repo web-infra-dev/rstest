@@ -79,6 +79,20 @@ describe('test spyOn', () => {
     expect(util1.sayHi()).toBe('hi');
   });
 
+  it('spyOn a symbol-keyed method', () => {
+    const read = Symbol('read');
+    const store = {
+      [read]: () => 'stored',
+    };
+    const spy = rstest.spyOn(store, read).mockReturnValue('mocked');
+
+    expect(store[read]()).toBe('mocked');
+    expect(spy).toHaveBeenCalledTimes(1);
+
+    spy.mockRestore();
+    expect(store[read]()).toBe('stored');
+  });
+
   it('spyOn re-spy', () => {
     const hi = {
       sayHi: () => 'hi',

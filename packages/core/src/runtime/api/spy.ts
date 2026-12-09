@@ -284,7 +284,7 @@ export const initSpy = (
 
   const wrapSpy = <T extends FunctionLike>(
     obj: Record<string, any> | undefined,
-    methodName: string | { getter: string } | { setter: string },
+    methodName: PropertyKey | { getter: PropertyKey } | { setter: PropertyKey },
     mockFn?: NormalizedProcedure<T>,
     {
       registerRestore = false,
@@ -299,9 +299,9 @@ export const initSpy = (
     } = {},
   ): Mock<T> => {
     const propertyName =
-      typeof methodName === 'string'
-        ? methodName
-        : Object.values(methodName)[0]!;
+      typeof methodName === 'object'
+        ? Object.values(methodName)[0]!
+        : methodName;
     let existing: FunctionLike | undefined = mockFn;
     if (obj) {
       let descriptor: PropertyDescriptor | undefined;
@@ -312,7 +312,7 @@ export const initSpy = (
         current = Object.getPrototypeOf(current);
       }
       existing =
-        typeof methodName === 'string'
+        typeof methodName !== 'object'
           ? descriptor?.value
           : 'getter' in methodName
             ? descriptor?.get
@@ -339,7 +339,12 @@ export const initSpy = (
     const spyImpl = (
       simple
         ? createStandaloneSpy(mockFn)
-        : internalSpyOn(obj ?? { [propertyName]: mockFn }, methodName, mockFn)
+        : internalSpyOn(
+            obj ?? { [propertyName]: mockFn },
+            // tinyspy types keys as strings, but treats any non-object key as a property.
+            methodName as string | { getter: string } | { setter: string },
+            mockFn,
+          )
     ) as SpyInternalImpl<Parameters<T>, ReturnType<T>>;
     if (!simple) {
       // Rstest owns restoration, including for spies installed in another realm.
@@ -454,7 +459,7 @@ export const initSpy = (
           setMethod(key, value);
         }
       : setMethod;
-    setMethod('getMockName', () => mockName || propertyName);
+    setMethod('getMockName', () => mockName || String(propertyName));
 
     setMethod('mockName', (name: string) => {
       mockName = name;
@@ -762,7 +767,7 @@ export const initSpy = (
         restoresByTarget.set(obj, targetRestores);
       }
       let restoreProperty = spyState.restore;
-      if (typeof methodName !== 'string') {
+      if (typeof methodName === 'object') {
         const side = 'getter' in methodName ? 'get' : 'set';
         let accessors = accessorRestores.get(targetRestores);
         if (!accessors) {
@@ -805,7 +810,7 @@ export const initSpy = (
     }
     const descriptor = Object.getOwnPropertyDescriptor(obj, propertyName);
     if (descriptor) {
-      if (typeof methodName === 'string') {
+      if (typeof methodName !== 'object') {
         if ('value' in descriptor) {
           descriptor.value = realmSpy;
         } else {
@@ -903,7 +908,7 @@ export const initSpy = (
 
     return wrapSpy(
       obj,
-      method as string | { getter: string } | { setter: string },
+      method as PropertyKey | { getter: PropertyKey } | { setter: PropertyKey },
       undefined,
       { registerRestore: true },
     );
@@ -951,7 +956,7 @@ export const initSpy = (
               // Create a spy for each prototype method
               const methodSpy = wrapSpy(
                 instance,
-                memberName as string,
+                memberName,
                 originalMethod.bind(instance),
               );
               instance[memberName] = methodSpy;
