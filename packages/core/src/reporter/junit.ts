@@ -95,24 +95,11 @@ export class JUnitReporter implements Reporter {
   }
 
   private sanitizeXml(text: string): string {
-    let result = '';
-
-    // XML 1.0 valid chars: \x09 | \x0A | \x0D | [\x20-\uD7FF] | [\uE000-\uFFFD] | [\u{10000}-\u{10FFFF}]
-    // Iterate code points to keep valid ones and drop invalid (e.g., 0x1B, other control chars)
-    for (const ch of stripAnsi(text)) {
-      const cp = ch.codePointAt(0)!;
-      const valid =
-        cp === 0x09 ||
-        cp === 0x0a ||
-        cp === 0x0d ||
-        (cp >= 0x20 && cp <= 0xd7ff) ||
-        (cp >= 0xe000 && cp <= 0xfffd) ||
-        (cp >= 0x10000 && cp <= 0x10ffff);
-      if (valid) {
-        result += ch;
-      }
-    }
-    return result;
+    // Keep XML 1.0 characters, including supplementary Unicode code points.
+    return stripAnsi(text).replace(
+      /[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu,
+      '',
+    );
   }
 
   private escapeXml(text: string): string {
