@@ -142,6 +142,7 @@ export class PerFileEventBuffer<T> {
   }
 
   prune(files: FileIdentity[]): void {
+    if (this.files.size === 0) return;
     const keys = new Set(
       files.map((file) => reporterFileKey(file.project, file.testPath)),
     );
