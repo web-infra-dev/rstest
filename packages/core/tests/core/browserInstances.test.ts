@@ -66,17 +66,33 @@ describe('resolveBrowserInstances', () => {
     ]);
   });
 
-  it('merges per-entry overrides over the project-level defaults per providerOptions key', () => {
+  it('deep-merges per-entry plain providerOptions and expect overrides over project defaults', () => {
     const entries = resolveBrowserInstances(
       makeProject({
         viewport: 'iPhone12Pro',
+        expect: {
+          toMatchScreenshot: {
+            screenshotDirectory: 'baselines',
+            comparatorOptions: { threshold: 0.1 },
+          },
+        },
         providerOptions: {
           launch: { channel: 'chromium', args: ['--no-sandbox'] },
-          context: { locale: 'en-US' },
+          context: { locale: 'en-US', timezoneId: 'Pacific/Honolulu' },
         },
         instances: [
           { browserName: 'chromium' },
-          { browserName: 'firefox', headless: false, viewport: 'GalaxyZFold5' },
+          {
+            browserName: 'firefox',
+            headless: false,
+            viewport: 'GalaxyZFold5',
+            expect: {
+              toMatchScreenshot: {
+                comparatorOptions: { maxDiffPixelRatio: 0.02 },
+              },
+            },
+            providerOptions: { context: { locale: 'fr-FR' } },
+          },
           {
             browserName: 'webkit',
             providerOptions: { launch: { channel: 'webkit-nightly' } },
@@ -91,23 +107,81 @@ describe('resolveBrowserInstances', () => {
         browserName: 'firefox',
         headless: false,
         viewport: 'GalaxyZFold5',
+        expect: {
+          toMatchScreenshot: {
+            screenshotDirectory: 'baselines',
+            comparatorOptions: { threshold: 0.1, maxDiffPixelRatio: 0.02 },
+          },
+        },
         providerOptions: {
           launch: { channel: 'chromium', args: ['--no-sandbox'] },
-          context: { locale: 'en-US' },
+          context: { locale: 'fr-FR', timezoneId: 'Pacific/Honolulu' },
         },
       },
       {
         browserName: 'webkit',
         headless: true,
         viewport: 'iPhone12Pro',
-        // Entry providerOptions replace per top-level key: `launch` replaced
-        // wholesale, sibling `context` kept.
         providerOptions: {
-          launch: { channel: 'webkit-nightly' },
-          context: { locale: 'en-US' },
+          launch: { channel: 'webkit-nightly', args: ['--no-sandbox'] },
+          context: { locale: 'en-US', timezoneId: 'Pacific/Honolulu' },
         },
       },
     ]);
+  });
+
+  it('replaces arrays, functions, and class instances as leaves when merging entry overrides', () => {
+    class Logger {
+      log() {
+        return 'logged';
+      }
+    }
+    const logger = new Logger();
+    const baseLog = () => {};
+    const overrideLog = () => {};
+    const resolveScreenshotPath = ({ testName }: { testName: string }) =>
+      `${testName}.png`;
+
+    const [firefox] = resolveBrowserInstances(
+      makeProject({
+        expect: {
+          toMatchScreenshot: { resolveScreenshotPath },
+        },
+        providerOptions: {
+          launch: {
+            args: ['--no-sandbox'],
+            logger,
+            hooks: { onLog: baseLog },
+          },
+        },
+        instances: [
+          {
+            browserName: 'firefox',
+            expect: {
+              toMatchScreenshot: { comparatorOptions: { threshold: 0.2 } },
+            },
+            providerOptions: {
+              launch: {
+                args: ['--headless'],
+                hooks: { onLog: overrideLog },
+              },
+            },
+          },
+        ],
+      }),
+    );
+
+    const launch = firefox!.providerOptions.launch as {
+      args: string[];
+      logger: unknown;
+      hooks: { onLog: unknown };
+    };
+    expect(launch.args).toEqual(['--headless']);
+    expect(launch.logger).toBe(logger);
+    expect(launch.hooks.onLog).toBe(overrideLog);
+    expect(firefox!.expect?.toMatchScreenshot?.resolveScreenshotPath).toBe(
+      resolveScreenshotPath,
+    );
   });
 
   it('inherits the screenshot cleanup policy unless the instance overrides it', () => {
@@ -164,18 +238,48 @@ describe('resolveBrowserInstances', () => {
     ).toThrow(/must be an array of objects/);
   });
 
+  it('rejects non-plain providerOptions on an instance entry', () => {
+    for (const invalid of ['bad', ['--flag'], null]) {
+      expect(() =>
+        resolveBrowserInstances(
+          makeProject({
+            instances: [{ browserName: 'chromium', providerOptions: invalid }],
+          }),
+        ),
+      ).toThrow(
+        /Browser instance 'chromium' `providerOptions` must be a plain object/,
+      );
+    }
+  });
+
   describe('CLI selection', () => {
     const configured = [
       { browserName: 'chromium' },
       { browserName: 'firefox', headless: false },
     ];
 
-    it('keeps the configured instance (with overrides) of a selected browser', () => {
+    it('keeps the configured instance name and overrides when filtering a multi-browser project', () => {
       expect(
         resolveBrowserInstances(
           makeProject({ instances: configured, cliInstances: ['firefox'] }),
         ),
-      ).toMatchObject([{ name: 'p', browserName: 'firefox', headless: false }]);
+      ).toMatchObject([
+        { name: 'p (firefox)', browserName: 'firefox', headless: false },
+      ]);
+    });
+
+    it('keeps the plain project name when filtering a single-browser project', () => {
+      expect(
+        resolveBrowserInstances(
+          makeProject({
+            instances: [{ browserName: 'chromium' }],
+            cliInstances: ['chromium'],
+          }),
+        ),
+      ).toMatchObject([{ name: 'p', browserName: 'chromium' }]);
+      expect(
+        resolveBrowserInstances(makeProject({ cliInstances: ['chromium'] })),
+      ).toMatchObject([{ name: 'p', browserName: 'chromium' }]);
     });
 
     it('never creates an instance from a name: unmatched names select nothing', () => {

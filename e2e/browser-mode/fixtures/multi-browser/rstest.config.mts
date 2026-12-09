@@ -7,6 +7,10 @@ export default defineConfig({
     provider: 'playwright',
     headless: true,
     port: BROWSER_PORTS['multi-browser'],
+    // Project-level context default preserved when each instance overrides `context.locale`.
+    providerOptions: {
+      context: { timezoneId: 'Pacific/Honolulu' },
+    },
     instances: [
       {
         browserName: 'chromium',

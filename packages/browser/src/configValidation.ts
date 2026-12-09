@@ -284,6 +284,10 @@ export const validateBrowserConfig = (context: InternalContext): void => {
       );
     }
 
+    if (!isPlainObject(browser.providerOptions)) {
+      throw new Error('browser.providerOptions must be a plain object.');
+    }
+
     validateViewport(browser.viewport);
 
     // Entry-level viewport overrides must pass the same shape checks as the
@@ -291,10 +295,6 @@ export const validateBrowserConfig = (context: InternalContext): void => {
     // so the entry argument covers both layers.
     for (const entry of resolveBrowserInstances(project)) {
       validateViewport(entry.viewport);
-    }
-
-    if (!isPlainObject(browser.providerOptions)) {
-      throw new Error('browser.providerOptions must be a plain object.');
     }
 
     if (output?.bundleDependencies === false) {
@@ -316,7 +316,7 @@ export const validateBrowserConfig = (context: InternalContext): void => {
   for (const { name, project } of reported) {
     if (name !== project.name && reportedNames.has(name)) {
       throw new Error(
-        `Project name ${JSON.stringify(name)} is used twice: project ${JSON.stringify(project.name)} runs several browsers and reports each one as "<project> (<browser>)", so rename the project that collides with it.`,
+        `Project name ${JSON.stringify(name)} is used twice: project ${JSON.stringify(project.name)} configures several browsers and reports each one as "<project> (<browser>)", so rename the project that collides with it.`,
       );
     }
   }

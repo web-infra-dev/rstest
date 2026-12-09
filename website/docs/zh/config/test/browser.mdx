@@ -201,7 +201,7 @@ export default defineConfig({
 | `expect`             | 项目级 `browser.expect`             |
 | `providerOptions`    | 项目级 `browser.providerOptions`    |
 
-每个 instance 的合并优先级：instance 字段 > 项目级 `browser.*` > 内置默认值。`providerOptions` 按顶层键（`launch`、`context`）合并，不在内部逐层深合并：instance 上设置的 `launch` 会整体替换项目级的 `launch`（Playwright 选项可能包含函数或类实例），未设置的键保留项目级值。上例中的 `chromium` 仅以 `channel: 'chrome'` 启动，其 `context` 仍保留项目级的 `locale: 'en-US'`。
+每个 instance 的合并优先级：instance 字段 > 项目级 `browser.*` > 内置默认值。`providerOptions` 和 `expect` 会与项目级值按普通对象递归合并，同时将数组、函数和类实例作为叶子整体替换——与配置层的合并行为保持一致。上例中的 `chromium` 会以 `{ slowMo: 100, channel: 'chrome' }` 启动，其 `context` 仍保留项目级的 `locale: 'en-US'`。
 
 每个 instance 会独立执行项目的测试文件，并以各自的项目名称上报结果——见[多浏览器的 reporter 表现](#多浏览器的-reporter-表现)。
 
@@ -359,7 +359,7 @@ export default defineConfig({
 
 原样转发给浏览器 provider 用于启动浏览器和创建 context 的选项。Rstest 不会校验或解析其中的字段。
 
-[`instances`](#instances) 的每个 `BrowserInstanceConfig` 都可以定义自己的 `providerOptions`：instance 设置的顶层键（`launch`、`context`）会替换项目级同名键，未设置的键保留项目级值。
+[`instances`](#instances) 的每个 `BrowserInstanceConfig` 都可以定义自己的 `providerOptions`：普通对象会与项目级 `providerOptions` 递归合并（例如覆盖 `launch.channel` 时保留项目级 `launch.slowMo`），数组、函数和类实例则作为叶子整体替换。
 
 支持的字段详见下方 [Playwright provider 选项](#provider-选项)。
 
@@ -487,9 +487,9 @@ npx rstest --browser.instances webkit
 
 ## 多浏览器的 reporter 表现
 
-Reporter 不感知浏览器。当项目运行多个浏览器时，每个 `(project, browser)` 组合会作为一个独立项目上报，名称为 `<project> (<browserName>)`（例如 `web (chromium)` 和 `web (firefox)`）；仅运行单个浏览器的项目保留原名。
+Reporter 不感知浏览器。当项目配置了多个浏览器时，每个 `(project, browser)` 组合都会作为一个独立项目上报，名称为 `<project> (<browserName>)`（例如 `web (chromium)` 和 `web (firefox)`）——即使通过 `--browser.instances` 或 `RunOptions.browser.instances` 将本次运行缩小为单个浏览器也是如此。仅配置单个浏览器（包括省略 `instances` 时的默认 Chromium）的项目保留原名。
 
-- Reporter payload、`rstest list` 结果和 blob 报告都以此名称作为 `project`，因此同一文件在两个浏览器下运行会得到两条独立结果（例如 `✓ [web (chromium)] tests/basic.test.ts`）。
+- Reporter payload、`rstest list` 结果和 blob 报告都以此名称作为 `project`，因此同一文件在两个浏览器下运行——或合并 CI matrix 中按浏览器分别生成的 blob 报告——都会得到两条独立结果（例如 `✓ [web (chromium)] tests/basic.test.ts` 和 `✓ [web (firefox)] tests/basic.test.ts`）。
 - 这仅用于上报视图：同一项目的所有浏览器仍共用一次构建和一个 dev server，`--project` 仍按配置中的项目名过滤。
 - 配置中的项目名不能与生成的 `<project> (<browserName>)` 名称冲突，冲突会报配置错误。
 

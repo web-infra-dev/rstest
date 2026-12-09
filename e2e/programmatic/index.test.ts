@@ -682,8 +682,9 @@ describe('programmatic createRstest', () => {
           filter === 'firefox' ? [] : [expect.stringContaining('800')],
         fileResults: [
           {
-            // One selected browser keeps the plain project name.
-            project: 'rstest',
+            // Filtering a multi-browser project keeps its `<project> (<browser>)`
+            // name so programmatic runs match unfiltered runs and `listTests`.
+            project: `rstest (${filter})`,
             status: filter === 'firefox' ? 'passed' : 'failed',
             message: filter === 'firefox' ? '' : expect.stringContaining('800'),
           },
