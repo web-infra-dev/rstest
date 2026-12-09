@@ -235,6 +235,7 @@ interface SerializedError {
   retryCount?: number;
   fullStack?: boolean;
   cause?: SerializedError;
+  errors?: SerializedError[];
 }
 
 interface TestResult {

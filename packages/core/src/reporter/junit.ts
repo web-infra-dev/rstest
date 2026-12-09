@@ -11,7 +11,11 @@ import type {
   TestRunEndPayload,
 } from '../types';
 import { logger } from '../utils';
-import { formatStack, parseErrorStacktrace } from '../utils/error';
+import {
+  formatStack,
+  parseErrorStacktrace,
+  walkErrorTree,
+} from '../utils/error';
 import { getFileSummary } from '../utils/testSummary';
 import { reporterFileKey } from './utils';
 
@@ -146,15 +150,17 @@ export class JUnitReporter implements Reporter {
     error: SerializedError,
     getSourcemap: GetSourcemap,
   ): Promise<{ message: string; type: string; details: string }> {
-    let details = await this.formatErrorDetails(error, getSourcemap);
-    for (let cause = error.cause; cause; cause = cause.cause) {
-      const causeDetails = await this.formatErrorDetails(cause, getSourcemap);
-      details += `\nCaused by: ${cause.name || 'Error'}: ${causeDetails}`;
+    const lines: string[] = [];
+    for (const { error: item, label } of walkErrorTree(error)) {
+      const details = await this.formatErrorDetails(item, getSourcemap);
+      lines.push(
+        label ? `${label}${item.name || 'Error'}: ${details}` : details,
+      );
     }
     return {
       message: this.escapeXml(error.message),
       type: this.escapeXml(error.name || 'Error'),
-      details: this.escapeXml(details),
+      details: this.escapeXml(lines.join('\n')),
     };
   }
 

@@ -221,6 +221,8 @@ export interface SerializedError {
   retryCount?: number;
   /** The error that this error was created from (`error.cause`), if any. */
   cause?: SerializedError;
+  /** Members of an AggregateError, in their original order. */
+  errors?: SerializedError[];
 }
 
 export type RawTestResult = {

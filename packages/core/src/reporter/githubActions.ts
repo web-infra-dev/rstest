@@ -12,7 +12,7 @@ import type {
   TestRunEndPayload,
 } from '../types';
 import { logger, prettyTime, TEST_DELIMITER } from '../utils';
-import { formatStack } from '../utils/error';
+import { formatStack, walkErrorTree } from '../utils/error';
 import { isFlakyResult } from '../utils/testSummary';
 import { formatInterruptedRun, formatStatusCounts } from './summary';
 import {
@@ -123,10 +123,13 @@ export class GithubActionsReporter {
           let line = 1;
           let column = 1;
 
-          let message = formatMessage(error);
-          for (let cause = error.cause; cause; cause = cause.cause) {
-            message += `\nCaused by: ${cause.name || 'Error'}: ${formatMessage(cause)}`;
-          }
+          const message = Array.from(
+            walkErrorTree(error),
+            ({ error: item, label }) =>
+              label
+                ? `${label}${item.name || 'Error'}: ${formatMessage(item)}`
+                : formatMessage(item),
+          ).join('\n');
           const type = 'error';
 
           if (error.stack) {
@@ -423,18 +426,13 @@ async function renderStepSummary({
       if (!error) continue;
 
       pushHeading(lines, 3, `❌ FAIL Unhandled Error ${index + 1}`);
-      let current: SerializedError | undefined = error;
-      let label = '';
-      while (current) {
+      for (const { error: current, label } of walkErrorTree(error)) {
         lines.push(`**${label}${current.name || 'Error'}**:`);
         pushFencedBlock(lines, 'text', stripAnsi(trim(current.message)));
 
         if (current.stack) {
           pushFencedBlock(lines, '', stripAnsi(trim(current.stack)));
         }
-
-        current = current.cause;
-        label = 'Caused by: ';
       }
     }
 
@@ -463,9 +461,10 @@ async function renderStepSummary({
         : [createUnknownFailure()];
       for (const error of reportedErrors) {
         const retryLabel = getRetryErrorLabel(error);
-        let current: SerializedError | undefined = error;
-        let label = retryLabel ? `${retryLabel} - ` : '';
-        while (current) {
+        for (const { error: current, label } of walkErrorTree(
+          error,
+          retryLabel ? `${retryLabel} - ` : '',
+        )) {
           lines.push(`**${label}${getErrorType(current)}**:`);
           pushFencedBlock(lines, 'text', stripAnsi(trim(current.message)));
 
@@ -486,9 +485,6 @@ async function renderStepSummary({
               pushFencedBlock(lines, '', stackLines.join('\n'));
             }
           }
-
-          current = current.cause;
-          label = 'Caused by: ';
         }
       }
 

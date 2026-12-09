@@ -152,6 +152,21 @@ describe('error helpers', () => {
     });
   });
 
+  it('round-trips aggregate members across the worker boundary', () => {
+    const inner = new TypeError('read failed');
+    const outer = new AggregateError([inner], 'cleanup failed', {
+      cause: inner,
+    });
+    outer.errors.push(outer);
+    const serialized = toSerializedError(outer);
+    const restored = fromSerializedError(serialized);
+    expect(restored).toBeInstanceOf(AggregateError);
+    expect(serialized.errors).toEqual([
+      expect.objectContaining({ message: inner.message, stack: inner.stack }),
+    ]);
+    expect(toSerializedError(restored)).toEqual(serialized);
+  });
+
   it('keeps the cause chain in toSerializedError', () => {
     const root = new TypeError('fetch failed');
     const errors = [

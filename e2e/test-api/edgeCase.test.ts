@@ -40,6 +40,42 @@ describe('Test Edge Cases', () => {
     expectStderrLog('Unknown Error: aaaa');
   });
 
+  it('reports AggregateError members in the terminal and JSON', async () => {
+    const args = ['run', 'fixtures/errorAggregate.test.ts'];
+    const options = { nodeOptions: { cwd: __dirname } };
+    const terminal = await runRstestCli({ command: 'rstest', args, options });
+    await terminal.expectExecFailed();
+    terminal.expectStderrLog('Contained error: TypeError: read failed');
+    terminal.expectStderrLog('Contained error: Error: close failed');
+
+    const json = await runRstestCli({
+      command: 'rstest',
+      args: [...args, '--reporters=json'],
+      options,
+    });
+    await json.expectExecFailed();
+    const report = JSON.parse(
+      json.cli.stdout.slice(json.cli.stdout.indexOf('{')),
+    );
+    expect(report.tests[0].errors).toMatchObject([
+      {
+        name: 'AggregateError',
+        errors: [
+          {
+            name: 'TypeError',
+            message: 'read failed',
+            stack: expect.stringContaining('read failed'),
+          },
+          {
+            name: 'Error',
+            message: 'close failed',
+            stack: expect.stringContaining('close failed'),
+          },
+        ],
+      },
+    ]);
+  });
+
   it('should report thrown values that are not errors', async () => {
     const { cli, expectExecFailed, expectLog, expectStderrLog } =
       await runRstestCli({

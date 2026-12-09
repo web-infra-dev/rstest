@@ -862,6 +862,30 @@ describe('formatTestError', () => {
     expect(error.message).toBe('foo is not defined');
   });
 
+  it('preserves nested aggregate members across realms and stops at cycles', async () => {
+    const root = new AggregateError([], 'root');
+    const shared = new TypeError('shared failure', { cause: root });
+    // A different realm has a different AggregateError constructor.
+    const nested = {
+      name: 'AggregateError',
+      message: 'nested',
+      errors: [shared, 404, root],
+    };
+    root.errors.push(nested, shared);
+    const [error] = await formatTestError(root);
+    expect(error?.errors).toEqual([
+      expect.objectContaining({
+        message: 'nested',
+        errors: [
+          expect.objectContaining({ message: 'shared failure' }),
+          expect.objectContaining({ message: '404' }),
+        ],
+      }),
+      expect.objectContaining({ message: 'shared failure' }),
+    ]);
+    expect(error?.errors?.[1]).not.toHaveProperty('cause');
+  });
+
   it('keeps the cause chain of an error', async () => {
     const root = new TypeError('fetch failed');
     const middle = new Error('Request failed', { cause: root });
