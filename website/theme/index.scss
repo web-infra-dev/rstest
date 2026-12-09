@@ -23,6 +23,7 @@
 // pages keep Rspress defaults untouched.
 .rstest-home {
   --home-bg: var(--rp-c-bg);
+  --rs-tool-stack-grid-border-color: var(--home-border);
 }
 
 html:not(.dark) .rstest-home {
@@ -104,94 +105,5 @@ html:not(.dark) .rstest-home .text-fg-muted {
     &::before {
       opacity: 1;
     }
-  }
-}
-
-// Rstack flat matrix: each cell carries its own product hue on hover via a
-// flat 2px top rule and subtle surface tint.
-.rstack-tool {
-  --tool-accent: var(--rp-c-brand);
-  position: relative;
-  background-color: var(--home-bg);
-  transition: background-color 150ms ease;
-
-  &::before {
-    content: '';
-    position: absolute;
-    inset: 0 0 auto;
-    height: 2px;
-    background: var(--tool-accent);
-    opacity: 0;
-    transition: opacity 150ms ease;
-  }
-
-  &:hover {
-    background-color: color-mix(
-      in oklab,
-      var(--tool-accent) 7%,
-      var(--home-bg)
-    );
-
-    &::before {
-      opacity: 1;
-    }
-  }
-}
-
-.rstack-tool[data-current='true']::before {
-  opacity: 0.9;
-}
-
-// Mixed toward the text color so a pale accent (Rsdoctor's white, Rspack's
-// yellow) still reads as text on both backgrounds.
-.rstack-tool__domain {
-  color: color-mix(in oklab, var(--tool-accent) 72%, var(--rp-c-text-1));
-}
-
-.rstack-tool:hover .rstack-tool__domain {
-  color: color-mix(in oklab, var(--tool-accent) 88%, var(--rp-c-text-1));
-}
-
-// Mascot colors: the hair bolt, the cape, the wizard hat, the feather, the
-// coat, the lint roller, the claw.
-.rstack-tool[data-tool='rspack'] {
-  --tool-accent: #f2b53d;
-}
-
-.rstack-tool[data-tool='rsbuild'] {
-  --tool-accent: #f27b4a;
-}
-
-.rstack-tool[data-tool='rslib'] {
-  --tool-accent: #9271d9;
-}
-
-.rstack-tool[data-tool='rspress'] {
-  --tool-accent: #4a9eff;
-}
-
-// White only works as an accent on the dark surface; on white it would vanish,
-// so the light theme uses the coat's shadow tone instead.
-.rstack-tool[data-tool='rsdoctor'] {
-  --tool-accent: #9aa2ae;
-}
-
-.dark .rstack-tool[data-tool='rsdoctor'] {
-  --tool-accent: #ffffff;
-}
-
-.rstack-tool[data-tool='rslint'] {
-  --tool-accent: #1371f1;
-}
-
-.rstack-tool[data-tool='rstest'] {
-  --tool-accent: #31a281;
-}
-
-.rstack-tool[data-tool='rstack-cli'] {
-  --tool-accent: #f17453;
-
-  img {
-    transform: scale(0.76);
   }
 }

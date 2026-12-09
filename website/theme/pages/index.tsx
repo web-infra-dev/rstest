@@ -1,5 +1,6 @@
 import { useI18n, useLang } from '@rspress/core/runtime';
 import { Link } from '@rspress/core/theme-original';
+import { ToolStackGrid } from '@rstackjs/doc-ui/tool-stack';
 import { type MouseEvent, type ReactNode, useState } from 'react';
 import { useI18nUrl } from '../components/utils';
 import { AdaptersPatchFigure } from '../ui/AdaptersPatchFigure';
@@ -15,92 +16,6 @@ import {
   HatchBand,
   InstallCommand,
 } from '../ui/primitives';
-
-type RstackTool = {
-  name: string;
-  // Stable selector for the hover accent in `theme/index.scss`.
-  slug: string;
-  en: string;
-  zh: string;
-  logo: string;
-  url: string;
-  domain: string;
-};
-
-const RSTACK_TOOLS: RstackTool[] = [
-  {
-    name: 'Rspack',
-    slug: 'rspack',
-    en: 'A fast Rust-based bundler for the web, with a modernized webpack API',
-    zh: '基于 Rust 编写的高性能 Web 打包工具，提供现代化的 webpack API',
-    logo: 'https://assets.rspack.rs/rspack/rspack-logo.svg',
-    url: 'https://rspack.rs',
-    domain: 'rspack.rs',
-  },
-  {
-    name: 'Rsbuild',
-    slug: 'rsbuild',
-    en: 'A fast, extensible build tool for modern web development, powered by Rspack',
-    zh: '基于 Rspack 的现代 Web 构建工具，快速且易于扩展',
-    logo: 'https://assets.rspack.rs/rsbuild/rsbuild-logo.svg',
-    url: 'https://rsbuild.rs',
-    domain: 'rsbuild.rs',
-  },
-  {
-    name: 'Rslib',
-    slug: 'rslib',
-    en: 'An Rsbuild-based library development tool for creating libraries and UI components',
-    zh: '基于 Rsbuild 的库开发工具，以简单的方式创建 JavaScript 库和 UI 组件库',
-    logo: 'https://assets.rspack.rs/rslib/rslib-logo.svg',
-    url: 'https://rslib.rs',
-    domain: 'rslib.rs',
-  },
-  {
-    name: 'Rspress',
-    slug: 'rspress',
-    en: 'An Rsbuild-based static site generator for creating documentation sites',
-    zh: '基于 Rsbuild 的静态站点生成器，用于创建优雅的文档站点',
-    logo: 'https://assets.rspack.rs/rspress/rspress-logo-480x480.png',
-    url: 'https://rspress.rs',
-    domain: 'rspress.rs',
-  },
-  {
-    name: 'Rsdoctor',
-    slug: 'rsdoctor',
-    en: 'An AI-friendly build analyzer that makes the build process transparent',
-    zh: 'AI 友好的构建分析工具，使构建流程变得透明、可预测和可优化',
-    logo: 'https://assets.rspack.rs/rsdoctor/rsdoctor-logo-480x480.png',
-    url: 'https://rsdoctor.rs',
-    domain: 'rsdoctor.rs',
-  },
-  {
-    name: 'Rstest',
-    slug: 'rstest',
-    en: 'A JavaScript testing framework powered by Rspack, with a Jest-compatible API',
-    zh: '基于 Rspack 的 JavaScript 测试框架，兼容 Jest API',
-    logo: 'https://assets.rspack.rs/rstest/rstest-logo.svg',
-    url: 'https://rstest.rs',
-    domain: 'rstest.rs',
-  },
-  {
-    name: 'Rslint',
-    slug: 'rslint',
-    en: 'A high-performance, ESLint-compatible linter for JavaScript and TypeScript',
-    zh: '高性能 JavaScript 和 TypeScript 代码检查工具，兼容 ESLint 生态',
-    logo: 'https://assets.rspack.rs/rslint/rslint-logo.svg',
-    url: 'https://rslint.rs',
-    domain: 'rslint.rs',
-  },
-  {
-    name: 'Rstack CLI',
-    slug: 'rstack-cli',
-    en: 'One CLI that covers development, builds, testing, linting, and formatting',
-    zh: '统一的命令行工具，覆盖开发、构建、测试、Lint 和格式化',
-    logo: 'https://assets.rspack.rs/rspack/rspack-claw-logo.svg',
-    url: 'https://rstack.rs',
-    domain: 'rstack.rs',
-  },
-];
 
 const HERO_ANCHORS: Record<
   'en' | 'zh',
@@ -668,52 +583,7 @@ export function HomeLayout() {
             </h2>
           </div>
 
-          <div className="grid grid-cols-1 gap-px bg-[var(--home-border)] sm:grid-cols-2 lg:grid-cols-4">
-            {RSTACK_TOOLS.map((tool) => {
-              const isCurrent = tool.slug === 'rstest';
-              return (
-                <a
-                  key={tool.name}
-                  href={tool.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  data-tool={tool.slug}
-                  data-current={isCurrent ? 'true' : undefined}
-                  className="rstack-tool group flex flex-col px-6 py-6 sm:px-8 sm:py-7"
-                >
-                  {isCurrent ? (
-                    <span
-                      aria-hidden
-                      className="absolute top-5 right-5 size-1.5 rounded-full bg-brand"
-                    />
-                  ) : (
-                    <span
-                      aria-hidden
-                      className="absolute top-4 right-4 font-mono text-[13px]/none text-fg-subtle transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-fg"
-                    >
-                      ↗
-                    </span>
-                  )}
-                  <img
-                    src={tool.logo}
-                    alt=""
-                    className="size-9 shrink-0 object-contain"
-                  />
-                  <div className="mt-5 flex flex-col gap-0.5">
-                    <h3 className="text-[16px]/[1.3] font-semibold tracking-[-0.015em] text-fg">
-                      {tool.name}
-                    </h3>
-                    <span className="rstack-tool__domain font-mono text-[13px]/[1.5]">
-                      {tool.domain}
-                    </span>
-                  </div>
-                  <p className="mt-2.5 text-[14px]/[1.55] text-fg-muted">
-                    {tool[lang]}
-                  </p>
-                </a>
-              );
-            })}
-          </div>
+          <ToolStackGrid lang={lang} current="rstest" bordered={false} />
         </div>
       </section>
 
