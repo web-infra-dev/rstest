@@ -40,8 +40,6 @@ type DevicePreset =
 type BrowserModeConfig = {
   enabled?: boolean;
   provider: 'playwright';
-  /** @deprecated Use `instances` instead. Will be removed in 1.0. */
-  browser?: BrowserName;
   headless?: boolean;
   screenshotFailures?: boolean | { clean?: boolean };
   port?: number;
@@ -213,19 +211,7 @@ Validation rules:
 - `instances` cannot be empty — omit the option to run the default Chromium instance.
 - [`coverage.provider: 'v8'`](/config/test/coverage) requires every selected browser to be Chromium; see [Launch rules](#launch-rules).
 
-### browser (deprecated) \{#browser-deprecated}
-
-:::warning Deprecated
-`browser.browser` is deprecated and will be removed in 1.0. Use [`instances`](#instances) instead, e.g. `instances: [{ browserName: 'firefox' }]`. Rstest prints a deprecation warning once per run when this field is set. `--browser.name` is the deprecated CLI form.
-:::
-
-- **Type:** `'chromium' | 'firefox' | 'webkit'`
-- **Default:** `'chromium'`
-- **CLI:** `--browser.name <name>` (deprecated)
-
-Single browser type to use for testing. Normalized to `instances: [{ browserName: browser }]`.
-
-Setting both `browser` and `instances` on a project is a config error.
+Supported `browserName` values:
 
 - `chromium`: Google Chrome, Microsoft Edge
 - `firefox`: Mozilla Firefox
@@ -493,13 +479,11 @@ npx rstest --browser.instances webkit
 
 ## CLI browser filters
 
-`--browser.instances <names>` (repeatable and/or comma-separated) filters configured instances by `browserName`, like `--project`; it never creates new instances. The default Chromium instance (when `instances` is omitted) and an instance from the deprecated `browser.browser` field count as configured instances.
+`--browser.instances <names>` (repeatable and/or comma-separated) filters configured instances by `browserName`, like `--project`; it never creates new instances. The default Chromium instance (when `instances` is omitted) counts as a configured instance.
 
 - A browser project with no matching instances is skipped for the run; Node projects are unaffected.
 - Listing a browser name that no selected browser project configures throws an error naming the invalid name and each project's configured browsers.
 - Duplicate names and names other than `chromium`, `firefox`, and `webkit` are errors.
-
-`--browser.name <name>` remains as a deprecated alias and prints a deprecation warning once per run. It selects that single browser (reusing the matching configured `instances` entry's overrides if present, or project-level defaults otherwise) and cannot be combined with `--browser.instances`.
 
 ## Multi-browser reporting
 

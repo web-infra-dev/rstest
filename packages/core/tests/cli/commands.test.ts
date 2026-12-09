@@ -43,7 +43,6 @@ describe('valueTakingOptions (derived from option definitions)', () => {
         '-t',
         '--bail',
         '--browser.instances',
-        '--browser.name',
         '--browser.port',
         '--changed',
         '--config',
@@ -97,7 +96,6 @@ describe('requiredDotOptions (derived from option definitions)', () => {
     expect([...requiredDotOptions].sort()).toEqual(
       [
         '--browser.instances',
-        '--browser.name',
         '--browser.port',
         '--coverage.exclude',
         '--coverage.include',
@@ -386,37 +384,44 @@ describe('CLI help output', () => {
 
   it('allows --browser shorthand to be mixed with nested browser options', () => {
     const parsed = createCli().parse(
-      ['node', 'rstest', 'run', '--browser', '--browser.name', 'chromium'],
+      ['node', 'rstest', 'run', '--browser', '--browser.instances', 'chromium'],
       { run: false },
     );
 
     expect(parsed.options.browser).toEqual({
       enabled: true,
-      name: 'chromium',
+      instances: 'chromium',
     });
   });
 
   it('preserves nested browser options when followed by --browser', () => {
     const parsed = createCli().parse(
-      ['node', 'rstest', 'run', '--browser.name', 'chromium', '--browser'],
+      ['node', 'rstest', 'run', '--browser.instances', 'chromium', '--browser'],
       { run: false },
     );
 
     expect(parsed.options.browser).toEqual({
-      name: 'chromium',
+      instances: 'chromium',
       enabled: true,
     });
   });
 
   it('allows browser disabling shorthand to be mixed with nested browser options', () => {
     const parsed = createCli().parse(
-      ['node', 'rstest', 'run', '--no-browser', '--browser.name', 'chromium'],
+      [
+        'node',
+        'rstest',
+        'run',
+        '--no-browser',
+        '--browser.instances',
+        'chromium',
+      ],
       { run: false },
     );
 
     expect(parsed.options.browser).toEqual({
       enabled: false,
-      name: 'chromium',
+      instances: 'chromium',
     });
   });
 
@@ -500,11 +505,21 @@ describe('CLI help output', () => {
     const cli = createCli();
 
     expect(() =>
-      cli.parse(['node', 'rstest', 'run', '--browser.name'], { run: false }),
-    ).toThrow('option `--browser.name <name>` value is missing');
+      cli.parse(['node', 'rstest', 'run', '--browser.instances'], {
+        run: false,
+      }),
+    ).toThrow('option `--browser.instances <name>` value is missing');
     expect(() =>
       cli.parse(['node', 'rstest', 'run', '--browser.port'], { run: false }),
     ).toThrow('option `--browser.port <port>` value is missing');
+  });
+
+  it('rejects removed --browser.name flag as an unknown option', () => {
+    expect(() =>
+      createCli().parse(['node', 'rstest', 'run', '--browser.name=chromium'], {
+        run: false,
+      }),
+    ).toThrow('Unknown option `--browser.name`');
   });
 
   it('accepts --reporters and populates options.reporters', () => {

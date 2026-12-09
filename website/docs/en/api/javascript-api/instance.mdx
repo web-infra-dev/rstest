@@ -191,7 +191,7 @@ await rstest.run(); // Uses the configured 2 again.
 
 `repeats` <ApiMeta sup addedVersion="1.0.0" /> sets the number of additional runs for each individual test. Test and suite options take precedence; see [repeats](/config/test/repeats).
 
-`browser` overrides browser options for browser projects on this run: `RunOptions.browser.instances` <ApiMeta sup addedVersion="1.0.0" /> filters configured browser instances like the [CLI filter](/config/test/browser#cli-browser-filters) — only instances whose `browserName` is listed run, a browser project with no match is skipped, and a name no selected browser project configures is an error; `undefined` keeps all configured instances. The deprecated `browser.name` selects a single browser. See [instances](/config/test/browser#instances) for option semantics.
+`browser` overrides browser options for browser projects on this run: `RunOptions.browser.instances` <ApiMeta sup addedVersion="1.0.0" /> filters configured browser instances like the [CLI filter](/config/test/browser#cli-browser-filters) — only instances whose `browserName` is listed run, a browser project with no match is skipped, and a name no selected browser project configures is an error; `undefined` keeps all configured instances. See [instances](/config/test/browser#instances) for option semantics.
 
 - **Type:**
 
@@ -206,8 +206,6 @@ interface RunOptions {
     | boolean
     | {
         enabled?: boolean;
-        /** @deprecated Use `instances` instead. Will be removed in 1.0. */
-        name?: BrowserName;
         instances?: BrowserName | BrowserName[];
         headless?: boolean;
         screenshotFailures?: boolean | { clean?: boolean };

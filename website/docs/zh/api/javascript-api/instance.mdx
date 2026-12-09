@@ -191,7 +191,7 @@ await rstest.run(); // 恢复使用实例配置中的 2。
 
 `repeats` <ApiMeta sup addedVersion="1.0.0" /> 设置单个测试的额外执行次数，测试和套件自身的选项优先。详见 [repeats](/config/test/repeats)。
 
-`browser` 覆盖本次运行中 browser 项目的浏览器选项：`RunOptions.browser.instances` <ApiMeta sup addedVersion="1.0.0" /> 按与 [CLI 过滤](/config/test/browser#cli-浏览器过滤)相同的规则筛选已配置的浏览器实例——仅运行 `browserName` 在列表中的实例，无匹配实例的 browser 项目会被跳过，若指定的名称未在任何选中项目中配置则报错；传 `undefined` 保留所有已配置实例。已废弃的 `browser.name` 用于选择单个浏览器。选项语义详见 [instances](/config/test/browser#instances)。
+`browser` 覆盖本次运行中 browser 项目的浏览器选项：`RunOptions.browser.instances` <ApiMeta sup addedVersion="1.0.0" /> 按与 [CLI 过滤](/config/test/browser#cli-浏览器过滤)相同的规则筛选已配置的浏览器实例——仅运行 `browserName` 在列表中的实例，无匹配实例的 browser 项目会被跳过，若指定的名称未在任何选中项目中配置则报错；传 `undefined` 保留所有已配置实例。选项语义详见 [instances](/config/test/browser#instances)。
 
 - **类型：**
 
@@ -206,8 +206,6 @@ interface RunOptions {
     | boolean
     | {
         enabled?: boolean;
-        /** @deprecated 请改用 `instances`，将在 1.0 移除。 */
-        name?: BrowserName;
         instances?: BrowserName | BrowserName[];
         headless?: boolean;
         screenshotFailures?: boolean | { clean?: boolean };

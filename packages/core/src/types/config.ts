@@ -325,10 +325,6 @@ export type BrowserModeConfig = {
    */
   instances?: BrowserInstanceConfig[];
   /**
-   * @deprecated Use `instances: [{ browserName: '...' }]` instead. Will be removed in 1.0.
-   */
-  browser?: BrowserName;
-  /**
    * Run browser in headless mode.
    *
    * @default Inferred from CI environment. `true` in CI, `false` otherwise.
@@ -813,7 +809,6 @@ export type ShardConfig = { count: number; index: number };
 
 type CliBrowserFilterFields = {
   cliInstances?: string[];
-  cliBrowserName?: string;
 };
 
 /**
@@ -847,10 +842,9 @@ type OptionalKeys =
   | 'resolveSnapshotPath'
   | 'extends';
 
-type OptionalBrowserKeys =
-  'instances' | 'browser' | 'port' | 'viewport' | 'expect';
+type OptionalBrowserKeys = 'instances' | 'port' | 'viewport' | 'expect';
 
-// `instances`/`browser` hold the raw user values; only `resolveBrowserInstances` resolves them.
+// `instances` holds the raw user value; only `resolveBrowserInstances` resolves it.
 export type NormalizedBrowserModeConfig = Required<
   Omit<BrowserModeConfig, OptionalBrowserKeys>
 > &
