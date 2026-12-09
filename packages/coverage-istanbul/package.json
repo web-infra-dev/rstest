@@ -45,7 +45,7 @@
     "@types/istanbul-reports": "^3.0.4",
     "@types/node": "^22.16.5",
     "rstack": "catalog:",
-    "swc-plugin-coverage-instrument": "https://pkg.pr.new/9aoy/swc-plugin-coverage-instrument/swc-plugin-coverage-instrument@c65eb43",
+    "swc-plugin-coverage-instrument": "https://pkg.pr.new/9aoy/swc-plugin-coverage-instrument/swc-plugin-coverage-instrument@604c502",
     "typescript": "^6.0.3"
   },
   "peerDependencies": {
