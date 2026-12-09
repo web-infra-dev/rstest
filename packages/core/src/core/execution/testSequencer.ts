@@ -22,10 +22,12 @@ export const sortTestEntries = <T extends { testPath: string; size?: number }>(
   hints: SequenceHints,
   getKey: (testPath: string) => string,
 ): T[] => {
-  const decorated = entries.map((entry) => ({
-    entry,
-    hint: hints.get(getKey(entry.testPath)) ?? EMPTY_HINT,
-  }));
+  const decorated = hints.size
+    ? entries.map((entry) => ({
+        entry,
+        hint: hints.get(getKey(entry.testPath)) ?? EMPTY_HINT,
+      }))
+    : entries.map((entry) => ({ entry, hint: EMPTY_HINT }));
 
   decorated.sort((a, b) => {
     const aFailed = a.hint.failed === true;
