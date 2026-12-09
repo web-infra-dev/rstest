@@ -1,4 +1,5 @@
 import { expect, it } from '@rstest/core';
+import './moduleFactoryThis.cjs';
 
 const expectNotFound = async () => {
   try {
@@ -10,17 +11,15 @@ const expectNotFound = async () => {
   }
 };
 
-const unexpectNotFound = async () => {
-  // @ts-expect-error
-  return import('aaa');
-};
-
 it('test expectNotFound error', async () => {
   await expect(expectNotFound()).resolves.toBeNull();
 });
 
-it('test expectNotFound error', async () => {
-  await expect(unexpectNotFound()).rejects.toThrowError(
-    /Cannot find module ['"]aaa['"]/,
-  );
+it('rejects a missing dynamic import with the module name', async () => {
+  // @ts-expect-error The package is intentionally missing.
+  const error = await import('aaa').catch((cause: unknown) => cause);
+  expect(error).toMatchObject({
+    code: 'MODULE_NOT_FOUND',
+    message: expect.stringMatching(/Cannot find module ['"]aaa['"]/),
+  });
 });
