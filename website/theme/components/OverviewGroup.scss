@@ -1,12 +1,11 @@
 // cspell:word grokbot
-.overview {
-  :global(.rp-overview-group__item__title__icon) {
+.rp-overview-group {
+  .rp-overview-group__item__title__icon {
     display: none;
   }
 
-  :global(
-    .rp-overview-group__item:first-child > .rp-overview-group__item__title
-  )::after {
+  .rp-overview-group__item:first-child
+    > .rp-overview-group__item__title::after {
     content: '';
     position: absolute;
     right: 0;
@@ -21,7 +20,7 @@
     mix-blend-mode: multiply;
     opacity: 0.11;
 
-    :global(.rp-dark) & {
+    .rp-dark & {
       mask-image: linear-gradient(to right, transparent, black 22%);
       filter: grayscale(1) contrast(1.4);
       mix-blend-mode: screen;
