@@ -6,10 +6,12 @@ import { expandToRows, getMixedLaneConcurrency } from '../src/schedulerSeam';
 const row = (
   name: string,
   browserName: BrowserProjectRuntime['browserName'],
+  instanceName: string = browserName,
 ): BrowserProjectRuntime => ({
   name,
   browserName,
-  instanceName: `${name} (${browserName})`,
+  instanceName,
+  reportedName: `${name} (${instanceName})`,
   headless: true,
   environmentName: 'browser',
   projectRoot: `/root/${name}`,
@@ -41,6 +43,30 @@ describe('expandToRows (headless scheduler queue order)', () => {
     ]);
     // The batch loop's batching condition (`queue[i].row === queue[i-1].row`)
     // must span both files of the non-first rows too.
+    expect(queue[0]!.row).toBe(queue[1]!.row);
+    expect(queue[2]!.row).toBe(queue[3]!.row);
+  });
+
+  it('keeps distinct named instances of the same browser grouped per row', () => {
+    const desktop = row('web', 'chromium', 'desktop');
+    const mobile = row('web', 'chromium', 'mobile');
+    const rowsByProject = new Map([['web', [mobile, desktop]]]);
+    const queue = expandToRows(
+      [
+        { testPath: '/tests/a.test.ts', projectName: 'web' },
+        { testPath: '/tests/b.test.ts', projectName: 'web' },
+      ],
+      rowsByProject,
+    );
+
+    expect(queue.map((file) => [file.testPath, file.row.instanceName])).toEqual(
+      [
+        ['/tests/a.test.ts', 'desktop'],
+        ['/tests/b.test.ts', 'desktop'],
+        ['/tests/a.test.ts', 'mobile'],
+        ['/tests/b.test.ts', 'mobile'],
+      ],
+    );
     expect(queue[0]!.row).toBe(queue[1]!.row);
     expect(queue[2]!.row).toBe(queue[3]!.row);
   });

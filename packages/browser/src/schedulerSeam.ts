@@ -112,8 +112,8 @@ export type DispatchLanes = {
 };
 
 /**
- * One `(project, browserName, testPath)` scheduling unit: plan-level files are
- * keyed by `(project, testPath)`, and the browser dimension is added once per
+ * One `(project, instanceName, testPath)` scheduling unit: plan-level files are
+ * keyed by `(project, testPath)`, and the instance dimension is added once per
  * scheduling boundary so every consumer — page batches, sessions, page
  * options, coverage guards — sees the full unit and reads the row's
  * runtime-effective fields off it instead of a per-key side map.
@@ -170,7 +170,7 @@ export const expandToRows = (
     .sort(
       (a, b) =>
         compareStrings(a.row.name, b.row.name) ||
-        compareStrings(a.row.browserName, b.row.browserName),
+        compareStrings(a.row.instanceName, b.row.instanceName),
     );
   // Pack by launch (in order of first appearance, so row order still decides
   // which browser goes first): a capped pool finishes a browser before moving

@@ -133,7 +133,7 @@ await expect(page.locator('#profile-card')).toMatchScreenshot({
 | `scale`             | `'device'`  | 截图缩放模式（`'css'` 或 `'device'`）。                                                 |
 | `omitBackground`    | `false`     | 省略默认的白色页面背景，保留透明区域。                                                  |
 
-`maxDiffPixels` 与 `maxDiffPixelRatio` 均未设置时，应用 `threshold` 后不允许有像素差异。Rstest 在截图时会禁用 CSS 动画。基线 PNG 保存在 `__screenshots__` 目录下并按测试文件分组，文件名包含过滤非法路径字符后的基线名、浏览器和操作系统（处理后可能重名的名称会追加稳定哈希后缀）。断言不匹配时，Rstest 会将实际截图和差异图写入同级的 `__failures__` 目录。截图捕获受当前测试剩余超时时间限制；设置 `testTimeout: 0` 时不受测试超时限制，但 `stabilityTimeout` 仍生效。
+`maxDiffPixels` 与 `maxDiffPixelRatio` 均未设置时，应用 `threshold` 后不允许有像素差异。Rstest 在截图时会禁用 CSS 动画。基线 PNG 保存在 `__screenshots__` 目录下并按测试文件分组，文件名包含过滤非法路径字符后的基线名、实例名（默认为 `browserName`）和操作系统（处理后可能重名的名称会追加稳定哈希后缀）。断言不匹配时，Rstest 会将实际截图和差异图写入同级的 `__failures__` 目录。截图捕获受当前测试剩余超时时间限制；设置 `testTimeout: 0` 时不受测试超时限制，但 `stabilityTimeout` 仍生效。
 
 可通过 [`browser.expect.toMatchScreenshot`](/config/test/browser#expecttomatchscreenshot) 设置项目级 matcher 默认值和基线路径。
 

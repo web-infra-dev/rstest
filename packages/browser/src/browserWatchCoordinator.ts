@@ -191,10 +191,10 @@ export const createBrowserWatchCoordinator = ({
           hasHeadlessMatch = true;
           for (const expanded of expandToRows([file], headlessRowsByProject)) {
             selectedFiles.push(
-              toSelectedTestFile(file.testPath, expanded.row.instanceName),
+              toSelectedTestFile(file.testPath, expanded.row.reportedName),
             );
             executedFileKeys.add(
-              reporterFileKey(expanded.row.instanceName, file.testPath),
+              reporterFileKey(expanded.row.reportedName, file.testPath),
             );
           }
         }
@@ -215,10 +215,10 @@ export const createBrowserWatchCoordinator = ({
         }
         headedPathsByContainer.get(lane.containerId)!.push(testPath);
         selectedFiles.push(
-          toSelectedTestFile(match.testPath, lane.row.instanceName),
+          toSelectedTestFile(match.testPath, lane.row.reportedName),
         );
         executedFileKeys.add(
-          reporterFileKey(lane.row.instanceName, match.testPath),
+          reporterFileKey(lane.row.reportedName, match.testPath),
         );
       }
     }

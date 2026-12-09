@@ -110,12 +110,14 @@ export interface RunOptions {
         | 'providerOptions'
       > & {
         /**
-         * Run only the configured browser instances with these `browserName`
-         * values. Like `project`, this only filters: a browser project with no
-         * matching instance is skipped, and a name no selected browser project
-         * configures is an error.
+         * Run only the configured browser instances matching these instance
+         * names (`browser.instances[].name`, defaulting to `browserName`) or
+         * `browserName` values. Like `project`, this only filters: a browser
+         * project with no matching instance is skipped, and a filter matching
+         * no instance in any selected browser project is an error.
          */
-        instances?: BrowserName | BrowserName[];
+        instances?:
+          BrowserName | (string & {}) | (BrowserName | (string & {}))[];
       });
   federation?: RstestConfig['federation'];
   // timeouts / retries / concurrency

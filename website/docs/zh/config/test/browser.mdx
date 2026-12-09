@@ -56,6 +56,7 @@ type BrowserExpectConfig = {
 };
 
 type BrowserInstanceConfig = {
+  name?: string;
   browserName: BrowserName;
   headless?: boolean;
   viewport?: BrowserViewport;
@@ -67,6 +68,7 @@ type BrowserInstanceConfig = {
 type BrowserScreenshotPathOptions = {
   testFilePath: string;
   projectName: string;
+  instanceName: string;
   testName: string;
   browserName: BrowserName;
   platform: string;
@@ -149,7 +151,7 @@ export default defineConfig({
 - **默认值：** `[{ browserName: 'chromium' }]`
 - **CLI：** `--browser.instances <names>`（支持逗号分隔或重复传入，也可组合使用，用于过滤已配置的 instance）
 
-项目运行的浏览器 instance 列表，每个 instance 对应一个浏览器。同一个项目的所有 instance 共用同一次构建和同一个 dev server，因此多浏览器运行不会成倍增加构建时间。
+项目运行的浏览器 instance 列表。同一个项目的所有 instance 共用同一次构建和同一个 dev server，因此运行多个浏览器或多种设备配置不会成倍增加构建时间。
 
 ```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
@@ -163,7 +165,7 @@ export default defineConfig({
 });
 ```
 
-每一项都是 `BrowserInstanceConfig` 对象：`browserName` 必填，其余字段按浏览器覆盖项目级的值。只写浏览器名（如 `instances: ['chromium']`）属于配置错误，请写成 `{ browserName: 'chromium' }`：
+每一项都是 `BrowserInstanceConfig` 对象：`browserName` 必填，`name` 为可选的自定义实例名称（在同一项目中配置多个相同 `browserName` 的实例时必填，例如桌面端与移动端 Chromium），其余字段按实例覆盖项目级的值。只写浏览器名（如 `instances: ['chromium']`）属于配置错误，请写成 `{ browserName: 'chromium' }`：
 
 ```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
@@ -177,14 +179,20 @@ export default defineConfig({
       context: { locale: 'en-US' },
     },
     instances: [
-      { browserName: 'firefox' },
       {
         browserName: 'chromium',
-        viewport: { width: 800, height: 600 },
+        name: 'desktop',
+        viewport: { width: 1280, height: 720 },
         providerOptions: {
           launch: { channel: 'chrome' },
         },
       },
+      {
+        browserName: 'chromium',
+        name: 'mobile',
+        viewport: 'iPhone12Pro',
+      },
+      { browserName: 'firefox' },
     ],
   },
 });
@@ -194,6 +202,7 @@ export default defineConfig({
 
 | 字段                 | 默认值                              |
 | -------------------- | ----------------------------------- |
+| `name`               | `browserName`                       |
 | `browserName`        | 必填                                |
 | `headless`           | 项目级 `browser.headless`           |
 | `viewport`           | 项目级 `browser.viewport`           |
@@ -201,13 +210,14 @@ export default defineConfig({
 | `expect`             | 项目级 `browser.expect`             |
 | `providerOptions`    | 项目级 `browser.providerOptions`    |
 
-每个 instance 的合并优先级：instance 字段 > 项目级 `browser.*` > 内置默认值。`providerOptions` 和 `expect` 会与项目级值按普通对象递归合并，而数组、函数和类实例则会直接整体替换（不再递归合并），这与配置层的合并行为保持一致。上例中的 `chromium` 会以 `{ slowMo: 100, channel: 'chrome' }` 启动，其 `context` 仍保留项目级的 `locale: 'en-US'`。
+每个 instance 的合并优先级：instance 字段 > 项目级 `browser.*` > 内置默认值。`providerOptions` 和 `expect` 会与项目级值按普通对象递归合并，而数组、函数和类实例则会直接整体替换（不再递归合并），这与配置层的合并行为保持一致。上例中的 `desktop` 会以 `{ slowMo: 100, channel: 'chrome' }` 启动，其 `context` 仍保留项目级的 `locale: 'en-US'`。
 
 每个 instance 会独立执行项目的测试文件，并以各自的项目名称上报结果，详见[多浏览器的 Reporter 表现](#多浏览器的-reporter-表现)。
 
 校验规则：
 
-- 同一个 `browserName` 在单个项目中最多配置一次。
+- 同一个项目内每个 instance 的有效名称（`name ?? browserName`）必须唯一。如需为同一个 `browserName` 配置多个 instance，请为它们设置不同的 `name`。
+- `name` 必须为非空字符串，不能包含首尾空白或逗号（`,`），也不能与其他 `browserName` 同名（例如不能给 `firefox` 实例起名 `'chromium'`）。
 - `instances` 不能为空，省略该选项即可使用默认的 Chromium。
 - [`coverage.provider: 'v8'`](/config/test/coverage) 要求选中的浏览器全部为 Chromium，见[启动规则](#launch-rules)。
 
@@ -412,14 +422,14 @@ npx rstest --browser.providerOptions.launch.channel=chrome
 默认路径布局：
 
 ```text
-<测试文件目录>/__screenshots__/<测试文件名>/<基线名>-<浏览器>-<平台>.png
+<测试文件目录>/__screenshots__/<测试文件名>/<基线名>-<实例名>-<平台>.png
 ```
 
-基线名取自显式传入的名称或经文件名安全处理后的测试名（若处理后可能冲突则会追加稳定后缀）。每个未命名断言都会从 `1` 开始编号，即使测试中只有一张截图（如 `<测试名>-1`）；显式命名的断言不加序号。
+基线名取自显式传入的名称或经文件名安全处理后的测试名（若处理后可能冲突则会追加稳定后缀）。`<实例名>` 为有效实例名（`browser.instances[].name`，省略时为 `browserName`），若自定义名称包含连字符、空格、大写字母或非路径安全字符，会自动做安全处理并追加稳定哈希。每个未命名断言都会从 `1` 开始编号，即使测试中只有一张截图（如 `<测试名>-1`）；显式命名的断言不加序号。
 
-默认路径不包含项目名，因此测试文件、截图名、浏览器和平台相同的项目会共用同一份基线。如需按项目隔离基线，请使用 `resolveScreenshotPath`。Rstest 旧版基于哈希路径结构的基线不会自动迁移，请手动移动或使用 `--update` 重新生成。
+默认路径不包含项目名，因此测试文件、截图名、实例名和平台相同的项目会共用同一份基线。如需按项目隔离基线，请使用 `resolveScreenshotPath`。Rstest 旧版基于哈希路径结构的基线不会自动迁移，请手动移动或使用 `--update` 重新生成。
 
-`resolveScreenshotPath` 接收测试文件绝对路径、项目名、测试名、浏览器、平台以及未命名断言的可选序号（首个未命名断言为 `undefined`，后续从 `2` 开始），返回绝对路径或相对于项目根目录的路径。配置此回调后，其优先级高于 `screenshotDirectory`。
+`resolveScreenshotPath` 接收测试文件绝对路径、项目名、有效实例名（`instanceName`）、测试名、浏览器名（`browserName`）、平台以及未命名断言的可选序号（首个未命名断言为 `undefined`，后续从 `2` 开始），返回绝对路径或相对于项目根目录的路径。配置此回调后，其优先级高于 `screenshotDirectory`。
 
 ```ts filename="rstest.config.ts"
 import path from 'node:path';
@@ -479,19 +489,20 @@ npx rstest --browser.instances webkit
 
 ## CLI 浏览器过滤
 
-`--browser.instances <names>`（支持逗号分隔或重复传入，也可组合使用）与 `--project` 一样只做过滤，仅运行 `browserName` 在列表中的已配置 instance，不会根据名字新建 instance。未配置 `instances` 时的默认 Chromium 也计入已配置的 instance。
+`--browser.instances <names>`（支持逗号分隔或重复传入，也可组合使用）与 `--project` 一样只做过滤，按有效实例名（`name ?? browserName`）或 `browserName` 筛选已配置的 instance，不会根据名字新建 instance。未配置 `instances` 时的默认 Chromium 也计入已配置的 instance。
 
+- 传入自定义 `name`（如 `--browser.instances mobile`）仅选中该名称对应的 instance；传入 `browserName`（如 `--browser.instances chromium`）会选中所有使用该浏览器的已配置 instance。
 - 某个 Browser 项目没有匹配到任何 instance 时，该项目在本次运行中被跳过；Node 项目不受影响。
-- 若传入的名称在已选中的 Browser 项目中均未配置，会报错并列出该名称及各项目已配置的浏览器。
-- 重复的名称以及 `chromium`、`firefox`、`webkit` 之外的名称都会报错。
+- 若传入的过滤条件未匹配任何已选中 Browser 项目的已配置 instance，会报错并列出该过滤值及各项目已配置的 instance。
+- 重复的过滤值会报错。
 
 ## 多浏览器的 Reporter 表现
 
-Reporter 本身不区分浏览器。当项目配置了多个浏览器时，每个 `(project, browser)` 组合都会作为一个独立项目上报，名称为 `<project> (<browserName>)`（例如 `web (chromium)` 和 `web (firefox)`），即使通过 `--browser.instances` 或 `RunOptions.browser.instances` 将本次运行过滤为单个浏览器也是如此。仅配置单个浏览器（包括省略 `instances` 时的默认 Chromium）的项目保留原名。
+Reporter 本身不区分浏览器。当项目配置了多个 instance，或为单个 instance 显式设置了 `name` 时，每个 instance 都会作为一个独立项目上报，名称为 `<project> (<instanceName>)`（例如 `web (chromium)`、`web (firefox)`、`web (desktop)` 或 `web (mobile)`），即使通过 `--browser.instances` 或 `RunOptions.browser.instances` 将本次运行过滤为单个 instance 也是如此。仅配置单个未命名浏览器（包括省略 `instances` 时的默认 Chromium）的项目保留原名。
 
-- Reporter payload、`rstest list` 结果和 blob 报告都以此名称作为 `project`，因此同一文件在两个浏览器下运行，或在合并 CI matrix 中按浏览器分别生成的 blob 报告时，都会得到两条独立结果（例如 `✓ [web (chromium)] tests/basic.test.ts` 和 `✓ [web (firefox)] tests/basic.test.ts`）。
-- 该命名仅用于报告展示：同一项目的所有浏览器仍共用一次构建和一个 dev server，`--project` 仍按配置中的项目名过滤。
-- 配置中的项目名不能与生成的 `<project> (<browserName>)` 名称冲突，冲突会报配置错误。
+- Reporter payload、`rstest list` 结果和 blob 报告都以此名称作为 `project`，因此同一文件在两个 instance 下运行，或在合并 CI matrix 中按 instance 分别生成的 blob 报告时，都会得到两条独立结果（例如 `✓ [web (desktop)] tests/basic.test.ts` 和 `✓ [web (mobile)] tests/basic.test.ts`）。
+- 该命名仅用于报告展示：同一项目的所有 instance 仍共用一次构建和一个 dev server，`--project` 仍按配置中的项目名过滤。
+- 跨项目与 instance 的上报名称必须唯一，与其他项目或 instance 冲突会报配置错误。
 
 ## 多项目配置隔离
 

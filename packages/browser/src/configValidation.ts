@@ -130,13 +130,14 @@ const validateViewport = (viewport: unknown): void => {
 
 type BrowserConfigRow = {
   projectName: string;
+  instanceName: string;
   browserName: BrowserName;
   headed: boolean;
   isolate: boolean;
 };
 
 /**
- * One `(project, browser)` row per configured browser of every browser
+ * One `(project, instance)` row per configured instance of every browser
  * project, computed once per validation pass so the coverage-v8 and
  * unsupported-option checks read the same selection.
  */
@@ -145,6 +146,7 @@ const browserConfigRows = (context: InternalContext): BrowserConfigRow[] =>
     project.normalizedConfig.browser.enabled
       ? resolveBrowserInstances(project).map((entry) => ({
           projectName: project.name,
+          instanceName: entry.instanceName,
           browserName: entry.browserName,
           headed: entry.headless === false,
           isolate: project.normalizedConfig.isolate !== false,
@@ -192,14 +194,18 @@ const reportUnsupportedBrowserOptions = (
       (row) => row.browserName !== 'chromium',
     );
     if (unsupported) {
-      const { projectName, browserName } = unsupported;
+      const { projectName, instanceName, browserName } = unsupported;
+      const selected =
+        instanceName === browserName
+          ? JSON.stringify(browserName)
+          : `${JSON.stringify(instanceName)} (${browserName})`;
       // Both screen modes are rejected uniformly (Vitest also hard-errors
       // unless the selected browsers are all chromium): v8 cannot collect in
       // non-V8 engines, and a partially-chromium run would silently lose the
       // non-chromium projects' coverage.
       throw new Error(
         "Coverage provider 'v8' in browser mode requires Chromium. Project " +
-          `${JSON.stringify(projectName)} selects ${JSON.stringify(browserName)}. ` +
+          `${JSON.stringify(projectName)} selects ${selected}. ` +
           "Switch to coverage.provider: 'istanbul', or select Chromium only " +
           '(e.g. CLI `--browser.instances chromium`).',
       );
@@ -304,21 +310,18 @@ export const validateBrowserConfig = (context: InternalContext): void => {
     }
   }
 
-  // A multi-browser project reports each browser as `<project> (<browser>)`;
-  // that name must not collide with another project's, or reporters and
-  // blob merges would fold two runs into one.
-  const reported = getReportedProjects(context.projects);
-  const reportedNames = new Set(
-    reported
-      .filter(({ name, project }) => name === project.name)
-      .map(({ name }) => name),
-  );
-  for (const { name, project } of reported) {
-    if (name !== project.name && reportedNames.has(name)) {
+  // Browser instances with custom names or multiple instances report as
+  // `<project> (<instanceName>)`; no two projects or instances may report
+  // under the same name, or reporters and blob merges would fold them into one.
+  const seenReported = new Map<string, string>();
+  for (const { name, project } of getReportedProjects(context.projects)) {
+    const existingProject = seenReported.get(name);
+    if (existingProject !== undefined) {
       throw new Error(
-        `Project name ${JSON.stringify(name)} is used twice: project ${JSON.stringify(project.name)} configures several browsers and reports each one as "<project> (<browser>)", so rename the project that collides with it.`,
+        `Project name ${JSON.stringify(name)} is used twice: projects ${JSON.stringify(existingProject)} and ${JSON.stringify(project.name)} both report as ${JSON.stringify(name)}, so rename the colliding project or browser instance.`,
       );
     }
+    seenReported.set(name, project.name);
   }
 
   const browserRows = browserConfigRows(context);

@@ -677,4 +677,123 @@ describe('matchBrowserScreenshot', () => {
       );
     });
   });
+
+  it('differentiates default screenshot baselines by custom instanceName and passes it to resolvePath', async () => {
+    await withRoot(async (root) => {
+      await match(root, {
+        browserName: 'chromium',
+        instanceName: 'desktop',
+        testName: 'renders a component',
+      });
+      await match(root, {
+        browserName: 'chromium',
+        instanceName: 'mobile',
+        testName: 'renders a component',
+      });
+
+      const screenshotDirectory = path.join(
+        root,
+        'tests',
+        '__screenshots__',
+        'example.test.ts',
+      );
+      expect((await fs.readdir(screenshotDirectory)).sort()).toEqual([
+        'renders-a-component-desktop-linux.png',
+        'renders-a-component-mobile-linux.png',
+      ]);
+
+      let capturedOptions:
+        | Parameters<
+            NonNullable<
+              Parameters<typeof matchBrowserScreenshot>[0]['resolvePath']
+            >
+          >[0]
+        | undefined;
+      await match(root, {
+        projectName: 'web',
+        browserName: 'chromium',
+        instanceName: 'mobile',
+        resolvePath: (options) => {
+          capturedOptions = options;
+          return path.join(root, 'custom.png');
+        },
+      });
+      expect(capturedOptions).toMatchObject({
+        projectName: 'web',
+        instanceName: 'mobile',
+        browserName: 'chromium',
+        platform: 'linux',
+      });
+    });
+  });
+
+  it('sanitizes custom instanceName segments safely and keeps colliding or overlong names distinct', async () => {
+    await withRoot(async (root) => {
+      const instanceNames = [
+        'mobile-chrome',
+        'Mobile Chrome',
+        'mobile/chrome',
+        '../evil',
+        '中文',
+        'a'.repeat(120),
+      ];
+      for (const instanceName of instanceNames) {
+        await match(root, {
+          testName: 'card',
+          browserName: 'chromium',
+          instanceName,
+        });
+      }
+
+      const screenshotDirectory = path.join(
+        root,
+        'tests',
+        '__screenshots__',
+        'example.test.ts',
+      );
+      const filenames = await fs.readdir(screenshotDirectory);
+      expect(filenames).toHaveLength(instanceNames.length);
+      expect(new Set(filenames.map((name) => name.toLowerCase())).size).toBe(
+        instanceNames.length,
+      );
+      expect(
+        filenames.some((name) =>
+          /^card-mobile-chrome~[a-f0-9]{16}-linux\.png$/.test(name),
+        ),
+      ).toBe(true);
+      for (const filename of filenames) {
+        expect(Buffer.byteLength(filename)).toBeLessThanOrEqual(240);
+      }
+    });
+  });
+
+  it('keeps hyphenated custom instanceName distinct from testName word boundaries', async () => {
+    await withRoot(async (root) => {
+      await match(root, {
+        testName: 'card mobile',
+        browserName: 'chromium',
+        instanceName: 'desktop',
+      });
+      await match(root, {
+        testName: 'card',
+        browserName: 'chromium',
+        instanceName: 'mobile-desktop',
+      });
+
+      const screenshotDirectory = path.join(
+        root,
+        'tests',
+        '__screenshots__',
+        'example.test.ts',
+      );
+      const filenames = await fs.readdir(screenshotDirectory);
+      expect(filenames).toHaveLength(2);
+      expect(filenames).toContain('card-mobile-desktop-linux.png');
+      expect(
+        filenames.some((name) =>
+          /^card-mobile-desktop~[a-f0-9]{16}-linux\.png$/.test(name),
+        ),
+      ).toBe(true);
+    });
+  });
 });

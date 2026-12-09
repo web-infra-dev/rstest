@@ -192,7 +192,8 @@ describe('createHeadedScheduler', () => {
       headedRow: {
         name: 'browser',
         browserName: 'chromium',
-        instanceName: 'browser',
+        instanceName: 'chromium',
+        reportedName: 'browser',
         headless: false,
         environmentName: 'browser',
         projectRoot: '/project',

@@ -786,7 +786,8 @@ export const buildBrowserRuntimeRows = (
       rows.push({
         name: project.name,
         browserName: entry.browserName,
-        instanceName: entry.name,
+        instanceName: entry.instanceName,
+        reportedName: entry.name,
         headless,
         environmentName: project.environmentName,
         projectRoot: normalize(project.rootPath),

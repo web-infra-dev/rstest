@@ -151,7 +151,7 @@ export const createHeadedScheduler = async ({
       'Headed browser runtime requires an initialized WebSocket server.',
     );
   }
-  const containerId = headedRow.instanceName;
+  const containerId = headedRow.reportedName;
   // A headed launch is pinned in the pool (never evicted, outside the headless
   // cap), so this lease is held until the runtime closes the pool and never
   // released. Multiple headed rows sharing a launch key share one browser
@@ -167,7 +167,7 @@ export const createHeadedScheduler = async ({
   runtime.setContainerOptions(headedHostOptions, containerId);
   const containerUrl = `http://localhost:${runtime.containerServer.port}/?containerId=${encodeURIComponent(containerId)}`;
   // Each headed lane runs its row's project only and stamps each file with its
-  // browserName so the container forwards it in the iframe options.
+  // instanceName so the container forwards it in the iframe options.
   const stampLaneFiles = (
     files: readonly { testPath: string; projectName: string }[],
   ): TestFileInfo[] =>
@@ -176,7 +176,7 @@ export const createHeadedScheduler = async ({
       .map((file) => ({
         testPath: file.testPath,
         projectName: file.projectName,
-        browserName: headedRow.browserName,
+        instanceName: headedRow.instanceName,
       }));
   let currentTestFiles = stampLaneFiles(allTestFiles);
   // Coincidentally equal to the runner-side CONFIG_WAIT_TIMEOUT_MS and
@@ -457,7 +457,7 @@ export const createHeadedScheduler = async ({
               createFileCleanupTimeoutResult({
                 message: `File fixture cleanup did not finish within ${FIXTURE_CLEANUP_TIMEOUT_MS}ms`,
                 // The headed lane runs one row: the payload names it.
-                projectName: headedRow.instanceName,
+                projectName: headedRow.reportedName,
                 result: payload.result,
                 testPath: payload.testPath,
               }),
@@ -529,7 +529,7 @@ export const createHeadedScheduler = async ({
   const createRpcMethods = (): HostRpcMethods => ({
     async rerunTest(testFile: string, testNamePattern?: string) {
       const relativePath = relative(context.rootPath, testFile);
-      const displayPath = `<${headedRow.instanceName}>/${relativePath}`;
+      const displayPath = `<${headedRow.reportedName}>/${relativePath}`;
       logger.log(
         color.cyan(
           `\nRe-running test: ${displayPath}${testNamePattern ? ` (pattern: ${testNamePattern})` : ''}\n`,
@@ -639,7 +639,7 @@ export const createHeadedScheduler = async ({
 
     logger.log(
       color.cyan(
-        `\nBrowser mode opened at ${containerUrl} (${headedRow.instanceName})\n`,
+        `\nBrowser mode opened at ${containerUrl} (${headedRow.reportedName})\n`,
       ),
     );
   }

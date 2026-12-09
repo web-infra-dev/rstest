@@ -32,7 +32,8 @@ describe('browser protocol types', () => {
       const runtime: BrowserProjectRuntime = {
         name: 'default',
         browserName: 'chromium',
-        instanceName: 'default',
+        instanceName: 'chromium',
+        reportedName: 'default',
         headless: true,
         environmentName: 'browser',
         projectRoot: '/root',
@@ -191,6 +192,33 @@ describe('browser protocol types', () => {
 
       expect(request.kind).toBe('locator');
       expect(request.method).toBe('click');
+    });
+
+    it('accepts optional instanceName and rejects non-string values', () => {
+      const request = validateBrowserRpcRequest({
+        id: 'rpc-instance',
+        testPath: '/tests/example.test.ts',
+        projectName: 'default',
+        instanceName: 'mobile',
+        kind: 'screenshot',
+        locator: { steps: [] },
+        method: 'capture',
+        args: [],
+      });
+      expect(request.instanceName).toBe('mobile');
+
+      expect(() =>
+        validateBrowserRpcRequest({
+          id: 'rpc-instance-bad',
+          testPath: '/tests/example.test.ts',
+          projectName: 'default',
+          instanceName: 123,
+          kind: 'screenshot',
+          locator: { steps: [] },
+          method: 'capture',
+          args: [],
+        }),
+      ).toThrow('Invalid browser RPC request: instanceName must be a string');
     });
 
     it('accepts keyboard RPC requests', () => {
