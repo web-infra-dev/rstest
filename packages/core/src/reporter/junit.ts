@@ -79,6 +79,16 @@ interface JUnitReport {
   };
 }
 
+const xmlEntities: Record<string, string> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&apos;',
+};
+const xmlEntityPattern = /[&<>"']/g;
+const escapeEntity = (ch: string) => xmlEntities[ch]!;
+
 export class JUnitReporter implements Reporter {
   private readonly rootPath: string;
   private readonly outputPath?: string;
@@ -104,12 +114,7 @@ export class JUnitReporter implements Reporter {
 
   private escapeXml(text: string): string {
     const sanitized = this.sanitizeXml(text);
-    return sanitized
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&apos;');
+    return sanitized.replace(xmlEntityPattern, escapeEntity);
   }
 
   private async formatErrorDetails(
