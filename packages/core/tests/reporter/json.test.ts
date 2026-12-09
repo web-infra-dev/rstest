@@ -72,7 +72,9 @@ describe('JsonReporter', () => {
         testPath: '/test/root/test1.test.ts',
         relativeTestPath: 'test1.test.ts',
         duration: 300,
-        results: mockTestResults,
+        results: mockTestResults.map((test) =>
+          test.status === 'failed' ? { ...test, duration: 150 } : test,
+        ),
         project: 'default',
         testId: 'file-1',
         summary: {
@@ -143,6 +145,8 @@ describe('JsonReporter', () => {
     expect(report.files[0].relativeTestPath).toBeUndefined();
     expect(report.files[0].summary).toBeUndefined();
     expect(report.tests[0].relativeTestPath).toBeUndefined();
+    expect(report.files[0].results[1].duration).toBe(150);
+    expect(report.tests[1].duration).toBe(200);
     expect(report.tests[1].errors[0].message).toBe('Test failed');
   });
 
