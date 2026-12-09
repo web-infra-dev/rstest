@@ -150,35 +150,31 @@ export class JUnitReporter implements Reporter {
     };
   }
 
-  private async createJUnitTestCase(
-    test: TestResult,
-    getSourcemap: GetSourcemap,
-  ): Promise<JUnitTestCase> {
-    const testCase: JUnitTestCase = {
-      name: test.fullName,
-      classname: test.relativeTestPath,
-      time: (test.duration || 0) / 1000, // Convert to seconds
-      status: test.status,
-    };
-
-    if (test.errors && test.errors.length > 0) {
-      testCase.errors = await Promise.all(
-        test.errors.map((error) => this.formatError(error, getSourcemap)),
-      );
-    }
-
-    return testCase;
-  }
-
   private async createJUnitTestSuite(
     fileResult: JUnitFile,
     getSourcemap: GetSourcemap,
   ): Promise<JUnitTestSuite> {
-    const testCases = await Promise.all(
-      fileResult.results.map((test) =>
-        this.createJUnitTestCase(test, getSourcemap),
-      ),
-    );
+    let pendingErrors: Promise<void>[] | undefined;
+    const testCases = fileResult.results.map((test) => {
+      const testCase: JUnitTestCase = {
+        name: test.fullName,
+        classname: test.relativeTestPath,
+        time: (test.duration || 0) / 1000, // Convert to seconds
+        status: test.status,
+      };
+      if (test.errors?.length) {
+        const errors = Promise.all(
+          test.errors.map((error) => this.formatError(error, getSourcemap)),
+        );
+        (pendingErrors ??= []).push(
+          errors.then((formatted) => {
+            testCase.errors = formatted;
+          }),
+        );
+      }
+      return testCase;
+    });
+    if (pendingErrors) await Promise.all(pendingErrors);
 
     // A file that fails outside of its tests (it throws while loading, or a
     // `beforeAll` / `afterAll` hook fails) has no failed test case to carry the
