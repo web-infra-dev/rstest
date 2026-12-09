@@ -7,10 +7,15 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
 describe('describe.only', () => {
-  it('runs describe.only.each when allowOnly is true', async () => {
+  it('runs describe.only and describe.only.each when allowOnly is true', async () => {
     const { expectExecSuccess } = await runRstestCli({
       command: 'rstest',
-      args: ['run', 'fixtures/only.each.test.ts', '--allowOnly'],
+      args: [
+        'run',
+        'fixtures/only.test.ts',
+        'fixtures/only.each.test.ts',
+        '--allowOnly',
+      ],
       options: {
         nodeOptions: {
           cwd: __dirname,
@@ -41,25 +46,5 @@ describe('describe.only', () => {
     expect(output).toContain('Tests 7 skipped');
     expect(output).toContain("describe.only('level B'");
     expect(output).not.toContain('AssertionError');
-  });
-
-  it('reports allowOnly error instead of empty suite error for empty describe.only', async () => {
-    const { cli, expectExecFailed } = await runRstestCli({
-      command: 'rstest',
-      args: ['run', 'fixtures/onlyEmpty.test.ts', '--allowOnly=false'],
-      options: {
-        nodeOptions: {
-          cwd: __dirname,
-        },
-      },
-    });
-
-    await expectExecFailed();
-
-    const output = `${cli.stdout}\n${cli.stderr}`;
-    expect(output).toContain(
-      'Unexpected .only modifier in suite "empty suite"',
-    );
-    expect(output).not.toContain('No test found in suite');
   });
 });

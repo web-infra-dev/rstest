@@ -1,3 +1,0 @@
-// Rstest Snapshot v1
-
-exports[`test snapshot allowOnly > focused snapshot test 1`] = `"hello world"`;

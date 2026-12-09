@@ -555,36 +555,19 @@ describe('CLI help output', () => {
   });
 
   it('accepts --allowOnly flag in positive, negated, and kebab-case forms', () => {
-    expect(
-      createCli().parse(['node', 'rstest', 'run', '--allowOnly'], {
-        run: false,
-      }).options.allowOnly,
-    ).toBe(true);
-    expect(
-      createCli().parse(['node', 'rstest', 'run', '--allowOnly=false'], {
-        run: false,
-      }).options.allowOnly,
-    ).toBe(false);
-    expect(
-      createCli().parse(['node', 'rstest', 'run', '--no-allowOnly'], {
-        run: false,
-      }).options.allowOnly,
-    ).toBe(false);
-    expect(
-      createCli().parse(['node', 'rstest', 'run', '--allow-only'], {
-        run: false,
-      }).options.allowOnly,
-    ).toBe(true);
-    expect(
-      createCli().parse(['node', 'rstest', 'run', '--no-allow-only'], {
-        run: false,
-      }).options.allowOnly,
-    ).toBe(false);
-    expect(
-      createCli().parse(['node', 'rstest', 'run', '--allow-only=false'], {
-        run: false,
-      }).options.allowOnly,
-    ).toBe('false');
+    for (const [flag, expected] of [
+      ['--allowOnly', true],
+      ['--allowOnly=false', false],
+      ['--no-allowOnly', false],
+      ['--allow-only', true],
+      ['--no-allow-only', false],
+      ['--allow-only=false', 'false'],
+    ] as const) {
+      expect(
+        createCli().parse(['node', 'rstest', 'run', flag], { run: false })
+          .options.allowOnly,
+      ).toBe(expected);
+    }
   });
 
   it('rejects missing values for required source dot-notation options', () => {

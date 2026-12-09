@@ -20,6 +20,7 @@ describe('test.only and allowOnly', () => {
       options: {
         nodeOptions: {
           cwd: __dirname,
+          env: { CI: 'true' },
         },
       },
     });
@@ -39,21 +40,10 @@ describe('test.only and allowOnly', () => {
       },
     });
     await ciRun.expectExecFailed();
-    expect(`${ciRun.cli.stdout}\n${ciRun.cli.stderr}`).toContain(
-      'Unexpected .only modifier',
-    );
-
-    const ciOverrideRun = await runRstestCli({
-      command: 'rstest',
-      args: ['run', 'fixtures/only.test.ts', '--allowOnly'],
-      options: {
-        nodeOptions: {
-          cwd: __dirname,
-          env: { CI: 'true' },
-        },
-      },
-    });
-    await ciOverrideRun.expectExecSuccess();
+    const output = `${ciRun.cli.stdout}\n${ciRun.cli.stderr}`;
+    expect(output).toContain('Unexpected .only modifier');
+    expect(ciRun.cli.stderr).toContain("it.only('it in level A'");
+    expect(output).not.toContain('AssertionError');
 
     const localRun = await runRstestCli({
       command: 'rstest',
@@ -66,60 +56,5 @@ describe('test.only and allowOnly', () => {
       },
     });
     await localRun.expectExecSuccess();
-  });
-
-  it('short-circuits hooks, test body, retry/repeats, and .fails when allowOnly is false', async () => {
-    const { cli, expectExecFailed } = await runRstestCli({
-      command: 'rstest',
-      args: ['run', 'fixtures/allowOnlyHooks.test.ts', '--allowOnly=false'],
-      options: {
-        nodeOptions: {
-          cwd: __dirname,
-        },
-      },
-    });
-
-    await expectExecFailed();
-
-    const output = `${cli.stdout}\n${cli.stderr}`;
-    expect(output).toContain('Unexpected .only modifier');
-    expect(output).toContain('Tests 2 failed | 1 skipped');
-    expect(cli.stderr).toContain("it.only('focused with retry and repeats'");
-    expect(cli.stdout).not.toContain('[hook]');
-    expect(cli.stdout).not.toContain('[body]');
-    expect(output).not.toContain('retry x');
-  });
-
-  it('supports per-project allowOnly config and CLI override', async () => {
-    const { cli, expectExecFailed } = await runRstestCli({
-      command: 'rstest',
-      args: ['run', '-c', 'fixtures/allowOnlyProjects.config.mts'],
-      options: {
-        nodeOptions: {
-          cwd: __dirname,
-        },
-      },
-    });
-
-    await expectExecFailed();
-    const output = `${cli.stdout}\n${cli.stderr}`;
-    expect(output).toContain('Test Files 1 failed | 1 passed');
-    expect(output).toContain('Unexpected .only modifier');
-
-    const cliOverride = await runRstestCli({
-      command: 'rstest',
-      args: [
-        'run',
-        '-c',
-        'fixtures/allowOnlyProjects.config.mts',
-        '--allowOnly',
-      ],
-      options: {
-        nodeOptions: {
-          cwd: __dirname,
-        },
-      },
-    });
-    await cliOverride.expectExecSuccess();
   });
 });

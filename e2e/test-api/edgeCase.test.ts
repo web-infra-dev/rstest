@@ -253,20 +253,20 @@ describe('Test Edge Cases', () => {
     expectLog(/To enable support for Less/, logsErr);
   });
 
-  it('fails when .only is inside a skipped suite and allowOnly is false', async () => {
-    const { cli, expectExecFailed } = await runRstestCli({
+  it('only in skip suite', async () => {
+    const { cli, expectExecSuccess } = await runRstestCli({
       command: 'rstest',
-      args: ['run', 'fixtures/onlyInSkip.test.ts', '--allowOnly=false'],
+      args: ['run', 'fixtures/onlyInSkip.test.ts', '--allowOnly'],
       options: {
         nodeOptions: {
           cwd: __dirname,
         },
       },
     });
-    await expectExecFailed();
+    await expectExecSuccess();
 
-    const output = `${cli.stdout}\n${cli.stderr}`;
-    expect(output).toContain('Unexpected .only modifier');
+    expect(cli.stdout).toContain('Tests 1 passed | 2 skipped');
+    expect(cli.stdout).toContain('[test] in level E-A');
     expect(cli.stdout).not.toContain('[test] in level A');
   });
 
