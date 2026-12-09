@@ -1,99 +1,89 @@
 ---
-description: Rstest brings fast, build-integrated testing to JavaScript and TypeScript projects, from local development to CI.
+description: Overview of Rstest's capabilities across build integration, test environments, test authoring, local feedback, profiling, and CI.
 ---
 
 # Features
 
-Rstest is a JavaScript and TypeScript testing framework built on Rsbuild and Rspack. Its bundle-based execution model uses Rspack's Rust-based build pipeline and SWC transforms for fast test compilation. Reuse your build configuration, test in Node.js or a browser, and run local development and CI workflows with the same runner.
+Rstest is a JavaScript and TypeScript testing framework built on Rspack and Rsbuild, covering unit, component, and end-to-end tests in one tool. Follow the [quick start](/guide/start/quick-start) to run your first test, or migrate an existing suite from [Jest](/guide/migration/jest) or [Vitest](/guide/migration/vitest).
 
-## Fast bundle-based execution
+## Build integration
 
-Rstest uses Rspack to bundle tests based on their dependency graph, with its built-in SWC loader transforming JavaScript and TypeScript. This brings build-time optimizations directly into the test workflow.
+### Fast bundle-based execution
 
-Optimizations such as [lazyBarrel](https://rspack.rs/guide/advanced/lazy-barrel) skip unused re-exports in side-effect-free barrel files, reducing unnecessary module processing and speeding up tests in large projects with complex dependency graphs.
+Rstest bundles tests with Rspack based on their dependency graph and supports TypeScript, JSX, ESM, CJS, and CSS Modules out of the box through its built-in SWC loader. Build-time optimizations apply directly to test runs; for example, [lazyBarrel](https://rspack.rs/guide/advanced/lazy-barrel) skips unused re-exports in side-effect-free barrel files to cut module processing in large projects, and you can enable [`performance.buildCache`](/config/build/performance#performancebuildcache) (experimental) to reuse persistent build cache across repeated runs.
 
-## Reuse existing build setup
+### Reuse existing build setup
 
-Reuse existing Rsbuild, Rslib, or Rspack configurations through [adapters](/guide/advanced/adapters), including aliases, transforms, and plugins. This avoids duplicating configuration and keeps test builds aligned with your application or library build.
-
-See [Configuring Rstest](/guide/basic/configure-rstest) and [Configuring SWC](/guide/basic/configure-rstest#configure-swc).
+Reuse existing Rsbuild, Rslib, or Rspack configurations through [adapters](/guide/advanced/adapters) so aliases, transforms, and plugins stay consistent in tests without maintaining a separate test config. To customize build or compiler options directly, see [Configuring Rstest](/guide/basic/configure-rstest) and [Configuring SWC](/guide/basic/configure-rstest#configure-swc).
 
 ## Test in Node.js and browsers
 
-Run tests in the default Node.js environment, simulate the DOM for component tests, or use a real browser when browser behavior matters.
+Choose the runtime that matches what you are testing, from lightweight unit tests to real browsers and full-application verification.
 
-### DOM testing
+### Node.js and simulated DOM
 
-Rstest can simulate the DOM and browser APIs with jsdom or happy-dom. It supports React and Vue testing workflows, Testing Library, and CSS Modules.
-
-Learn more about [DOM testing](/config/test/test-environment#dom-testing).
+Tests run in Node.js by default for business logic, utilities, and server-side code. For [React](/guide/framework/react) or [Vue](/guide/framework/vue) components, switch [`testEnvironment`](/config/test/test-environment#dom-testing) to `jsdom` or `happy-dom` to simulate the DOM and browser APIs alongside Testing Library and [CSS support](/guide/basic/css).
 
 ### Browser mode
 
-Rstest provides Browser Mode for tests that need a real browser instead of jsdom or happy-dom, letting you verify browser APIs, rendering behavior, and interactions that DOM simulators do not cover.
-
-Browser Mode runs on [Playwright](https://playwright.dev/) and supports Chromium, Firefox, and WebKit for cross-browser verification.
-
-Learn more about [Browser mode](/guide/browser-testing).
+When you need real layout, computed styles, or native browser APIs, use [Browser Mode](/guide/browser-testing) powered by [Playwright](https://playwright.dev/) to run tests in Chromium, Firefox, or WebKit. It provides a Playwright-style Locator workflow with auto-waiting `expect.element` assertions and pairs with framework utilities such as [@rstest/browser-react](https://github.com/web-infra-dev/rstest/tree/main/packages/browser-react).
 
 ### Playwright-driven E2E tests
 
-Rstest runs E2E tests against a complete page or app with [@rstest/playwright](https://github.com/web-infra-dev/rstest/tree/main/packages/playwright). Tests execute in Node.js workers and use Playwright to drive a local dev server, preview server, or deployed URL while sharing the same runner, configuration, and reporters as other tests.
-
-Learn more about [E2E testing](/guide/basic/e2e-testing).
+Write end-to-end tests with [@rstest/playwright](https://github.com/web-infra-dev/rstest/tree/main/packages/playwright), running test code in Node.js workers while Playwright drives a local dev server, preview server, or deployed URL and sharing Rstest's configuration, filtering, and reporters. See [E2E testing](/guide/basic/e2e-testing).
 
 ### Test Module Federation applications
 
-Rstest loads real [Module Federation](https://module-federation.io/) remotes in Node, JSDOM, and Browser Mode tests. With [@module-federation/rstest](https://github.com/module-federation/core), tests exercise remote loading and shared dependencies instead of mocking the federation boundary.
+With [@module-federation/rstest](https://github.com/module-federation/core), Rstest loads real [Module Federation](https://module-federation.io/) remotes in Node.js, jsdom, and Browser Mode, verifying remote loading and shared dependency resolution directly. See [Module Federation testing](/guide/advanced/module-federation).
 
-Learn more about [Module Federation testing](/guide/advanced/module-federation).
+## Write and organize tests
+
+- **Assertions and snapshots**: Use [Jest-compatible `expect` assertions](/api/runtime-api/test-api/expect) for return values and errors, and [snapshot testing](/guide/basic/snapshot) to track structured output.
+- **Mocks and spies**: Isolate dependencies and inspect calls with module mocks, function spies, global stubs, and fake timers from the [mocking utilities](/guide/basic/mock), with automatic [scoped cleanup](/guide/advanced/scoped-cleanup) via `using`.
+- **Isolation and lifecycle hooks**: Rstest [isolates test files](/config/test/isolate) by default so state does not leak across files; inside a file, manage setup and teardown with [`beforeEach`, `afterEach`, and other hooks](/api/runtime-api/test-api/hooks).
+- **Reusable fixtures**: Define shared setup and cleanup once with [`test.extend`](/api/runtime-api/test-api/test#testextend) for resources such as API clients or test data.
+- **In-source tests**: Match source files with [`includeSource`](/config/test/include-source) to keep tests for small utilities right next to the implementation inside an `if (import.meta.rstest)` block (in a [Rust-like module testing](https://doc.rust-lang.org/book/ch11-03-test-organization.html#the-tests-module-and-cfgtest) style), without creating a separate test file.
+- **Linting for test files**: Use [Rslint](/integration/rslint)'s built-in `rstestPlugin` to catch common issues in test structure, assertions, mocks, and snapshots, and to declare global test APIs when `globals: true` is enabled.
 
 ## Get faster feedback
 
 ### Watch mode
 
-When a test file or one of its dependencies changes, Rstest analyzes the module graph and reruns only the affected test files, keeping local feedback fast as the test suite grows.
+Run `rstest watch` while developing. Rstest tracks the module dependency graph and reruns only the test files affected by your edits. Press `f` in an interactive terminal to rerun failed tests in the current session, or `h` to list all shortcuts.
+
+### Run a subset of tests
+
+- **Filter by file or name**: Pass paths, directories, or a `-t` pattern to narrow execution. See [Test filtering](/guide/basic/test-filter).
+- **Run changed or related tests**: Run `rstest run --changed` for tests affected by local Git changes, or `--related <file>` for tests that depend on a given file. See [CLI](/guide/basic/cli#run-changed-tests).
+- **Rerun only failures**: After a fix, run `rstest run -f` (`--onlyFailures`) to skip test files that passed on the previous run. See [`onlyFailures`](/config/test/only-failures).
+- **Run and debug in your editor**: Install the [Rstack VS Code extension](/guide/basic/vscode-extension) to browse, run, and debug individual tests from Test Explorer.
 
 ### VM mode
 
-For suites where worker startup and dependency compilation take a large share of the runtime, VM mode offers `vmForks` and `vmThreads` pools. They reuse child processes or worker threads while creating a fresh `vm.Context`, module graph, and test environment for each test file.
+When worker startup and dependency compilation take a large share of runtime, try the `vmForks` and `vmThreads` pools offered by VM mode. They reuse child processes or worker threads while creating a fresh `vm.Context` and module graph for each test file to reduce repeated startup and compilation work. Start with the default `forks` pool and check memory recycling and compatibility requirements in [Choosing a pool](/config/test/pool) before switching.
 
-VM pools reduce repeated startup and compilation work. Setup files and module evaluation still run for every file, and process-level state is not isolated by the VM context. Start with the default `forks` pool and check VM compatibility before switching.
+### Profiling and debugging
 
-See [Choosing a pool](/config/test/pool) for configuration, memory recycling, and compatibility details.
-
-### In-source tests
-
-Rstest supports a Rust-like module testing style that lets you write test blocks directly inside source files, keeping quick checks next to small utilities and helpers.
-
-Learn more about [In-source tests](/config/test/include-source).
+Run `rstest run --trace` for a ranked timing summary by phase, file, and test case alongside a Perfetto-compatible trace, making it easy to tell whether time goes to building, setup, or test execution. When investigating compilation overhead, resolved config, or unclosed async handles, combine [Rsdoctor](/guide/debug/profiling#using-rsdoctor), [`DEBUG=rstest`](/guide/debug/debugging), and [`--detectAsyncLeaks`](/config/test/detect-async-leaks). See [Profiling](/guide/debug/profiling).
 
 ## Scale test runs in CI
 
 ### Multi-project testing
 
-Rstest runs multiple test projects in one process, each with its own configuration and environment. This fits monorepos, multi-app workspaces, and suites that separate Node, DOM, and Browser Mode targets.
-
-Learn more about [Test projects](/guide/basic/projects).
+Run multiple test projects in one process with [multi-project configuration](/guide/basic/projects), keeping each project's own settings and environment. This fits monorepos, multi-app workspaces, and repositories combining Node.js, DOM, and Browser Mode targets.
 
 ### Test sharding
 
-Rstest splits test files into shards for parallel execution across CI machines, then merges test results and coverage data with the `blob` reporter and `rstest merge-reports` once all shards finish.
-
-Learn more about [Test sharding](/guide/basic/cli#sharding-tests).
+Split test files across CI machines for parallel execution with [test sharding](/guide/basic/cli#sharding-tests), then merge results and coverage with the `blob` reporter and `rstest merge-reports` once all shards complete.
 
 ### Code coverage
 
-Collect code coverage with the `istanbul` or `v8` provider, generate reports, and enforce coverage thresholds in CI. Coverage is also available in Browser Mode, with provider support depending on the browser and run mode.
+Collect [code coverage](/config/test/coverage) with the `v8` or `istanbul` provider, generate reports in multiple formats, and enforce coverage thresholds in CI, including in Browser Mode.
 
-See [Code coverage](/config/test/coverage) for provider selection and configuration.
+### Reporters and CI integration
 
-## More capabilities
+Choose from built-in [reporters](/guide/basic/reporters) including `default`, `verbose`, `junit`, `json`, `github-actions`, and `md`, or write a custom reporter to export JUnit XML or annotate failures directly on GitHub. For deeper tooling integration, attach structured [metadata](/guide/advanced/metadata) to tests and drive runs programmatically through the [JavaScript API](/api/javascript-api/instance). See the [CI guide](/guide/advanced/ci) for workflow examples.
 
-- [Jest-compatible assertions](/api/runtime-api/test-api/expect) and [snapshot testing](/guide/basic/snapshot)
-- [Mock and spy utilities](/guide/basic/mock)
-- [File-level isolation](/config/test/isolate)
-- [Lifecycle hooks for setup and teardown](/api/runtime-api/test-api/hooks)
-- [Built-in reporters and CI output](/guide/basic/reporters)
-- [Filtering by directory, project, file, or test name](/guide/basic/test-filter)
-- [VS Code extension](/guide/basic/vscode-extension)
+## AI and coding agents
+
+Rstest provides setup and migration prompts, [Agent Skills](/guide/start/ai#agent-skills), `llms.txt`, and plain Markdown docs for coding agents, and automatically switches to the compact `md` reporter in agent environments. See the [AI guide](/guide/start/ai).

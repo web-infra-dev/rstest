@@ -1,99 +1,89 @@
 ---
-description: Rstest 为 JavaScript 和 TypeScript 项目提供快速、与构建集成的测试体验，覆盖本地开发和 CI。
+description: 总览 Rstest 的核心能力，涵盖构建集成、运行环境、测试编写、本地反馈、性能分析与 CI 扩展。
 ---
 
 # 功能导航
 
-Rstest 是基于 Rsbuild 和 Rspack 的 JavaScript 与 TypeScript 测试框架，采用 bundle 执行模型，利用 Rspack 基于 Rust 的构建流程和 SWC 转换加快测试编译。你可以复用构建配置，在 Node.js 或浏览器中测试代码，并使用同一个 runner 完成本地开发和 CI 中的测试。
+Rstest 基于 Rspack 和 Rsbuild 构建，一套工具覆盖单元测试、组件测试与端到端测试。初次使用可先看[快速上手](/guide/start/quick-start)；已有测试套件可参考 [Jest 迁移指南](/guide/migration/jest)或 [Vitest 迁移指南](/guide/migration/vitest)。
 
-## 基于 bundle 的快速执行 \{#fast-bundle-based-execution}
+## 构建集成 \{#build-integration}
 
-Rstest 使用 Rspack 根据依赖图打包测试，通过其内置的 SWC loader 转换 JavaScript 和 TypeScript，将构建期优化直接用于测试。
+### 基于 Rspack 的打包执行 \{#fast-bundle-based-execution}
 
-[lazyBarrel](https://rspack.rs/zh/guide/advanced/lazy-barrel) 等优化会跳过无副作用 barrel 文件中未使用的重导出，减少不必要的模块处理，加快依赖图复杂的大型项目的测试。
+Rstest 使用 Rspack 按依赖图打包测试，通过内置 SWC loader 开箱支持 TypeScript、JSX、ESM、CJS 与 CSS Modules。构建期优化会直接生效于测试流程，例如 [lazyBarrel](https://rspack.rs/zh/guide/advanced/lazy-barrel) 会跳过无副作用 barrel 文件中未使用的重导出，减少大型项目的模块处理开销；重复运行测试时，也可开启 [`performance.buildCache`](/config/build/performance#performancebuildcache)（实验性）复用持久化构建缓存。
 
-## 复用现有构建配置 \{#reuse-existing-build-setup}
+### 复用现有构建配置 \{#reuse-existing-build-setup}
 
-通过[适配器（Adapter）](/guide/advanced/adapters)复用已有的 Rsbuild、Rslib 或 Rspack 配置，包括别名、代码转换和插件，减少重复配置，让测试构建与应用或库的构建配置保持一致。
-
-参阅 [配置 Rstest](/guide/basic/configure-rstest) 和 [配置 SWC](/guide/basic/configure-rstest#配置-swc)。
+通过[适配器](/guide/advanced/adapters)复用已有的 Rsbuild、Rslib 或 Rspack 配置，让 alias、代码转换和插件在测试中保持一致，不必单独维护一套测试配置。需要自定义构建或编译选项时，可参考[配置 Rstest](/guide/basic/configure-rstest) 与[配置 SWC](/guide/basic/configure-rstest#配置-swc)。
 
 ## 在 Node.js 和浏览器中测试 \{#test-in-nodejs-and-browsers}
 
-默认在 Node.js 环境中运行测试，也可以模拟 DOM 来测试组件，或使用真实浏览器验证浏览器行为。
+按测试对象选择合适的运行环境，从轻量的单元测试一路覆盖到真实浏览器和完整应用验证。
 
-### DOM 测试 \{#dom-testing}
+### Node.js 与模拟 DOM \{#nodejs-and-simulated-dom}
 
-Rstest 可以通过 jsdom 或 happy-dom 模拟 DOM 与浏览器 API，支持 React、Vue 测试流程，并兼容 Testing Library 和 CSS Modules。
+默认在 Node.js 中运行，适合业务逻辑、工具函数和服务端代码。测试 [React](/guide/framework/react)、[Vue](/guide/framework/vue) 等组件时，可在 [`testEnvironment`](/config/test/test-environment#dom-测试) 中切换为 `jsdom` 或 `happy-dom` 模拟 DOM 与浏览器 API，配合 Testing Library 和 [CSS 支持](/guide/basic/css)验证组件渲染与事件。
 
-了解更多关于 [DOM 测试](/config/test/test-environment#dom-测试)。
+### 浏览器模式 \{#browser-mode}
 
-### 浏览器模式（Browser mode） \{#browser-mode}
+需要验证真实布局、计算样式或原生浏览器 API 时，可使用基于 [Playwright](https://playwright.dev/) 的[浏览器模式](/guide/browser-testing)（Browser Mode），在 Chromium、Firefox 或 WebKit 中运行测试。它提供 Playwright 风格的 Locator 查询与自动等待断言（`expect.element`），并支持配合 [@rstest/browser-react](https://github.com/web-infra-dev/rstest/tree/main/packages/browser-react) 等框架工具测试组件。
 
-Rstest 提供 Browser Mode，适用于需要真实浏览器、而不是 jsdom 或 happy-dom 这类模拟环境的测试，用来验证浏览器 API、渲染行为以及 DOM 模拟器难以覆盖的交互。
+### Playwright E2E 测试 \{#playwright-driven-e2e-tests}
 
-Browser Mode 基于 [Playwright](https://playwright.dev/) 运行，可在 Chromium、Firefox 和 WebKit 中执行测试，适合跨浏览器验证。
+使用 [@rstest/playwright](https://github.com/web-infra-dev/rstest/tree/main/packages/playwright) 编写端到端测试，在 Node.js worker 中驱动 Playwright 访问本地 dev server、preview server 或已部署的 URL，同时沿用 Rstest 的配置、过滤和报告器。接入方式见 [E2E 测试](/guide/basic/e2e-testing)。
 
-了解更多关于 [浏览器模式](/guide/browser-testing)。
+### 模块联邦测试 \{#test-module-federation-applications}
 
-### Playwright 驱动的 E2E 测试 \{#playwright-driven-e2e-tests}
+配合 [@module-federation/rstest](https://github.com/module-federation/core)，可在 Node.js、jsdom 和浏览器模式中加载真实的 [Module Federation](https://module-federation.io/) 远程模块，直接验证远程加载与共享依赖解析。用法见[模块联邦测试](/guide/advanced/module-federation)。
 
-Rstest 可以通过 [@rstest/playwright](https://github.com/web-infra-dev/rstest/tree/main/packages/playwright) 对完整页面或应用运行 E2E 测试。测试会在 Node.js worker 中运行，并使用 Playwright 驱动本地 dev server、preview server 或已部署的 URL，同时与其他测试共享 Rstest runner、配置和报告工作流。
+## 编写与组织测试 \{#write-and-organize-tests}
 
-了解更多关于 [E2E 测试](/guide/basic/e2e-testing)。
+- **断言与快照**：提供与 Jest 兼容的 [`expect` 断言](/api/runtime-api/test-api/expect)和[快照测试](/guide/basic/snapshot)，覆盖返回值、异常与结构化输出校验。
+- **Mock 与 Spy**：支持模块 mock、函数 spy、全局变量与定时器替换，通过[模拟工具](/guide/basic/mock)隔离外部依赖并检查调用参数，还可配合 `using` 语法做[作用域清理](/guide/advanced/scoped-cleanup)。
+- **文件隔离与生命周期**：默认按测试文件[隔离状态](/config/test/isolate)，避免用例互相污染；文件内可用 [`beforeEach`、`afterEach` 等钩子](/api/runtime-api/test-api/hooks)管理准备和清理逻辑。
+- **可复用 Fixture**：通过 [`test.extend`](/api/runtime-api/test-api/test#testextend) 封装测试夹具，在多个用例间复用 API 客户端、测试数据等资源的创建与销毁。
+- **源码内联测试**：配置 [`includeSource`](/config/test/include-source) 后，可将小型工具函数的测试直接写在源码的 `if (import.meta.rstest)` 块中（类 [Rust 模块测试](https://doc.rust-lang.org/book/ch11-03-test-organization.html#the-tests-module-and-cfgtest)风格），无需另建测试文件。
+- **测试代码检查**：配合 [Rslint](/integration/rslint) 内置的 `rstestPlugin`，静态检查测试结构、断言、mock 与快照中的常见问题，并支持 `globals: true` 下的全局 API 声明。
 
-### 测试模块联邦应用 \{#test-module-federation-applications}
-
-Rstest 可以在 Node、JSDOM 和 Browser Mode 测试中加载真实的 [Module Federation](https://module-federation.io/) 远程模块（remote）。配合 [@module-federation/rstest](https://github.com/module-federation/core)，测试会实际覆盖远程模块加载和共享依赖，而不是使用 mock 替换联邦边界。
-
-了解更多关于 [模块联邦测试](/guide/advanced/module-federation)。
-
-## 加快测试反馈 \{#get-faster-feedback}
+## 加快本地反馈 \{#get-faster-feedback}
 
 ### Watch 模式 \{#watch-mode}
 
-修改测试文件或其依赖模块时，Rstest 会分析模块图，仅重新运行受影响的测试文件，在测试规模增长后仍能保持较快的本地反馈。
+开发时运行 `rstest watch`，Rstest 会根据模块依赖图仅重跑受改动影响的测试文件。在交互式终端按 `f` 可快速重跑当前会话中失败的测试，按 `h` 查看全部快捷键。
+
+### 缩小测试范围 \{#run-a-subset-of-tests}
+
+- **按文件或名称过滤**：传入路径、目录或 `-t` 模式筛选用例，见[过滤测试](/guide/basic/test-filter)。
+- **按变更或依赖运行**：使用 `rstest run --changed` 仅运行本地 Git 改动影响的测试，或用 `--related <file>` 运行依赖指定文件的测试，见 [CLI 工具](/guide/basic/cli#运行变更相关测试)。
+- **仅重跑失败文件**：修复代码后运行 `rstest run -f`（`--onlyFailures`），跳过上次已通过的测试文件，见 [`onlyFailures`](/config/test/only-failures)。
+- **编辑器内运行与调试**：安装 [Rstack VS Code 扩展](/guide/basic/vscode-extension)，在 Test Explorer 中浏览、运行和断点调试单个测试。
 
 ### VM 模式 \{#vm-mode}
 
-如果 worker 启动和依赖编译占用了较多测试时间，可以尝试 VM 模式提供的 `vmForks` 和 `vmThreads` pool。它们会复用子进程或 worker 线程，同时为每个测试文件创建独立的 `vm.Context`、模块图和测试环境。
+当 worker 启动和依赖编译占用较多时间时，可以尝试 VM 模式提供的 `vmForks` 和 `vmThreads` pool。它们复用子进程或 worker 线程，同时为每个测试文件创建独立的 `vm.Context` 与模块图，减少重复启动和编译开销。建议先使用默认的 `forks` pool，切换前在[选择 pool](/config/test/pool) 中确认内存回收与兼容性要求。
 
-VM pool 可以减少重复启动和编译的开销，但 setup 文件和模块求值仍会在每个文件中执行，VM context 也不会隔离进程级状态。建议先使用默认的 `forks` pool，切换前确认 VM 的兼容性限制。
+### 性能分析与调试 \{#profiling-and-debugging}
 
-参阅 [选择 pool](/config/test/pool)，了解配置方式、内存回收和兼容性要求。
-
-### 源码内联测试 \{#in-source-tests}
-
-Rstest 支持类 [Rust 的模块测试](https://doc.rust-lang.org/book/ch11-03-test-organization.html#the-tests-module-and-cfgtest)风格，可以在源码文件中直接编写测试块，适合将小型工具函数和 helper 的快速检查放在实现旁边。
-
-了解更多关于 [源码内联测试](/config/test/include-source)。
+运行 `rstest run --trace` 可按阶段、文件和用例排序输出耗时摘要，并生成 Perfetto 兼容的 trace 文件，快速区分耗时在构建、setup 还是测试执行。排查编译耗时、最终配置或未清理的异步资源时，可结合 [Rsdoctor](/guide/debug/profiling#使用-rsdoctor)、[`DEBUG=rstest`](/guide/debug/debugging) 与 [`--detectAsyncLeaks`](/config/test/detect-async-leaks)。详见[性能分析](/guide/debug/profiling)。
 
 ## 在 CI 中扩展测试规模 \{#scale-test-runs-in-ci}
 
 ### 多项目测试 \{#multi-project-testing}
 
-Rstest 可以在同一个进程中运行多个测试项目，每个项目保留自己的配置和环境。这适合 monorepo、多应用工作区，以及需要分别覆盖 Node、DOM 或 Browser Mode 的项目。
-
-了解更多关于 [多项目测试](/guide/basic/projects)。
+通过[多项目配置](/guide/basic/projects)在同一进程内运行多个测试项目，各自保留独立的配置与运行环境，适合 monorepo、多应用仓库以及同时覆盖 Node.js、DOM 和浏览器模式的工程。
 
 ### 测试分片（Sharding） \{#test-sharding}
 
-Rstest 可以将测试文件拆分为多个分片在 CI 多机并行执行，并在所有分片完成后通过 `blob` 报告器与 `rstest merge-reports` 合并结果和覆盖率。
-
-了解更多关于 [测试分片](/guide/basic/cli#sharding-tests)。
+借助[测试分片](/guide/basic/cli#sharding-tests)将测试文件拆分到多台 CI 机器并行执行，全部完成后通过 `blob` 报告器和 `rstest merge-reports` 汇总测试结果与覆盖率。
 
 ### 代码覆盖率 \{#code-coverage}
 
-使用 `istanbul` 或 `v8` provider 收集代码覆盖率、生成报告，并在 CI 中检查覆盖率阈值。Browser Mode 也支持收集覆盖率，可用的 provider 取决于浏览器和运行模式。
+使用 `v8` 或 `istanbul` provider 收集[代码覆盖率](/config/test/coverage)、生成多格式报告并在 CI 中校验覆盖率阈值，浏览器模式同样支持。
 
-参阅 [代码覆盖率](/config/test/coverage)，了解 provider 选择和配置方式。
+### 报告器与 CI 集成 \{#reporters-and-ci-integration}
 
-## 更多能力 \{#more-capabilities}
+内置 `default`、`verbose`、`junit`、`json`、`github-actions`、`md` 等多种[报告器](/guide/basic/reporters)，既可导出 JUnit XML 或在 GitHub 上直接标注失败位置，也支持编写自定义报告器。对于需要深度集成的平台或工具，可为用例附加结构化 [Metadata](/guide/advanced/metadata)，并通过 [JavaScript API](/api/javascript-api/instance) 以编程方式创建和调度 Rstest 运行。工作流示例见 [CI 指南](/guide/advanced/ci)。
 
-- [与 Jest 兼容的断言](/api/runtime-api/test-api/expect)和[快照测试](/guide/basic/snapshot)
-- [Mock 和 spy 工具](/guide/basic/mock)
-- [文件级隔离](/config/test/isolate)
-- [用于 setup 和 teardown 的生命周期钩子](/api/runtime-api/test-api/hooks)
-- [内置报告器和 CI 输出](/guide/basic/reporters)
-- [按目录、项目、文件或测试名过滤](/guide/basic/test-filter)
-- [VS Code 插件](/guide/basic/vscode-extension)
+## AI 与 Coding Agent \{#ai-and-coding-agents}
+
+面向 Coding Agent 提供安装与迁移 prompt、[Agent Skills](/guide/start/ai#agent-skills)、`llms.txt` 与纯文本 Markdown 文档；在 Agent 环境中还会自动切换为精简的 `md` 报告器。完整说明见 [AI 指南](/guide/start/ai)。
