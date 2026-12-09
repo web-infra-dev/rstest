@@ -268,4 +268,42 @@ describe('browser config validation errors', () => {
     ]);
     expect(() => validateBrowserConfig(context)).not.toThrow();
   });
+
+  it('rejects non-plain browser.providerOptions before resolving instances', () => {
+    const context = makeContext([
+      makeProject('p', {
+        enabled: true,
+        providerOptions: 'invalid',
+      }),
+    ]);
+    expect(() => validateBrowserConfig(context)).toThrow(
+      /browser\.providerOptions must be a plain object/,
+    );
+  });
+
+  it('rejects project-name collisions with multi-browser labels even when filtered to one browser', () => {
+    const colliding = makeProject('web (chromium)', { enabled: false });
+    const unfiltered = makeContext([
+      makeProject('web', {
+        enabled: true,
+        instances: [{ browserName: 'chromium' }, { browserName: 'firefox' }],
+      }),
+      colliding,
+    ]);
+    expect(() => validateBrowserConfig(unfiltered)).toThrow(
+      /Project name "web \(chromium\)" is used twice/,
+    );
+
+    const filtered = makeContext([
+      makeProject('web', {
+        enabled: true,
+        instances: [{ browserName: 'chromium' }, { browserName: 'firefox' }],
+        cliInstances: ['chromium'],
+      }),
+      colliding,
+    ]);
+    expect(() => validateBrowserConfig(filtered)).toThrow(
+      /Project name "web \(chromium\)" is used twice/,
+    );
+  });
 });

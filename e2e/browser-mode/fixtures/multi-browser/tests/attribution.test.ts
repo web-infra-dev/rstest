@@ -13,17 +13,26 @@ const {
   innerWidth,
   navigator: { language },
 } = window;
+const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
 
 test.runIf(!isFirefox)(
   `Chromium at ${innerWidth}px with locale ${language}`,
   () => {
-    expect([innerWidth, language]).toEqual([820, 'en-GB']);
+    expect([innerWidth, language, timeZone]).toEqual([
+      820,
+      'en-GB',
+      'Pacific/Honolulu',
+    ]);
   },
 );
 
 test.runIf(isFirefox)(
   `Firefox at ${innerWidth}px with locale ${language}`,
   () => {
-    expect([innerWidth, language]).toEqual([900, 'fr-FR']);
+    expect([innerWidth, language, timeZone]).toEqual([
+      900,
+      'fr-FR',
+      'Pacific/Honolulu',
+    ]);
   },
 );

@@ -1,4 +1,4 @@
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -92,9 +92,6 @@ describe('browser mode - multi-browser launch rules', () => {
       });
 
       await expectExecSuccess();
-      // One browser row selected → one file result under the plain project
-      // name: a project that runs one browser keeps its own name, so neither
-      // browser's instance name appears.
       expect(cli.stdout).not.toMatch(/\(chromium\)/);
       expect(cli.stdout).toMatch(/Test Files 1 passed/);
     },
@@ -198,6 +195,42 @@ describe('browser mode - multi-browser launch rules', () => {
         /\[rstest \(firefox\)\].*attribution\.test\.ts/,
       );
       expect(merge.cli.stdout).toMatch(/Test Files 2 passed/);
+    },
+    120_000,
+  );
+
+  it.runIf(shouldRunFirefoxBrowserTests)(
+    'preserves per-browser project names when merging separate filtered blob runs',
+    async () => {
+      onTestFinished(() => rmSync(blobDir, { recursive: true, force: true }));
+      rmSync(blobDir, { recursive: true, force: true });
+
+      const chromiumBlob = await runBrowserCli('multi-browser', {
+        args: ['--browser.instances=chromium', '--reporters=blob'],
+      });
+      await chromiumBlob.expectExecSuccess();
+      renameSync(join(blobDir, 'blob.json'), join(blobDir, 'blob-1-2.json'));
+
+      const firefoxBlob = await runBrowserCli('multi-browser', {
+        args: ['--browser.instances=firefox', '--reporters=blob'],
+      });
+      await firefoxBlob.expectExecSuccess();
+      renameSync(join(blobDir, 'blob.json'), join(blobDir, 'blob-2-2.json'));
+
+      const merge = await runRstestCli({
+        command: 'rstest',
+        args: ['merge-reports', '--cleanup'],
+        options: { nodeOptions: { cwd: fixtureDir } },
+      });
+      await merge.expectExecSuccess();
+      expect(merge.cli.stdout).toMatch(
+        /\[rstest \(chromium\)\].*attribution\.test\.ts/,
+      );
+      expect(merge.cli.stdout).toMatch(
+        /\[rstest \(firefox\)\].*attribution\.test\.ts/,
+      );
+      expect(merge.cli.stdout).toMatch(/Test Files 2 passed/);
+      expect(merge.cli.stdout).toMatch(/Tests 6 passed/);
     },
     120_000,
   );

@@ -29,12 +29,18 @@ export type BrowserInstanceConfig = {
   viewport?: BrowserViewport;
   /** @default project `browser.screenshotFailures`. */
   screenshotFailures?: BrowserModeConfig['screenshotFailures'];
-  /** @default project `browser.expect`. */
+  /**
+   * Assertion defaults for this browser. Plain objects deep-merge over the
+   * project-level `browser.expect`, while functions (such as
+   * `resolveScreenshotPath`) replace as leaves.
+   * @default project `browser.expect`.
+   */
   expect?: BrowserExpectConfig;
   /**
-   * Provider-specific options for this browser. Overrides the project-level
-   * `providerOptions` per top-level key (`launch`, `context`); keys not set on
-   * the entry keep the project-level value.
+   * Provider-specific options for this browser. Plain objects deep-merge over
+   * the project-level `providerOptions` (for example, setting `launch.channel`
+   * preserves project-level `launch.slowMo`), while arrays, functions, and
+   * class instances replace as leaves.
    */
   providerOptions?: Record<string, unknown>;
 };

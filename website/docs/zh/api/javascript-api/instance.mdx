@@ -329,7 +329,7 @@ console.log(tests);
 
 每个条目都包含 `testPath` 和 `project`。隐式默认项目的基础名称为 `config.name`（默认为 `'rstest'`）。声明条目包含自身的 `name`、带套件前缀的 `fullName` 以及表示层级的 `parentNames`；文件条目省略 `name` 和 `fullName`。标记为 `skip` 或 `todo` 的声明也会包含在内，其 `runMode` 为 `'skip'` 或 `'todo'`；可运行声明省略 `runMode`。
 
-在 Browser Mode 下，声明会在每个选中的浏览器实例中收集；开启 `filesOnly` 时按文件与实例组合返回条目，且不启动浏览器。两种模式返回的 `project` 名称均与 `run()` 一致，例如同时选中两个实例时为 `web (chromium)` 和 `web (firefox)`。
+在 Browser Mode 下，声明会在每个选中的浏览器实例中收集；开启 `filesOnly` 时按文件与实例组合返回条目，且不启动浏览器。两种模式返回的 `project` 名称均与 `run()` 一致，例如配置了多个实例时为 `web (chromium)` 和 `web (firefox)`。
 
 条目按深度优先的声明顺序返回：套件紧邻其后代之前，同一文件和项目的条目保持连续。
 

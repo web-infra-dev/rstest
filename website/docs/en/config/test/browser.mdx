@@ -201,7 +201,7 @@ export default defineConfig({
 | `expect`             | project `browser.expect`             |
 | `providerOptions`    | project `browser.providerOptions`    |
 
-Merge precedence per instance: instance field > project-level `browser.*` > built-in default. `providerOptions` merges per top-level key (`launch`, `context`) rather than deep-merging inside them: setting `launch` on an instance replaces the project `launch` object (Playwright options can contain functions and class instances), while unset keys keep the project value. In the example above, `chromium` launches with `channel: 'chrome'` alone and keeps `locale: 'en-US'` from the project `context`.
+Merge precedence per instance: instance field > project-level `browser.*` > built-in default. `providerOptions` and `expect` deep-merge plain objects with the project-level values while replacing arrays, functions, and class instances as leaves — matching config-layer merging. In the example above, `chromium` launches with `{ slowMo: 100, channel: 'chrome' }` and keeps `locale: 'en-US'` from the project `context`.
 
 Each instance runs the project's test files independently and reports results under its own project label — see [Multi-browser reporting](#multi-browser-reporting).
 
@@ -359,7 +359,7 @@ export default defineConfig({
 
 Options forwarded as-is to the browser provider for browser launch and context creation. Rstest does not validate or interpret these fields.
 
-Each `BrowserInstanceConfig` in [`instances`](#instances) can define its own `providerOptions`: top-level keys (`launch`, `context`) replace the project-level keys on that instance, while unset keys inherit the project-level values.
+Each `BrowserInstanceConfig` in [`instances`](#instances) can define its own `providerOptions`: plain objects deep-merge over the project-level `providerOptions` (for example, overriding `launch.channel` keeps project-level `launch.slowMo`), while arrays, functions, and class instances replace as leaves.
 
 See [Playwright provider options](#provider-options) for the supported fields.
 
@@ -487,9 +487,9 @@ npx rstest --browser.instances webkit
 
 ## Multi-browser reporting
 
-Reporters are browser-agnostic. When a project runs more than one browser, each `(project, browser)` pair reports as its own project named `<project> (<browserName>)`, such as `web (chromium)` and `web (firefox)`. A project running a single browser keeps its configured name.
+Reporters are browser-agnostic. When a project configures more than one browser, each `(project, browser)` pair reports as its own project named `<project> (<browserName>)`, such as `web (chromium)` and `web (firefox)` — even when narrowed to one browser via `--browser.instances` or `RunOptions.browser.instances`. A project configuring a single browser (including the default Chromium when `instances` is omitted) keeps its configured name.
 
-- Reporter payloads, `rstest list` output, and blob reports use this name as `project`, so running one file across two browsers produces two distinct results (for example, `✓ [web (chromium)] tests/basic.test.ts`).
+- Reporter payloads, `rstest list` output, and blob reports use this name as `project`, so running one file across two browsers — or merging separate per-browser CI matrix blobs — produces two distinct results (for example, `✓ [web (chromium)] tests/basic.test.ts` and `✓ [web (firefox)] tests/basic.test.ts`).
 - This naming is reporting-only: all browsers in a project still share one build and one dev server, and `--project` filters by the configured project name.
 - Configured project names must not collide with a generated `<project> (<browserName>)` name; collisions are a config error.
 

@@ -1,3 +1,4 @@
+import { plainDeepMerge } from '../../config';
 import type {
   BrowserExpectConfig,
   BrowserInstanceConfig,
@@ -5,6 +6,7 @@ import type {
   BrowserViewport,
   InternalProjectContext,
 } from '../../types';
+import { isPlainObject } from '../../utils';
 import { BROWSER_NAMES, isBrowserName } from '../../utils/browserNames';
 
 /**
@@ -54,18 +56,28 @@ const configuredInstancesOf = (
         `Browser instance must be an object, not a string. Use \`{ browserName: ${JSON.stringify(item)} }\` instead of ${JSON.stringify(item)} in \`browser.instances\`.`,
       );
     }
-    const browserName =
+    const entry =
       typeof item === 'object' && item !== null
-        ? (item as { browserName?: unknown }).browserName
+        ? (item as { browserName?: unknown; providerOptions?: unknown })
         : undefined;
-    if (typeof browserName !== 'string' || !isBrowserName(browserName)) {
+    if (
+      !entry ||
+      typeof entry.browserName !== 'string' ||
+      !isBrowserName(entry.browserName)
+    ) {
       throw new Error(
         `Browser instance must be an object with a \`browserName\` field of ${browserNameList()}. Received: ${JSON.stringify(item)}.`,
       );
     }
+    const { browserName, providerOptions } = entry;
     if (seen.has(browserName)) {
       throw new Error(
         `Browser '${browserName}' appears twice in \`browser.instances\`: each browser may be configured at most once per project.`,
+      );
+    }
+    if (providerOptions !== undefined && !isPlainObject(providerOptions)) {
+      throw new Error(
+        `Browser instance '${browserName}' \`providerOptions\` must be a plain object.`,
       );
     }
     seen.add(browserName);
@@ -109,9 +121,10 @@ const selectCliInstances = (
 
 /**
  * Overrides per instance field: an instance field set wins, then the
- * project-level default. `providerOptions` merges per top-level key (`launch`,
- * `context`) instead of whole-field, so an instance tweak keeps sibling
- * provider keys.
+ * project-level default. `expect` and `providerOptions` merge via
+ * {@link plainDeepMerge} so nested plain-object overrides (such as
+ * `launch.channel` or `context.locale`) keep sibling defaults while arrays,
+ * functions, and class instances replace as leaves.
  */
 const resolveInstance = (
   instance: BrowserInstanceConfig,
@@ -122,11 +135,14 @@ const resolveInstance = (
   screenshotFailures:
     instance.screenshotFailures ?? defaults.screenshotFailures,
   viewport: instance.viewport ?? defaults.viewport,
-  expect: instance.expect ?? defaults.expect,
-  providerOptions: {
-    ...defaults.providerOptions,
-    ...instance.providerOptions,
-  },
+  expect:
+    defaults.expect && instance.expect
+      ? plainDeepMerge(defaults.expect, instance.expect)
+      : (instance.expect ?? defaults.expect),
+  providerOptions: plainDeepMerge(
+    defaults.providerOptions,
+    instance.providerOptions ?? {},
+  ),
 });
 
 /**
@@ -137,7 +153,8 @@ const resolveInstance = (
 export type BrowserInstance = ResolvedBrowserInstance & {
   /**
    * The project name the instance reports under: the project's own name when
-   * it runs one browser, `<project> (<browser>)` when it runs several.
+   * it configures one browser, `<project> (<browser>)` when it configures
+   * several — even if `--browser.instances` narrows the run to one.
    */
   name: string;
 };
@@ -162,7 +179,7 @@ export const resolveBrowserInstances = (
   return resolved.map((instance) => ({
     ...instance,
     name:
-      resolved.length > 1
+      configured.length > 1
         ? `${project.name} (${instance.browserName})`
         : project.name,
   }));
