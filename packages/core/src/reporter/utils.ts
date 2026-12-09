@@ -31,13 +31,12 @@ export const computeSummary = (
     files: { total: results.length, failed: 0 },
   };
 
+  const counters = Object.keys(summary.tests) as (keyof TestFileSummary)[];
   for (const file of results) {
     if (file.status === 'failed') {
       summary.files.failed++;
     }
-    for (const counter of Object.keys(
-      summary.tests,
-    ) as (keyof TestFileSummary)[]) {
+    for (const counter of counters) {
       summary.tests[counter] += file.summary[counter];
     }
   }
