@@ -263,11 +263,15 @@ export function createRunnerEventSink(
         })
       : invokeHooks(hook, payload);
     const hooks = fileHooks(payload);
-    const tracked = delivery
-      .catch((error) => {
+    const tracked = delivery.then(
+      () => {
+        hooks.delete(tracked);
+      },
+      (error) => {
+        hooks.delete(tracked);
         run.errors.push(toError(error));
-      })
-      .finally(() => hooks.delete(tracked));
+      },
+    );
     hooks.add(tracked);
     return tracked;
   };
