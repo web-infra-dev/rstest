@@ -436,17 +436,46 @@ export function setFixtureCallbackSource(
   callbackSources.set(callback, source);
 }
 
+const getHookFixtureKeys = (
+  fn: FixtureCallback,
+  context: object,
+  fixtures?: NormalizedFixtures,
+) => {
+  const usedKeys = getFixtureUsedProps(fn, true);
+  const missingFixture = usedKeys.find(
+    (name) =>
+      (!fixtures || !Object.hasOwn(fixtures, name)) &&
+      (!Object.hasOwn(context, name) || functionPropertyNames.has(name)),
+  );
+  if (missingFixture) {
+    throw new Error(
+      `Hook has unknown fixture "${missingFixture}". Every test in the hook's suite must provide it.`,
+    );
+  }
+  return usedKeys;
+};
+
 export const createFixtureResolver = (
   test: TestCase,
   context: Record<string, any>,
   cleanups: (() => Promise<void>)[] = [],
   options: FixtureResolverOptions = {},
 ): FixtureResolver => {
+  const fixtures = test.fixtures;
+  if (!fixtures) {
+    return {
+      cancelPendingFixtures: () => undefined,
+      resolveTestFixtures: () => Promise.resolve(),
+      resolveHookFixtures: async (fn) => {
+        getHookFixtureKeys(fn, context);
+        return { status: 'resolved' };
+      },
+    };
+  }
   const runNamedFixtureSetupWithoutTimeout: RunNamedFixtureSetup = (setup) =>
     setup();
   const wrapNamedFixtureCleanup =
     options.wrapNamedFixtureCleanup ?? ((cleanup) => cleanup);
-  const fixtures = test.fixtures ?? {};
   const doneMap = new Set<string>();
   const cancelledFixtures = new Set<string>();
   const failedFixtures = new Set<string>();
@@ -776,26 +805,14 @@ export const createFixtureResolver = (
       return { teardownStarted };
     },
     resolveTestFixtures: (fn) =>
-      test.fixtures
-        ? resolveFixtureNames(
-            fn ? getFixtureUsedProps(fn) : [],
-            true,
-            options.runNamedFixtureSetup,
-          )
-        : Promise.resolve(),
+      resolveFixtureNames(
+        fn ? getFixtureUsedProps(fn) : [],
+        true,
+        options.runNamedFixtureSetup,
+      ),
     resolveHookFixtures: async (fn) => {
       try {
-        const usedKeys = getFixtureUsedProps(fn, true);
-        const missingFixture = usedKeys.find(
-          (name) =>
-            !Object.hasOwn(fixtures, name) &&
-            (!Object.hasOwn(context, name) || functionPropertyNames.has(name)),
-        );
-        if (missingFixture) {
-          throw new Error(
-            `Hook has unknown fixture "${missingFixture}". Every test in the hook's suite must provide it.`,
-          );
-        }
+        const usedKeys = getHookFixtureKeys(fn, context, fixtures);
         await resolveFixtureNames(usedKeys, false);
       } catch (error) {
         if (error instanceof PreviouslyFailedFixtureError) {
