@@ -12,6 +12,7 @@ it('should filter test suite name success use regex', async () => {
     args: [
       'run',
       'fixtures/testNamePattern.test.ts',
+      '--allowOnly',
       '-c=fixtures/testNamePattern.config.ts',
     ],
     options: {

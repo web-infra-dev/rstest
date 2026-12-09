@@ -25,6 +25,7 @@ const OVERVIEW_GROUPS: BasicGroup[] = [
       'globalSetup',
       'projects',
       'passWithNoTests',
+      'allowOnly',
       'onlyFailures',
       'includeSource',
       'forceRerunTriggers',

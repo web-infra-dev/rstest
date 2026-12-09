@@ -85,7 +85,7 @@ test('records metadata', { meta: { owner: 'team-a' } }, (context) => {
 
 ## test.only
 
-只运行当前文件中标记了 `only` 的测试。
+只运行当前文件中标记了 `only` 的测试。在 CI 环境中默认禁用，详见 [`allowOnly`](/config/test/allow-only)。
 
 ```ts
 test.only('run only this test', () => {

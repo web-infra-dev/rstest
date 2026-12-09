@@ -81,7 +81,7 @@ describe('parent', { retry: 2, timeout: 100 }, () => {
 
 ## describe.only
 
-Runs only the `describe` block(s) marked with `only` in the file.
+Runs only the `describe` block(s) marked with `only` in the file. Disallowed by default in CI environments; see [`allowOnly`](/config/test/allow-only).
 
 ```ts
 describe.only('only this suite', () => {

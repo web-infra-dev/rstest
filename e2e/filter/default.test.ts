@@ -9,7 +9,7 @@ const __dirname = dirname(__filename);
 it('should run success without filter', async () => {
   const { cli, expectExecSuccess } = await runRstestCli({
     command: 'rstest',
-    args: ['run', 'fixtures/testNamePattern.test.ts'],
+    args: ['run', 'fixtures/testNamePattern.test.ts', '--allowOnly'],
     options: {
       nodeOptions: {
         cwd: __dirname,

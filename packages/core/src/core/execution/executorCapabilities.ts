@@ -33,6 +33,7 @@ export const executorCapabilities: Record<
   testNamePattern: { node: 'supported', browser: 'supported' },
   globals: { node: 'supported', browser: 'supported' },
   passWithNoTests: { node: 'supported', browser: 'supported' },
+  allowOnly: { node: 'supported', browser: 'supported' },
   retry: { node: 'supported', browser: 'supported' },
   repeats: { node: 'supported', browser: 'supported' },
   clearMocks: { node: 'supported', browser: 'supported' },

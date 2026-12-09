@@ -153,6 +153,10 @@ export type TestSuiteInfo = RawTestSuiteInfo & {
 export type TestSuite = RawTestSuiteInfo & {
   /** @internal */
   hasRunnableTests?: boolean;
+  /** @internal Preserved when `runMode` is rewritten to `skip` (e.g. inside `describe.skip` or by `-t`). */
+  only?: boolean;
+  /** @internal Registration stack captured for `.only` suites to point errors at the call site. */
+  stackTraceError?: Error;
   each?: boolean;
   inTestEach?: boolean;
   concurrent?: boolean;

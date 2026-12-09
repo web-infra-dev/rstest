@@ -239,4 +239,29 @@ describe('rstest context', () => {
       rstestContext.projects.map((project) => project.normalizedConfig.silent),
     ).toEqual([true, 'passed-only', false]);
   });
+
+  it('preserves the allowOnly value of each project', () => {
+    const rstestContext = new Rstest(
+      {
+        cwd: rootPath,
+        command: 'run',
+        projects: [
+          {
+            config: { root: join(rootPath, 'a'), name: 'a', allowOnly: true },
+          },
+          {
+            config: { root: join(rootPath, 'b'), name: 'b', allowOnly: false },
+          },
+          { config: { root: join(rootPath, 'c'), name: 'c' } },
+        ],
+      },
+      { allowOnly: false },
+    );
+
+    expect(
+      rstestContext.projects.map(
+        (project) => project.normalizedConfig.allowOnly,
+      ),
+    ).toEqual([true, false, true]);
+  });
 });

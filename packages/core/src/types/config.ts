@@ -510,6 +510,13 @@ export interface RstestConfig {
    */
   passWithNoTests?: boolean;
   /**
+   * Allow tests and suites that are marked with `.only`.
+   * When `false`, encountering any `.only` modifier fails the test run.
+   *
+   * @default !isCI
+   */
+  allowOnly?: boolean;
+  /**
    * Run only the test files that failed in the previous run, backed by the
    * persistent results cache. File-level granularity: the whole failed test
    * file re-runs. When there are no previously-failed files (or no cache yet),

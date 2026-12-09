@@ -554,6 +554,22 @@ describe('CLI help output', () => {
     });
   });
 
+  it('accepts --allowOnly flag in positive, negated, and kebab-case forms', () => {
+    for (const [flag, expected] of [
+      ['--allowOnly', true],
+      ['--allowOnly=false', false],
+      ['--no-allowOnly', false],
+      ['--allow-only', true],
+      ['--no-allow-only', false],
+      ['--allow-only=false', 'false'],
+    ] as const) {
+      expect(
+        createCli().parse(['node', 'rstest', 'run', flag], { run: false })
+          .options.allowOnly,
+      ).toBe(expected);
+    }
+  });
+
   it('rejects missing values for required source dot-notation options', () => {
     const cli = createCli();
 

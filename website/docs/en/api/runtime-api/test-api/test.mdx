@@ -85,7 +85,7 @@ Mutating `context.task.meta` during execution updates the `TestResult.meta` obje
 
 ## test.only
 
-Runs only the tests marked with `only` in the file.
+Runs only the tests marked with `only` in the file. Disallowed by default in CI environments; see [`allowOnly`](/config/test/allow-only).
 
 ```ts
 test.only('run only this test', () => {

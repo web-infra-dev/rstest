@@ -53,12 +53,29 @@ import { registerTestSuiteListener, wrapTimeout } from './task';
 type CollectStatus = 'lazy' | 'running';
 type DescribeName = Parameters<DescribeAPI>[0];
 type TestName = Parameters<TestAPI>[0];
+type TaskRegistrationFn<Name> = (
+  name: Name,
+  arg2?: ((...args: any[]) => any) | TestOptions,
+  arg3?: ((...args: any[]) => any) | number,
+) => void;
 
 const isPromiseLike = (value: unknown): value is PromiseLike<unknown> =>
   value !== null &&
   (typeof value === 'object' || typeof value === 'function') &&
   'then' in value &&
   typeof value.then === 'function';
+
+const captureOnlyStack = (
+  runMode: TestRunMode | undefined,
+  caller: (...args: never[]) => unknown,
+): Error | undefined => {
+  if (runMode !== 'only') {
+    return undefined;
+  }
+  const error = new Error(SYNTHETIC_STACK_ERROR_MESSAGE);
+  Error.captureStackTrace?.(error, caller);
+  return error;
+};
 
 export type RootSuiteListeners = {
   beforeAllListeners: BeforeAllListener[];
@@ -233,6 +250,7 @@ export class RunnerRuntime {
     repeats,
     meta,
     location,
+    stackTraceError,
   }: {
     name: string;
     fn?: () => MaybePromise<void>;
@@ -245,12 +263,18 @@ export class RunnerRuntime {
     repeats?: number;
     meta?: TaskMeta;
     location?: Location;
+    stackTraceError?: Error;
   }): void {
     this.checkStatus(name, 'suite');
     const currentSuite: Omit<TestSuite, 'testId'> = {
       project: this.project,
       name,
       runMode,
+      stackTraceError:
+        stackTraceError ??
+        (runMode === 'only'
+          ? new Error(SYNTHETIC_STACK_ERROR_MESSAGE)
+          : undefined),
       tests: [],
       type: 'suite',
       meta: cloneTaskMeta(meta),
@@ -490,6 +514,7 @@ export class RunnerRuntime {
     concurrent,
     sequential,
     location,
+    stackTraceError,
   }: {
     name: string;
     fixtures?: NormalizedFixtures;
@@ -505,6 +530,7 @@ export class RunnerRuntime {
     concurrent?: boolean;
     sequential?: boolean;
     location?: Location;
+    stackTraceError?: Error;
   }): void {
     this.checkStatus(name, 'case');
     this.addTestCase({
@@ -512,7 +538,8 @@ export class RunnerRuntime {
       name,
       originalFn,
       fn,
-      stackTraceError: new Error(SYNTHETIC_STACK_ERROR_MESSAGE),
+      stackTraceError:
+        stackTraceError ?? new Error(SYNTHETIC_STACK_ERROR_MESSAGE),
       runMode,
       type: 'case',
       meta: cloneTaskMeta(meta),
@@ -539,15 +566,12 @@ export class RunnerRuntime {
     concurrent?: boolean;
     sequential?: boolean;
     location?: Location;
-  }): (
-    name: DescribeName,
-    arg2?: ((...args: any[]) => any) | TestOptions,
-    arg3?: ((...args: any[]) => any) | number,
-  ) => void {
-    return (name, arg2, arg3) => {
+  }): TaskRegistrationFn<DescribeName> {
+    const register: TaskRegistrationFn<DescribeName> = (name, arg2, arg3) => {
       const { fn, options: suiteOptions } = resolveTestArgs(arg2, arg3);
       const { timeout, retry, repeats, meta } = suiteOptions;
       const argsByRow = resolveEachArgs(cases);
+      const stackTraceError = captureOnlyStack(options.runMode, register);
       for (let i = 0; i < cases.length; i++) {
         const param = cases[i]!;
         const params = argsByRow[i]!;
@@ -561,9 +585,11 @@ export class RunnerRuntime {
           meta,
           ...options,
           each: true,
+          stackTraceError,
         });
       }
     };
+    return register;
   }
 
   describeFor({
@@ -575,14 +601,11 @@ export class RunnerRuntime {
     concurrent?: boolean;
     sequential?: boolean;
     location?: Location;
-  }): (
-    name: DescribeName,
-    arg2?: ((...args: any[]) => any) | TestOptions,
-    arg3?: ((...args: any[]) => any) | number,
-  ) => void {
-    return (name, arg2, arg3) => {
+  }): TaskRegistrationFn<DescribeName> {
+    const register: TaskRegistrationFn<DescribeName> = (name, arg2, arg3) => {
       const { fn, options: suiteOptions } = resolveTestArgs(arg2, arg3);
       const { timeout, retry, repeats, meta } = suiteOptions;
+      const stackTraceError = captureOnlyStack(options.runMode, register);
       for (let i = 0; i < cases.length; i++) {
         const param = cases[i]!;
 
@@ -595,9 +618,11 @@ export class RunnerRuntime {
           meta,
           ...options,
           each: true,
+          stackTraceError,
         });
       }
     };
+    return register;
   }
 
   each({
@@ -610,15 +635,12 @@ export class RunnerRuntime {
     concurrent?: boolean;
     sequential?: boolean;
     location?: Location;
-  }): (
-    name: TestName,
-    arg2?: ((...args: any[]) => any) | TestOptions,
-    arg3?: ((...args: any[]) => any) | number,
-  ) => void {
-    return (name, arg2, arg3) => {
+  }): TaskRegistrationFn<TestName> {
+    const register: TaskRegistrationFn<TestName> = (name, arg2, arg3) => {
       const { fn, options: testOptions } = resolveTestArgs(arg2, arg3);
       const { timeout, retry, repeats, meta } = testOptions;
       const argsByRow = resolveEachArgs(cases);
+      const stackTraceError = captureOnlyStack(options.runMode, register);
       for (let i = 0; i < cases.length; i++) {
         const param = cases[i]!;
         const params = argsByRow[i]!;
@@ -637,9 +659,11 @@ export class RunnerRuntime {
           meta,
           ...options,
           each: true,
+          stackTraceError,
         });
       }
     };
+    return register;
   }
 
   for({
@@ -652,14 +676,11 @@ export class RunnerRuntime {
     concurrent?: boolean;
     sequential?: boolean;
     location?: Location;
-  }): (
-    name: TestName,
-    arg2?: ((...args: any[]) => any) | TestOptions,
-    arg3?: ((...args: any[]) => any) | number,
-  ) => void {
-    return (name, arg2, arg3) => {
+  }): TaskRegistrationFn<TestName> {
+    const register: TaskRegistrationFn<TestName> = (name, arg2, arg3) => {
       const { fn, options: testOptions } = resolveTestArgs(arg2, arg3);
       const { timeout, retry, repeats, meta } = testOptions;
+      const stackTraceError = captureOnlyStack(options.runMode, register);
       for (let i = 0; i < cases.length; i++) {
         const param = cases[i]!;
 
@@ -673,9 +694,11 @@ export class RunnerRuntime {
           meta,
           ...options,
           each: true,
+          stackTraceError,
         });
       }
     };
+    return register;
   }
 
   private getCurrentSuite(): TestSuite {
@@ -734,6 +757,7 @@ const buildRuntimeAPI = (): CollectionAPI => {
         meta,
         ...options,
         location: options.location ?? rt.getLocation(),
+        stackTraceError: captureOnlyStack(options.runMode, testFn),
       });
     }) as TestAPI;
 
@@ -866,6 +890,7 @@ const buildRuntimeAPI = (): CollectionAPI => {
         meta,
         ...options,
         location: options.location ?? rt.getLocation(),
+        stackTraceError: captureOnlyStack(options.runMode, describeFn),
       });
     }) as DescribeAPI;
 

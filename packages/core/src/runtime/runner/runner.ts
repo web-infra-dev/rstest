@@ -99,6 +99,32 @@ export const sampleHeapUsed = (
     ? process.memoryUsage().heapUsed
     : undefined;
 
+const createAllowOnlyError = (test: Test): Error => {
+  const message =
+    test.type === 'suite'
+      ? `Unexpected .only modifier in suite "${getTaskNameWithPrefix(test)}". Remove it or pass --allowOnly to bypass this error.`
+      : 'Unexpected .only modifier. Remove it or pass --allowOnly to bypass this error.';
+  const error = new Error(message);
+  if (test.stackTraceError?.stack) {
+    error.stack = test.stackTraceError.stack.replace(
+      test.stackTraceError.message,
+      error.message,
+    );
+  }
+  return error;
+};
+
+const hasAllowedRunnableTasks = (suite: TestSuite): boolean =>
+  suite.tests.some((child) => {
+    if (child.only) {
+      return false;
+    }
+    const isRunnable = child.runMode === 'run' || child.runMode === 'only';
+    return child.type === 'case'
+      ? isRunnable
+      : isRunnable && hasAllowedRunnableTasks(child);
+  });
+
 export class TestRunner {
   /** current test case */
   private _test: TestCase | undefined;
@@ -229,6 +255,7 @@ export class TestRunner {
     const {
       runtimeConfig: {
         passWithNoTests,
+        allowOnly,
         retry,
         repeats: defaultRepeats,
         maxConcurrency,
@@ -698,6 +725,9 @@ export class TestRunner {
       }
 
       if (test.type === 'suite') {
+        const suiteHasRunnableTests =
+          test.hasRunnableTests === true &&
+          (allowOnly || (!test.only && hasAllowedRunnableTasks(test)));
         const suiteTask = {
           taskId: test.testId,
           taskName: test.name,
@@ -721,6 +751,21 @@ export class TestRunner {
               meta: test.meta,
             });
 
+            if (!allowOnly && test.only) {
+              result.status = 'failed';
+              result.errors?.push(
+                ...(await formatTestError(createAllowOnlyError(test))),
+              );
+              markAllTestAsSkipped(test.tests);
+              await runTests(test.tests, {
+                beforeEachListeners: [],
+                afterEachListeners: [],
+              });
+              result.duration = Math.round(monotonicNow() - start);
+              hooks.onTestSuiteResult?.(result);
+              return result;
+            }
+
             if (test.tests.length === 0) {
               if (['todo', 'skip'].includes(test.runMode)) {
                 defaultStatus = 'skipped';
@@ -739,8 +784,7 @@ export class TestRunner {
             }
 
             const shouldRunSuiteHooks =
-              test.hasRunnableTests === true &&
-              ['run', 'only'].includes(test.runMode);
+              suiteHasRunnableTests && ['run', 'only'].includes(test.runMode);
             const cleanups: ((ctx: SuiteContext) => void)[] = [];
             let hasBeforeAllError = false;
             const suiteContext: SuiteContext = {
@@ -831,7 +875,7 @@ export class TestRunner {
         try {
           result = await runSuite();
         } finally {
-          if (test.hasRunnableTests) {
+          if (suiteHasRunnableTests) {
             const cleanup = hooks.onTaskCleanup?.();
             if (cleanup) await cleanup;
           }
@@ -877,6 +921,16 @@ export class TestRunner {
               runMode: test.runMode,
               meta: test.meta,
             });
+
+            if (!allowOnly && test.only) {
+              snapshotClient.skipTest(testPath, getTaskNameWithPrefix(test));
+              result.status = 'failed';
+              result.duration = Math.round(monotonicNow() - start);
+              result.errors = await formatTestError(createAllowOnlyError(test));
+              hooks.onTestCaseResult?.(result);
+              results.push(result);
+              return result;
+            }
 
             for (let repeat = 0; repeat <= repeats; repeat++) {
               let retryCount = 0;

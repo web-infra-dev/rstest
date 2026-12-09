@@ -113,6 +113,10 @@ const runtimeOptionDefinitions: OptionDefinition[] = [
     'Allows the test suite to pass when no files are found',
   ],
   [
+    '--allowOnly',
+    'Allow tests and suites that are marked as only (default: false in CI)',
+  ],
+  [
     '--silent [value]',
     'Silence intercepted test console output (true | false | passed-only)',
   ],
