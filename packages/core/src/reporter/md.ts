@@ -441,10 +441,11 @@ const resolveStackPayload = ({
   };
 };
 
-type ErrorCausePayload = ReturnType<typeof resolveStackPayload> & {
+type NestedErrorPayload = ReturnType<typeof resolveStackPayload> & {
   type: string;
   message: string;
-  cause?: ErrorCausePayload;
+  cause?: NestedErrorPayload;
+  errors?: NestedErrorPayload[];
 };
 
 type UnhandledErrorPayload = {
@@ -452,6 +453,7 @@ type UnhandledErrorPayload = {
   message: string;
   stack?: string;
   cause?: UnhandledErrorPayload;
+  errors?: UnhandledErrorPayload[];
 };
 
 const toUnhandledErrorPayload = (
@@ -461,6 +463,7 @@ const toUnhandledErrorPayload = (
   message: cleanString(error.message),
   stack: error.stack ? cleanString(error.stack) : undefined,
   cause: error.cause ? toUnhandledErrorPayload(error.cause) : undefined,
+  errors: error.errors?.map(toUnhandledErrorPayload),
 });
 
 const formatConsoleLog = (
@@ -713,23 +716,26 @@ export class MdReporter implements Reporter {
     });
   }
 
-  // An error often wraps the one that really went wrong, as in
-  // `new Error('Failed to load user', { cause })`. Each cause keeps its own
-  // position, so the report leads to the root cause, not only to the wrapper.
-  private async toCausePayload(
-    cause: SerializedError,
+  private async nestedErrors(
+    error: SerializedError,
     getSourcemap: TestRunEndPayload['getSourcemap'],
     rootPath: string,
-  ): Promise<ErrorCausePayload> {
-    return {
-      type: getErrorType(cause),
-      message: cleanString(cause.message),
+  ): Promise<Pick<NestedErrorPayload, 'cause' | 'errors'>> {
+    const format = async (
+      member: SerializedError,
+    ): Promise<NestedErrorPayload> => ({
+      type: getErrorType(member),
+      message: cleanString(member.message),
       ...this.toStackPayload(
-        await this.collectErrorFrames(cause, getSourcemap),
+        await this.collectErrorFrames(member, getSourcemap),
         rootPath,
       ),
-      cause: cause.cause
-        ? await this.toCausePayload(cause.cause, getSourcemap, rootPath)
+      ...(await this.nestedErrors(member, getSourcemap, rootPath)),
+    });
+    return {
+      cause: error.cause ? await format(error.cause) : undefined,
+      errors: error.errors
+        ? await Promise.all(error.errors.map(format))
         : undefined,
     };
   }
@@ -909,9 +915,7 @@ export class MdReporter implements Reporter {
           reportedErrors.map(async (error) => ({
             error,
             ...(await this.collectErrorFrames(error, getSourcemap)),
-            cause: error.cause
-              ? await this.toCausePayload(error.cause, getSourcemap, rootPath)
-              : undefined,
+            nested: await this.nestedErrors(error, getSourcemap, rootPath),
           })),
         );
 
@@ -930,7 +934,7 @@ export class MdReporter implements Reporter {
           status: failure.test.status,
           duration: failure.test.duration,
           retryCount: failure.test.retryCount ?? 0,
-          errors: errorEntries.map(({ error, cause, ...frames }) => {
+          errors: errorEntries.map(({ error, nested, ...frames }) => {
             // Prefer diff over full expected/actual to reduce output size
             // (especially for large snapshot mismatches).
             // Diff is output separately as a fenced block to avoid JSON escaping.
@@ -942,7 +946,7 @@ export class MdReporter implements Reporter {
               expected: hasDiff ? undefined : error.expected,
               actual: hasDiff ? undefined : error.actual,
               ...this.toStackPayload(frames, rootPath),
-              cause,
+              ...nested,
             };
           }),
           candidateFiles: candidateFiles.length ? candidateFiles : undefined,

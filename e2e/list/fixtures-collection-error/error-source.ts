@@ -1,1 +1,4 @@
-throw new Error('collection failed from helper');
+throw new AggregateError(
+  [new TypeError('invalid test declaration')],
+  'collection failed from helper',
+);

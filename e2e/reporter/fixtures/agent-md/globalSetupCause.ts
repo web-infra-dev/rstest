@@ -6,6 +6,15 @@ export default function globalSetup() {
   try {
     connect();
   } catch (error) {
-    throw new Error('Failed to start the test database', { cause: error });
+    throw new AggregateError(
+      [
+        new AggregateError(
+          [new Error('Replica unavailable')],
+          'Failover failed',
+        ),
+      ],
+      'Failed to start the test database',
+      { cause: error },
+    );
   }
 }

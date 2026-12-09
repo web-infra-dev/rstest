@@ -7,7 +7,9 @@ import { type StackFrame, parse as stackTraceParse } from 'stacktrace-parser';
 import type { SerializedError, GetSourcemap } from '../types';
 import { type CodeFrameWindow, generateCodeFrame } from './codeFrame';
 import { globalApis } from './constants';
+import { walkErrorTree } from './errorTree';
 import { color, isDebug, logger } from './logger';
+import { getAggregateErrors } from './isError';
 import { formatTestPath } from './testFiles';
 
 const serializeError = (
@@ -48,6 +50,13 @@ const serializeError = (
     // A getter on the cause can throw while it is read. The error is still
     // reported, without its cause.
   }
+  const members = getAggregateErrors(error, ancestors);
+  if (members) {
+    const parents = new Set(ancestors).add(error);
+    serialized.errors = members.map((member) =>
+      serializeError(member, parents),
+    );
+  }
   return serialized;
 };
 
@@ -56,13 +65,14 @@ export const toSerializedError = (error: unknown): SerializedError =>
   serializeError(error, new Set());
 
 export const fromSerializedError = (serialized: SerializedError): Error => {
-  const { cause, message, name, stack, ...extra } = serialized;
-  const error = new Error(
-    message,
+  const { cause, errors, message, name, stack, ...extra } = serialized;
+  const options =
     cause && cause !== serialized
       ? { cause: fromSerializedError(cause) }
-      : undefined,
-  );
+      : undefined;
+  const error = errors
+    ? new AggregateError(errors.map(fromSerializedError), message, options)
+    : new Error(message, options);
   if (name !== undefined) {
     error.name = name;
   }
@@ -104,12 +114,13 @@ export async function printError(
   getSourcemap: GetSourcemap,
   rootPath: string,
 ): Promise<void> {
-  let current: SerializedError | undefined = error;
-  let label = '';
-  while (current) {
-    await printErrorWithoutCause(current, getSourcemap, rootPath, label);
-    current = current.cause;
-    label = 'Caused by: ';
+  for (const entry of walkErrorTree(error)) {
+    await printErrorWithoutCause(
+      entry.error,
+      getSourcemap,
+      rootPath,
+      entry.indent + entry.label,
+    );
   }
 }
 

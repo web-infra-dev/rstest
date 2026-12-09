@@ -1,3 +1,4 @@
+import { getAggregateErrors } from '../utils/isError';
 import { stringify } from '@vitest/utils/display';
 import type { SerializedError, Test, TestOptions } from '../types';
 import { formatTitleValue } from './formatTitleValue';
@@ -189,6 +190,15 @@ export const formatTestErrors = async (
       } catch {
         // A getter on the cause can throw while it is read. The error is
         // still reported, without its cause.
+      }
+
+      const members = getAggregateErrors(error, ancestors);
+      if (members) {
+        errObj.errors = await formatTestErrors(
+          members,
+          test,
+          new Set(ancestors).add(error),
+        );
       }
 
       return errObj;

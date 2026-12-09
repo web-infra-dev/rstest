@@ -40,6 +40,65 @@ describe('Test Edge Cases', () => {
     expectStderrLog('Unknown Error: aaaa');
   });
 
+  it('prints AggregateError members when the default reporter summary is disabled', async () => {
+    const { cli, expectExecFailed } = await runRstestCli({
+      command: 'rstest',
+      args: [
+        'run',
+        'fixtures/errorAggregate.test.ts',
+        '-c',
+        'rstest.noSummary.config.mts',
+      ],
+      options: { nodeOptions: { cwd: __dirname } },
+    });
+    await expectExecFailed();
+
+    expect(cli.stdout).toContain(
+      [
+        '    AggregateError',
+        '      TypeError: read failed',
+        '      Error: close failed',
+      ].join('\n'),
+    );
+    expect(cli.log).not.toContain('Summary of all failing tests');
+  });
+
+  it('reports AggregateError members in the terminal and JSON', async () => {
+    const args = ['run', 'fixtures/errorAggregate.test.ts'];
+    const options = { nodeOptions: { cwd: __dirname } };
+    const terminal = await runRstestCli({ command: 'rstest', args, options });
+    await terminal.expectExecFailed();
+    expect(terminal.cli.stderr).toMatch(/^ {2}TypeError: read failed$/m);
+    expect(terminal.cli.stderr).toMatch(/^ {2}Error: close failed$/m);
+
+    const json = await runRstestCli({
+      command: 'rstest',
+      args: [...args, '--reporters=json'],
+      options,
+    });
+    await json.expectExecFailed();
+    const report = JSON.parse(
+      json.cli.stdout.slice(json.cli.stdout.indexOf('{')),
+    );
+    expect(report.tests[0].errors).toMatchObject([
+      {
+        name: 'AggregateError',
+        errors: [
+          {
+            name: 'TypeError',
+            message: 'read failed',
+            stack: expect.stringContaining('read failed'),
+          },
+          {
+            name: 'Error',
+            message: 'close failed',
+            stack: expect.stringContaining('close failed'),
+          },
+        ],
+      },
+    ]);
+  });
+
   it('should report thrown values that are not errors', async () => {
     const { cli, expectExecFailed, expectLog, expectStderrLog } =
       await runRstestCli({
