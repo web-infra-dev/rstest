@@ -148,9 +148,12 @@ export const writeResultsCache = async (
     const deletedRelPaths = new Set(
       deletedTestPaths.map((p) => relative(rootPath, p)),
     );
-    for (const [key, entry] of Object.entries(files)) {
-      const relPath = key.slice(key.indexOf('\0') + 1);
-      if (deletedRelPaths.has(relPath) || now - entry.at > MAX_ENTRY_AGE_MS) {
+    for (const key of Object.keys(files)) {
+      if (
+        now - files[key]!.at > MAX_ENTRY_AGE_MS ||
+        (deletedRelPaths.size > 0 &&
+          deletedRelPaths.has(key.slice(key.indexOf('\0') + 1)))
+      ) {
         delete files[key];
       }
     }
