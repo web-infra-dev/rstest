@@ -188,7 +188,7 @@ export class JUnitReporter implements Reporter {
     getSourcemap: GetSourcemap,
   ): Promise<JUnitTestSuite> {
     const testCases = await Promise.all(
-      fileResult.results.map(async (test) =>
+      fileResult.results.map((test) =>
         this.createJUnitTestCase(test, getSourcemap),
       ),
     );
