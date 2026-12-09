@@ -83,6 +83,8 @@ export class HookRunner {
       listener: BeforeEachListener | AfterEachListener,
     ) => Promise<boolean | void>,
   ): Promise<boolean> {
+    if (listeners.length === 0) return true;
+
     const cancellations: (() => void)[] = [];
     const cancel = (cancellation: () => void) => {
       if (this.config.sequence.hooks === 'parallel') {
