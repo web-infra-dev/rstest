@@ -12,7 +12,8 @@ import type {
   TestRunEndPayload,
 } from '../types';
 import { logger, prettyTime, TEST_DELIMITER } from '../utils';
-import { formatStack, walkErrorTree } from '../utils/error';
+import { formatStack } from '../utils/error';
+import { walkErrorTree } from '../utils/errorTree';
 import { isFlakyResult } from '../utils/testSummary';
 import { formatInterruptedRun, formatStatusCounts } from './summary';
 import {

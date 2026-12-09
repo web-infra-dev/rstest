@@ -40,6 +40,29 @@ describe('Test Edge Cases', () => {
     expectStderrLog('Unknown Error: aaaa');
   });
 
+  it('prints AggregateError members when the default reporter summary is disabled', async () => {
+    const { cli, expectExecFailed } = await runRstestCli({
+      command: 'rstest',
+      args: [
+        'run',
+        'fixtures/errorAggregate.test.ts',
+        '-c',
+        'rstest.noSummary.config.mts',
+      ],
+      options: { nodeOptions: { cwd: __dirname } },
+    });
+    await expectExecFailed();
+
+    expect(cli.stdout).toContain(
+      [
+        '    AggregateError',
+        '      Contained error: TypeError: read failed',
+        '      Contained error: Error: close failed',
+      ].join('\n'),
+    );
+    expect(cli.log).not.toContain('Summary of all failing tests');
+  });
+
   it('reports AggregateError members in the terminal and JSON', async () => {
     const args = ['run', 'fixtures/errorAggregate.test.ts'];
     const options = { nodeOptions: { cwd: __dirname } };

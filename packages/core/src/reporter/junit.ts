@@ -11,11 +11,8 @@ import type {
   TestRunEndPayload,
 } from '../types';
 import { logger } from '../utils';
-import {
-  formatStack,
-  parseErrorStacktrace,
-  walkErrorTree,
-} from '../utils/error';
+import { formatStack, parseErrorStacktrace } from '../utils/error';
+import { walkErrorTree } from '../utils/errorTree';
 import { getFileSummary } from '../utils/testSummary';
 import { reporterFileKey } from './utils';
 

@@ -7,6 +7,7 @@ import { type StackFrame, parse as stackTraceParse } from 'stacktrace-parser';
 import type { SerializedError, GetSourcemap } from '../types';
 import { type CodeFrameWindow, generateCodeFrame } from './codeFrame';
 import { globalApis } from './constants';
+import { walkErrorTree } from './errorTree';
 import { color, isDebug, logger } from './logger';
 import { getAggregateErrors } from './isError';
 import { formatTestPath } from './testFiles';
@@ -107,19 +108,6 @@ const hintNotDefinedError = (message: string): string => {
   }
   return message;
 };
-
-export function* walkErrorTree(
-  error: SerializedError,
-  label = '',
-): Generator<{ error: SerializedError; label: string }> {
-  yield { error, label };
-  for (const member of error.errors ?? []) {
-    yield* walkErrorTree(member, 'Contained error: ');
-  }
-  if (error.cause) {
-    yield* walkErrorTree(error.cause, 'Caused by: ');
-  }
-}
 
 export async function printError(
   error: SerializedError,
