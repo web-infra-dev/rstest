@@ -12,7 +12,7 @@ const SCRIPT_EXTENSION_RE = /\.(?:[cm]?[jt]sx?)$/;
 function hasInlineLoader(request: string): boolean {
   // has inline loader in request
   // eg: ./index.vue.ts?vue&type=template&id=20040a79&ts=true!=!node_modules/rspack-vue-loader/dist/index.js
-  return request.split('!').length > 1;
+  return request.includes('!');
 }
 
 function normalizePath(value: string): string {
