@@ -12,4 +12,11 @@ describe('import.meta', () => {
     expect(aMetaDirname).toBe(aDirName);
     expect(aMetaFileName).toBe(aFileName);
   });
+
+  it('should support destructuring import.meta in test file', () => {
+    const { dirname, filename, url } = import.meta;
+    expect(dirname).toBe(__dirname);
+    expect(filename).toBe(__filename);
+    expect(url).toBe(import.meta.url);
+  });
 });

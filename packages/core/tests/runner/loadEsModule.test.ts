@@ -2311,6 +2311,34 @@ describe('loadEsModule', () => {
     delete g.__evalEntry;
   });
 
+  it('populates import.meta.url, filename, and dirname for test and runtime modules', async () => {
+    const testPath = resolve('/virtual/tests/meta.test.ts');
+    const distPath = resolve('/virtual/dist/entry.mjs');
+    const runtimeDistPath = resolve('/virtual/dist/rstest-runtime.mjs');
+
+    for (const [targetDistPath, expectedPath] of [
+      [distPath, testPath],
+      [runtimeDistPath, runtimeDistPath],
+    ] as const) {
+      const mod = await loadModule({
+        codeContent:
+          'export default { url: import.meta.url, filename: import.meta.filename, dirname: import.meta.dirname };',
+        distPath: targetDistPath,
+        testPath,
+        runtimeDistPath,
+        rstestContext: {},
+        assetFiles: {},
+        interopDefault: false,
+      });
+
+      expect(mod.default).toEqual({
+        url: pathToFileURL(expectedPath).href,
+        filename: expectedPath,
+        dirname: dirname(expectedPath),
+      });
+    }
+  });
+
   it('should only inject sourceURL in Bun runtime', async () => {
     const originalBunVersion = process.versions.bun;
 
