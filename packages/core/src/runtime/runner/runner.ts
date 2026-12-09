@@ -371,7 +371,7 @@ export class TestRunner {
             fixtureCleanups,
             async (hookResult, fn) => {
               if (hookResult.status === 'completed') {
-                if (hookResult.cleanup) {
+                if (typeof hookResult.cleanup === 'function') {
                   cleanups.push(inheritTimeout(fn, hookResult.cleanup));
                 }
                 return;
@@ -762,7 +762,7 @@ export class TestRunner {
                   const cleanupFn = await runSuiteHook(test, fn, () =>
                     fn(suiteContext),
                   );
-                  if (cleanupFn) {
+                  if (typeof cleanupFn === 'function') {
                     cleanups.push(inheritTimeout(fn, cleanupFn));
                   }
                 } catch (error) {
