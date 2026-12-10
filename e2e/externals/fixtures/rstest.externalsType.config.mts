@@ -1,7 +1,20 @@
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
-  include: ['./fixtures/builtin.test.cjs', './fixtures/externalsType.test.cjs'],
   output: { module: false },
-  tools: { rspack: { externalsType: 'commonjs' } },
+  projects: [
+    {
+      name: 'commonjs',
+      include: [
+        './fixtures/builtin.test.cjs',
+        './fixtures/externalsType.test.cjs',
+      ],
+      tools: { rspack: { externalsType: 'commonjs' } },
+    },
+    {
+      name: 'global',
+      include: ['./fixtures/globalBuiltin.test.cjs'],
+      tools: { rspack: { externalsType: 'global' } },
+    },
+  ],
 });

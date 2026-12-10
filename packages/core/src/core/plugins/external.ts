@@ -234,6 +234,7 @@ const autoExternalNodeModules: (
   };
 
 function autoExternalNodeBuiltin(
+  outputModule: boolean,
   { request, dependencyType }: Rspack.ExternalItemFunctionData,
   callback: (
     err?: Error,
@@ -245,7 +246,11 @@ function autoExternalNodeBuiltin(
     callback(
       undefined,
       request,
-      dependencyType === 'commonjs' ? 'commonjs' : 'module-import',
+      dependencyType === 'commonjs'
+        ? 'commonjs'
+        : outputModule
+          ? 'module-import'
+          : 'commonjs-import',
     );
   } else {
     callback();
@@ -279,6 +284,7 @@ export const pluginExternal: (context: InternalContext) => RsbuildPlugin = (
             ? true
             : !bundleDependencies;
 
+      const nodeBuiltinRule = autoExternalNodeBuiltin.bind(null, outputModule);
       const nodeModulesRule = autoExternalNodeModules(
         outputModule,
         Array.isArray(bundleDependencies) ? bundleDependencies : undefined,
@@ -290,17 +296,14 @@ export const pluginExternal: (context: InternalContext) => RsbuildPlugin = (
         },
         tools: {
           rspack: (config) => {
-            const externals = [
-              ...castArray(config.externals),
-              autoExternalNodeBuiltin,
-            ];
+            const externals = [...castArray(config.externals), nodeBuiltinRule];
             config.externals = [
               rstestCoreGlobalExternal,
               ...externals.map<Rspack.ExternalItem>((rule) => {
                 if (
                   config.externalsType !== undefined &&
                   typeof rule === 'function' &&
-                  (rule === nodeModulesRule || rule === autoExternalNodeBuiltin)
+                  (rule === nodeModulesRule || rule === nodeBuiltinRule)
                 ) {
                   // Omit our per-request type so Rspack uses the configured one.
                   return (data, callback) =>
