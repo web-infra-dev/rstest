@@ -3,3 +3,9 @@ declare module '*.txt' {
 
   export default assetPath;
 }
+
+declare module '*?url' {
+  const assetUrl: string;
+
+  export default assetUrl;
+}
