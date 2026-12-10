@@ -344,6 +344,70 @@ const calcEntriesToRerun = (
   return { affectedEntries, deletedEntries: deletedPaths };
 };
 
+// Asset loaders can outlive the server. Keep their closures outside the server
+// and stats scopes so they retain only what they need to read the output.
+const createOutputFsReader = (
+  outputFileSystem: Rspack.OutputFileSystem,
+  isWatchMode: boolean,
+) => {
+  // The memory file system returns a fresh copy per read. Share in-flight reads
+  // across tasks, and keep successful reads until the run ends in non-watch mode.
+  const cachedReadFilePromises = new Map<string, Promise<Buffer>>();
+  return (fileName: string) => {
+    const cached = cachedReadFilePromises.get(fileName);
+    if (cached) return cached;
+
+    const promise = new Promise<Buffer>((resolve, reject) => {
+      outputFileSystem.readFile(fileName, (err, data) => {
+        if (err) {
+          reject(err);
+          return;
+        }
+        resolve(typeof data === 'string' ? Buffer.from(data) : data!);
+      });
+    });
+    cachedReadFilePromises.set(fileName, promise);
+    promise.then(
+      () => {
+        if (isWatchMode) cachedReadFilePromises.delete(fileName);
+      },
+      () => cachedReadFilePromises.delete(fileName),
+    );
+    return promise;
+  };
+};
+
+const createProjectAssetLoaders = (
+  readFile: (fileName: string) => Promise<Buffer>,
+  sourceMapPaths: Record<string, string>,
+  inlineSourceMap: boolean,
+) => {
+  const getSourceMap = async (name: string) => {
+    const sourceMapPath = sourceMapPaths[name];
+    if (!sourceMapPath) return null;
+    const file = (await readFile(sourceMapPath)).toString('utf8');
+    return inlineSourceMap ? parseInlineSourceMapStr(file) : file;
+  };
+
+  return {
+    getAssetFiles: async (names: string[]) =>
+      Object.fromEntries(
+        await Promise.all(
+          names.map(async (name) => [name, await readFile(name)] as const),
+        ),
+      ),
+    getSourceMaps: async (names: string[]) => {
+      const entries = await Promise.all(
+        names.map(async (name) => {
+          const content = await getSourceMap(name);
+          return content === null ? undefined : ([name, content] as const);
+        }),
+      );
+      return Object.fromEntries(entries.filter((entry) => entry !== undefined));
+    },
+  };
+};
+
 // Work around Rsbuild compileState.wait having no settle path on failed.
 export class CompileFailedError extends Error {
   constructor(readonly error: Error) {
@@ -450,6 +514,7 @@ export const createRsbuildServer = async ({
     )
       ? rspackCompiler.compilers[0]!.outputFileSystem
       : rspackCompiler.outputFileSystem;
+    rspackCompiler = undefined;
 
     if (!outputFileSystem) {
       throw new Error(
@@ -457,33 +522,7 @@ export const createRsbuildServer = async ({
       );
     }
 
-    // Ensure that when readFile is called in parallel, the file content will not be read into memory repeatedly.
-    // The memory file system returns a fresh copy per read, and the pool reads
-    // every asset and source map once per task. Run mode never rebuilds, so a
-    // successful read is kept to avoid those copies; watch mode drops it so a
-    // rebuild is read again.
-    const cachedReadFilePromises = new Map<string, Promise<Buffer>>();
-    const readFile = async (fileName: string) => {
-      if (cachedReadFilePromises.has(fileName))
-        return cachedReadFilePromises.get(fileName)!;
-      const promise = new Promise<Buffer>((resolve, reject) => {
-        outputFileSystem.readFile(fileName, (err, data) => {
-          if (err) {
-            reject(err);
-            return;
-          }
-          resolve(typeof data === 'string' ? Buffer.from(data) : data!);
-        });
-      });
-      cachedReadFilePromises.set(fileName, promise);
-      promise.then(
-        () => {
-          if (isWatchMode) cachedReadFilePromises.delete(fileName);
-        },
-        () => cachedReadFilePromises.delete(fileName),
-      );
-      return promise;
-    };
+    const readFile = createOutputFsReader(outputFileSystem, isWatchMode);
 
     // Watch diff baselines, keyed per environment: sibling projects must never
     // share (or clobber) each other's invalidation state.
@@ -629,15 +668,6 @@ export const createRsbuildServer = async ({
           )
         : { affectedEntries: [], deletedEntries: [] };
 
-      const getSourceMap = async (name: string): Promise<null | string> => {
-        const sourceMapPath = sourceMapPaths[name];
-        if (!sourceMapPath) {
-          return null;
-        }
-        const file = (await readFile(sourceMapPath)).toString('utf8');
-        return inlineSourceMap ? parseInlineSourceMapStr(file) : file;
-      };
-
       return {
         affectedEntries,
         deletedEntries,
@@ -651,33 +681,7 @@ export const createRsbuildServer = async ({
           environment.context.config.dev.writeToDisk === true
             ? sourceMapPaths
             : undefined,
-        getAssetFiles: async (names: string[]) => {
-          return Object.fromEntries(
-            await Promise.all(
-              names.map(async (name) => {
-                const content = await readFile(name);
-                return [name, content];
-              }),
-            ),
-          );
-        },
-        getSourceMaps: async (names: string[]) => {
-          const entries: (readonly [string, string] | undefined)[] =
-            await Promise.all(
-              names.map(async (name) => {
-                const content = await getSourceMap(name);
-                return content === null
-                  ? undefined
-                  : ([name, content] as const);
-              }),
-            );
-          return Object.fromEntries(
-            entries.filter(
-              (entry): entry is readonly [string, string] =>
-                entry !== undefined,
-            ),
-          );
-        },
+        ...createProjectAssetLoaders(readFile, sourceMapPaths, inlineSourceMap),
       };
     };
 
