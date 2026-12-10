@@ -12,7 +12,10 @@ import { JsonReporter } from '../reporter/json';
 import { JUnitReporter } from '../reporter/junit';
 import { MdReporter } from '../reporter/md';
 import { VerboseReporter } from '../reporter/verbose';
-import { reporterFileKey } from '../reporter/utils';
+import {
+  markReporterSkipsCoveragePayload,
+  reporterFileKey,
+} from '../reporter/utils';
 import type {
   BuiltInReporterNames,
   InternalContext,
@@ -397,6 +400,17 @@ const reportersMap = {
   blob: BlobReporter,
 } satisfies Record<BuiltInReporterNames, new (...args: any[]) => unknown>;
 
+const builtInReporterNeedsCoverage = {
+  default: false,
+  dot: false,
+  verbose: false,
+  'github-actions': false,
+  junit: false,
+  json: false,
+  md: false,
+  blob: true,
+} satisfies Record<BuiltInReporterNames, boolean>;
+
 const isBuiltInReporterName = (name: string): name is BuiltInReporterNames =>
   name in reportersMap;
 
@@ -449,15 +463,17 @@ async function createReporters(context: InternalContext): Promise<Reporter[]> {
           const Reporter = reportersMap[name] as new (
             config: typeof initConfig & { options: object },
           ) => Reporter;
-          result.push(
-            new Reporter({
-              ...initConfig,
-              options: {
-                showProjectName: reportedProjects.length > 1,
-                ...options,
-              },
-            }),
-          );
+          const instance = new Reporter({
+            ...initConfig,
+            options: {
+              showProjectName: reportedProjects.length > 1,
+              ...options,
+            },
+          });
+          if (!builtInReporterNeedsCoverage[name]) {
+            markReporterSkipsCoveragePayload(instance);
+          }
+          result.push(instance);
           continue;
         }
 

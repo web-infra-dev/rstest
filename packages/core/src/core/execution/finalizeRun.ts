@@ -3,7 +3,7 @@ import {
   resolveAndMergeRawCoverage,
 } from '../../coverage';
 import { BlobReporter } from '../../reporter/blob';
-import { computeSummary } from '../../reporter/utils';
+import { computeSummary, needsCoveragePayload } from '../../reporter/utils';
 import type {
   Duration,
   ExecutorCycleOutcome,
@@ -384,9 +384,13 @@ export async function finalizeRunCycle(
     context.exitCode.raise(1);
   }
 
-  // Only a dispatched payload can hand coverage to reporters.
+  // Only clone when a reporter (blob, custom, or programmatic API capture)
+  // consumes `payload.coverage`; built-in CLI reporters ignore it.
   const collectedCoverage =
-    !getInterruptSignal() && reportersStarted && mergedCoverageMap
+    !getInterruptSignal() &&
+    reportersStarted &&
+    mergedCoverageMap &&
+    needsCoveragePayload(context.reporters)
       ? cloneCoverageMapData(mergedCoverageMap)
       : undefined;
 
