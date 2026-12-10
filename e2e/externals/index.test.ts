@@ -49,3 +49,18 @@ describe.for(['mutable', 'frozen'])('shared %s externals arrays', (mode) => {
     },
   );
 });
+
+it('loads Node builtins in CommonJS output', async () => {
+  const { expectExecSuccess } = await runRstestCli({
+    command: 'rstest',
+    args: ['run', './fixtures/builtinImports.test.cjs'],
+    options: {
+      nodeOptions: {
+        cwd: __dirname,
+        env: { RSTEST_OUTPUT_MODULE: 'false' },
+      },
+    },
+  });
+
+  await expectExecSuccess();
+});

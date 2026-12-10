@@ -220,6 +220,7 @@ const autoExternalNodeModules: (
   };
 
 function autoExternalNodeBuiltin(
+  outputModule: boolean,
   { request, dependencyType }: Rspack.ExternalItemFunctionData,
   callback: (
     err?: Error,
@@ -246,7 +247,11 @@ function autoExternalNodeBuiltin(
     callback(
       undefined,
       request,
-      dependencyType === 'commonjs' ? 'commonjs' : 'module-import',
+      dependencyType === 'commonjs'
+        ? 'commonjs'
+        : outputModule
+          ? 'module-import'
+          : 'commonjs-import',
     );
   } else {
     callback();
@@ -315,7 +320,9 @@ export const pluginExternal: (context: InternalContext) => RsbuildPlugin = (
 
             config.externalsPresets ??= {};
             config.externalsPresets.node = false;
-            config.externals.unshift(autoExternalNodeBuiltin);
+            config.externals.unshift(
+              autoExternalNodeBuiltin.bind(null, outputModule),
+            );
           },
         },
       });
