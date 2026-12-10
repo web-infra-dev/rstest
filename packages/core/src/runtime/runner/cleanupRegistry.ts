@@ -1,10 +1,13 @@
 import type { MaybePromise } from '../../types';
 
-export type CleanupFn = () => MaybePromise<void>;
+type CleanupFn = () => MaybePromise<void>;
+
+export type RegisterCleanup = (cleanup: CleanupFn) => () => boolean;
+export type TakeCleanups = () => CleanupFn[];
 
 type CleanupRegistry = {
-  register: (cleanup: CleanupFn) => () => boolean;
-  take: () => CleanupFn[];
+  register: RegisterCleanup;
+  take: TakeCleanups;
 };
 
 export const createCleanupRegistry = (symbol: symbol): CleanupRegistry => {
