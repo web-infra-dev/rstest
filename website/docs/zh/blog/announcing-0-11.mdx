@@ -42,7 +42,7 @@ Rstest 0.11 是迈向 1.0 的过渡版本。在 1.0 稳定版发布前，这个�
 
 ### `TestOptions` 移到第二个参数
 
-`test` / `it` / `test.each` / `test.for` 的 [`TestOptions`](/api/runtime-api/test-api/test#testoptions) 对象（`retry` / `repeats` / `timeout`）此前作为**最后一个**参数，位于测试函数之后。当测试体较长时，这个参数容易被忽略，代码格式化工具也往往将它推到一个独立的尾行。Rstest 0.11 将它移到测试函数**之前**的第二个参数位置，与 Vitest、Node.js 内置的 test runner（`node:test`）保持一致。
+`test` / `it` / `test.each` / `test.for` 的 [`TestOptions`](/api/runtime-api/test-api/test#testoptions) 对象（`retry` / `repeats` / `timeout`）此前作为**最后一个**参数，位于测试函数之后。当测试函数体较长时，这个参数容易被忽略，代码格式化工具也往往会将其换行放到末尾单独一行。Rstest 0.11 将它移到测试函数**之前**的第二个参数位置，与 Vitest、Node.js 内置的 test runner（`node:test`）保持一致。
 
 ```diff
 - test('name', () => {}, { retry: 2 });
@@ -68,11 +68,11 @@ rs.mock('./date-utils', () => ({
 
 ### 移除 `pool.minWorkers`
 
-`pool.minWorkers` 用于设置空闲 worker 的保留下限，但它只对 `isolate: false` 生效——默认的 `isolate: true` 不复用 worker，这个下限不起作用。移除后，`pool` 收敛为扁平的 `{ type?, maxWorkers?, execArgv? }` 结构，请改用 `pool.maxWorkers` 控制文件级并行度。内部下限仍默认按 `min(maxWorkers, recommended)` 保持，默认的 warm-worker 行为不变。
+`pool.minWorkers` 用于设置空闲 worker 的保留下限，但它只对 `isolate: false` 生效——默认的 `isolate: true` 不复用 worker，这个下限不起作用。移除后，`pool` 收敛为扁平的 `{ type?, maxWorkers?, execArgv? }` 结构，请改用 `pool.maxWorkers` 控制文件级并行度。内部下限仍默认按 `min(maxWorkers, recommended)` 保持，默认的预热 worker 行为不变。
 
-### `shard` 改为 CLI-only
+### `shard` 改为仅通过 CLI 指定
 
-sharding 本质上是 per-invocation 的操作：每个 CI runner 都需要传入不同的 index，而写入共享配置文件的固定值无法表达这一点。因此，`shard` 配置字段已从 `RstestConfig` 中移除，请改用 [`--shard <index>/<count>`](/guide/basic/cli#sharding-tests) CLI flag，其行为保持不变。
+分片（sharding）本质上是单次运行级的参数：每个 CI runner 都需要传入不同的分片序号，写在共享配置文件里的固定值无法满足这一需求。因此，`shard` 配置字段已从 `RstestConfig` 中移除，请改用 [`--shard <index>/<count>`](/guide/basic/cli#sharding-tests) CLI flag，其行为保持不变。
 
 ```bash
 npx rstest run --shard=1/3
@@ -80,20 +80,20 @@ npx rstest run --shard=1/3
 
 ## 更快的 V8 coverage \{#coverage-v8}
 
-在大型 bundled 项目中收集 V8 coverage 时，将原始 V8 数据转换为 Istanbul coverage 可能耗时数十秒。Rstest 0.11 重构了这条转换路径。
+在需要打包的大型项目中收集 V8 coverage 时，将原始 V8 数据转换为 Istanbul coverage 可能耗时数十秒。Rstest 0.11 重构了这一转换流程。
 
-此前，coverage provider 会用通用的 `ast-v8-to-istanbul` 转换器处理每一条原始 V8 entry，其中包含大量不会进入报告的数据。Rstest 0.11 改用为 Rstest 产物定制的转换器，在转换前先过滤掉无关 entry，并将转换从各个 worker 收拢到主进程统一完成。
+此前，coverage Provider 会用通用的 `ast-v8-to-istanbul` 转换器处理每一条原始 V8 entry，其中包含大量不会进入报告的数据。Rstest 0.11 改用为 Rstest 产物定制的转换器，在转换前先过滤掉无关 entry，并将转换从各个 worker 收拢到主进程统一完成。
 
 在 [Rsbuild](https://github.com/web-infra-dev/rsbuild) 仓库自身的测试套件上（`pnpm test --coverage --coverage.provider=v8`），我们测得：
 
-| 版本             | 总耗时 |
-| ---------------- | -----: |
-| baseline（0.10） |  6.05s |
-| Rstest 0.11      |  1.81s |
+| 版本          | 总耗时 |
+| ------------- | -----: |
+| 0.10 基准版本 |  6.05s |
+| Rstest 0.11   |  1.81s |
 
-相比 baseline，重构后的路径快约 **3.34 倍**；在主进程解析 raw coverage 进一步将 Rstest 自身的处理耗时降低约 **2 倍**（同一项目），并减少了 CPU 占用。coverage 输出结果保持不变。
+相比 0.10 基准版本，重构后的转换流程快约 **3.34 倍**；将原始 coverage 解析移至主进程后，Rstest 自身的处理耗时在同一项目上进一步缩短约一半，并减少了 CPU 占用。coverage 输出结果保持不变。
 
-这一优化无需任何配置改动，使用 `coverage.provider: 'v8'` 的项目会自动获得。
+这一优化无需任何配置改动，使用 `coverage.provider: 'v8'` 的项目升级后即可自动生效。
 
 ## fake timers 对齐 `@sinonjs/fake-timers` 15 \{#fake-timers}
 
@@ -118,16 +118,16 @@ test('jump without running intermediate timers', () => {
 
 `rstest.setSystemTime(date)` 现在也可以单独使用——在未调用 `rstest.useFakeTimers()` 时，它只接管全局 `Date`、保留真实 timer，因此可以只冻结系统时钟而不接管 `setTimeout` / `setInterval`。
 
-此外，本次发布还修复了 Browser Mode 的一处缺口。此前，Browser Mode 将 `@sinonjs/fake-timers` 别名到一个极简 stub，它只保留了一个 clock 形状的对象，并未真正接管 `setTimeout`、`Date` 等浏览器全局。Rstest 0.11 移除了该 stub，改为打包真实实现，使 fake timers 在 Node mode 与 Browser Mode 下行为一致，包括 `Date` / `performance`、animation frames、microtasks 以及字符串时长。请参考 [Fake Timers](/api/runtime-api/rstest/fake-timers) 了解更多。
+此外，本次发布还补齐了 Browser Mode 的一项功能缺失。此前，Browser Mode 将 `@sinonjs/fake-timers` 通过 alias 映射到一个极简 stub，只提供了与 clock 结构一致的空壳对象，并未真正接管 `setTimeout`、`Date` 等浏览器全局 API。Rstest 0.11 移除了该 stub，改为打包真实实现，使 fake timers 在 Node Mode 与 Browser Mode 下行为一致，完整支持 `Date` / `performance`、animation frames、微任务以及字符串格式的时间参数。请参考 [Fake Timers](/api/runtime-api/rstest/fake-timers) 了解更多。
 
 ## 其他改进 \{#other-improvements}
 
-- **`rs.spyOn` 作用于 ESM namespace export 时报错更清晰。** 对只读的 ESM namespace export 做 spy 时，此前只会得到一个含糊的失败；现在会给出可操作的报错，说明它为何无法被重新赋值。
+- **`rs.spyOn` 作用于 ESM namespace export 时报错更清晰。** 对只读的 ESM namespace export 做 spy 时，此前只会抛出含义不明的错误；现在会给出明确的报错提示，说明为何无法重新赋值。
 - **`new URL()` 与 Wasm 从磁盘源码解析。** 通过 `new URL(..., import.meta.url)` 引用的资源以及 Wasm 模块，现在会从原始源码位置解析，与运行时行为一致。
-- **`isolate: false` 下共享模块状态。** 在 `isolate: false` 下，导入的模块状态现在会跨文件共享，context-bound API 也会保持存活，因此跨文件的 singleton 行为符合预期。
-- **Browser Mode 按 project 隔离。** 每个 project 现在运行在各自独立的 Rsbuild 实例中，修复了多 project browser 运行下的跨 project 模块解析问题。
-- **`testPath` 使用原生路径分隔符。** `testPath` 现在以所在平台的原生路径分隔符呈现。
-- **支持自定义 `runCLI` argv。** 编程式调用方可以向 `runCLI` 传入自定义的 `argv` 数组，`process.argv` 仍为默认值。
+- **`isolate: false` 下共享模块状态。** 在 `isolate: false` 下，导入的模块状态现在会跨文件共享，与执行上下文绑定的 API 也会保持有效，因此跨文件的单例行为符合预期。
+- **Browser Mode 按 project 隔离。** 每个 project 现在运行在各自独立的 Rsbuild 实例中，修复了多 project 的 Browser Mode 运行下的跨 project 模块解析问题。
+- **`testPath` 使用原生路径分隔符。** `testPath` 现在会使用当前操作系统的原生路径分隔符。
+- **支持自定义 `runCLI` argv。** 通过代码调用 `runCLI` 时可以传入自定义的 `argv` 数组，默认仍使用 `process.argv`。
 
 ## 升级
 

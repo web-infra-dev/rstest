@@ -1,12 +1,12 @@
 ---
-description: 使用 Rstest 在 Node、JSDOM 和 Browser Mode 中加载并测试真实的模块联邦生产者。
+description: 使用 Rstest 在 Node、jsdom 和 Browser Mode 中加载并测试真实的模块联邦生产者。
 ---
 
 # 模块联邦
 
-[模块联邦（Module Federation）](https://module-federation.io/) 支持不同应用在独立构建后，于运行时暴露和消费模块。当你需要确认消费者能否加载真实的生产者、解析共享依赖并正确执行暴露模块时，可以用 Rstest 测试这条联邦边界。
+[模块联邦（Module Federation）](https://module-federation.io/) 支持不同应用在独立构建后，于运行时暴露和消费模块。当你需要确认消费者能否加载真实的生产者、解析共享依赖并正确执行暴露模块时，可以用 Rstest 直接测试远程模块的真实加载与调用。
 
-[@module-federation/rstest](https://github.com/module-federation/core) 为 Rstest 构建配置模块联邦。它支持 Node 和 JSDOM 测试环境以及 Browser Mode。
+[@module-federation/rstest](https://github.com/module-federation/core) 用于在 Rstest 测试构建中配置模块联邦，支持 Node、jsdom 测试环境以及 Browser Mode。
 
 ## 安装 \{#install}
 
@@ -16,11 +16,11 @@ import { PackageManagerTabs } from '@theme';
 
 <PackageManagerTabs command="add @module-federation/rstest -D" />
 
-该插件只负责配置消费远程模块的测试消费者。生产者仍需使用各自的模块联邦构建插件构建，例如 [Rslib 的 `mf` 格式](https://rslib.rs/guide/advanced/module-federation)。
+该插件只负责配置作为消费方的测试项目。生产者仍需使用各自的模块联邦构建插件构建，例如 [Rslib 的 `mf` 格式](https://rslib.rs/guide/advanced/module-federation)。
 
 ## 基本用法 \{#basic-usage}
 
-注册 `federation` 插件，并使用与应用代码导入一致的生产者名称。最简单的形式是消费一个构建到本地 CommonJS 入口的 Node 生产者，不需要启动任何服务：
+注册 `federation` 插件，并使用与应用代码导入一致的生产者名称。最简单的用法是直接消费已构建为本地 CommonJS 入口的 Node 生产者，不需要启动任何服务：
 
 ```ts filename="rstest.config.ts"
 import path from 'node:path';
@@ -40,7 +40,7 @@ export default defineConfig({
 });
 ```
 
-然后像应用代码一样，通过远程模块的标识符导入暴露模块。使用动态 `import()` 加载，可以让生产者容器先完成初始化：
+然后像在业务代码中一样，通过远程模块路径导入暴露的模块。使用动态 `import()` 加载，可以让生产者容器先完成初始化：
 
 ```ts filename="tests/federated-modules.test.ts"
 import { expect, test } from '@rstest/core';
@@ -52,7 +52,7 @@ test('calls the federated formatPrice module', async () => {
 });
 ```
 
-这种方式会实际经过远程模块加载和模块联邦运行时，而不是用 mock 替换联邦边界。为了通过类型检查，在 `remotes.d.ts` 里声明这些远程模块：
+这种方式会实际经过远程模块加载和模块联邦运行时，而不是直接 mock 掉远程模块。为了通过类型检查，在 `remotes.d.ts` 里声明这些远程模块：
 
 ```ts filename="remotes.d.ts"
 declare module 'remote/formatPrice' {
@@ -65,14 +65,14 @@ declare module 'remote/formatPrice' {
 
 `federation()` 插件接受和模块联邦构建插件相同的选项：`remotes`、`shared`、`remoteType` 等。测试里要注意两点：
 
-- **远程入口的目标环境**：Node 和 JSDOM 测试运行在 Rstest 的 Node runner 里，所以要指向面向 Node 的远程入口，例如 `remoteEntry.cjs`。Browser Mode 消费的是浏览器构建产物中的 `remoteEntry.js`。
+- **远程入口的目标环境**：Node 和 jsdom 测试运行在 Rstest 的 Node runner 里，所以要指向面向 Node 的远程入口，例如 `remoteEntry.cjs`。Browser Mode 消费的是浏览器构建产物中的 `remoteEntry.js`。
 - **HTTP 生产者**：通过 HTTP 提供的生产者写成 `remote@http://localhost:3001/remoteEntry.cjs` 这样的地址，并设置 `remoteType: 'script'`。服务要在测试运行前启动，见[用 `globalSetup` 启动生产者](#serve-remotes-with-globalsetup)。
 
 ### 插件和 `federation` 配置项的关系 \{#the-plugin-and-the-federation-option}
 
-[`federation`](/config/test/federation) 配置项只是 Rstest 内部的运行时兼容开关。它负责安装垫片，让模块联邦运行时能在 Rstest 的 Node worker 里加载 chunk，本身不配置远程模块、暴露模块或共享依赖。
+[`federation`](/config/test/federation) 配置项只是 Rstest 内部的运行时兼容开关。它只负责注入运行时兼容层（shim），让模块联邦运行时能在 Rstest 的 Node worker 里加载 chunk，本身不配置远程模块、暴露模块或共享依赖。
 
-`federation()` 插件负责实际的模块联邦配置，并在基于 Node 的测试环境中自动启用该开关。在 [Browser mode](#browser-mode) 下，插件会改用 Web 端运行时而非 Node 垫片，因此两种环境下都不需要手动设置 `federation: true`。
+`federation()` 插件负责实际的模块联邦配置，并在基于 Node 的测试环境中自动启用该开关。在 [Browser Mode](#browser-mode) 下，插件会改用 Web 端运行时而非 Node 兼容层（shim），因此两种环境下都不需要手动设置 `federation: true`。
 
 ## 用 `globalSetup` 启动生产者 \{#serve-remotes-with-globalsetup}
 
@@ -102,7 +102,7 @@ export default defineConfig({
 
 ## Browser mode \{#browser-mode}
 
-当生产者必须在真实浏览器中运行时，先配置 [Browser Mode](/guide/browser-testing/getting-started)，然后在该项目的 Rstest 配置中保留同一个 `federation` 插件。插件会从解析后的配置中检测 `browser.enabled`，改用 Web 端的模块联邦运行时，而不是 Node 专用默认值。远程入口要指向浏览器构建产物中的 `remoteEntry.js`：
+当生产者必须在真实浏览器中运行时，先配置 [Browser Mode](/guide/browser-testing/getting-started)，然后在该项目的 Rstest 配置中保留同一个 `federation` 插件。插件会从解析后的配置中检测 `browser.enabled`，改用 Web 端的模块联邦运行时，而不是默认的 Node 端配置。远程入口要指向浏览器构建产物中的 `remoteEntry.js`：
 
 ```ts filename="rstest.config.ts"
 import { federation } from '@module-federation/rstest';

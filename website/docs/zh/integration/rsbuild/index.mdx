@@ -6,7 +6,7 @@ import { PackageManagerTabs } from '@theme';
 
 # Rsbuild
 
-[Rsbuild](https://rsbuild.rs) 是由 Rspack 驱动的 Web 应用构建工具，提供开箱即用的常见构建能力，并通过插件支持 React、Vue 等框架。
+[Rsbuild](https://rsbuild.rs) 是基于 Rspack 的 Web 应用构建工具，内置常见构建能力，并通过插件支持 React、Vue 等框架。
 
 如果你的应用使用 Rsbuild 构建，可以使用 Rstest 编写和运行测试，并通过适配器复用 Rsbuild 配置中与测试相关的部分，减少重复配置，让测试编译与应用构建保持一致。
 
@@ -20,7 +20,7 @@ import { PackageManagerTabs } from '@theme';
 npm create rsbuild@latest -- --tools rstest
 ```
 
-脚手架会包含 Rstest 和示例测试。使用 `npm run test` 运行测试。
+生成的项目模板已包含 Rstest 和示例测试，可直接通过 `npm run test` 运行测试。
 
 ### 已有项目
 
@@ -47,7 +47,7 @@ export default defineConfig({
 
 适配器会读取 `rsbuild.config.ts`，转换测试编译所需的选项，将结果与 Rstest 配置合并，并将已加载的配置文件加入 [`forceRerunTriggers`](/config/test/force-rerun-triggers)——当该配置发生变化时，`--changed` 会运行完整测试套件。同时，适配器会移除 `rsbuild:type-check` 插件，因为测试链路不会执行类型检查。
 
-它不会复制 `dev`、`server`、`html` 等仅用于构建的配置。如果默认配置位置或环境与当前项目不匹配，可以使用 `cwd`、`config` 或 `environmentName`。
+适配器不会复制 `dev`、`server`、`html` 等仅用于构建的配置。如果默认配置文件位置或环境与当前项目不匹配，可以使用 `cwd`、`config` 或 `environmentName`。
 
 如果其他工具已经在内存中生成了 Rsbuild 配置对象，可以使用 `toRstestConfig` 直接转换，而不必重新读取配置文件。两种入口、选项、配置映射和调试方法请查看[配置参考](./reference)。
 

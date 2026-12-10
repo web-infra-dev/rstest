@@ -6,7 +6,7 @@ import { ApiMeta } from '@components/ApiMeta';
 
 # Rstest 实例
 
-本页介绍的 API 均由 [@rstest/core](https://github.com/web-infra-dev/rstest/tree/main/packages/core) 的 `@rstest/core/api` 入口导出，用于创建 Rstest 实例、运行或列出测试、启动 watch 会话、合并 blob 报告以及以编程方式调用 CLI。
+本页介绍的 API 均由 [@rstest/core](https://github.com/web-infra-dev/rstest/tree/main/packages/core) 的 `@rstest/core/api` 入口导出，用于创建 Rstest 实例、运行或列出测试、启动 watch 会话、合并 blob 报告以及通过代码调用 CLI。
 
 ```ts
 import { createRstest } from '@rstest/core/api';
@@ -67,7 +67,7 @@ interface LoadedRstestConfig {
 interface CreateRstestOptions {
   cwd?: string;
   config?: RstestConfig | LoadedRstestConfig;
-  configLoader?: 'auto' | 'jiti' | 'native'; // 解析通过 `projects` 发现的配置文件时使用的 loader；默认为 `auto`。
+  configLoader?: 'auto' | 'jiti' | 'native'; // 加载 `projects` 匹配到的配置文件时使用的 loader；默认为 `auto`。
 }
 
 function createRstest(options?: CreateRstestOptions): Promise<RstestInstance>;
@@ -147,7 +147,7 @@ Rstest 实例规范化后的配置。
 
 ## rstest.run
 
-`rstest.run()` 运行一轮测试并返回 `TestRunResult`。仅当运行无法启动时（无效的选项或配置，或 Node 项目的 dev server 无法启动），返回的 Promise 才会拒绝；启动后的失败（Browser Mode dev server 或浏览器无法启动、`globalSetup` 抛错、编译错误、测试失败）都通过 `status` 报告，不会拒绝 Promise，见 [TestRunResult](#testrunresult)。
+`rstest.run()` 运行一轮测试并返回 `TestRunResult`。仅当运行无法启动时（无效的选项或配置，或 Node 项目的 dev server 无法启动），返回的 Promise 才会 reject；启动后的失败（Browser Mode dev server 或浏览器无法启动、`globalSetup` 抛错、编译错误、测试失败）都通过 `status` 报告，不会 reject，见 [TestRunResult](#testrunresult)。
 
 ### 示例
 
@@ -170,7 +170,7 @@ console.log(result.summary.tests);
 
 ### RunOptions
 
-`RunOptions` 支持运行周期选项以及可通过 CLI 覆盖的配置子集（并非完整的 `RstestConfig`；例如 `reporters` 仅接受 `string | string[]`）。不接受创建阶段的选项（`config`、`configLoader`、`root`）和仅用于 CLI 的 `teardownTimeout`。对应的 CLI 参数见 [CLI 选项](/guide/basic/cli#cli-选项)。
+`RunOptions` 支持运行期选项以及可通过 CLI 覆盖的配置子集（并非完整的 `RstestConfig`；例如 `reporters` 仅接受 `string | string[]`）。不接受创建阶段的选项（`config`、`configLoader`、`root`）和仅用于 CLI 的 `teardownTimeout`。对应的 CLI 参数见 [CLI 选项](/guide/basic/cli#cli-选项)。
 
 对于覆盖配置项的字段，优先级为：**本次 `run()` 显式传入的值 > 实例配置值 > 配置项默认值**。未传入或值为 `undefined` 的字段保留实例配置；嵌套对象和数组遵循对应配置项的合并规则。
 
@@ -242,11 +242,11 @@ interface TestRunResult {
 
 `unhandledErrors` 中的每一项都是可 JSON 序列化的普通对象，而非 `Error` 实例。
 
-`trace` 在启用 `trace` 时包含 Perfetto trace JSON 与 markdown 摘要的绝对路径。在 watch 模式下指向最近一轮生成的文件。
+`trace` 在启用 `trace` 时包含 Perfetto trace JSON 与 Markdown 摘要的绝对路径。在 watch 模式下指向最近一轮生成的文件。
 
 ## rstest.watch
 
-`rstest.watch()` 启动监听会话，并返回用于关闭会话的控制器。
+`rstest.watch()` 启动 watch 会话，并返回用于关闭会话的控制器。
 
 ### 示例
 
@@ -276,13 +276,13 @@ await watcher.close();
 
 失败分为三类：
 
-- **启动失败**：配置阶段抛错，或 Node 项目的 dev server 无法启动。`run()` 和 `watch()` 均会拒绝 Promise。
-- **启动后的致命失败**：Browser Mode 的 dev server 或浏览器无法启动、首轮 `globalSetup` 抛错或编译失败，或打包器结束编译后未能重新挂载文件监听器。`run()` 返回 `status: 'error'`；在 watch 模式下，失败轮次仍会送达 `onResult`，随后会话关闭；若 `watch()` 尚未 resolve，则以该错误拒绝（多个错误时合并为 `AggregateError`）。
-- **可恢复的周期失败**：测试失败、测试文件编译失败，或后续轮次的 `globalSetup` 失败。该轮会上报失败，watch 会话保持开启。
+- **启动失败**：配置阶段抛错，或 Node 项目的 dev server 无法启动。`run()` 和 `watch()` 返回的 Promise 均会 reject。
+- **启动后的致命失败**：Browser Mode 的 dev server 或浏览器无法启动、首轮 `globalSetup` 抛错或编译失败，或打包器结束编译后未能重新挂载文件监听器。`run()` 返回 `status: 'error'`；在 watch 模式下，失败轮次的结果仍会传给 `onResult`，随后会话关闭；若 `watch()` 尚未 resolve，则会以该错误 reject（多个错误时合并为 `AggregateError`）。
+- **可恢复的单轮失败**：测试失败、测试文件编译失败，或后续轮次的 `globalSetup` 失败。该轮会上报失败，watch 会话保持开启。
 
-`onResult` 抛出的错误会被隔离，不会中断监听会话。调用 `watcher.close()` 会释放编译器、worker、文件监听器及待执行的 `globalSetup` 清理回调。该方法幂等，若清理阶段失败则返回的 Promise 会被拒绝。
+`onResult` 抛出的错误会被隔离，不会中断 watch 会话。调用 `watcher.close()` 会释放编译器、worker、文件监听器及待执行的 `globalSetup` 清理回调。该方法幂等，若清理阶段失败，返回的 Promise 会 reject。
 
-`rstest.watch()` 不接受 `related` 和 `changed`，因为它们会固定文件集合，而监听会话需要动态发现新的关联测试；需要这两个选项时请改用 `rstest.run()`（传入 `related: false` 和 `changed: false` 会被忽略）。
+`rstest.watch()` 不接受 `related` 和 `changed`，因为它们会固定文件集合，而 watch 会话需要动态发现新的关联测试；需要这两个选项时请改用 `rstest.run()`（传入 `related: false` 和 `changed: false` 会被忽略）。
 
 ### WatchOptions
 
@@ -331,7 +331,7 @@ console.log(tests);
 
 在 Browser Mode 下，声明会在每个选中的浏览器实例中收集；开启 `filesOnly` 时按文件与实例组合返回条目，且不启动浏览器。两种模式返回的 `project` 名称均与 `run()` 一致，例如配置了多个实例时为 `web (chromium)` 和 `web (firefox)`。
 
-条目按深度优先的声明顺序返回：套件紧邻其后代之前，同一文件和项目的条目保持连续。
+条目按深度优先的声明顺序返回：套件排在其包含的子条目之前，同一文件和项目的条目保持连续。
 
 收集失败时，`rstest.listTests()` 会抛出 [`ListTestsError`](#listtestserror)，而不是返回部分列表或空列表。
 
@@ -353,7 +353,7 @@ interface ListedTest {
   fullName?: string; // 带套件前缀的显示名称；文件条目省略此字段。
   parentNames?: string[]; // 外层测试套件名称。
   project: string; // 项目名称。
-  location?: TestLocation; // 请求后附带的源码位置。
+  location?: TestLocation; // 按需附带的源码位置。
   runMode?: 'skip' | 'todo'; // 不可运行声明的 skip 或 todo 模式。
   type: 'file' | 'suite' | 'case'; // 条目类型。
 }
@@ -387,7 +387,7 @@ class ListTestsError extends Error {
 
 `rstest.mergeReports()` 合并 blob 报告，并返回与 `rstest.run()` 相同的结果模型。
 
-仅当无法生成运行结果时拒绝 Promise；合并报告中存在失败测试时，通过 `status` 反映，不会拒绝 Promise。
+仅当无法生成运行结果时，返回的 Promise 才会 reject；合并报告中存在失败测试时，通过 `status` 反映，不会 reject。
 
 ### 示例
 
@@ -404,7 +404,7 @@ const result = await rstest.mergeReports({
 console.log(result.status);
 ```
 
-`path` 指定 blob 报告目录，`cleanup` 在合并成功后删除已消费的报告。
+`path` 指定 blob 报告目录，`cleanup` 在合并成功后删除已合并的报告。
 
 ### MergeReportsOptions
 
@@ -423,7 +423,7 @@ interface RstestInstance {
 
 ## runCLI
 
-`runCLI` 在当前进程中运行 Rstest CLI，负责解析 `argv`、在派发命令后同步返回、设置 `process.exitCode`、注册 CLI 的信号与未捕获异常处理，并在发生致命错误或单次运行触发强制退出时（见 [`teardownTimeout`](/config/test/teardown-timeout)）调用 `process.exit()`。需要完整 CLI 进程生命周期时使用此函数；实例方法（`createRstest`）返回 Promise，不会接管进程退出或信号处理。
+`runCLI` 在当前进程中运行 Rstest CLI：解析 `argv` 并在派发命令后同步返回，同时设置 `process.exitCode`、注册 CLI 的信号与未捕获异常处理，并在发生致命错误或单次运行触发强制退出（见 [`teardownTimeout`](/config/test/teardown-timeout)）时调用 `process.exit()`。需要完整 CLI 进程生命周期时使用此函数；实例方法（`createRstest`）返回 Promise，不会接管进程退出或信号处理。
 
 ### 示例
 

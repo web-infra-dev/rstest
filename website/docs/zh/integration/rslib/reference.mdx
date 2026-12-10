@@ -70,7 +70,7 @@ export default defineConfig({
 - **类型：** `string`
 - **默认值：** `undefined`
 
-要使用的 `lib` 字段中的 lib 配置 ID。设置为字符串以使用具有匹配 ID 的 lib 配置。
+指定 `lib` 数组中要使用的配置项 ID。传入字符串即可启用对应 `id` 的 lib 配置。
 
 默认情况下，适配器使用 Rslib 的通用配置。如果你的 Rslib 配置有多个 lib 配置：
 
@@ -102,7 +102,7 @@ export default defineConfig({
 });
 ```
 
-你可以在 Rstest 配置中引用特定的 lib 配置。Rstest 会将 Rslib 的共享配置和具有匹配 `libId` 的 lib 配置调整为 Rstest 格式。
+你可以在 Rstest 配置中引用指定的 lib 配置，适配器会将 Rslib 的共享配置与对应 `libId` 的 lib 配置转换为 Rstest 配置。
 
 这里也不是直接复用整个 lib 配置。适配器只会提取该 lib 中与测试执行相关的 `source`、`output`、`tools`、`plugins` 和 `resolve` 配置，再与共享配置合并后转换为 Rstest 配置。
 
@@ -190,12 +190,12 @@ export default defineConfig({
 | `performance.buildCache` | `performance.buildCache` | 复用并补充 Rstest 默认配置                                                      |
 | `tools.rspack`           | `tools.rspack`           | Rspack 配置                                                                     |
 | `tools.swc`              | `tools.swc`              | SWC 配置                                                                        |
-| `tools.bundlerChain`     | `tools.bundlerChain`     | Bundler 链配置                                                                  |
+| `tools.bundlerChain`     | `tools.bundlerChain`     | 链式修改 Rspack 配置                                                            |
 | `output.target`          | `testEnvironment`        | `'web'` 映射为 `'happy-dom'`，`'node'` 及其他目标或未设置时映射为 `'node'`      |
 
 转换过程中，适配器还会执行以下操作：
 
-- **移除构建插件**：移除 `rsbuild:dts` 和 `rsbuild:type-check` 插件，因为测试流水线不会生成类型声明或执行类型检查。
+- **移除构建插件**：移除 `rsbuild:dts` 和 `rsbuild:type-check` 插件，因为测试构建流程不会生成类型声明或执行类型检查。
 - **自动检测装饰器版本**：如果 Rstest 配置（`source.tsconfigPath` 或 `source.decorators.version`）和 Rslib 配置（`source.decorators.version`）均未指定装饰器版本，适配器会读取 Rslib `source.tsconfigPath`（或 `cwd` 下的 `tsconfig.json`）；若其中启用了 `compilerOptions.experimentalDecorators`，则自动将 `source.decorators.version` 设为 `'legacy'`。
 
 ## 调试配置

@@ -1,11 +1,11 @@
 ---
 title: Metadata
-description: 为测试、套件和文件附加结构化 metadata，供自定义 Reporter 和 programmatic result 处理。
+description: 为测试、套件和文件附加结构化 metadata，供自定义 Reporter 和编程式 API 处理测试结果。
 ---
 
 # Metadata
 
-Metadata 可以为测试、套件和文件结果附加可 JSON 序列化的数据。内置 Reporter 默认不会打印这些数据；它主要面向自定义 Reporter、programmatic API、CI 集成、仪表盘、归属关系映射，以及 mutation testing runner 等外部工具。
+Metadata 可以为测试、套件和文件结果附加可 JSON 序列化的数据。内置 Reporter 默认不会打印这些数据；它主要面向自定义 Reporter、programmatic API、CI 集成、数据看板、归属映射，以及 mutation testing runner 等外部工具。
 
 ## 为测试添加 metadata
 
@@ -23,7 +23,7 @@ test(
 );
 ```
 
-Reporter hooks 和 programmatic API 可以从 `TestResult.meta` 读取这些声明的 metadata。你可以在测试声明时定义 metadata，也可以在测试运行过程中通过 `task.meta` 修改或添加字段：
+Reporter Hook 和 programmatic API 可以从 `TestResult.meta` 读取这些声明的 metadata。你可以在测试声明时定义 metadata，也可以在测试运行过程中通过 `task.meta` 修改或添加字段：
 
 ```ts
 test('records runtime data', ({ task }) => {
@@ -89,7 +89,7 @@ describe('checkout', { meta: { owner: 'payments' } }, () => {
 
 ## 在自定义 Reporter 中读取 metadata
 
-自定义 Reporter 可以从 case、suite 和 file 结果中读取 metadata。
+自定义 Reporter 可以从测试、套件和文件结果中读取 metadata。
 
 ```ts
 import type { Reporter } from '@rstest/core';
@@ -101,7 +101,7 @@ const metadataReporter: Reporter = {
   },
 
   onTestCaseResult(result) {
-    // 测试执行和 hooks 运行后的最终 metadata。
+    // 测试执行和 Hook 运行后的最终 metadata。
     console.log('case result', result.name, result.meta);
   },
 
@@ -119,7 +119,7 @@ const metadataReporter: Reporter = {
 
 ## 从 programmatic API 读取 metadata
 
-`rstest.run()` 返回的结果中包含与 Reporter 相同的结果 metadata。
+`rstest.run()` 的返回值中包含与 Reporter 相同的 metadata。
 
 ```ts
 import { createRstest } from '@rstest/core/api';
@@ -141,11 +141,11 @@ for (const file of result.results) {
 }
 ```
 
-当外部工具掌控 Node.js 进程，并希望运行 Rstest 后直接消费结构化结果，而不是解析终端输出时，这种方式很有用。
+如果外部工具需要自行管理 Node.js 进程，并在运行 Rstest 后直接读取结构化结果（而非解析终端输出），适合使用这种方式。
 
 ## Metadata 值类型
 
-Metadata 必须可 JSON 序列化（建议使用小型字符串、数字、布尔值、`null`、数组和普通对象；不要存储函数、类实例、symbol、`BigInt` 或大型对象）。`@rstest/core` 导出的类型定义见 [`TaskMeta` 与 `TaskMetaValue`](/api/runtime-api/test-api/test#testoptions)。
+Metadata 必须可 JSON 序列化（建议使用短字符串、数字、布尔值、`null`、数组和普通对象；不要存储函数、类实例、symbol、`BigInt` 或大对象）。`@rstest/core` 导出的类型定义见 [`TaskMeta` 与 `TaskMetaValue`](/api/runtime-api/test-api/test#testoptions)。
 
 ## 继承和隔离规则
 
@@ -153,14 +153,14 @@ Rstest 在收集和上报 metadata 时遵循以下规则：
 
 - 套件 metadata 会被子套件和测试继承。
 - 子级顶层字段会覆盖父级顶层字段。
-- 继承的 metadata 会为每个子级复制，因此运行时修改不会泄漏到兄弟测试或兄弟套件。
+- 继承的 metadata 会为每个子级复制，因此运行时修改不会泄漏到同级测试或同级套件。
 - 嵌套对象和数组会在继承时复制。
 - 在测试中修改 `task.meta`（或在 `beforeEach` / `afterEach` 中修改 `ctx.task.meta`）会影响该测试最终的 `TestResult.meta`。
 - 在文件级 `beforeAll` 或 `afterAll` 中修改 `ctx.meta` 会影响 `TestFileResult.meta`；在套件级 `beforeAll` 或 `afterAll` 中修改它会影响该套件结果的 `meta`。
 
 ## Skipped 和 todo 测试
 
-跳过和 todo 测试仍然会保留声明的 metadata。
+被跳过（skip）和 todo 测试仍然会保留声明的 metadata。
 
 ```ts
 import { test } from '@rstest/core';

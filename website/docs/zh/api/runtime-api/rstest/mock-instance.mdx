@@ -124,7 +124,7 @@ fn(); // 返回 undefined
 
 - **类型：** `<T2>(fn: NormalizedProcedure<T>, callback: () => T2) => T2 extends Promise<unknown> ? Promise<this> : this`
 
-在 `callback` 执行期间临时替换 mock 的实现函数，执行完毕后恢复原实现（包括之前排队的 `mockImplementationOnce`）。返回该 mock 实例；当 `callback` 返回 promise 时，返回 resolve 为该实例的 promise。
+在 `callback` 执行期间临时替换 mock 的实现函数，执行完毕后恢复原实现（包括之前排队的 `mockImplementationOnce`）。返回该 mock 实例；当 `callback` 返回 Promise 时，返回 resolve 为该实例的 Promise。
 
 ```ts
 const fn = rs.fn(() => 1);
@@ -277,7 +277,7 @@ console.log(fn.mock.calls); // [[1, 2], [3, 4]]
 
 - **类型：** `ReturnType<T>[]`
 
-包含将 mock 作为构造函数调用时创建的所有实例的数组。
+数组，记录将 mock 作为构造函数调用时创建的所有实例。
 
 ```ts
 const Fn = rs.fn(function (this: { x: number }) {
@@ -292,7 +292,7 @@ console.log(Fn.mock.instances); // [a, b]
 
 - **类型：** `ThisParameterType<T>[]`
 
-包含每次调用 mock 函数时的 `this` 上下文的数组。
+数组，记录每次调用 mock 函数时的 `this` 上下文。
 
 ```ts
 const fn = rs.fn();
@@ -359,7 +359,7 @@ console.log(fn.mock.results);
 
 - **类型：** `MockSettledResult<Awaited<ReturnType<T>>>[]`
 
-对于返回值为 Promise 的调用，记录其最终 settled 结果（`{ type: 'fulfilled', value }` 或 `{ type: 'rejected', value }`）的数组。
+数组，记录返回值为 Promise 的调用最终的 settled 结果（`{ type: 'fulfilled', value }` 或 `{ type: 'rejected', value }`）。
 
 ```ts
 const fn = rs.fn(async (x: number) => {

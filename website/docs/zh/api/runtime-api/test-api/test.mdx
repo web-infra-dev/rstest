@@ -1,11 +1,11 @@
 ---
 title: Test
-description: 使用 test（别名 it）定义测试用例，支持单测选项、参数化表格、链式修饰符与 test.extend fixture 扩展。
+description: 使用 test（别名 it）定义测试用例，支持测试级选项、参数化表格、链式修饰符与 test.extend fixture 扩展。
 ---
 
 # Test
 
-`test`（别名：`it`）用于定义测试用例，支持单测选项、参数化测试、链式修饰符以及通过 `test.extend` 扩展自定义 fixture。
+`test`（别名：`it`）用于定义测试用例，支持测试级选项、参数化测试、链式修饰符以及通过 `test.extend` 扩展自定义 fixture。
 
 ## test
 
@@ -49,10 +49,10 @@ test('runs within 3s', async () => {
 
 `TestOptions` 支持的字段：
 
-- `timeout?: number`：单测超时时间（毫秒），覆盖 [`test.testTimeout`](/config/test/test-timeout)。
+- `timeout?: number`：单个测试的超时时间（毫秒），覆盖 [`test.testTimeout`](/config/test/test-timeout)。
 - `retry?: number`：测试失败时的重试次数，首次通过即停止，覆盖 [`test.retry`](/config/test/retry)。
 - `repeats?: number`：在首次执行之外的额外运行次数，覆盖 [`test.repeats`](/config/test/repeats)；生命周期与重试交互规则见该配置页。
-- `meta?: TaskMeta`：`0.11.1` 新增。测试结果的初始可 JSON 序列化元数据。位于带有 `meta` 的 `describe` 中时，会继承一份套件元数据副本，测试级别的同名字段覆盖继承值。
+- `meta?: TaskMeta`：`0.11.1` 新增。测试结果的初始元数据（需可被 JSON 序列化）。位于带有 `meta` 的 `describe` 中时，会继承一份套件元数据副本，测试级别的同名字段覆盖继承值。
 
 `TaskMeta` 和 `TaskMetaValue` 均从 `@rstest/core` 导出：
 
@@ -69,7 +69,7 @@ type TaskMetaValue =
 ```
 
 ```ts
-// 共执行 10 次；任一次失败即短路后续重跑
+// 共执行 10 次；任一次失败即终止后续重复执行
 test('stays green across runs', { repeats: 9 }, async () => {
   /* ... */
 });
@@ -116,7 +116,7 @@ test('skip at runtime', (context) => {
 
 ## test.todo
 
-将测试标记为待办，不执行测试体。
+将测试标记为待办，不执行测试函数体。
 
 ```ts
 test.todo('should implement this test');
@@ -344,7 +344,7 @@ myTest('has user in context', ({ user, expect }) => {
 });
 ```
 
-使用 fixture 的回调（测试回调、fixture 函数和单测 Hook）必须在参数中通过直接对象解构声明依赖（`({ db }) => ...`）。Rstest 不会从函数体内的解构语句推断依赖，也不支持对象 rest 属性（`{ db, ...rest }`）或解构默认值（`{ db = fallback }`）。
+使用 fixture 的回调（测试回调、fixture 函数和测试级 Hook）必须在参数中通过直接对象解构声明依赖（`({ db }) => ...`）。Rstest 不会从函数体内的解构语句推断依赖，也不支持对象 rest 属性（`{ db, ...rest }`）或解构默认值（`{ db = fallback }`）。
 
 ### fixtures 对象写法
 
@@ -384,8 +384,8 @@ const apiTest = test
 
 具名 fixture 的约束如下：
 
-- 双参数写法属于 test scope：fixture 函数会在每次测试尝试时运行，并在测试及其单测 Hook 结束后执行清理；普通值会在多次尝试之间复用。
-- `name` 必须是静态可知的 ASCII JavaScript 标识符（不接受 `string`、`` `slot${string}` `` 等模板字面量模式、`'base-url'` 等非标识符名称以及 `TestContext` 保留字段；允许使用 `'name'` 和 `'length'` 等与 Function 属性重名的名称）。
+- 双参数写法属于 test scope：fixture 函数会在每次测试执行（含重试）时运行，并在测试及其测试级 Hook 结束后执行清理；普通值会在多次执行之间复用。
+- `name` 必须是静态可确定的 ASCII JavaScript 标识符（不接受 `string`、`` `slot${string}` `` 等模板字面量模式、`'base-url'` 等非标识符名称以及 `TestContext` 保留字段；允许使用 `'name'` 和 `'length'` 等与 Function 属性重名的名称）。
 - 直接作为第二个参数传入的函数和 class 会被当作 fixture 工厂执行。如需将函数或 class 本身作为 fixture 值暴露，请用工厂函数返回，例如 `.extend('predicate', () => predicate)`。
 
 ### File scope 具名 fixtures
@@ -457,7 +457,7 @@ testWithApi('fetch profile', async ({ baseURL, token, expect }) => {
 });
 ```
 
-### 在 hook 中使用 fixture
+### 在 Hook 中使用 fixture
 
 `beforeEach`、`afterEach` 及 `beforeEach` 返回的清理函数均可通过直接参数解构请求 fixture（例如 `beforeEach(({ db }) => {})`）。
 
@@ -519,7 +519,7 @@ myTest('runs logger automatically', ({ expect }) => {
 
 ### 类型推断与显式泛型
 
-- **fixtures 对象写法（`test.extend({ ... })`）**：TypeScript 无法从未标注类型的 `use(value)` 回调中推断 fixture 类型，不传泛型时基于 `use` 的 fixture 会被推断为 `unknown`。在对象写法中定义 `use` 函数、元组 fixture 或同对象内的 sibling fixture 依赖时，请显式传入泛型 `test.extend<MyFixtures>({ ... })`。
+- **fixtures 对象写法（`test.extend({ ... })`）**：TypeScript 无法从未标注类型的 `use(value)` 回调中推断 fixture 类型，不传泛型时基于 `use` 的 fixture 会被推断为 `unknown`。在对象写法中定义 `use` 函数、元组 fixture，或依赖同一对象内的其他 fixture 时，请显式传入泛型 `test.extend<MyFixtures>({ ... })`。
 - **具名 fixture 写法（`test.extend(name, fixture)`）**：如果希望在不写显式泛型的情况下自动推断类型，推荐使用具名 fixture 写法。TypeScript 会直接根据返回值推断每个 fixture 的类型，并在链式 `.extend()` 调用中向后传递。
 
 新类型仅作用于返回的新 API，不会改变原始 `test`：
@@ -559,7 +559,7 @@ const namedTest = test.extend('user', async () => ({
 
 ### TestContext
 
-`TestContext` 会传递给测试回调、test scope fixture 和单测 Hook。
+`TestContext` 会传递给测试回调、test scope fixture 和测试级 Hook。
 
 ```ts
 export interface TestContext {
@@ -580,7 +580,7 @@ export interface TestContext {
     /** 会复制到当前测试结果中的可变元数据。0.11.1 新增。 */
     meta: TaskMeta;
   };
-  /** 当前测试尝试超时时触发中止的 AbortSignal，reason 为对应的超时错误。0.11.9 新增。 */
+  /** 当前测试执行超时时触发中止的 AbortSignal，reason 为对应的超时错误。0.11.9 新增。 */
   readonly signal: AbortSignal;
   /** 绑定到当前测试的 `expect` API。 */
   expect: Expect;
@@ -599,11 +599,11 @@ export interface TestContext {
 }
 ```
 
-`context.task.retryCount` 在首次尝试时为 `0`，每次重试递增，在 `repeats` 的每次重复执行中重新从 `0` 开始计数。
+`context.task.retryCount` 在首次执行时为 `0`，每次重试递增，在 `repeats` 的每次重复执行中重新从 `0` 开始计数。
 
 #### signal
 
-当前测试尝试超时时（包括测试回调、单测 Hook 与 fixture 超时），`context.signal` 会以超时错误作为 reason 中止。每次重试和重复执行都会收到一个新的 `AbortSignal`。
+单次测试执行超时时（包括测试回调、测试级 Hook 与 fixture 超时），`context.signal` 会以超时错误作为 reason 中止。每次重试和重复执行都会收到一个新的 `AbortSignal`。
 
 将 `signal` 传给支持取消的 API（如 `fetch`、`fs.readFile`），可在超时后及时终止尚未完成的操作：
 

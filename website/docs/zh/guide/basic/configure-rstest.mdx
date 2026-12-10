@@ -35,7 +35,7 @@ export default defineConfig(async () => ({
 }));
 ```
 
-针对多 project 工作区和编程式组合配置，`@rstest/core` 还导出了 [`defineProject`](/api/javascript-api/rstest-core#defineproject)、[`mergeRstestConfig`](/api/javascript-api/rstest-core#mergerstestconfig) 和 [`mergeProjectConfig`](/api/javascript-api/rstest-core#mergeprojectconfig)。其中 `defineProject` 同样支持同步和异步函数写法。
+针对多项目工作区以及通过代码组合配置的场景，`@rstest/core` 还导出了 [`defineProject`](/api/javascript-api/rstest-core#defineproject)、[`mergeRstestConfig`](/api/javascript-api/rstest-core#mergerstestconfig) 和 [`mergeProjectConfig`](/api/javascript-api/rstest-core#mergeprojectconfig)。其中 `defineProject` 同样支持同步和异步函数写法。
 
 ### 指定配置文件
 
@@ -117,7 +117,7 @@ if (import.meta.env.RSTEST === 'true') {
 }
 ```
 
-生产构建源码时，需要在构建配置（如 `rsbuild.config.ts`）中将用到的表达式定义为 `false`，以便打包工具将测试分支作为死代码消除：
+生产构建源码时，需要在构建配置（如 `rsbuild.config.ts`）中将用到的表达式定义为 `false`，以便打包工具将测试分支作为死代码移除：
 
 ```diff filename="rsbuild.config.ts"
 import { defineConfig } from '@rsbuild/core';
@@ -138,7 +138,7 @@ export default defineConfig({
 
 ## 配置集成
 
-为了复用已有的构建配置（别名、全局变量、插件或框架预设）而避免重复维护，可以通过 [extends](/config/test/extends) 选项结合[适配器（Adapter）](/guide/advanced/adapters)引入外部配置：
+为了复用已有的构建配置（别名、全局变量、插件或框架预设）而避免重复维护，可以通过 [extends](/config/test/extends) 选项结合[适配器](/guide/advanced/adapters)引入外部配置：
 
 - `extends` 支持传入对象、函数（适配器）或数组，解析后的配置会与当前 Rstest 配置深度合并。
 - 适用于复用 Rsbuild、Rslib、Rspack 等工具的配置，或为项目预设默认测试环境和 setup 脚本。

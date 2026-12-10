@@ -8,7 +8,7 @@ description: 禁用 console 日志拦截。默认情况下，Rstest 会拦截 co
 - **默认值：** `false`
 - **CLI：** `--disableConsoleIntercept`
 
-禁用 Rstest 对 `console` 日志的拦截。默认情况下，Rstest 会拦截 `console` 调用以追踪日志所在的测试来源。
+禁用 Rstest 对 `console` 日志的拦截。默认情况下，Rstest 会拦截 `console` 调用以将日志关联到对应的测试。
 
 import { Tab, Tabs } from '@theme';
 
@@ -29,4 +29,4 @@ export default defineConfig({
   </Tab>
 </Tabs>
 
-设为 `true` 后，[onConsoleLog](/config/test/on-console-log) 和 [printConsoleTrace](/config/test/print-console-trace) 配置不会生效。如果同时启用了 [silent](/config/test/silent)，Rstest 仍会保留一条内部拦截通道，以便 `silent` 继续控制测试日志输出；在 Browser Mode 下，该通道仍会调用原始 `console.*` 供 DevTools 使用。
+设为 `true` 后，[onConsoleLog](/config/test/on-console-log) 和 [printConsoleTrace](/config/test/print-console-trace) 配置不会生效。如果同时启用了 [silent](/config/test/silent)，Rstest 仍会保留内部拦截逻辑，以便 `silent` 继续控制测试日志输出；在 Browser Mode 下，该逻辑仍会调用原始 `console.*` 供 DevTools 使用。

@@ -20,7 +20,7 @@ rs.mock('../src/api', () => ({
 }));
 ```
 
-这个模块没有导出值，但执行它会注册 mock。其他常见的副作用还包括修改全局变量、安装 polyfill 和注册事件监听器。
+这个模块没有导出值，但执行它会注册 mock。其他常见的副作用还包括修改全局变量、注入 polyfill 和注册事件监听器。
 
 下面的 bare import 用来执行模块的初始化代码：
 
@@ -39,7 +39,7 @@ import './register-mocks';
 }
 ```
 
-当这个声明适用于注册模块，且启用相应优化时，即使源码写了 `import './register-mocks'`，这个导入仍可能被移除。`sideEffects` 是构建工具会信任的声明；文件中实际包含注册代码，并不意味着它一定会被保留。
+如果注册模块受该声明影响，且启用了相关优化，即使源码写了 `import './register-mocks'`，这个导入仍可能被移除。构建工具会直接信任 `sideEffects` 声明，不会因为文件里实际包含注册代码就自动保留它。
 
 详见 Rspack 的 [tree shaking 文档](https://rspack.rs/zh/guide/optimization/tree-shaking)。
 
@@ -63,7 +63,7 @@ test('sum', () => {
 
 如果 `src/utils/index.ts` 声明为无副作用且构建图中没有其他模块使用 `formatDate`，Rspack 会跳过 `format-date.ts` 及其专属依赖的转换和解析。使用 `export *` 重导出时，Rspack 可能需要检查更多模块才能确定导出来源，优化收益会受限。
 
-由于 `lazyBarrel` 和 tree shaking 直接依据 `sideEffects` 声明判断，而不会预先分析所有模块体，不准确的 `sideEffects: false` 会导致所需的初始化代码被跳过——既包括 barrel 重导出，也包括 `import './register-mocks'` 这类 bare import。详见 Rspack 的 [barrel 文件优化](https://rspack.rs/zh/guide/advanced/lazy-barrel)。
+由于 `lazyBarrel` 和 tree shaking 直接依据 `sideEffects` 声明判断，而不会预先分析每个模块的具体实现，不准确的 `sideEffects: false` 会导致所需的初始化代码被跳过——既包括 barrel 重导出，也包括 `import './register-mocks'` 这类 bare import。详见 Rspack 的 [barrel 文件优化](https://rspack.rs/zh/guide/advanced/lazy-barrel)。
 
 ## 声明需要执行的模块 \{#declare-modules-with-side-effects}
 

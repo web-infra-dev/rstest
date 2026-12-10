@@ -8,10 +8,10 @@ description: 控制是否输出测试中的 console 日志，或只保留失败�
 - **默认值：** `false`
 - **CLI：** `--silent [value]`
 
-控制是否静默测试中的 console 日志输出。
+控制是否屏蔽测试中被拦截的 console 日志输出。
 
 - 设为 `true` 时，隐藏所有被拦截的测试 console 日志。
-- 设为 `'passed-only'` 时，仅保留失败文件、套件和测试用例的被拦截日志。
+- 设为 `'passed-only'` 时，仅保留失败的文件、套件和测试用例中被拦截的日志。
 
 import { Tab, Tabs } from '@theme';
 
@@ -35,7 +35,7 @@ import { Tab, Tabs } from '@theme';
 
 ## 示例
 
-当 `silent` 设为 `'passed-only'` 时，通过任务的被拦截日志会被缓冲并丢弃，失败任务的日志会随失败输出一起回放。
+当 `silent` 设为 `'passed-only'` 时，已通过任务的被拦截日志会被缓存并丢弃，失败任务的日志则会随失败信息一起回放。
 
 ```ts filename="example.test.ts"
 import { describe, expect, it } from '@rstest/core';
@@ -56,11 +56,11 @@ describe('math', () => {
 只会输出 `fail log`。
 
 :::note
-Rstest 会尽力将日志归属到具体测试上，但在 browser mode 的并发异步测试场景中，日志归属可能不会完全准确。
+Rstest 会尽力将日志归属到具体测试上，但在 Browser Mode 的并发异步测试场景中，日志归属可能不够准确。
 
-在 browser mode 下，这条拦截链路仍然会调用原始的 `console.*`，以便日志继续出现在 DevTools 中。因此，`silent` 控制的是 Rstest / reporter 的输出，不一定会把浏览器原生控制台中的日志也一起隐藏。
+在 Browser Mode 下，这条拦截链路仍然会调用原始的 `console.*`，以便日志继续出现在 DevTools 中。因此，`silent` 控制的是 Rstest / Reporter 的输出，不一定会把浏览器原生控制台中的日志也一起隐藏。
 
-在 `silent: 'passed-only'` 下，从失败任务回放的日志仍会经过 [onConsoleLog](/config/test/on-console-log)，因此返回 `false` 的过滤器同样会把这些回放日志丢弃。
+在 `silent: 'passed-only'` 下，失败任务回放的日志仍会经过 [onConsoleLog](/config/test/on-console-log)；如果该回调返回 `false`，这些日志同样会被丢弃。
 
-当 `disableConsoleIntercept` 为 `true` 时，`silent` 仍然生效，但回放行为因环境而异。在 Node mode 下，缓存的日志会回放到原始的 stdout/stderr，绕过 [onConsoleLog](/config/test/on-console-log) 和 [printConsoleTrace](/config/test/print-console-trace)。在 browser mode 下没有 host 侧的原始输出流，因此回放不会转发到终端——这些日志只会保留在浏览器 DevTools 中。
+当 `disableConsoleIntercept` 为 `true` 时，`silent` 仍然生效，但回放行为因环境而异。在 Node Mode 下，缓存的日志会回放到原始的 stdout/stderr，绕过 [onConsoleLog](/config/test/on-console-log) 和 [printConsoleTrace](/config/test/print-console-trace)。在 Browser Mode 下没有 host 侧的原始输出流，因此回放不会转发到终端——这些日志只会保留在浏览器 DevTools 中。
 :::

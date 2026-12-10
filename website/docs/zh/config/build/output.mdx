@@ -1,5 +1,5 @@
 ---
-description: 配置 Rstest 输出的选项，例如是否以 ES 模块格式输出 JavaScript 文件。
+description: 配置 Rstest 输出的选项，例如是否以 ESM 格式输出 JavaScript 文件。
 ---
 
 import { RsbuildDocBadge } from '@components/RsbuildDocBadge';
@@ -12,9 +12,9 @@ import { RsbuildDocBadge } from '@components/RsbuildDocBadge';
 - **默认值：** `true`（当 [`federation`](/config/test/federation) 为 `true` 时强制为 `false`）
 - **CLI：** `--output.module`
 
-控制是否以 ES 模块格式输出 JavaScript 测试产物。
+控制是否以 ESM 格式输出 JavaScript 测试产物。
 
-Rstest 默认以 ES 模块格式输出并执行测试代码。启用 `federation: true` 时会强制关闭该选项。若需直接以 CommonJS 格式输出测试代码，可将 `output.module` 设为 `false`：
+Rstest 默认以 ESM 格式输出并执行测试代码。启用 `federation: true` 时会强制关闭该选项。若需直接以 CommonJS 格式输出测试代码，可将 `output.module` 设为 `false`：
 
 ```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
@@ -73,7 +73,7 @@ import { defineConfig } from '@rstest/core';
 export default defineConfig({
   output: {
     externals: {
-      lodash: 'commonjs lodash', // 将 lodash 作为 CommonJS 模块进行 external
+      lodash: 'commonjs lodash', // 将 lodash 设为 CommonJS 类型的 external
     },
   },
 });
@@ -123,7 +123,7 @@ import { defineConfig } from '@rstest/core';
 export default defineConfig({
   output: {
     externals: {
-      lodash: 'commonjs lodash', // 将 lodash 作为 CommonJS 模块进行 external
+      lodash: 'commonjs lodash', // 将 lodash 设为 CommonJS 类型的 external
     },
   },
 });
@@ -151,19 +151,19 @@ export default defineConfig({
 控制是否打包 `node_modules` 中的第三方依赖。
 
 - `true`：无论测试环境如何，始终打包所有第三方依赖。
-- `false`：无论测试环境如何，始终外部化第三方依赖。
-- `['pkg-name']`：仅打包列出的包，其余依赖保持外部化。
-- `['pkg-name/subpath']`：仅打包指定的包子路径。
-- `['pkg-name/*']`：按类似 glob 的模式匹配并打包包请求。
-- `[/^pkg-name\\/subpath/]`：按正则表达式匹配并打包包请求。
+- `false`：无论测试环境如何，始终将第三方依赖作为 external 处理。
+- `['pkg-name']`：仅打包列出的包，其余依赖保持 external。
+- `['pkg-name/subpath']`：仅打包指定包的子路径。
+- `['pkg-name/*']`：按类似 glob 的模式匹配需要打包的模块请求。
+- `[/^pkg-name\\/subpath/]`：按正则表达式匹配需要打包的模块请求。
 
-当未设置该选项时，Rstest 会在类浏览器测试环境（jsdom、happy-dom 等）中打包依赖，在 `node` 环境中将其外部化。
+当未设置该选项时，Rstest 会在类浏览器测试环境（jsdom、happy-dom 等）中打包依赖，在 `node` 环境中将其作为 external 处理。
 
 :::warning
 此选项仅适用于非浏览器模式。在[浏览器模式](/guide/browser-testing)下，所有依赖始终会被打包，因此不支持 `output.bundleDependencies: false`。
 :::
 
-此选项提供了一种简单的方式来覆盖与 `testEnvironment` 绑定的默认打包策略。例如，如果你使用 `jsdom` 但希望与 `node` 环境相同的外部化行为：
+通过该选项可以直接覆盖 `testEnvironment` 对应的默认打包策略。例如，如果你使用 `jsdom` 但希望与 `node` 环境保持相同的 external 行为：
 
 ```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
@@ -189,7 +189,7 @@ export default defineConfig({
 });
 ```
 
-如果你只想打包少量依赖包，而把其他依赖继续外部化，可以直接传入包名列表：
+如果你只想打包少量依赖包，而让其他依赖保持 external，可以直接传入包名列表：
 
 ```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
@@ -213,14 +213,14 @@ export default defineConfig({
 });
 ```
 
-这些模式只会影响 rstest 在当前构建图里仍然能够处理到的依赖请求。如果某个包本身已经被 externalize 了，那么它内部继续引用的子依赖也会保持 external。也就是说，`bundleDependencies` 不会把仅通过某个已 externalize 父包间接到达的传递依赖重新打包回来。
+这些匹配规则仅对 Rstest 在当前模块构建图中处理的依赖请求生效。如果某个包本身已被设为 external，它内部继续引用的子依赖也会保持 external。也就是说，`bundleDependencies` 不会对仅通过已 external 父包间接引入的传递依赖重新打包。
 
 ### 与 output.externals 的关系
 
-这两个配置都能决定「某个依赖是被打包还是被 external」，但它们工作在不同的层面，可以理解为「先定基调，再开例外」：
+这两个配置都能决定「某个依赖是被打包还是被 external」，但它们作用于不同层级，可以理解为「先定默认策略，再设例外」：
 
-- **`output.bundleDependencies` 定整体基调**：一次性决定所有 `node_modules` 依赖默认是打包还是 external。
-- **[`output.externals`](#outputexternals) 做逐包例外**：在基调之上，针对个别包精确指定，且优先级更高。
+- **`output.bundleDependencies` 决定整体默认策略**：一次性决定所有 `node_modules` 依赖默认是打包还是保持 external。
+- **[`output.externals`](#outputexternals) 声明逐包例外**：在默认策略之上，针对个别包精确指定，且优先级更高。
 
 #### 列出同一个包，效果正好相反
 
@@ -232,18 +232,18 @@ export default defineConfig({
 选择哪一个，取决于大多数依赖应当保持的处理方式：
 
 - 大多数依赖需保持 external，仅少数需要打包 → 在 `bundleDependencies` 中列出需要打包的包。
-- 大多数依赖需保持打包，仅少数需要 external → 在 `output.externals` 中列出需要 external 的包。这里假设基调本身已是「打包」（类浏览器环境，或设置了 `bundleDependencies: true`），因为 `output.externals` 只在现有基调之上添加例外，并不会改变基调。
+- 大多数依赖需保持打包，仅少数需要 external → 在 `output.externals` 中列出需要 external 的包。这里假设默认策略本身已是「打包」（类浏览器环境，或设置了 `bundleDependencies: true`），因为 `output.externals` 只在现有默认策略之上添加例外，并不会改变默认策略。
 
 #### 同时配置时，`output.externals` 优先级更高
 
-`output.externals` 是 Rspack 原生能力，会先于 Rstest 的整体策略生效。因此你可以用 `bundleDependencies` 定一个宽泛的基调，再用 `externals` 精确覆盖个别包：
+`output.externals` 是 Rspack 原生能力，会先于 Rstest 的整体策略生效。因此你可以先用 `bundleDependencies` 设定整体默认策略，再用 `externals` 精确覆盖个别包：
 
 ```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
   output: {
-    // 基调：打包所有第三方依赖
+    // 默认策略：打包所有第三方依赖
     bundleDependencies: true,
     // 例外：唯独 lodash 仍然保持 external
     externals: ['lodash'],

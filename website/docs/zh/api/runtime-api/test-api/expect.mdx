@@ -1,6 +1,6 @@
 ---
 title: Expect
-description: 使用 expect 编写测试断言，支持否定断言、软断言、轮询断言、快照断言、不对称匹配器与自定义匹配器。
+description: 使用 expect 编写测试断言，支持否定断言、软断言、轮询断言、快照断言、非对称匹配器与自定义匹配器。
 overviewHeaders: [2, 3]
 ---
 
@@ -180,7 +180,7 @@ expect(1 + 1).toBe(2);
 
 - **类型：** `(testers: Tester[]) => void`
 
-为深度相等匹配器注册自定义相等性测试器。每个 tester 返回 `true`（相等）、`false`（不等），或 `undefined`（交由下一个 tester 或默认逻辑处理）。
+为深度相等匹配器注册自定义的相等性比较函数（`tester`）。每个 tester 返回 `true`（相等）、`false`（不等），或 `undefined`（交由下一个 tester 或默认逻辑处理）。
 
 遵循与 snapshot serializer 相同的[文件隔离规则](#expectaddsnapshotserializer)。
 
@@ -259,10 +259,10 @@ expect.setState({ currentTestName: '自定义名称' });
 - `toHaveLength(length)`：校验 `.length`。
 - `toHaveProperty(path, value?)`：校验属性路径存在及可选的目标值。
 
-自定义谓词与异常：
+自定义判断与异常：
 
-- `toSatisfy(fn)`：满足自定义谓词函数 `fn`。
-- `toThrowError(expected?)`：断言包裹的函数抛出匹配的错误（支持字符串、正则、错误实例或构造函数）。
+- `toSatisfy(fn)`：满足自定义判断函数 `fn`。
+- `toThrowError(expected?)`：断言传入的函数抛出匹配的错误（支持字符串、正则、错误实例或构造函数）。
 
 ```ts
 expect(1 + 1).toBe(2);
@@ -367,15 +367,15 @@ await expect('hello world').toMatchFileSnapshot(
 
 ### Promise 匹配器
 
-- `resolves`：解包已兑现的 Promise，并对结果继续链式断言。
-- `rejects`：解包已拒绝的 Promise，并对错误继续链式断言。
+- `resolves`：解包 fulfilled 状态的 Promise，并对结果继续链式断言。
+- `rejects`：解包 rejected 状态的 Promise，并对错误继续链式断言。
 
 ```ts
 await expect(Promise.resolve('ok')).resolves.toBe('ok');
 await expect(Promise.reject(new Error('fail'))).rejects.toThrow('fail');
 ```
 
-### 不对称匹配器
+### 非对称匹配器
 
 用于在相等性断言中进行部分匹配、类型匹配或模式匹配：
 
@@ -399,7 +399,7 @@ expect('hello world').toEqual(expect.stringMatching(/^hello/));
 
 ### 自定义匹配器
 
-通过 `expect.extend` 注册自定义匹配器。在 VM pool 中，自定义匹配器（包括对内置匹配器的覆盖以及不对称匹配器 `expect.<matcher>` / `expect.not.<matcher>`）遵循与 snapshot serializer 相同的[文件隔离规则](#expectaddsnapshotserializer)。
+通过 `expect.extend` 注册自定义匹配器。在 VM pool 中，自定义匹配器（包括对内置匹配器的覆盖以及非对称匹配器 `expect.<matcher>` / `expect.not.<matcher>`）遵循与 snapshot serializer 相同的[文件隔离规则](#expectaddsnapshotserializer)。
 
 ```ts
 expect.extend({

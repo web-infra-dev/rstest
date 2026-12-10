@@ -49,7 +49,7 @@ $ npx rstest
 
 位置参数匹配、完整路径精确匹配及测试名称过滤详见[过滤测试](/guide/basic/test-filter)。
 
-### Watch 模式
+### watch 模式
 
 如果希望在文件更改时自动重新运行测试，可以使用 `--watch` 或 `rstest watch` 命令：
 
@@ -59,7 +59,7 @@ $ npx rstest --watch
 
 ## rstest run
 
-`rstest run` 执行单次测试而不进入监听模式，适合 CI 环境或无需边改边测的场景。
+`rstest run` 执行单次测试而不进入 watch 模式，适合 CI 环境或无需边改边测的场景。
 
 ### 运行相关测试
 
@@ -69,13 +69,13 @@ $ npx rstest --watch
 npx rstest run --related src/button.ts
 ```
 
-Rstest 会基于构建得到的 module graph 解析相关测试，因此同一套过滤逻辑同时适用于 Node mode 和 Browser Mode。也可以使用兼容 Jest 的别名：
+Rstest 会基于构建得到的 module graph 解析相关测试，因此同一套过滤逻辑同时适用于 Node Mode 和 Browser Mode。也可以使用兼容 Jest 的别名：
 
 ```bash
 npx rstest run --findRelatedTests src/button.ts
 ```
 
-与请求源无关的文件出现编译错误时，`--related` 和 `--changed` 不会失败退出。如果测试文件自身编译失败，Rstest 无法分析它的依赖，可能漏选并打印警告。`passWithNoTests` 只允许选择结果为空。
+与目标源文件无关的文件出现编译错误时，`--related` 和 `--changed` 不会失败退出。如果测试文件自身编译失败，Rstest 无法分析它的依赖，可能漏选并打印警告。`passWithNoTests` 仅在未筛选出任何测试时允许通过。
 
 如果只想查看受影响的测试文件，可以配合 `rstest list` 使用：
 
@@ -116,9 +116,9 @@ npx rstest list --changed --filesOnly
 
 `--related` 和 `--changed` 根据构建时找到的文件依赖选择测试，不会先运行测试来查看实际加载了哪些文件。以下情况可能漏跑测试：
 
-- **Node mode 下通过变量拼出的加载路径。** 例如 ``import(`./shipping/${method}.mjs`)``、``require(`./shipping/${method}.cjs`)`` 或 `import(modulePath)`。即使代码里写明了目录，目前也无法可靠追踪。修改实际加载的文件，或这个文件的子依赖，都可能不会触发对应测试。
+- **Node Mode 下通过变量拼出的加载路径。** 例如 ``import(`./shipping/${method}.mjs`)``、``require(`./shipping/${method}.cjs`)`` 或 `import(modulePath)`。即使代码里写明了目录，目前也无法可靠追踪。修改实际加载的文件，或这个文件的子依赖，都可能不会触发对应测试。
 - **只通过 `require.resolve()` 引用的文件。** 例如调用 `require.resolve('./provider.cjs')`，不会记录对 `provider.cjs` 的依赖。修改这个文件，可能不会触发对应测试。
-- **构建时看不到的文件依赖。** 例如通过 `fs.readFile()` 读取文件、通过自定义 Node 加载 hook 加载模块，或用 `noParse` 跳过文件分析。这些文件或依赖发生变化时，可能不会触发对应测试。
+- **构建时看不到的文件依赖。** 例如通过 `fs.readFile()` 读取文件、通过自定义 Node 加载 Hook 加载模块，或用 `noParse` 跳过文件分析。这些文件或依赖发生变化时，可能不会触发对应测试。
 
 这些依赖没有被识别时，Rstest 不会自动改跑全部测试，也不一定会打印警告。遇到上述情况，请用 `npx rstest run` 运行全部测试。对于构建时看不到的文件依赖，也可以配置 [`forceRerunTriggers`](/config/test/force-rerun-triggers)，让 `--changed` 在检测到匹配的文件改动时运行全部测试。
 
@@ -139,7 +139,7 @@ npx rstest run --shard 1/3
 
 ## rstest watch
 
-`rstest watch` 以监听模式运行测试，当测试文件或其依赖发生变化时重新执行受影响的测试文件。
+`rstest watch` 以 watch 模式运行测试，当测试文件或其依赖发生变化时重新执行受影响的测试文件。
 
 如果将 Rspack 的 `watchOptions.ignored` 设为函数，所有监听排除规则都由这个函数决定。开启 `dev.writeToDisk` 时，请对构建产物目录及其内容返回 `true`，避免写入产物时再次触发编译。
 
@@ -182,7 +182,7 @@ $ npx rstest list --json
 $ npx rstest list --json=./output.json
 ```
 
-在 Browser Mode 下，`rstest list` 会在每个选中的 browser instance 中求值测试文件，但不执行测试主体。使用 `--filesOnly` 时，每个匹配的文件会按选中的 instance 各列一次，且不会启动浏览器。一个项目选中多个 instance 时，`--json` 会用各自的 instance 项目名来区分，例如 `web (chromium)` 或 `web (firefox)`。
+在 Browser Mode 下，`rstest list` 会在每个选中的浏览器实例中加载测试文件以收集用例，但不执行测试函数体。使用 `--filesOnly` 时，每个匹配的文件会按选中的实例各列一次，且不会启动浏览器。一个项目选中多个实例时，`--json` 会用各自的实例项目名来区分，例如 `web (chromium)` 或 `web (firefox)`。
 
 使用 `--includeSuites` 在输出测试用例的同时包含测试套件：
 
@@ -234,7 +234,7 @@ c.test.ts > test c it skipIf
 
 ### 工作流程
 
-1. 使用 `blob` 报告器运行每个分片以生成 blob 报告文件：
+1. 使用 `blob` Reporter 运行每个分片以生成 blob 报告文件：
 
 ```bash
 # 在 CI 机器 1 上
@@ -262,14 +262,14 @@ npx rstest merge-reports ./custom-reports-dir
 合并命令将：
 
 - 合并所有 blob 中的测试结果
-- 使用配置的报告器（如 `default`、`junit`）输出合并后的数据
-- 合并所有生成 blob 的运行实际采集的覆盖率（如果启用了覆盖率）
+- 使用配置的 Reporter（如 `default`、`junit`）输出合并后的数据
+- 合并各分片在生成 blob 时实际采集的覆盖率数据（如果启用了覆盖率）
 - 统一应用一次 `coverage.include`，补齐这些运行都未测试的文件
 - 基于统一结果生成覆盖率报告并检查阈值
 
-支持延迟最终处理的 coverage provider 会让使用 blob 报告器的运行跳过覆盖率报告生成和阈值检查。未使用 blob 报告器的运行会正常完成覆盖率最终处理，包括分片运行。旧版 provider 保持原有的单次运行最终处理行为。请通过配置或 `--coverage` 参数为 `merge-reports` 启用覆盖率，让合并 job 完成覆盖率最终处理。`merge-reports` 支持与 `rstest run` 相同的 `--coverage.*` 参数。只传给生成 blob 的运行的覆盖率参数不会写入 blob，因此请在配置文件中定义 `coverage.include`、`coverage.reporters` 和 `coverage.reportsDirectory` 等最终处理参数，或在执行 `merge-reports` 时再次传入。
+支持延迟汇总的覆盖率 Provider 会让启用 `blob` Reporter 的分片跳过覆盖率报告生成和阈值检查；未使用 `blob` Reporter 的运行（包括分片运行）则会正常完成覆盖率汇总。旧版 Provider 仍保持原有的单次运行汇总行为。请通过配置文件或 `--coverage` 参数为 `merge-reports` 启用覆盖率，由合并 job 完成最终的覆盖率汇总。`merge-reports` 支持与 `rstest run` 相同的 `--coverage.*` 参数。仅传给分片运行的覆盖率 CLI 参数不会写入 blob，因此请在配置文件中定义 `coverage.include`、`coverage.reporters` 和 `coverage.reportsDirectory` 等报告输出配置，或在执行 `merge-reports` 时再次传入。
 
-使用 `--cleanup` 在合并完成后删除 blob 报告输入。目录为空时也会一并删除。如果 `coverage.reportsDirectory` 是 blob 目录或其子目录，则会保留生成的覆盖率报告及其所在目录：
+使用 `--cleanup` 在合并完成后删除输入的 blob 报告文件。目录为空时也会一并删除。如果 `coverage.reportsDirectory` 是 blob 目录或其子目录，则会保留生成的覆盖率报告及其所在目录：
 
 ```bash
 npx rstest merge-reports --cleanup
@@ -308,10 +308,10 @@ Rstest CLI 参数按命令注册，并不是所有命令共享同一套参数。
 | `--allowOnly`                       | 允许运行标记了 `.only` 的测试和套件（CI 环境默认：`false`），详见 [allowOnly](/config/test/allow-only)                                                                         |
 | `--bail [number]`                   | 指定个数的测试失败后停止运行，详见 [bail](/config/test/bail)                                                                                                                   |
 | `--browser, --browser.enabled`      | 在浏览器模式下运行测试，详见 [browser](/config/test/browser)                                                                                                                   |
-| `--browser.headless`                | 在无头模式下运行浏览器（CI 环境默认：`true`），详见 [browser](/config/test/browser#headless)                                                                                   |
+| `--browser.headless`                | 以 headless 模式（无界面）运行浏览器（CI 环境默认：`true`），详见 [browser](/config/test/browser#headless)                                                                     |
 | `--browser.instances <name>`        | 仅运行 `browserName` 匹配 `chromium`、`firefox` 或 `webkit` 的已配置浏览器实例；支持逗号分隔或重复传入（默认：所有已配置实例），详见 [browser](/config/test/browser#instances) |
 | `--browser.port <port>`             | 浏览器模式开发服务器的端口，详见 [browser](/config/test/browser#port)                                                                                                          |
-| `--browser.providerOptions.*`       | 传给浏览器 provider 的额外选项，详见 [browser.providerOptions](/config/test/browser#provideroptions)                                                                           |
+| `--browser.providerOptions.*`       | 传给浏览器 Provider 的额外选项，详见 [browser.providerOptions](/config/test/browser#provideroptions)                                                                           |
 | `--browser.screenshotFailures`      | 为每个失败的浏览器测试保存截图。使用 `--browser.screenshotFailures.clean=false` 可保留历次运行的截图。详见 [browser](/config/test/browser#screenshotfailures)。                |
 | `--browser.strictPort`              | 如果指定端口已被占用则退出，详见 [browser](/config/test/browser#strictport)                                                                                                    |
 | `--changed [commit]`                | 运行当前 Git 仓库中变更文件相关的测试，也可以指定从某个 commit 以来的变更                                                                                                      |
@@ -325,8 +325,8 @@ Rstest CLI 参数按命令注册，并不是所有命令共享同一套参数。
 | `--coverage.enabled`                | 启用代码覆盖率收集，详见 [coverage.enabled](/config/test/coverage#enabled)                                                                                                     |
 | `--coverage.exclude <pattern>`      | 指定需要排除覆盖率收集的文件，详见 [coverage.exclude](/config/test/coverage#exclude)                                                                                           |
 | `--coverage.include <pattern>`      | 指定需要收集覆盖率的文件，详见 [coverage.include](/config/test/coverage#include)                                                                                               |
-| `--coverage.provider <provider>`    | 选择覆盖率 provider（`istanbul` \| `v8`），详见 [coverage.provider](/config/test/coverage#provider)                                                                            |
-| `--coverage.reporters <reporter>`   | 指定一个或多个覆盖率报告器（可重复传入），详见 [coverage.reporters](/config/test/coverage#reporters)                                                                           |
+| `--coverage.provider <provider>`    | 选择覆盖率 Provider（`istanbul` \| `v8`），详见 [coverage.provider](/config/test/coverage#provider)                                                                            |
+| `--coverage.reporters <reporter>`   | 指定一个或多个覆盖率 Reporter（可重复传入），详见 [coverage.reporters](/config/test/coverage#reporters)                                                                        |
 | `--coverage.reportOnFailure`        | 测试失败时仍生成覆盖率报告，详见 [coverage.reportOnFailure](/config/test/coverage#reportonfailure)                                                                             |
 | `--coverage.reportsDirectory <dir>` | 指定覆盖率报告目录，详见 [coverage.reportsDirectory](/config/test/coverage#reportsdirectory)                                                                                   |
 | `--detectAsyncLeaks`                | 检测测试结束后仍然存活的异步资源，详见 [detectAsyncLeaks](/config/test/detect-async-leaks)                                                                                     |
@@ -339,7 +339,7 @@ Rstest CLI 参数按命令注册，并不是所有命令共享同一套参数。
 | `-h, --help`                        | 显示帮助信息                                                                                                                                                                   |
 | `--hideSkippedTestFiles`            | 不展示跳过测试文件的日志，详见 [hideSkippedTestFiles](/config/test/hide-skipped-test-files)                                                                                    |
 | `--hideSkippedTests`                | 不展示跳过测试的日志，详见 [hideSkippedTests](/config/test/hide-skipped-tests)                                                                                                 |
-| `--hookTimeout <value>`             | 设置单个测试 hook 的超时时间（毫秒），详见 [hookTimeout](/config/test/hook-timeout)                                                                                            |
+| `--hookTimeout <value>`             | 设置单个测试 Hook 的超时时间（毫秒），详见 [hookTimeout](/config/test/hook-timeout)                                                                                            |
 | `--include <include>`               | 指定测试文件匹配模式，详见 [include](/config/test/include)                                                                                                                     |
 | `--includeTaskLocation`             | 收集测试和 suite 的位置信息，详见 [includeTaskLocation](/config/test/include-task-location)                                                                                    |
 | `--isolate`                         | 在隔离环境中运行测试，详见 [isolate](/config/test/isolate)                                                                                                                     |
@@ -354,25 +354,25 @@ Rstest CLI 参数按命令注册，并不是所有命令共享同一套参数。
 | `--pool.execArgv <arg>`             | 传给 worker 进程的额外 Node.js execArgv（可重复传入），详见 [pool](/config/test/pool)                                                                                          |
 | `--pool.maxWorkers <value>`         | 最大 worker 数量或百分比，详见 [pool](/config/test/pool)                                                                                                                       |
 | `--pool.memoryLimit <limit>`        | worker 回收阈值：`forks` 在 `isolate: false` 时按 RSS 判断，VM pools 按 V8 堆用量判断，详见 [pool](/config/test/pool#poolmemorylimit)                                          |
-| `--pool.type <type>`                | 指定测试线程池类型，详见 [pool](/config/test/pool)                                                                                                                             |
+| `--pool.type <type>`                | 指定测试 worker pool 类型，详见 [pool](/config/test/pool)                                                                                                                      |
 | `--printConsoleTrace`               | 调用 console 方法时打印调用栈，详见 [printConsoleTrace](/config/test/print-console-trace)                                                                                      |
 | `--project <name>`                  | 仅运行指定项目的测试，详见 [根据项目名称过滤](/guide/basic/test-filter#根据项目名称过滤)                                                                                       |
 | `--related`                         | 将位置参数视为源码文件路径，只运行相关测试                                                                                                                                     |
 | `--repeats <repeats>`               | 单个测试的额外执行次数，详见 [repeats](/config/test/repeats)                                                                                                                   |
-| `--reporters, --reporter <name>`    | 指定一个或多个测试报告器，详见 [reporters](/config/test/reporters)                                                                                                             |
+| `--reporters, --reporter <name>`    | 指定一个或多个测试 Reporter，详见 [reporters](/config/test/reporters)                                                                                                          |
 | `--resetMocks`                      | 每个测试前自动重置 mock 状态，详见 [resetMocks](/config/test/reset-mocks)                                                                                                      |
 | `--restoreMocks`                    | 每个测试前恢复被 spy 替换的对象方法，详见 [restoreMocks](/config/test/restore-mocks)                                                                                           |
 | `--retry <retry>`                   | 测试失败时重试次数，详见 [retry](/config/test/retry)                                                                                                                           |
 | `-r, --root <root>`                 | 指定项目根目录，详见 [root](/config/test/root)                                                                                                                                 |
 | `--shard <index/count>`             | 将测试拆分为多个分片运行，详见 [测试分片](#sharding-tests)                                                                                                                     |
-| `--silent [value]`                  | 静默被拦截的测试 console 输出，或用 `passed-only` 仅保留失败任务日志，详见 [silent](/config/test/silent)                                                                       |
+| `--silent [value]`                  | 隐藏被拦截的测试 console 输出，或设为 `passed-only` 仅保留失败任务的日志，详见 [silent](/config/test/silent)                                                                   |
 | `--slowTestThreshold <value>`       | 设置测试或套件被视为慢的阈值（毫秒），详见 [slowTestThreshold](/config/test/slow-test-threshold)                                                                               |
 | `--source.tsconfigPath <path>`      | 指定 tsconfig.json 文件路径，详见 [source.tsconfigPath](/config/build/source#sourcetsconfigpath)                                                                               |
 | `--teardownTimeout <value>`         | 设置 `rstest run` 结束后等待进程退出的时间（毫秒）；`0` 立即退出，`Infinity` 不强制退出（默认：`10000`），详见 [teardownTimeout](/config/test/teardown-timeout)                |
 | `--testEnvironment <name>`          | 指定测试环境，详见 [testEnvironment](/config/test/test-environment)                                                                                                            |
 | `-t, --testNamePattern <value>`     | 仅运行名称匹配正则的测试，详见 [testNamePattern](/config/test/test-name-pattern)                                                                                               |
 | `--testTimeout <value>`             | 设置单个测试的超时时间（毫秒），详见 [testTimeout](/config/test/test-timeout)                                                                                                  |
-| `--trace`                           | 导出 Perfetto 兼容的性能 trace JSON 文件，并附带一份按耗时排序的 markdown 摘要（打印到终端并写入 trace 同目录），详见 [使用 --trace](/guide/debug/profiling#using-trace)       |
+| `--trace`                           | 导出 Perfetto 兼容的性能 trace JSON 文件，并附带一份按耗时排序的 Markdown 摘要（打印到终端并写入 trace 同目录），详见 [使用 --trace](/guide/debug/profiling#using-trace)       |
 | `--unstubEnvs`                      | 每个测试前恢复被 `rs.stubEnv` 修改的 `process.env`，详见 [unstubEnvs](/config/test/unstub-envs)                                                                                |
 | `--unstubGlobals`                   | 每个测试前恢复被 `rs.stubGlobal` 修改的全局变量，详见 [unstubGlobals](/config/test/unstub-globals)                                                                             |
 | `-u, --update`                      | 更新快照文件，详见 [update](/config/test/update)                                                                                                                               |
@@ -395,18 +395,18 @@ Rstest CLI 参数按命令注册，并不是所有命令共享同一套参数。
 
 `rstest merge-reports` 与[测试命令](#测试命令)共享 `-h/--help`、`-c/--config`、`--config-loader`、`-r/--root`、`--reporters`、`--coverage` 和 `--coverage.*` 参数，并额外提供：
 
-| 参数        | 说明                         |
-| ----------- | ---------------------------- |
-| `--cleanup` | 合并完成后删除 blob 报告输入 |
+| 参数        | 说明                               |
+| ----------- | ---------------------------------- |
+| `--cleanup` | 合并完成后删除输入的 blob 报告文件 |
 
 ### rstest init
 
 `rstest init` 只接受初始化相关参数：
 
-| 参数         | 说明                       |
-| ------------ | -------------------------- |
-| `-h, --help` | 显示帮助信息               |
-| `--yes`      | 使用默认选项并跳过交互界面 |
+| 参数         | 说明                         |
+| ------------ | ---------------------------- |
+| `-h, --help` | 显示帮助信息                 |
+| `--yes`      | 使用默认选项并跳过交互式提示 |
 
 ### 布尔选项取反
 

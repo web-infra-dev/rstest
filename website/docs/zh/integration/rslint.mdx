@@ -16,12 +16,12 @@ import { PackageManagerTabs } from '@theme';
 
 `rstestPlugin.configs` 导出了四个预设配置：
 
-| 预设          | 说明                                                                                        |
-| ------------- | ------------------------------------------------------------------------------------------- |
-| `recommended` | 包含 17 条规则，检查测试结构、断言、mock 和 snapshot 中的常见问题                           |
-| `style`       | 包含 3 条代码风格规则（`prefer-to-be`、`prefer-to-contain`、`prefer-to-have-length`）       |
-| `all`         | 启用全部 Rstest 规则（多数规则默认为警告级别）                                              |
-| `env`         | 声明 Rstest 全局 API（`describe`、`test`、`it`、`expect`、`rs`、`rstest` 和生命周期钩子等） |
+| 预设          | 说明                                                                                          |
+| ------------- | --------------------------------------------------------------------------------------------- |
+| `recommended` | 包含 17 条规则，检查测试结构、断言、mock 和 snapshot 中的常见问题                             |
+| `style`       | 包含 3 条代码风格规则（`prefer-to-be`、`prefer-to-contain`、`prefer-to-have-length`）         |
+| `all`         | 启用全部 Rstest 规则（多数规则默认为警告级别）                                                |
+| `env`         | 声明 Rstest 全局 API（`describe`、`test`、`it`、`expect`、`rs`、`rstest` 和生命周期 Hook 等） |
 
 如果在 Rstest 中开启了 [`globals: true`](/config/test/globals)，可以同时引入 `rstestPlugin.configs.env`，让 Rslint 识别无需显式导入的全局测试 API：
 
@@ -96,6 +96,6 @@ error   Lint failed with 1 error in 31ms (1 file, 17 rules, 14 threads)
 
 也可以将 `rslint` 加入 `package.json` 的 `scripts` 中，通过包管理器的 lint 脚本运行。
 
-## 查看 rules
+## 查看规则
 
 有关预设配置的用法，请参考 [Rslint `rstestPlugin` 文档](https://rslint.rs/api/presets/rstest-plugin)；各条规则的说明与选项可查看 [Rstest 规则列表](https://rslint.rs/rules/?preset=rstestPlugin.configs.recommended)。

@@ -12,7 +12,7 @@ description: 启用模块联邦支持。
 
 Rstest 在 Node Mode（包括 `jsdom` 等 DOM 模拟环境）和 Browser Mode 中均支持模块联邦。
 
-启用后，Rstest 会给测试 worker 安装运行时垫片，让模块联邦运行时能通过 Rstest 的模块加载器加载远程入口和 chunk，模块 mock 保持生效。
+启用后，Rstest 会在测试 worker 中注入运行时 shim（兼容层），使模块联邦运行时能通过 Rstest 的模块加载器加载远程入口和 chunk，同时保持模块 mock 生效。
 
 import { Tab, Tabs } from '@theme';
 
@@ -33,7 +33,7 @@ export default defineConfig({
   </Tab>
 </Tabs>
 
-## 测试联邦应用 \{#testing-a-federated-app}
+## 测试模块联邦应用 \{#testing-a-federated-app}
 
 `federation` 只负责开启 Rstest 的测试运行时支持，不会配置远程模块、暴露模块或共享依赖。使用 [@module-federation/rstest](https://github.com/module-federation/core) 时，该插件会配置模块联邦构建，并为基于 Node 的测试环境自动启用 Rstest 兼容模式，因此在这些环境下不需要再设置 `federation: true`。
 

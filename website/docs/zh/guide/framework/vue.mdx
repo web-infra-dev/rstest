@@ -71,7 +71,7 @@ test('renders correctly', () => {
 
 ### 测试组件
 
-使用 [@vue/test-utils](https://test-utils.vuejs.org/) 挂载和交互组件：
+使用 [@vue/test-utils](https://test-utils.vuejs.org/) 挂载组件并模拟交互：
 
 ```ts filename="test/Counter.test.ts"
 import { expect, test } from '@rstest/core';
@@ -106,7 +106,7 @@ test('emits click event', async () => {
 
 ### 测试 Vue JSX 组件
 
-Vue JSX 组件的测试方式与 SFC 组件相同：
+Vue JSX 组件的测试方式与单文件组件（SFC）相同：
 
 ```ts filename="test/JsxComponent.test.ts"
 import { expect, test } from '@rstest/core';
@@ -121,9 +121,9 @@ test('renders JSX component correctly', async () => {
 });
 ```
 
-### 模拟模块
+### Mock 模块
 
-使用 `rs.mock()` 模拟依赖：
+使用 `rs.mock()` mock 依赖：
 
 ```ts filename="test/UserProfile.test.ts"
 import { expect, rs, test } from '@rstest/core';
@@ -147,7 +147,7 @@ test('renders user name', async () => {
 ## 浏览器模式测试
 
 :::info
-浏览器模式目前仅对 React 提供开箱即用的支持，Vue 的浏览器模式支持将在未来添加。
+浏览器模式目前仅提供官方 React 测试支持，Vue 的浏览器模式支持将在后续版本中添加。
 :::
 
 浏览器模式的通用配置请参考[浏览器测试 - 快速开始](/guide/browser-testing/getting-started)。

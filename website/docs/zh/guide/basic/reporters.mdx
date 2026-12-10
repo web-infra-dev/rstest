@@ -7,26 +7,26 @@ import { Tab, Tabs } from '@theme';
 
 # Reporters
 
-Reporter 控制 Rstest 如何格式化与输出测试结果。你可以使用内置报告器输出终端日志、CI 注解或机器可读产物，也可以接入自定义报告器。
+Reporter 控制 Rstest 如何格式化与输出测试结果。你可以使用内置 Reporter 输出终端日志、CI 错误标注或结构化报告文件，也可以接入自定义 Reporter。
 
 ## 配置方式
 
-可通过 CLI 参数 `--reporters=<name>`（支持别名 `--reporter`，可重复传入）或在 `rstest.config.ts` 中设置 [reporters](/config/test/reporters) 来配置报告器。完整配置格式与组合方式见[报告器配置](/config/test/reporters)。
+可通过 CLI 参数 `--reporters=<name>`（支持别名 `--reporter`，可重复传入）或在 `rstest.config.ts` 中设置 [reporters](/config/test/reporters) 来配置 Reporter。完整配置格式与组合方式见 [Reporter 配置](/config/test/reporters)。
 
-## 内置报告器
+## 内置 Reporter
 
-| 报告器           | 用途                | 使用场景              |
-| ---------------- | ------------------- | --------------------- |
-| `default`        | 带颜色的控制台输出  | 本地开发              |
-| `dot`            | 紧凑的逐测试标记流  | 快速本地反馈          |
-| `verbose`        | 详细的测试用例输出  | 调试测试失败          |
-| `github-actions` | CI 错误注释         | GitHub Actions 工作流 |
-| `junit`          | JUnit XML 格式      | CI/CD 集成            |
-| `json`           | 结构化 JSON 报告    | CI 工具与脚本处理     |
-| `md`             | Markdown agent 报告 | Agent / LLM 集成      |
-| `blob`           | 序列化 JSON 输出    | 合并分片报告          |
+| Reporter         | 用途                        | 使用场景              |
+| ---------------- | --------------------------- | --------------------- |
+| `default`        | 带颜色的控制台输出          | 本地开发              |
+| `dot`            | 每个测试输出一个紧凑符号    | 快速本地反馈          |
+| `verbose`        | 详细的测试用例输出          | 调试测试失败          |
+| `github-actions` | CI 错误标注                 | GitHub Actions 工作流 |
+| `junit`          | JUnit XML 格式              | CI/CD 集成            |
+| `json`           | 结构化 JSON 报告            | CI 工具与脚本处理     |
+| `md`             | 面向 Agent 的 Markdown 报告 | Agent / LLM 集成      |
+| `blob`           | 序列化 JSON 输出            | 合并分片报告          |
 
-### 默认报告器
+### 默认 Reporter
 
 在终端以彩色格式输出测试运行状态、失败详情和汇总信息。
 
@@ -49,7 +49,7 @@ Reporter 控制 Rstest 如何格式化与输出测试结果。你可以使用内
 
 #### 进度报告
 
-默认报告器会根据终端环境自动切换进度输出方式：
+默认 Reporter 会根据终端环境自动切换进度输出方式：
 
 **TTY 环境（交互式终端）**
 
@@ -64,7 +64,7 @@ Reporter 控制 Rstest 如何格式化与输出测试结果。你可以使用内
    Duration 30s
 ```
 
-**非 TTY 环境（CI、管道输出、AI agents）**
+**非 TTY 环境（CI、管道输出、AI Agent）**
 
 当控制台连续 30 秒无输出时自动打印一条进度日志，并列出耗时超过 10 秒的测试用例。输出满 20 次（约 10 分钟空闲）后停止打印，避免测试真正卡死时阻塞 CI 的超时机制：
 
@@ -74,9 +74,9 @@ Reporter 控制 Rstest 如何格式化与输出测试结果。你可以使用内
             Running: src/other.test.ts
 ```
 
-### 详细报告器
+### Verbose reporter
 
-继承自默认报告器，输出包括通过用例在内的全部测试用例，并在预打包测试环境时于构建耗时中列出各环境包的预打包耗时。
+继承自默认 Reporter，输出包括通过用例在内的全部测试用例，并在预打包测试环境时于构建耗时中列出各环境包的预打包耗时。
 
 <Tabs defaultValue='rstest.config.ts'>
   <Tab label="CLI">
@@ -107,9 +107,9 @@ export default defineConfig({
    Duration 112ms (build 19ms, tests 93ms)
 ```
 
-**选项：** 支持 `showProjectName`（与[默认报告器](#默认报告器)一致；汇总信息始终输出）。
+**选项：** 支持 `showProjectName`（与[默认 Reporter](#默认-reporter)一致；汇总信息始终输出）。
 
-### Dot 报告器
+### Dot reporter
 
 每个测试用例完成后输出一个紧凑字符：
 
@@ -137,11 +137,11 @@ export default defineConfig({
 
 标记行输出结束后会继续打印失败详情和耗时汇总（除非设置 `summary: false`）。
 
-**选项：** 支持 `summary`（默认：`true`，与[默认报告器](#默认报告器)一致）。
+**选项：** 支持 `summary`（默认：`true`，与[默认 Reporter](#默认-reporter)一致）。
 
-### GitHub Actions 报告器
+### GitHub Actions reporter
 
-在测试失败时通过 [GitHub Actions 工作流命令](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands#setting-an-error-message) 输出错误注解，用于在 PR diff 中直接定位失败位置。
+在测试失败时通过 [GitHub Actions 工作流命令](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands#setting-an-error-message) 输出错误标注，用于在 PR diff 中直接定位失败位置。
 
 失败断言会输出如下工作流命令：
 
@@ -162,7 +162,7 @@ export default defineConfig({
 
 #### 自动启用
 
-当配置文件和 CLI 都未显式指定报告器，且 `process.env.GITHUB_ACTIONS === 'true'` 时，Rstest 会自动启用 `['default', 'github-actions']`。
+当配置文件和 CLI 都未显式指定 Reporter，且 `process.env.GITHUB_ACTIONS === 'true'` 时，Rstest 会自动启用 `['default', 'github-actions']`。
 
 #### 手动启用
 
@@ -187,7 +187,7 @@ export default defineConfig({
 
 | 选项          | 类型                                       | 默认值 | 说明                                  |
 | :------------ | :----------------------------------------- | :----- | :------------------------------------ |
-| `annotations` | `boolean`                                  | `true` | 是否为失败的测试输出 `::error` 注解。 |
+| `annotations` | `boolean`                                  | `true` | 是否为失败的测试输出 `::error` 标注。 |
 | `summary`     | `boolean \| { maxCharsPerField?: number }` | `true` | 控制 Markdown 摘要输出和单字段长度。  |
 
 `summary.maxCharsPerField` 默认为 `400`，用于限制每条失败消息、diff 以及每个未处理错误消息和堆栈的最大字符数。GitHub 限制单个 step 的 Summary 总大小为 [1 MiB](https://docs.github.com/zh/actions/writing-workflows/choosing-what-your-workflow-does/workflow-commands-for-github-actions#步骤隔离和限制)，请合理控制上限；设为 `summary: false` 可关闭 Markdown 摘要。
@@ -210,7 +210,7 @@ export default defineConfig({
 });
 ```
 
-### JUnit 报告器
+### JUnit reporter
 
 生成 JUnit XML 格式的测试报告，用于 CI/CD 集成和结果聚合。
 
@@ -261,7 +261,7 @@ export default defineConfig({
 - 文件级错误（文件加载失败或 `beforeAll` / `afterAll` 报错）：追加一个包含 `<error>` 的 `<testcase>` 节点，并累加 `errors` 计数
 - 顶层 `unhandledErrors`：追加 `<testsuite name="rstest unhandled errors">` 与 `<system-err>` 节点，并累加 `errors` 计数
 
-### JSON 报告器
+### JSON reporter
 
 生成结构化的 JSON 文档，供 CI 工具、dashboard 或后处理脚本读取。
 
@@ -301,11 +301,11 @@ export default defineConfig({
 
 `testPath` 均写作相对根目录的路径，确保在不同机器和 CI workspace 下保持一致。
 
-### Markdown 报告器
+### Markdown reporter
 
-向 stdout 输出结构化的单份 Markdown 文档，便于 AI agent 和 LLM 消费。
+向 stdout 输出结构化的单份 Markdown 文档，便于 AI Agent 和 LLM 解析。
 
-当配置文件和 CLI 均未显式指定报告器时，Rstest 在 AI agent 环境中会自动启用 `['md']`。设置环境变量 `RSTEST_NO_AGENT=1` 可关闭 agent 检测，恢复默认的控制台报告器。
+当配置文件和 CLI 均未显式指定 Reporter 时，Rstest 在 AI Agent 环境中会自动启用 `['md']`。设置环境变量 `RSTEST_NO_AGENT=1` 可关闭 Agent 检测，恢复默认的控制台 Reporter。
 
 默认 preset 为 `normal`：
 
@@ -316,10 +316,10 @@ export default defineConfig({
 
 各 preset 决定了失败上下文的展开程度：
 
-| Preset    | 适用场景                             | 失败详情                             | Console logs                                  | Code frames       |
+| Preset    | 适用场景                             | 失败详情                             | Console 日志                                  | 代码片段          |
 | --------- | ------------------------------------ | ------------------------------------ | --------------------------------------------- | ----------------- |
-| `normal`  | 默认 agent 工作流                    | `stack: 'top'`、`failures.max: 50`   | 开启，每个路径最多 10 条、每条最多 500 字符   | 开启，上下各 2 行 |
-| `compact` | CI 日志、多轮 agent 调用、控制 token | `stack: 'top'`、`failures.max: 20`   | 关闭                                          | 关闭              |
+| `normal`  | 默认 Agent 工作流                    | `stack: 'top'`、`failures.max: 50`   | 开启，每个路径最多 10 条、每条最多 500 字符   | 开启，上下各 2 行 |
+| `compact` | CI 日志、多轮 Agent 调用、控制 Token | `stack: 'top'`、`failures.max: 20`   | 关闭                                          | 关闭              |
 | `full`    | 深度排查问题、保留完整上下文         | `stack: 'full'`、`failures.max: 200` | 开启，每个路径最多 200 条、每条最多 5000 字符 | 开启，上下各 3 行 |
 
 <Tabs defaultValue='rstest.config.ts'>
@@ -341,22 +341,22 @@ export default defineConfig({
 
 #### 选项
 
-| 选项             | 类型                                                                    | 默认值                                              | 说明                                                                     |
-| ---------------- | ----------------------------------------------------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------ |
-| `preset`         | `'normal' \| 'compact' \| 'full'`                                       | `'normal'`                                          | 输出详略预设。                                                           |
-| `header`         | `boolean \| { env?: boolean }`                                          | `{ env: true }`                                     | 控制 YAML frontmatter 中的 `runtime` 信息（`node`、`platform`、`cwd`）。 |
-| `reproduction`   | `boolean \| 'file' \| 'file+name'`                                      | `'file+name'`                                       | 控制失败用例的复现命令（`true` 等同于 `'file+name'`）。                  |
-| `testLists`      | `'auto' \| 'always'`                                                    | `'auto'`                                            | 控制 Passed/Skipped/Todo 列表（`'auto'` 仅在聚焦且全部通过时输出）。     |
-| `failures`       | `{ max?: number }`                                                      | `{ max: 50 }`                                       | 最多展开完整详情的失败用例数。                                           |
-| `codeFrame`      | `boolean \| { linesAbove?: number; linesBelow?: number }`               | `{ linesAbove: 2, linesBelow: 2 }`                  | 顶层错误栈帧的代码片段上下文行数。                                       |
-| `stack`          | `number \| false \| 'full' \| 'top'`                                    | `'top'`                                             | 输出的堆栈帧数量（`'full'` 最多保留 50 帧）。                            |
-| `candidateFiles` | `boolean \| { max?: number }`                                           | `{ max: 5 }`                                        | 从堆栈中提取的疑似相关文件列表。                                         |
-| `console`        | `boolean \| { maxLogsPerTestPath?: number; maxCharsPerEntry?: number }` | `{ maxLogsPerTestPath: 10, maxCharsPerEntry: 500 }` | 每个失败用例附带的 console 日志上限。                                    |
-| `errors`         | `boolean \| { unhandled?: boolean }`                                    | `{ unhandled: true }`                               | 是否输出 `## Unhandled Errors` 章节。                                    |
+| 选项             | 类型                                                                    | 默认值                                              | 说明                                                                          |
+| ---------------- | ----------------------------------------------------------------------- | --------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `preset`         | `'normal' \| 'compact' \| 'full'`                                       | `'normal'`                                          | 输出详略预设。                                                                |
+| `header`         | `boolean \| { env?: boolean }`                                          | `{ env: true }`                                     | 控制 YAML frontmatter 中的 `runtime` 信息（`node`、`platform`、`cwd`）。      |
+| `reproduction`   | `boolean \| 'file' \| 'file+name'`                                      | `'file+name'`                                       | 控制失败用例的复现命令（`true` 等同于 `'file+name'`）。                       |
+| `testLists`      | `'auto' \| 'always'`                                                    | `'auto'`                                            | 控制 Passed/Skipped/Todo 列表（`'auto'` 仅在局部/筛选运行且全部通过时输出）。 |
+| `failures`       | `{ max?: number }`                                                      | `{ max: 50 }`                                       | 最多展开完整详情的失败用例数。                                                |
+| `codeFrame`      | `boolean \| { linesAbove?: number; linesBelow?: number }`               | `{ linesAbove: 2, linesBelow: 2 }`                  | 顶层错误栈帧的代码片段上下文行数。                                            |
+| `stack`          | `number \| false \| 'full' \| 'top'`                                    | `'top'`                                             | 输出的堆栈帧数量（`'full'` 最多保留 50 帧）。                                 |
+| `candidateFiles` | `boolean \| { max?: number }`                                           | `{ max: 5 }`                                        | 从堆栈中提取的疑似相关文件列表。                                              |
+| `console`        | `boolean \| { maxLogsPerTestPath?: number; maxCharsPerEntry?: number }` | `{ maxLogsPerTestPath: 10, maxCharsPerEntry: 500 }` | 每个失败用例附带的 console 日志上限。                                         |
+| `errors`         | `boolean \| { unhandled?: boolean }`                                    | `{ unhandled: true }`                               | 是否输出 `## Unhandled Errors` 章节。                                         |
 
 #### 输出结构
 
-报告以 YAML frontmatter 和 `# Rstest Test Execution Report` 开头，随后依次输出 `## Summary`、可选的 `## Tests`（聚焦运行全部通过或 `testLists: 'always'` 时）、`## Failures`，以及存在未捕获异常时的 `## Unhandled Errors`。全量运行且全部通过时，`## Failures` 会省略用例列表以保持精简；存在失败时，每条失败记录包含 `repro` 命令、JSON `details` 和 `diff`：
+报告以 YAML frontmatter 和 `# Rstest Test Execution Report` 开头，随后依次输出 `## Summary`、可选的 `## Tests`（局部/筛选运行全部通过或 `testLists: 'always'` 时）、`## Failures`，以及存在未捕获异常时的 `## Unhandled Errors`。全量运行且全部通过时，`## Failures` 会省略用例列表以保持精简；存在失败时，每条失败记录包含 `repro` 命令、JSON `details` 和 `diff`：
 
 ````md
 ## Summary
@@ -417,7 +417,7 @@ export default defineConfig({
 });
 ```
 
-### Blob 报告器
+### Blob reporter
 
 将测试结果序列化为 JSON 文件，供 [`rstest merge-reports`](/guide/basic/cli#rstest-merge-reports) 后续合并。专用于 CI 环境中的[测试分片](/guide/basic/cli#sharding-tests)，不支持 watch 模式。
 
@@ -450,10 +450,10 @@ export default defineConfig({
 });
 ```
 
-启用覆盖率时，每个 blob 仅保存该分片运行采集的覆盖率数据；支持延迟最终处理的 coverage provider 会跳过报告生成和阈值检查，待所有分片完成后由 [`rstest merge-reports`](/guide/basic/cli#rstest-merge-reports) 统一汇总完成最终处理。请将最终处理参数写入 `rstest.config.ts`，或在执行 `merge-reports` 时再次传入。完整 CI 工作流见[使用分片拆分测试](/guide/advanced/ci#split-tests-with-shards)。
+启用覆盖率时，每个 blob 仅保存该分片运行采集的覆盖率数据；支持延迟汇总的覆盖率 Provider 会跳过报告生成和阈值检查，待所有分片完成后由 [`rstest merge-reports`](/guide/basic/cli#rstest-merge-reports) 统一汇总并生成报告、校验阈值。请将覆盖率输出相关配置写入 `rstest.config.ts`，或在执行 `merge-reports` 时再次传入。完整 CI 工作流见[使用分片拆分测试](/guide/advanced/ci#split-tests-with-shards)。
 
-## 自定义报告器
+## 自定义 Reporter
 
-可传入默认导出 `Reporter` 类的模块路径（`'./custom-reporter.js'` 或 `['./custom-reporter.js', options]`），或直接传入实现 `Reporter` 接口的实例对象；不支持直接传入类构造函数。在启用类型擦除的 Node 22.18+ / 24 运行时下，可直接加载 `.ts` 和 `.mts` 模块。
+可传入默认导出 `Reporter` 类的模块路径（`'./custom-reporter.js'` 或 `['./custom-reporter.js', options]`），或直接传入实现 `Reporter` 接口的实例对象；不支持直接传入类构造函数。在支持内置类型剥离的 Node.js 22.18+ / 24 中，可直接加载 `.ts` 和 `.mts` 模块。
 
-生命周期钩子、配置示例和载荷类型定义见 [Reporter API 参考](/api/javascript-api/reporter)。
+生命周期 Hook、配置示例和事件参数类型定义见 [Reporter API 参考](/api/javascript-api/reporter)。

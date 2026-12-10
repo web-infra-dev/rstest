@@ -63,9 +63,9 @@ test('only mocks later imports', async () => {
 });
 ```
 
-### 与提升的 mock factory 共享值
+### 与提升的 mock 工厂函数共享值
 
-由于 `rs.mock()` 会被提升，它的 factory 无法读取模块按正常顺序执行时才初始化的变量。当 factory 和测试断言需要共享同一个 mock 函数或值时，可以使用 [rs.hoisted()](/api/runtime-api/rstest/mock-modules#rshoisted)：
+由于 `rs.mock()` 会被提升，它的工厂函数无法读取模块按正常顺序执行时才初始化的变量。当工厂函数和测试断言需要共享同一个 mock 函数或值时，可以使用 [rs.hoisted()](/api/runtime-api/rstest/mock-modules#rshoisted)：
 
 ```ts filename="api.test.ts"
 import { expect, rs, test } from '@rstest/core';
@@ -168,9 +168,9 @@ spy 包装的是模块的**导出**——同一模块内部函数之间的直接
 
 当被 mock 的模块仍需要部分或全部真实导出时，根据加载方式选择对应的 API：
 
-- 当提升的同步 `rs.mock()` factory 需要真实导出时，为静态 ESM import 添加 `with { rstest: 'importActual' }`。
+- 当提升的同步 `rs.mock()` 工厂函数需要真实导出时，为静态 ESM import 添加 `with { rstest: 'importActual' }`。
 - 使用 [rs.importActual()](/api/runtime-api/rstest/mock-modules#rsimportactual) 在测试中异步加载原始 ESM 模块。
-- 使用 [rs.requireActual()](/api/runtime-api/rstest/mock-modules#rsrequireactual) 同步加载原始 CommonJS 模块，也可以在同步 mock factory 中使用。
+- 使用 [rs.requireActual()](/api/runtime-api/rstest/mock-modules#rsrequireactual) 同步加载原始 CommonJS 模块，也可以在同步 mock 工厂函数中使用。
 
 对于不含 top-level `await` 的模块依赖图，静态 ESM 形式适合只替换部分导出并保留其余导出。下面的示例在测试中通过 `await import()` 加载 mock 模块，因此也适用于真实模块依赖图含有 top-level `await` 的情况：
 
@@ -190,7 +190,7 @@ test('keeps parseDate real', async () => {
 });
 ```
 
-由于 factory 会被提升，与 factory 共享的值必须来自静态 `importActual` import 或 [`rs.hoisted()`](#与提升的-mock-factory-共享值)。若真实模块依赖图使用了 top-level `await`，请在测试中通过 `await import()` 动态导入，详见[使用 `importActual` 部分 mock](/api/runtime-api/rstest/mock-modules#使用-importactual-部分-mock)。
+由于工厂函数会被提升，与工厂函数共享的值必须来自静态 `importActual` import 或 [`rs.hoisted()`](#与提升的-mock-工厂函数共享值)。若真实模块依赖图使用了 top-level `await`，请在测试中通过 `await import()` 动态导入，详见[使用 `importActual` 部分 mock](/api/runtime-api/rstest/mock-modules#使用-importactual-部分-mock)。
 
 ### Mock 虚拟模块
 
@@ -198,7 +198,7 @@ Rstest 不使用 Jest 的第三个 `{ virtual: true }` 参数。要 mock 磁盘�
 
 ### 复用 `__mocks__` 里的手写 mock
 
-把共用的假实现放进 `__mocks__` 目录，调用 `rs.mock()` 且不传 factory 即可加载。手写 mock 优先级高于自动 mock 回退：
+把共用的 mock 实现放进 `__mocks__` 目录，调用 `rs.mock()` 且不传工厂函数即可加载。手写 mock 优先级高于自动 mock：
 
 ```txt
 src/
@@ -328,7 +328,7 @@ test('stubs env and global values', () => {
 
 ## Mock 定时器
 
-使用 [Fake timers](/api/runtime-api/rstest/fake-timers) 替换全局定时器函数和 `Date`，以确定性地推进时间：
+使用 [Fake timers](/api/runtime-api/rstest/fake-timers) 替换全局定时器函数和 `Date`，按预期精确控制时间推进：
 
 ```ts filename="timer.test.ts"
 import { expect, rs, test } from '@rstest/core';

@@ -1,5 +1,5 @@
 ---
-description: 指定项目根目录。它决定了测试文件搜索的起点以及 <rootDir> 的解析基准。
+description: 指定项目根目录，作为查找测试文件的起点和 <rootDir> 的解析基准。
 ---
 
 # root
@@ -8,7 +8,7 @@ description: 指定项目根目录。它决定了测试文件搜索的起点以�
 - **默认值：** [process.cwd()](https://nodejs.org/api/process.html#processcwd)
 - **CLI：** `-r=<path>`, `--root=<path>`
 
-项目根目录，支持绝对路径或相对于 `process.cwd()` 的路径。它决定了测试文件搜索的起点，以及 `<rootDir>` 的解析基准。
+项目根目录，支持绝对路径或相对于 `process.cwd()` 的路径，作为查找测试文件的起点和 `<rootDir>` 的解析基准。
 
 通过 CLI 传入 `-r` 或 `--root` 时，也会将其作为查找配置文件的起点。
 

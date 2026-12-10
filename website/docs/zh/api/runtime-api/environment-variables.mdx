@@ -4,13 +4,13 @@ description: Rstest 在测试与 worker 进程中注入的环境变量，以及�
 
 # 环境变量
 
-Rstest 会在测试与 worker 进程中注入运行时环境变量，同时读取部分可选环境变量来控制构建输出、agent 检测与调试日志。
+Rstest 会在测试与 worker 进程中注入运行时环境变量，同时读取部分可选环境变量来控制构建输出、Agent 检测与调试日志。
 
 ## `NODE_ENV`
 
 如果启动前尚未定义 `NODE_ENV`，Rstest 会将其设为 `'test'`。已有的值会被保留，可通过 shell 或 `package.json` 脚本覆盖。
 
-`process.env.NODE_ENV` 和 `import.meta.env.NODE_ENV` 在所有测试环境（包括 [browser mode](/guide/browser-testing/)）下均可用。在没有 `process` 对象的 ESM 源码中，建议优先使用 `import.meta.env.NODE_ENV`。
+`process.env.NODE_ENV` 和 `import.meta.env.NODE_ENV` 在所有测试环境（包括 [Browser Mode](/guide/browser-testing/)）下均可用。在没有 `process` 对象的 ESM 源码中，建议优先使用 `import.meta.env.NODE_ENV`。
 
 ```ts
 if (import.meta.env.NODE_ENV === 'test') {
@@ -20,7 +20,7 @@ if (import.meta.env.NODE_ENV === 'test') {
 
 ## `RSTEST`
 
-`process.env.RSTEST` 和 `import.meta.env.RSTEST` 在所有测试环境（包括 [browser mode](/guide/browser-testing/)）下均可用，在测试运行期间值为 `'true'`。
+`process.env.RSTEST` 和 `import.meta.env.RSTEST` 在所有测试环境（包括 [Browser Mode](/guide/browser-testing/)）下均可用，在测试运行期间值为 `'true'`。
 
 ```ts
 if (import.meta.env.RSTEST === 'true') {
@@ -28,7 +28,7 @@ if (import.meta.env.RSTEST === 'true') {
 }
 ```
 
-在 browser mode 下，Rstest 会在构建阶段替换这些表达式而不会注入全局 `process`，因此在兼容浏览器的 ESM 源码中建议优先使用 `import.meta.env.RSTEST`。关于浏览器判断注意事项与生产构建死代码消除（将其 `define` 为 `false`），详见[检测 Rstest 环境](/guide/basic/configure-rstest#检测-rstest-环境)。
+在 Browser Mode 下，Rstest 会在构建阶段替换这些表达式而不会注入全局 `process`，因此在兼容浏览器的 ESM 源码中建议优先使用 `import.meta.env.RSTEST`。关于浏览器判断注意事项与生产构建死代码消除（将其 `define` 为 `false`），详见[检测 Rstest 环境](/guide/basic/configure-rstest#检测-rstest-环境)。
 
 对于[源码内联测试](/config/test/include-source)，建议使用 `import.meta.rstest` —— 它直接暴露 Rstest 测试 API，且在生产构建中为 `undefined`。
 
@@ -60,9 +60,9 @@ Worker ID 的取值范围限定在 `[1, pool.maxWorkers]`。启动新 worker 时
 
 ## `RSTEST_NO_AGENT`
 
-设置 `RSTEST_NO_AGENT=1` 可关闭 AI coding agent 自动检测。
+设置 `RSTEST_NO_AGENT=1` 可关闭 AI Coding Agent 自动检测。
 
-在 CLI 运行中，当配置文件和 CLI 参数均未显式指定 reporter 时，Rstest 在检测到 AI coding agent 环境后会自动将默认 reporter 切换为 `md`，并关闭默认的终端彩色输出。设置 `RSTEST_NO_AGENT=1` 会回退到正常的默认 reporter（`['default']`，在 GitHub Actions 中为 `['default', 'github-actions']`）及常规 TTY 彩色输出检测。
+在 CLI 运行中，当配置文件和 CLI 参数均未显式指定 Reporter 时，Rstest 在检测到 AI Coding Agent 环境后会自动将默认 Reporter 切换为 `md`，并关闭默认的终端彩色输出。设置 `RSTEST_NO_AGENT=1` 会回退到正常的默认 Reporter（`['default']`，在 GitHub Actions 中为 `['default', 'github-actions']`）及常规 TTY 彩色输出检测。
 
 ```bash
 RSTEST_NO_AGENT=1 npx rstest run

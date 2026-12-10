@@ -1,12 +1,12 @@
 ---
-description: 本 E2E 测试指南介绍如何使用 @rstest/playwright，在运行于 Node.js worker 的 Rstest 测试中测试完整页面和应用。
+description: 介绍如何使用 @rstest/playwright 在 Node.js worker 中运行 Rstest E2E 测试，验证完整页面和应用。
 ---
 
 import { PackageManagerTabs } from '@theme';
 
 # E2E 测试
 
-E2E 测试（端到端测试）从用户的角度验证一个完整的页面或应用：打开页面、点击、输入，然后检查页面上真实呈现的结果。Rstest 通过 [@rstest/playwright](https://github.com/web-infra-dev/rstest/tree/main/packages/playwright) 集成 [Playwright](https://playwright.dev/) fixtures 和 Playwright 风格的断言。
+E2E 测试从用户视角验证完整的页面或应用：打开页面、点击、输入，然后检查页面上真实呈现的结果。Rstest 通过 [@rstest/playwright](https://github.com/web-infra-dev/rstest/tree/main/packages/playwright) 集成 [Playwright](https://playwright.dev/) fixtures 和 Playwright 风格的断言。
 
 测试代码运行在 Node.js worker 中，由 Playwright 驱动真实浏览器访问本地 dev server、preview server 或线上 URL，并和项目里的其他 Rstest 测试共用同一套 runner、配置和报告。如果要测的是单个组件而不是整个应用，请看 [浏览器模式](/guide/browser-testing)。
 
@@ -54,9 +54,9 @@ test('page heading', async ({ page }) => {
 });
 ```
 
-这些仅类型导出包括 `APIRequestContext`、`APIResponse`、`Browser`、`BrowserContext`、`BrowserContextOptions`、`BrowserType`、`Frame`、`LaunchOptions`、`Locator`、`Page`、`Request`、`Response` 和 `Route`。
+这些纯类型导出包括 `APIRequestContext`、`APIResponse`、`Browser`、`BrowserContext`、`BrowserContextOptions`、`BrowserType`、`Frame`、`LaunchOptions`、`Locator`、`Page`、`Request`、`Response` 和 `Route`。
 
-`@rstest/playwright` 是 Rstest 的集成层，而不是 `playwright` 包的替代品。它不会 re-export `chromium`、`firefox`、`webkit` 或 `request` 等运行时 API。如果确实需要这些 API，请直接从 `playwright` 导入：
+`@rstest/playwright` 是 Rstest 的集成层，而不是 `playwright` 包的替代品。因此不会重新导出 `chromium`、`firefox`、`webkit` 或 `request` 等运行时 API。如果确实需要这些 API，请直接从 `playwright` 导入：
 
 ```ts
 import { chromium, request } from 'playwright';
@@ -152,20 +152,20 @@ test('mobile page', async ({ page }) => {
 
 使用 `extends: definePlaywrightConfig({})` 时，还会为当前 project 提供以下默认值：
 
-| 配置                             | 默认值                                               |
-| -------------------------------- | ---------------------------------------------------- |
-| `testTimeout`                    | `30_000ms`                                           |
-| `hookTimeout`                    | `30_000ms`                                           |
-| Playwright Locator/Page 断言超时 | `expect.poll.timeout`（使用此 helper 时为 `5000ms`） |
-| Rstest `expect.poll.timeout`     | `5000ms`                                             |
+| 配置                             | 默认值                                                               |
+| -------------------------------- | -------------------------------------------------------------------- |
+| `testTimeout`                    | `30_000ms`                                                           |
+| `hookTimeout`                    | `30_000ms`                                                           |
+| Playwright Locator/Page 断言超时 | `expect.poll.timeout`（使用 `definePlaywrightConfig` 时为 `5000ms`） |
+| Rstest `expect.poll.timeout`     | `5000ms`                                                             |
 
 显式的 Rstest 配置会覆盖继承的默认值（例如 `testTimeout`、`hookTimeout` 以及 [`expect.poll.timeout`](#assertion-timeout)）。
 
-这些默认值只在使用 `definePlaywrightConfig` 时生效。仅从 `@rstest/playwright` 导入 `test` 或 `expect` 不会改变 Rstest 的运行默认值。单元测试与 E2E 混用的 workspace 应只在 E2E project 中使用此 helper。
+这些默认值只在使用 `definePlaywrightConfig` 时生效。仅从 `@rstest/playwright` 导入 `test` 或 `expect` 不会改变 Rstest 的运行默认值。单元测试与 E2E 混用的 workspace 应只在 E2E project 中使用 `definePlaywrightConfig`。
 
-对齐超时数值不会改变 Rstest 的 hook/fixture 计时机制，它们仍与 Playwright Test 共用测试时间额度的机制有差异。轮询仍使用 Rstest 的固定间隔（默认 `50ms`），不采用 Playwright Test 的退避间隔。worker 数量和 `isolate` 也保留 Rstest 的默认值，需要调整时请在根配置中显式设置。
+对齐超时数值不会改变 Rstest 的 Hook/fixture 计时机制，它们仍与 Playwright Test 共用单次测试总超时限额的机制有差异。轮询仍使用 Rstest 的固定间隔（默认 `50ms`），不采用 Playwright Test 的退避间隔。worker 数量和 `isolate` 也保留 Rstest 的默认值，需要调整时请在根配置中显式设置。
 
-Playwright 保存 trace、关闭 Context 和关闭 Browser 各自使用 `hookTimeout` 作为独立的清理时间额度，测试体超时后也同样适用。清理超时会使测试失败，并允许其余清理继续执行。设置 `hookTimeout: 0` 可禁用这些截止时间。`testTimeout` 只限制测试体和 setup；`teardownTimeout` 在测试运行结束后才开始计时，无法终止卡住的测试清理。
+Playwright 保存 trace、关闭 Context 和关闭 Browser 各自使用 `hookTimeout` 作为独立的清理超时时间，测试函数体超时后也同样适用。清理超时会使测试失败，并允许其余清理继续执行。设置 `hookTimeout: 0` 可禁用这些清理超时限制。`testTimeout` 只限制测试函数体和 setup；`teardownTimeout` 在测试运行结束后才开始计时，无法终止卡住的测试级清理。
 
 ## Fixtures
 
@@ -183,7 +183,7 @@ Playwright 保存 trace、关闭 Context 和关闭 Browser 各自使用 `hookTim
 
 ### 在 hook 中使用 fixture
 
-Suite 级 hook 可以请求该 suite 内测试所提供的 fixture。需要显式指定 hook 的 fixture context 类型；只在 hook 中使用的 fixture 不需要设置 `auto: true`：
+Suite 级 Hook 可以请求该 suite 内测试所提供的 fixture。需要显式指定 Hook 的 fixture context 类型；只在 Hook 中使用的 fixture 不需要设置 `auto: true`：
 
 ```ts
 import {
@@ -213,7 +213,7 @@ describe('dashboard', () => {
 });
 ```
 
-作用域、参数解构和生命周期规则见[在 hook 中使用 fixture](/api/runtime-api/test-api/test#在-hook-中使用-fixture)。
+作用域、参数解构和生命周期规则见[在 Hook 中使用 fixture](/api/runtime-api/test-api/test#在-hook-中使用-fixture)。
 
 ### 在 `test.for` 中使用 fixture
 
@@ -314,7 +314,7 @@ Page 断言：
 - `toHaveTitle(expected, options?)`
 - `toHaveURL(expected, options?)`
 
-字符串文本断言会规范化空白字符。Playwright 风格断言会持续重试，直到断言通过或达到 `timeout` 选项。默认 timeout 取自 `expect.poll.timeout`。
+字符串文本断言会规范化空白字符。Playwright 风格断言会持续重试，直到断言通过或超过 `timeout` 设定的超时时间。默认 timeout 取自 `expect.poll.timeout`。
 
 ```ts
 await expect(page.locator('.message')).toContainText('Saved', {
@@ -345,13 +345,13 @@ export default defineConfig({
 });
 ```
 
-matcher 的 `{ timeout }` 优先于 `expect.poll.timeout`，`.not` 和 `expect.soft` 也遵循这一规则。helper 将 `expect.poll.timeout` 的默认值设为 `5000ms`；未使用 helper 且未显式配置时，Node 模式默认使用 `1000ms`。即使不使用 helper，显式配置也能生效；组合多个 helper 时，也不再有另一套断言超时需要合并。
+matcher 的 `{ timeout }` 优先于 `expect.poll.timeout`，`.not` 和 `expect.soft` 也遵循这一规则。`definePlaywrightConfig` 会将 `expect.poll.timeout` 的默认值设为 `5000ms`；未使用 `definePlaywrightConfig` 且未显式配置时，Node 模式默认使用 `1000ms`。即使不使用 `definePlaywrightConfig`，显式配置也同样生效；组合多个配置辅助函数时，也不会额外引入另一套需要合并的断言超时配置。
 
-外层 test 或 hook 的超时仍可能提前结束断言。Playwright 断言保留固定的 `50ms` 重试间隔，`expect.poll.interval` 只控制 `expect.poll()`。`page.setDefaultTimeout()` 控制 Playwright 操作的超时，不控制这些断言的超时。Rstest 不读取 `playwright.config.ts`；迁移时请将 Playwright Test 的 `expect.timeout` 改为 Rstest 的 `expect.poll.timeout`。
+外层 test 或 Hook 的超时仍可能提前结束断言。Playwright 断言保留固定的 `50ms` 重试间隔，`expect.poll.interval` 只控制 `expect.poll()`。`page.setDefaultTimeout()` 控制 Playwright 操作的超时，不控制这些断言的超时。Rstest 不读取 `playwright.config.ts`；迁移时请将 Playwright Test 的 `expect.timeout` 改为 Rstest 的 `expect.poll.timeout`。
 
 ## Trace 调试
 
-设置 `playwright.trace` 或 `RSTEST_PLAYWRIGHT_TRACE` 后，`context` fixture 会捕获 Playwright 官方的 `trace.zip` 产物。这个 trace 覆盖默认的 `page` fixture，也覆盖通过 `context.newPage()` 创建的页面。优先级是 fixture 配置高于环境变量，最后默认关闭。
+设置 `playwright.trace` 或 `RSTEST_PLAYWRIGHT_TRACE` 后，`context` fixture 会捕获 Playwright 官方的 `trace.zip` 产物。这个 trace 覆盖默认的 `page` fixture，也覆盖通过 `context.newPage()` 创建的页面。优先级是 fixture 配置高于环境变量，均未配置时默认关闭。
 
 ```ts
 import { expect, test } from '@rstest/playwright';
@@ -369,7 +369,7 @@ e2e('checkout', async ({ page }) => {
 });
 ```
 
-如果只是临时用命令行风格打开调试，不想修改测试代码，可以设置 `RSTEST_PLAYWRIGHT_TRACE`：
+如果只是通过命令行临时开启 trace 调试、不想修改测试代码，可以设置 `RSTEST_PLAYWRIGHT_TRACE`：
 
 ```bash
 RSTEST_PLAYWRIGHT_TRACE=retain-on-failure rstest
@@ -432,7 +432,7 @@ test('home page', async ({ page, serve }) => {
 - `host`：绑定的主机地址（默认：`'127.0.0.1'`）。
 - `port`：监听端口（默认：随机可用端口）。
 - `headers`：静态文件响应的额外 HTTP headers。
-- `keepAliveOnDebug`：在 debug 模式下保持 server 存活，以便继续查看已打开的页面（默认：`true`）。在非 watch 运行中，这可能会让 Rstest 进程保持运行，直到你手动停止。若希望即使在 debug 模式下也关闭 server，可设为 `keepAliveOnDebug: false`。
+- `keepAliveOnDebug`：在 debug 模式下保持 server 运行，以便继续查看已打开的页面（默认：`true`）。在非 watch 模式下，这可能导致 Rstest 进程不会自动退出，直到你手动停止。若希望即使在 debug 模式下也关闭 server，可设为 `keepAliveOnDebug: false`。
 
 ## Headed 调试
 
@@ -469,7 +469,7 @@ e2e('debug page', async ({ page }) => {
 });
 ```
 
-如果需要在调试时停在当前页面，可以配合零测试超时使用 Playwright 的 `page.pause()`：
+如果需要在调试时停在当前页面，可以将测试超时设为 `0` 并调用 Playwright 的 `page.pause()`：
 
 ```ts
 test('debug page state', { timeout: 0 }, async ({ page, serve }) => {
@@ -501,7 +501,7 @@ test('home page', async ({ onTestFailed, page, serve }) => {
 });
 ```
 
-这种方式不会阻塞测试运行，同时可以把失败时的页面状态保留下来作为 artifact。完整的示例可以参考 [Rstest + Playwright 示例](https://github.com/rstackjs/rstack-examples/tree/main/rstest/playwright)，它使用 `@rstest/playwright` 测试一个 Rsbuild + React 项目。
+这种方式不会阻塞测试运行，同时可以把失败时的页面状态保留下来作为测试产物。完整的示例可以参考 [Rstest + Playwright 示例](https://github.com/rstackjs/rstack-examples/tree/main/rstest/playwright)，该示例使用 `@rstest/playwright` 测试 Rsbuild + React 项目。
 
 ## 对比其他方案
 
@@ -532,4 +532,4 @@ Rstest 浏览器模式会把测试模块打包后放进浏览器运行时执行�
 
 ## 从 Playwright 迁移
 
-如需将已有的 Playwright Test 项目迁移到 `@rstest/playwright`，可使用 [migrate-to-rstest](https://github.com/rstackjs/agent-skills#migrate-to-rstest) Agent Skill 或 [AI 指南](/guide/start/ai)中的迁移提示词。
+如需将已有的 Playwright Test 项目迁移到 `@rstest/playwright`，可使用 [migrate-to-rstest](https://github.com/rstackjs/agent-skills#migrate-to-rstest) Agent Skill 或 [AI 指南](/guide/start/ai)中的迁移 Prompt。

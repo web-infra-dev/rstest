@@ -1,10 +1,10 @@
 ---
-description: Rstest 提供了浏览器模式（Browser Mode），允许你在真实浏览器中运行测试，而不是使用 jsdom 或 happy-dom 等模拟环境。
+description: Rstest 提供了浏览器模式（Browser Mode），可以直接在真实浏览器中运行测试，而无需依赖 jsdom 或 happy-dom 等模拟环境。
 ---
 
 # 浏览器模式
 
-Rstest 提供了浏览器模式（Browser Mode），允许你在真实浏览器中运行测试，而不是使用 jsdom 或 happy-dom 等模拟环境。
+Rstest 提供了浏览器模式（Browser Mode），可以直接在真实浏览器中运行测试，而无需依赖 jsdom 或 happy-dom 等模拟环境。
 
 <div
   style={{
@@ -25,10 +25,10 @@ Rstest 提供了浏览器模式（Browser Mode），允许你在真实浏览器�
 
 ## 什么是浏览器模式？
 
-浏览器模式使用 [Playwright](https://playwright.dev/) 在真实浏览器（Chromium、Firefox 或 WebKit）中执行测试代码，运行在与生产环境一致的浏览器 API 和行为下。
+浏览器模式通过 [Playwright](https://playwright.dev/) 在真实浏览器（Chromium、Firefox 或 WebKit）中执行测试代码，提供与生产环境一致的浏览器 API 和运行时行为。
 
 :::note
-与 Node 模式一致，当有未处理的错误或 Promise rejection 从测试文件中逸出时，即使该文件中的所有测试都通过，浏览器模式也会将该文件判定为失败。如果某个 rejection 是预期的，请在测试内 `await` 该 Promise 或为其挂上处理函数，避免它逸出到页面。
+与 Node 模式一致，当测试文件中出现未处理的错误或 Promise rejection 并传播到全局时，即使该文件中的所有测试都通过，浏览器模式也会将该文件判定为失败。如果某个 rejection 是预期的，请在测试内 `await` 该 Promise 或添加错误处理回调，避免未捕获的 rejection 冒泡到页面。
 :::
 
 ## Locator API
@@ -39,7 +39,7 @@ Rstest 提供了浏览器模式（Browser Mode），允许你在真实浏览器�
 
 ## 浏览器模式 vs jsdom/happy-dom
 
-浏览器模式与 jsdom/happy-dom 是两种不同的权衡：浏览器模式提供完整的浏览器兼容性和可视化调试，但会消耗更多资源；jsdom/happy-dom 运行更快、更轻量，但只能模拟部分浏览器 API。
+浏览器模式与 jsdom/happy-dom 各有取舍：浏览器模式提供完整的浏览器兼容性和可视化调试，但会消耗更多资源；jsdom/happy-dom 运行更快、更轻量，但只能模拟部分浏览器 API。
 
 | 特性              | 浏览器模式      | jsdom / happy-dom      |
 | ----------------- | --------------- | ---------------------- |
@@ -54,19 +54,19 @@ Rstest 提供了浏览器模式（Browser Mode），允许你在真实浏览器�
 
 ## 配置兼容性 \{#config-compatibility}
 
-大部分配置项在浏览器模式下的行为与 Node 模式一致。下表集中列出了例外情况——被忽略的 node-only 配置（设置为非默认值时会触发一次性警告）、暂不支持的能力，以及调度语义不同的选项：
+大部分配置项在浏览器模式下的行为与 Node 模式一致。下表集中列出了例外情况——被忽略的 Node 专属配置（设置为非默认值时会触发一次性警告）、暂不支持的能力，以及调度语义不同的选项：
 
-| 配置项 / API                                                                                            | 浏览器模式下的行为                                                                                                                                                                                                                                                                                                                                                   |
-| ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [coverage.provider: 'v8'](/config/test/coverage#provider)                                               | 使用 Playwright provider 的 headless、非 watch Chromium 运行中，page renderer 脚本属于稳定支持范围，但不会收集独立 worker。headed 和 watch 运行仍为实验性能力，不保证隔离非活跃 runner frame，也不保证 rebuild 前后的 script 与 source map 严格配对。Firefox 和 WebKit 必须使用 `istanbul`。                                                                         |
-| [isolate](/config/test/isolate)                                                                         | `true` 时每个文件使用全新的浏览器 context/page。设置为 `false` 时，headless browser worker 会在分配给它的文件间复用 context/page，因此 worker scope fixture 可以跨文件存活；包含 `setupFiles` 的 project 仍按文件隔离，以确保 setup module 在每个文件执行；headed 模式仍保持可见文件 frame 隔离。启用 `bail` 时文件会逐个执行，worker scope fixture 不会跨文件复用。 |
-| [pool.type / pool.execArgv](/config/test/pool)                                                          | 被忽略——它们是 node 进程机制。                                                                                                                                                                                                                                                                                                                                       |
-| [pool.maxWorkers](/config/test/pool)                                                                    | headless 运行时，测试文件在最多 `maxWorkers` 个浏览器 context 中并行执行；单个 headed 窗口内的测试文件串行执行；多个 headed 窗口或 headed 与 headless 混跑时，所有活跃 lane 共用同一个 `maxWorkers` 文件并发预算。                                                                                                                                                   |
-| [testEnvironment](/config/test/test-environment)                                                        | 被忽略——真实浏览器本身就是运行环境。                                                                                                                                                                                                                                                                                                                                 |
-| [detectAsyncLeaks](/config/test/detect-async-leaks)、[logHeapUsage](/config/test/log-heap-usage)        | 被忽略——node-only 机制。                                                                                                                                                                                                                                                                                                                                             |
-| [bail](/config/test/bail)                                                                               | headless 运行下支持：达到失败上限后，Rstest 停止调度剩余文件。已在并行执行中的文件会先跑完，所以仍可能出现少量新结果。headed 调试 UI（`headless: false`）不应用 bail。                                                                                                                                                                                               |
-| [output.bundleDependencies](/config/build/output#outputbundledependencies)                              | 设为 `false` 会抛出配置错误——浏览器模式始终打包依赖。                                                                                                                                                                                                                                                                                                                |
-| [browser.headless](/config/test/browser#headless) / [browser.instances](/config/test/browser#instances) | 支持多个 `(project, browser)` 组合同时以 headed 模式（`headless: false`）运行，各自打开独立的 Browser UI 窗口；`run` 与 `watch` 模式均支持混用 headed 和 headless 浏览器。参见[启动规则](/config/test/browser#launch-rules)。                                                                                                                                        |
+| 配置项 / API                                                                                            | 浏览器模式下的行为                                                                                                                                                                                                                                                                                                                                                             |
+| ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [coverage.provider: 'v8'](/config/test/coverage#provider)                                               | 使用 Playwright Provider 以 headless、非 watch 模式运行 Chromium 时，稳定支持收集页面渲染脚本的覆盖率，但不会收集独立 worker。headed 和 watch 运行仍为实验性能力，不保证隔离非活跃 runner frame，也不保证 rebuild 前后的脚本与 source map 严格配对。Firefox 和 WebKit 必须使用 `istanbul`。                                                                                    |
+| [isolate](/config/test/isolate)                                                                         | `true` 时每个文件使用全新的浏览器 context/page。设置为 `false` 时，headless browser worker 会在分配给它的文件间复用 context/page，因此 worker scope fixture 可以跨文件复用并保留状态；包含 `setupFiles` 的 project 仍按文件隔离，以确保 setup module 在每个文件执行；headed 模式仍保持可见文件 frame 隔离。启用 `bail` 时文件会逐个执行，worker scope fixture 不会跨文件复用。 |
+| [pool.type / pool.execArgv](/config/test/pool)                                                          | 被忽略——它们是 Node.js 进程机制。                                                                                                                                                                                                                                                                                                                                              |
+| [pool.maxWorkers](/config/test/pool)                                                                    | headless 运行时，测试文件在最多 `maxWorkers` 个浏览器 context 中并行执行；单个 headed 窗口内的测试文件串行执行；多个 headed 窗口或 headed 与 headless 混跑时，所有活跃运行通道共用同一个 `maxWorkers` 文件并发上限。                                                                                                                                                           |
+| [testEnvironment](/config/test/test-environment)                                                        | 被忽略——真实浏览器本身就是运行环境。                                                                                                                                                                                                                                                                                                                                           |
+| [detectAsyncLeaks](/config/test/detect-async-leaks)、[logHeapUsage](/config/test/log-heap-usage)        | 被忽略——Node.js 专属机制。                                                                                                                                                                                                                                                                                                                                                     |
+| [bail](/config/test/bail)                                                                               | headless 运行下支持：达到失败上限后，Rstest 停止调度剩余文件。已在并行执行中的文件会先跑完，所以仍可能出现少量新结果。headed 调试 UI（`headless: false`）中 `bail` 不生效。                                                                                                                                                                                                    |
+| [output.bundleDependencies](/config/build/output#outputbundledependencies)                              | 设为 `false` 会抛出配置错误——浏览器模式始终打包依赖。                                                                                                                                                                                                                                                                                                                          |
+| [browser.headless](/config/test/browser#headless) / [browser.instances](/config/test/browser#instances) | 支持多个 `(project, browser)` 组合同时以 headed 模式（`headless: false`）运行，各自打开独立的 Browser UI 窗口；`run` 与 `watch` 模式均支持混用 headed 和 headless 浏览器。参见[启动规则](/config/test/browser#launch-rules)。                                                                                                                                                  |
 
 模块 mock（[rs.mock 系列](/api/runtime-api/rstest/mock-modules)），包括[通过 `resolve.alias` 配置的虚拟模块](/api/runtime-api/rstest/mock-modules#mock-虚拟模块)，与 [includeSource](/config/test/include-source) 源码内测试的行为都与 Node 模式一致。`rs.mockRequire` 在浏览器测试中同样可用，但它面向 CommonJS 互操作场景——编写浏览器测试时优先使用 `rs.mock` / `rs.doMock`。
 

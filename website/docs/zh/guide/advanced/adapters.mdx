@@ -60,7 +60,7 @@ export default defineConfig({
 });
 ```
 
-名称应对应构建配置中实际定义的 environment。Rslib 和 Rspack 中对应的选择选项分别是 `libId` 和 `configName`。如果需要独立测试多套配置，可以为每个 [Rstest project](/guide/basic/projects) 分别设置 `extends`。
+名称应对应构建配置中实际定义的 environment。Rslib 和 Rspack 中对应的选项分别是 `libId` 和 `configName`。如果需要独立测试多套配置，可以为每个 [Rstest project](/guide/basic/projects) 分别设置 `extends`。
 
 完整的选项、配置映射和插件处理方式见对应的参考页：
 
@@ -78,7 +78,7 @@ export default defineConfig({
 
 如果你的工具链使用自己的配置格式，可以编写适配器，将它映射到 Rstest 选项。如果共享预设已经使用 Rstest 配置格式，直接将配置对象传给 [`extends`](/config/test/extends) 即可。
 
-适配器实现 `ExtendConfigFn`：接收用户的 Rstest 配置，返回 `ExtendConfig` 对象或解析为该对象的 Promise。它可以读取用户配置来决定返回值，但不应修改传入的配置。返回的配置不能定义 `projects`。
+适配器实现 `ExtendConfigFn`：接收用户的 Rstest 配置，返回 `ExtendConfig` 对象或产出该对象的 Promise。它可以读取用户配置来决定返回值，但不应修改传入的配置。返回的配置不能定义 `projects`。
 
 例如，某个工具使用以下格式保存别名和编译时常量：
 

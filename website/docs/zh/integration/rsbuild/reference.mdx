@@ -74,7 +74,7 @@ export default defineConfig({
 - **类型：** `string`
 - **默认值：** `undefined`
 
-要使用的 `environments` 字段中的环境名称，它将与通用配置合并。设置为一个字符串以使用具有匹配名称的环境配置。
+指定 `environments` 中要使用的环境名称，对应的环境配置会与通用配置合并。传入字符串即可启用同名环境配置。
 
 默认情况下，适配器使用 Rsbuild 的通用配置。如果你的 Rsbuild 配置有多个环境配置：
 
@@ -113,7 +113,7 @@ export default defineConfig({
   extends: withRsbuildConfig({
     environmentName: 'test',
   }),
-  // 测试环境特定的配置
+  // 'test' 环境专属测试配置
 });
 ```
 
@@ -209,13 +209,13 @@ export default defineConfig({
 | `source.transformImport` | `source.transformImport` | 按需导入转换规则                                                                                        |
 | `source.tsconfigPath`    | `source.tsconfigPath`    | TypeScript 配置文件路径                                                                                 |
 | `resolve`                | `resolve`                | 模块解析                                                                                                |
-| `output.cssModules`      | `output.cssModules`      | CSS 模块配置                                                                                            |
+| `output.cssModules`      | `output.cssModules`      | CSS Modules 配置                                                                                        |
 | `output.emitAssets`      | `output.emitAssets`      | 是否将导入的静态资源输出到磁盘                                                                          |
 | `output.module`          | `output.module`          | 输出模块类型                                                                                            |
 | `performance.buildCache` | `performance.buildCache` | 在 Rsbuild 中启用时复用并补充 Rstest 默认配置；未设置时默认保持禁用                                     |
 | `tools.rspack`           | `tools.rspack`           | Rspack 配置                                                                                             |
 | `tools.swc`              | `tools.swc`              | SWC 配置                                                                                                |
-| `tools.bundlerChain`     | `tools.bundlerChain`     | Bundler 链配置                                                                                          |
+| `tools.bundlerChain`     | `tools.bundlerChain`     | 链式修改 Rspack 配置                                                                                    |
 | `output.target`          | `testEnvironment`        | 若为 `'async-node'` 或以 `'node'` 开头（字符串或数组）则映射为 `'node'`，其余及未设置时为 `'happy-dom'` |
 
 另外，适配器还会移除 `rsbuild:type-check` 插件，因为类型检查不属于测试运行时所需的构建链路。

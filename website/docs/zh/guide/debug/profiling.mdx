@@ -8,7 +8,7 @@ description: 使用 --trace、DEBUG 日志、Rsdoctor、samply 与 Node.js 内�
 
 ## 使用 Agent Skills
 
-使用 Coding Agent 排查性能回归时，可以安装 [rstest-debugging](https://github.com/rstackjs/agent-skills#rstest-debugging) skill，引导 Agent 在修改配置或测试代码前先区分瓶颈位于构建启动还是测试执行阶段：
+使用 Coding Agent 排查性能回归时，可以安装 [rstest-debugging](https://github.com/rstackjs/agent-skills#rstest-debugging) Skill，引导 Agent 在修改配置或测试代码前先区分瓶颈位于构建启动还是测试执行阶段：
 
 ```bash
 npx skills add rstackjs/agent-skills --skill rstest-debugging
@@ -23,50 +23,50 @@ npx skills add rstackjs/agent-skills --skill rstest-debugging
    - 设置 [`output.bundleDependencies: false`](/config/build/output#outputbundledependencies) 将第三方依赖 externalize（不适用于[浏览器模式](/guide/browser-testing)），或通过 [`output.externals`](/config/build/output#outputexternals) 排除特定大体积包。
    - 对重复执行的 `rstest run` 开启 [`performance.buildCache`](/config/build/performance#performancebuildcache)，或使用 [Rsdoctor](#使用-rsdoctor) 分析 loader 与插件的编译耗时。
 2. **测试执行耗时占主导**（启动快，但单个文件或用例慢）：
-   - 通过 `--reporters=verbose`（[`verbose` 报告器](/guide/basic/reporters#详细报告器)）或 `--trace` 摘要查看各文件与用例的耗时排序。
+   - 通过 `--reporters=verbose`（[`verbose` Reporter](/guide/basic/reporters#verbose-reporter)）或 `--trace` 摘要查看各文件与用例的耗时排序。
    - 使用 [samply](#使用-samply) 或 [Node.js profiling](#nodejs-profiling) 采样热点代码（见 [Profiler](#profiler)）。
 
 ## 使用 --trace \{#using-trace}
 
-`--trace` 会把一次运行按 phase、suite、case 拆分成 slices。当 reporter 末尾的 `Duration` 单值不足以判断时间分布时，可以使用它定位瓶颈。
+`--trace` 会把一次运行按阶段（phase）、套件（suite）和用例（case）拆分为时间片（slice）。当 Reporter 末尾的 `Duration` 总耗时不足以判断时间分布时，可以使用它定位瓶颈。
 
 ```bash
 npx rstest run --trace
 ```
 
-`--trace` 是可选开关。开启后每次运行会记录带 status 和 retry count 标注的 suite 与 case slices，在每个 phase 边界采样一次 heap 计数，并为每个测试文件的各个 phase 生成一个 slice：
+`--trace` 默认关闭，按需开启。开启后，每次运行都会记录带有状态和重试次数的套件与用例时间片，在每个阶段边界采样一次堆内存指标，并为每个测试文件的各个阶段生成对应时间片：
 
-- `prepare`：初始化 worker 运行时、全局 API，以及启用覆盖率时的 coverage provider。
-- `envSetup`：初始化 test environment。`node` 环境下，以及非 isolate 的 worker 已锁定该环境时，耗时接近 0。
+- `prepare`：初始化 worker 运行时、全局 API，以及启用覆盖率时的 coverage Provider。
+- `envSetup`：初始化测试环境。`node` 环境下，以及非 isolate 的 worker 已锁定该环境时，耗时接近 0。
 - `load`：接收该测试入口的构建产物。host 侧生成产物的耗时会记录为 host span。
 - `setupFiles`：执行配置的 setup 文件。
 - `collect`：执行测试模块并构建 suite 与 case 树，包含延迟执行和异步的 `describe` 回调。
-- `tests`：运行用例及其 hooks。
-- `coverage`：从 provider 收集覆盖率数据。未启用覆盖率，或该文件在此之前 bail 或抛错时，不会出现。
-- `teardown`：清理 coverage provider 和 worker 状态；启用 `isolate` 时还会清理 test environment。
+- `tests`：运行用例及其 Hook。
+- `coverage`：从 Provider 收集覆盖率数据。未启用覆盖率，或该文件在此之前 bail 或抛错时，不会出现。
+- `teardown`：清理 coverage Provider 和 worker 状态；启用 `isolate` 时还会清理测试环境。
 
-Node pool 还会记录 `file:load` 汇总区间，覆盖 worker 内的产物加载、setup 文件执行、测试模块求值与 suite 收集（对应 `TestFileResult.loadDuration`）。
+Node pool 还会记录 `file:load` 汇总区间，覆盖 worker 内的产物加载、setup 文件执行、测试模块执行与 suite 收集（对应 `TestFileResult.loadDuration`）。
 
 浏览器模式只记录 `prepare` 和 `tests` 两个 phase，由 host 根据页面发来的消息计时。
 
 Rstest 会向 `<rootPath>/.rstest/` 写入两个文件，并在 watch 模式每次重新运行时替换它们：
 
-- `trace-<timestamp>.summary.md`：对最慢的 phase、文件和测试用例排序的 markdown 摘要，相同内容会同时打印到终端。
-- `trace-<timestamp>.json`：Perfetto-compatible 的 trace，用于可视化 UI。
+- `trace-<timestamp>.summary.md`：对最慢的 phase、文件和测试用例排序的 Markdown 摘要，相同内容会同时打印到终端。
+- `trace-<timestamp>.json`：兼容 Perfetto 格式的 trace 文件，可用于可视化界面分析。
 
-建议先看摘要。当你还需要观察多个 worker 之间的工作如何重叠时，再打开 trace。
+建议先看摘要。如果需要进一步观察多个 worker 之间的并发执行与耗时重叠，再打开 trace 文件。
 
 ![Perfetto UI 中显示在 rstest 仓库执行 npx rstest --trace 产出的 trace](https://assets.rspack.rs/rstest/assets/rstest-trace-perfetto.png)
 
 在 TTY 下，Rstest 会启动一个本地 helper server，使打印出的链接直接在 Perfetto UI 中打开 trace。在 CI 下不会启动该 server，此时可以将 trace 文件作为 artifact 上传，再拖入 [ui.perfetto.dev](https://ui.perfetto.dev) 查看。
 
 :::tip
-借助 Coding Agent 排查性能问题时，把两个文件都交给它：摘要给出排序结果，trace 包含完整事件数据。可配合 [rstest-debugging](#使用-agent-skills) 技能使用。
+借助 Coding Agent 排查性能问题时，把两个文件都交给它：摘要给出排序结果，trace 包含完整事件数据。可配合 [rstest-debugging](#使用-agent-skills) Skill 使用。
 :::
 
 ## 使用 Rsdoctor
 
-[Rsdoctor](https://rsdoctor.rs/) 是一款为 Rspack 生态量身打造的构建分析工具。
+[Rsdoctor](https://rsdoctor.rs/) 是一款专为 Rspack 生态设计的构建分析工具。
 
 当你需要调试 Rstest 的构建产物或构建过程时，可以借助 Rsdoctor 来提升排查问题的效率。
 
@@ -90,7 +90,7 @@ import { PackageManagerTabs } from '@theme';
 }
 ```
 
-由于 Windows 不支持上述用法，你也可以使用 [cross-env](https://npmjs.com/package/cross-env) 来设置环境变量，这可以确保在不同的操作系统中都能正常使用：
+由于 Windows 不支持上述用法，你也可以使用 [cross-env](https://npmjs.com/package/cross-env) 设置环境变量，以确保在不同操作系统中都能正常生效：
 
 ```json filename="package.json"
 {
