@@ -69,7 +69,7 @@ class WebMockChunkInstallGuardPlugin {
   }
 }
 
-export interface MockRstestPluginOptions {
+interface MockRstestPluginOptions {
   injectModulePathName: true;
   injectImportMetaRstestOrigin: true;
   importMetaPathName: true;

@@ -1,10 +1,9 @@
 export function composeWorkerEnv(
   workerEnv: Readonly<Record<string, string | undefined>>,
-  baseEnv: Readonly<NodeJS.ProcessEnv> = process.env,
 ): Record<string, string> {
   const env: Record<string, string> = {};
 
-  for (const [key, value] of Object.entries(baseEnv)) {
+  for (const [key, value] of Object.entries(process.env)) {
     if (value !== undefined) {
       env[key] = value;
     }

@@ -427,7 +427,7 @@ const compilationCache = workerCache.namespace<CommonJsCompilationCacheEntry>(
     cachedData.byteLength,
 );
 
-export const cacheableLoadModule = ({
+const cacheableLoadModule = ({
   codeContent,
   distPath,
   runtimeDistPath,

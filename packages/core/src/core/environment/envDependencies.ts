@@ -53,7 +53,7 @@ export const formatTestEnvironmentPrebundleFallbackWarning = (
 ): string =>
   `Failed to load the test environment prebundle for "${packageName}"; falling back to its native entry. The failed prebundle attempt adds startup overhead.\n${String(reason)}`;
 
-export const installTestEnvironmentDependency = (
+const installTestEnvironmentDependency = (
   packageName: string,
   root: string,
   environmentName: string,

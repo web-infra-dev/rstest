@@ -81,7 +81,6 @@ const collectNodeTests = async ({
         },
         setupFiles: setupFileState.setupFiles,
         rsbuildInstance,
-        rootPath: context.rootPath,
       }),
     });
   const { getRsbuildStats, closeServer } = server;

@@ -121,7 +121,7 @@ type PrepareRsbuildOptions = {
   onCoveragePluginLoadError?: (error: unknown) => void;
 };
 
-export const addCoveragePlugin = async (
+const addCoveragePlugin = async (
   rsbuildInstance: RsbuildInstance,
   context: InternalContext,
 ): Promise<void> => {
@@ -487,7 +487,6 @@ export const createRsbuildServer = async ({
   globTestSourceEntries: (name: string) => Promise<Record<string, string>>;
   setupFiles: Record<string, Record<string, string>>;
   globalSetupFiles: Record<string, Record<string, string>>;
-  rootPath: string;
 }): Promise<{
   getRsbuildStats: (options: {
     environmentName: string;

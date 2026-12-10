@@ -132,15 +132,11 @@ export function installGlobal(
   global: any,
   win: any,
   options: {
-    /**
-     * @default true
-     */
-    bindFunctions?: boolean;
     additionalKeys?: string[];
     preserveExistingKeys?: boolean;
   } = {},
 ): () => void {
-  const { bindFunctions = true, preserveExistingKeys = false } = options || {};
+  const { preserveExistingKeys = false } = options || {};
   const keys = getWindowKeys(
     global,
     win,
@@ -175,10 +171,7 @@ export function installGlobal(
 
   for (const key of keys) {
     const boundFunction =
-      bindFunctions &&
-      typeof win[key] === 'function' &&
-      !isClassLike(key) &&
-      win[key].bind(win);
+      typeof win[key] === 'function' && !isClassLike(key) && win[key].bind(win);
 
     Object.defineProperty(global, key, {
       get() {

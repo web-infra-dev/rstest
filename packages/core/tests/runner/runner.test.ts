@@ -1,12 +1,11 @@
 import {
   traverseUpdateTest,
-  traverseUpdateTestRunMode,
   updateTestModes,
 } from '../../src/runtime/runner/task';
 import type { TestCase, TestSuite } from '../../src/types';
 
 describe('traverseUpdateTest', () => {
-  describe('traverseUpdateTestRunMode', () => {
+  describe('updateTestModes', () => {
     it('should set the suite to run when some tests are run', () => {
       const testA = {
         name: 'testA',
@@ -26,7 +25,7 @@ describe('traverseUpdateTest', () => {
         ],
       };
 
-      traverseUpdateTestRunMode(testA as TestSuite, 'run', false);
+      updateTestModes([testA as TestSuite], undefined);
 
       expect(testA.runMode).toBe('run');
       expect((testA as TestSuite).hasRunnableTests).toBe(true);
@@ -46,7 +45,7 @@ describe('traverseUpdateTest', () => {
         ],
       };
 
-      traverseUpdateTestRunMode(testA as TestSuite, 'run', false);
+      updateTestModes([testA as TestSuite], undefined);
 
       expect(testA.runMode).toBe('skip');
       expect((testA as TestSuite).hasRunnableTests).toBe(false);
@@ -83,7 +82,7 @@ describe('traverseUpdateTest', () => {
         ],
       };
 
-      traverseUpdateTestRunMode(testA as TestSuite, 'run', false);
+      updateTestModes([testA as TestSuite], undefined);
 
       expect(testA.runMode).toBe('run');
       expect(testA.tests[2]?.runMode).toBe('skip');
@@ -109,7 +108,7 @@ describe('traverseUpdateTest', () => {
         tests: [emptySuite],
       };
 
-      traverseUpdateTestRunMode(testA, 'run', false);
+      updateTestModes([testA], undefined);
 
       expect(testA.runMode).toBe('run');
       expect(emptySuite.runMode).toBe('run');

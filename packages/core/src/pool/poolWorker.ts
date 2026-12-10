@@ -31,10 +31,6 @@ export interface PoolWorker {
     event: E,
     listener: PoolWorkerEvents[E],
   ): void;
-  off<E extends PoolWorkerEventName>(
-    event: E,
-    listener: PoolWorkerEvents[E],
-  ): void;
   /** Captured stderr buffer for crash enrichment. */
   getCapturedStderr(): string;
   /**

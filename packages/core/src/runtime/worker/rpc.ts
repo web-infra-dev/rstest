@@ -3,7 +3,7 @@ import { isRpcEnvelope, wrapRpc } from '../../pool/protocol';
 import type { RuntimeRPC, ServerRPC } from '../../types';
 import { channel } from './channels';
 
-export type WorkerRPC = BirpcReturn<RuntimeRPC, ServerRPC>;
+type WorkerRPC = BirpcReturn<RuntimeRPC, ServerRPC>;
 
 export const waitForPendingRpcWrites = (): Promise<void> =>
   channel.waitForPendingWrites();

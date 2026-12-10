@@ -10,9 +10,7 @@ import { takeWorkerCleanups } from './workerCleanup';
 import { isObject } from '../../utils/helper';
 import { isError } from '../../utils/isError';
 
-export { registerWorkerCleanup } from './workerCleanup';
-
-export type FixtureScope = 'worker' | 'file' | 'test';
+type FixtureScope = 'worker' | 'file' | 'test';
 
 const namedFixtureNamePattern = /^[$A-Z_a-z][$\w]*$/;
 const reservedNamedFixtureNames = new Set<string>([
@@ -190,7 +188,7 @@ type FileFixtureInstance = {
   value?: unknown;
 };
 
-export class FixtureScopeManager {
+class FixtureScopeManager {
   constructor(private readonly scope: 'worker' | 'file') {}
 
   private readonly instances = new Map<

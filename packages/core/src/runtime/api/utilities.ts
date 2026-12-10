@@ -93,8 +93,8 @@ const createWaitController = (): WaitController => {
 // a shared pending Promise would retain every disposed file's reactions.
 const createCancelledWaitResult = (): Promise<never> => new Promise(() => {});
 
-const createWaitForTimeoutError = (timeout: number, cause?: unknown) =>
-  new Error(`waitFor timed out in ${timeout}ms`, { cause });
+const createWaitForTimeoutError = (timeout: number) =>
+  new Error(`waitFor timed out in ${timeout}ms`);
 
 const createWaitUntilTimeoutError = (timeout: number) =>
   new Error(`waitUntil timed out in ${timeout}ms`);

@@ -6,7 +6,6 @@ import { describe, expect, it, onTestFinished, rs } from '@rstest/core';
 import {
   getForceRerunTriggerFiles,
   getForceRerunTriggers,
-  hasForceRerunTrigger,
   isRelatedRun,
   normalizeRunnerFilters,
   resolveChangedFiles,
@@ -836,21 +835,19 @@ describe('getForceRerunTriggers', () => {
   });
 });
 
-describe('hasForceRerunTrigger', () => {
+describe('getForceRerunTriggerFiles', () => {
   it('matches Windows-style absolute triggers', () => {
     const rootPath = 'C:\\repo';
 
     expect(
-      hasForceRerunTrigger({
+      getForceRerunTriggerFiles({
         changedFiles: ['C:\\repo\\rsbuild.config.ts'],
         triggers: ['C:\\repo\\rsbuild.config.ts'],
         rootPath,
       }),
-    ).toBe(true);
+    ).toEqual(['C:\\repo\\rsbuild.config.ts']);
   });
-});
 
-describe('getForceRerunTriggerFiles', () => {
   it('returns only changed files that match force rerun triggers', () => {
     const rootPath = normalize(join('workspace', 'project'));
     const packageJson = normalize(join(rootPath, 'package.json'));

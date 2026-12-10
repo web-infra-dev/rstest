@@ -201,7 +201,6 @@ async function compileAndRunGlobalSetup(
     globTestSourceEntries: emptyEntries,
     setupFiles: setupFileState.setupFiles,
     globalSetupFiles: setupFileState.globalSetupFiles,
-    rootPath: context.rootPath,
   });
 
   // Materialize compiled assets before closing the server so no compiler

@@ -21,7 +21,6 @@ import {
   getFileTaskId,
   isDeno,
   logger,
-  needFlagExperimentalDetectModule,
   resolveColorEnabled,
   toError,
 } from '../utils';
@@ -112,11 +111,8 @@ const getNodeExecArgv = () => {
   return [
     '--experimental-vm-modules',
     '--experimental-import-meta-resolve',
-    needFlagExperimentalDetectModule()
-      ? '--experimental-detect-module'
-      : undefined,
     '--disable-warning=ExperimentalWarning',
-  ].filter(Boolean) as string[];
+  ];
 };
 
 /** Shared parameter type for `runTests` and `collectTests`. */

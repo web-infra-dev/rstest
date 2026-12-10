@@ -35,7 +35,7 @@ const isNonEmptySourceMap = (content: unknown): content is SourceMapContent =>
   (typeof content === 'string' && content.length > 0) ||
   (content instanceof Uint8Array && content.byteLength > 0);
 
-export type WorkerAssetCache = {
+type WorkerAssetCache = {
   assetFiles: WorkerCacheNamespace<AssetFileContent>;
   sourceMaps: WorkerCacheNamespace<SourceMapContent>;
 };
@@ -47,8 +47,7 @@ export const createWorkerAssetCache = (
   sourceMaps: cache.namespace('source-map', getSourceMapSize),
 });
 
-export const workerAssetCache: WorkerAssetCache =
-  createWorkerAssetCache(workerCache);
+const workerAssetCache: WorkerAssetCache = createWorkerAssetCache(workerCache);
 
 type LoadAssets = (
   names: string[],

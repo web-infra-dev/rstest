@@ -17,8 +17,6 @@ import type { CommonOptions } from './init';
 import { renderListTests, type ListCommandOptions } from './listRenderer';
 import { showRstest } from './prepare';
 
-export type { CommonOptions } from './init';
-
 let cliPrompts: Promise<typeof import('@clack/prompts')> | undefined;
 const cliPackageInstallerConfirm: PackageInstallerConfirm = async (options) => {
   const { confirm, isCancel } = await (cliPrompts ??= import('@clack/prompts'));
@@ -708,7 +706,7 @@ const runOnce = async ({
   }
 };
 
-export const runWatch = async ({
+const runWatch = async ({
   options,
   filters,
 }: {

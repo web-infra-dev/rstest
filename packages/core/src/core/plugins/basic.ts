@@ -213,8 +213,6 @@ export const pluginBasic: (context: InternalContext) => RsbuildPlugin = (
                     ? importMetaHook(RSTEST_IMPORT_META_RESOLVE_HOOK)
                     : RSTEST_IMPORT_META_RESOLVE_HOOK,
                 },
-                updateImportMockAPI: true,
-                updateRequireMockAPI: true,
               };
 
               config.plugins.push(

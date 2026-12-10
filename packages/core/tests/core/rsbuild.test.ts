@@ -75,7 +75,6 @@ const createTestRsbuildServer = (
     rsbuildInstance,
     inspectedConfig,
     isWatchMode: false,
-    rootPath,
   });
 
 const poolTestEnvironmentModules: Array<
@@ -117,11 +116,6 @@ rs.mock('../../src/core/browser/loader', () => {
     close: async () => undefined,
   });
   return {
-    loadBrowserModule: async () => ({
-      validateBrowserConfig: () => undefined,
-      createBrowserExecutor,
-      runBrowserTests: async () => undefined,
-    }),
     runBrowserDiscovery: async (
       _context: InternalContext,
       browserProjects: InternalContext['projects'],
@@ -357,7 +351,6 @@ describe('prepareRsbuild', () => {
         globalSetupFiles: {},
         rsbuildInstance,
         isWatchMode,
-        rootPath,
       });
       const { getAssetFiles } = await getRsbuildStats({
         environmentName: 'node',
@@ -443,7 +436,6 @@ describe('prepareRsbuild', () => {
       },
       rsbuildInstance,
       isWatchMode: false,
-      rootPath,
     });
 
     const { entries, setupEntries, globalSetupEntries } = await getRsbuildStats(
@@ -513,7 +505,6 @@ describe('prepareRsbuild', () => {
       setupFiles: {},
       globalSetupFiles: {},
       isWatchMode,
-      rootPath,
       rsbuildInstance,
     });
     return {

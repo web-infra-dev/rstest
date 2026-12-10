@@ -33,7 +33,7 @@ import {
 } from './envDependencies';
 import { getMockRstestPluginOptions } from '../plugins/mockBuild';
 
-export type PreparedTestEnvironmentModules = {
+type PreparedTestEnvironmentModules = {
   modules: ReadonlyMap<string, TestEnvironmentModuleReference>;
   update: (projects: InternalProjectContext[]) => Promise<void>;
   cleanup: () => Promise<void>;

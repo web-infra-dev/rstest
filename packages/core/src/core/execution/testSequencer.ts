@@ -12,7 +12,7 @@
  *   4. `testPath.localeCompare` as the final tie-break for full determinism.
  */
 
-export type SequenceHint = { duration?: number; failed?: boolean };
+type SequenceHint = { duration?: number; failed?: boolean };
 export type SequenceHints = Map<string, SequenceHint>;
 
 const EMPTY_HINT: SequenceHint = {};
