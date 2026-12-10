@@ -193,7 +193,6 @@ systemjs
 tailwindcss
 taze
 templating
-Threadsafe
 threadsafe
 tinyexec
 tinyglobby
@@ -215,7 +214,6 @@ Unhashed
 unocss
 unpatch
 unplugin
-unpredictibly
 unrepresentable
 unrouted
 unsharded

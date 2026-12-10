@@ -6,7 +6,7 @@ import {
   useState,
 } from 'react';
 
-export type LinkComp = ComponentType<{
+type LinkComp = ComponentType<{
   href: string;
   className?: string;
   children: ReactNode;
