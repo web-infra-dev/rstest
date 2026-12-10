@@ -5,6 +5,7 @@ import { relative } from 'pathe';
 import { parse as stackTraceParse } from 'stacktrace-parser';
 import type {
   Duration,
+  Reporter,
   SerializedError,
   TestFileResult,
   TestFileSummary,
@@ -99,6 +100,22 @@ export const toReportDuration = (duration: Duration): ReportDuration => ({
  */
 export const reporterFileKey = (project: string, testPath: string): string =>
   `${project}\u0000${testPath}`;
+
+const reportersSkippingCoveragePayload = new WeakSet<Reporter>();
+
+export const markReporterSkipsCoveragePayload = <T extends Reporter>(
+  reporter: T,
+): T => {
+  reportersSkippingCoveragePayload.add(reporter);
+  return reporter;
+};
+
+export const needsCoveragePayload = (reporters: readonly Reporter[]): boolean =>
+  reporters.some(
+    (reporter) =>
+      Boolean(reporter.onTestRunEnd) &&
+      !reportersSkippingCoveragePayload.has(reporter),
+  );
 
 type FileIdentity = { project: string; testPath: string };
 

@@ -21,7 +21,7 @@ import {
   isBlobFile,
   parseBlobFile,
 } from '../reporter/blob';
-import { computeSummary } from '../reporter/utils';
+import { computeSummary, needsCoveragePayload } from '../reporter/utils';
 import type {
   Duration,
   SerializedError,
@@ -348,10 +348,12 @@ export async function mergeReports(
       context,
       blobs.flatMap((blob) => blob.runStart.files),
     )) === undefined;
-  // An aborted replay never dispatches a payload, so its coverage map is not
-  // cloned for reporters in the first place.
+  // Only clone when a reporter consumes `payload.coverage`.
   const mergedCoverage =
-    replayStarted && hasCoverage && mergedCoverageMap
+    replayStarted &&
+    hasCoverage &&
+    mergedCoverageMap &&
+    needsCoveragePayload(context.reporters)
       ? cloneCoverageMapData(mergedCoverageMap)
       : undefined;
 

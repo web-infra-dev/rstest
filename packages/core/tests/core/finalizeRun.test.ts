@@ -13,6 +13,7 @@ import {
 import { TestStateManager } from '../../src/core/execution/stateManager';
 import { Rstest } from '../../src/core/rstest';
 import { BlobReporter } from '../../src/reporter/blob';
+import { needsCoveragePayload } from '../../src/reporter/utils';
 import type {
   InternalContext,
   Reporter,
@@ -206,6 +207,152 @@ describe('finalizeRunCycle', () => {
       );
     },
   );
+
+  it('skips cloning coverage data when only built-in non-blob reporters are active', async () => {
+    const context = new Rstest(
+      { cwd: process.cwd(), command: 'run', projects: [] },
+      {
+        passWithNoTests: true,
+        reporters: [
+          ['default', { summary: false }],
+          ['dot', { summary: false }],
+        ],
+      },
+    );
+    await context.initializeReporters();
+    expect(needsCoveragePayload(context.reporters)).toBe(false);
+
+    const toJSON = rs.fn<CoverageMap['toJSON']>(() => ({}));
+    const coverageMap: CoverageMap = {
+      data: {},
+      addFileCoverage() {},
+      files: () => [],
+      fileCoverageFor() {
+        throw new Error('No file coverage');
+      },
+      filter() {},
+      getCoverageSummary() {
+        throw new Error('No coverage summary');
+      },
+      merge() {},
+      toJSON,
+    };
+    const coverageProvider = {
+      init() {},
+      collect: () => null,
+      createCoverageMap: () => coverageMap,
+      generateCoverageForUntestedFiles: async () => [],
+      generateReports: async () => {},
+      cleanup() {},
+    } satisfies CoverageProvider;
+
+    await finalizeRunCycle(context, {
+      outcomes: [
+        {
+          results: [],
+          testResults: [],
+          testPaths: [],
+          errors: [],
+          duration: { buildTime: 0, testTime: 0 },
+        },
+      ],
+      duration: { totalTime: 0, testTime: 0, buildTime: 0 },
+      mode: 'all',
+      isWatchMode: false,
+      coverageProvider,
+      reportOnFailure: false,
+      traceRun: {
+        onEvents: undefined,
+        span: noopTraceSpan,
+        finalize: async () => {},
+      },
+    });
+
+    expect(toJSON).not.toHaveBeenCalled();
+  });
+
+  it('clones coverage data for custom and blob reporters', async () => {
+    const onTestRunEnd = rs.fn<NonNullable<Reporter['onTestRunEnd']>>();
+    const collectedFile = {
+      path: '/collected.ts',
+      statementMap: {},
+      fnMap: {},
+      branchMap: {},
+      s: { 0: 1 },
+      f: {},
+      b: {},
+    };
+    const coverageData: CoverageMapData = { '/collected.ts': collectedFile };
+    const toJSON = rs.fn<CoverageMap['toJSON']>(() => coverageData);
+    const coverageMap: CoverageMap = {
+      data: {},
+      addFileCoverage() {},
+      files: () => [],
+      fileCoverageFor() {
+        throw new Error('No file coverage');
+      },
+      filter() {
+        delete coverageData['/collected.ts'];
+      },
+      getCoverageSummary() {
+        throw new Error('No coverage summary');
+      },
+      merge() {},
+      toJSON,
+    };
+    const coverageProvider = {
+      init() {},
+      collect: () => null,
+      createCoverageMap: () => coverageMap,
+      generateCoverageForUntestedFiles: async () => [],
+      generateReports: async () => {},
+      cleanup() {},
+    } satisfies CoverageProvider;
+
+    const context = new Rstest(
+      { cwd: process.cwd(), command: 'run', projects: [] },
+      {
+        passWithNoTests: true,
+        reporters: [['default', { summary: false }], { onTestRunEnd }],
+      },
+    );
+    await context.initializeReporters();
+    expect(needsCoveragePayload(context.reporters)).toBe(true);
+
+    await finalizeRunCycle(context, {
+      outcomes: [
+        {
+          results: [],
+          testResults: [],
+          testPaths: [],
+          errors: [],
+          duration: { buildTime: 0, testTime: 0 },
+        },
+      ],
+      duration: { totalTime: 0, testTime: 0, buildTime: 0 },
+      mode: 'all',
+      isWatchMode: false,
+      coverageProvider,
+      reportOnFailure: false,
+      traceRun: {
+        onEvents: undefined,
+        span: noopTraceSpan,
+        finalize: async () => {},
+      },
+    });
+
+    expect(toJSON).toHaveBeenCalledTimes(1);
+    expect(onTestRunEnd.mock.calls[0]?.[0].coverage).toEqual({
+      '/collected.ts': collectedFile,
+    });
+
+    const blobContext = new Rstest(
+      { cwd: process.cwd(), command: 'run', projects: [] },
+      { reporters: ['blob'] },
+    );
+    await blobContext.initializeReporters();
+    expect(needsCoveragePayload(blobContext.reporters)).toBe(true);
+  });
 });
 
 describe('run-level reporter hook failures', () => {
