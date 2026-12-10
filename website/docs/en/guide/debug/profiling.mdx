@@ -64,6 +64,33 @@ In a TTY, Rstest starts a local helper server so that the printed link opens the
 To investigate a slowdown with a Coding Agent, hand it both files: the summary for the ranking, the trace for the full event data. They pair with the [rstest-debugging](#using-agent-skills) skill.
 :::
 
+## Experimental memory diagnostics
+
+If Rstest runs out of memory, prefix the failing command with `DEBUG=rstest:memory`. Keep its coverage and worker settings so you can see where memory grows under the same conditions.
+
+```bash
+DEBUG=rstest:memory npx rstest run
+```
+
+The CLI prints the path to a JSONL trace of host and Node.js worker memory. Save it as a CI artifact even when the job fails. Records already written survive a process kill. The trace format is experimental.
+
+To see how far a single run got, replace the path below with the printed one and count the events. An absent event has a count of zero.
+
+```bash
+jq -r '.event' '.rstest/trace-rss-<timestamp>-<pid>.jsonl' | sort | uniq -c
+```
+
+Two runs with the same 8 GiB container limit produced these counts. [Original traces](https://github.com/web-infra-dev/rstest/issues/2103#issuecomment-6983173374)
+
+| Coverage | `compile:start` | `compile:end` | `worker:task:start` |
+| -------- | --------------- | ------------- | ------------------- |
+| Istanbul | 35              | 16            | 0                   |
+| Disabled | 35              | 35            | 15                  |
+
+With Istanbul, workers had yet to start, so investigate compilation and instrumentation first. With coverage disabled, tests had started. Use `project` and `testPath` on worker events to see which files were running.
+
+A missing final `stop` means tracing ended early. To confirm a container OOM, check the kernel logs or the change in the cgroup's `oom_kill` counter after exit. To compare peak memory across runs, see the [rstest-debugging memory guide](https://github.com/rstackjs/agent-skills/blob/main/skills/rstest-debugging/references/runtime-output-memory.md#memory).
+
 ## Using Rsdoctor
 
 [Rsdoctor](https://rsdoctor.rs/) is a build analysis tool that can visually display the compilation time of each loaders and plugins.

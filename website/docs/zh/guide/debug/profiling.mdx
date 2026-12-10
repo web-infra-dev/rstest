@@ -64,6 +64,33 @@ Rstest 会向 `<rootPath>/.rstest/` 写入两个文件，并在 watch 模式每�
 借助 Coding Agent 排查性能问题时，把两个文件都交给它：摘要给出排序结果，trace 包含完整事件数据。可配合 [rstest-debugging](#使用-agent-skills) 技能使用。
 :::
 
+## 实验性内存诊断 \{#experimental-memory-diagnostics}
+
+测试运行时内存不足，可以在原命令前加上 `DEBUG=rstest:memory`。保留原来的覆盖率和 worker 设置，看看同样条件下内存在哪个阶段上涨。
+
+```bash
+DEBUG=rstest:memory npx rstest run
+```
+
+CLI 会打印 JSONL 文件的路径，里面记录了主进程和 Node.js worker 的内存用量。即使进程被杀，已经写入的记录也能读取。建议在 CI 任务失败时也保存这份文件。trace 格式仍可能调整。
+
+把下面的路径换成 CLI 打印的路径，就能统计这次运行中各事件出现的次数。没有出现的事件计为 0。
+
+```bash
+jq -r '.event' '.rstest/trace-rss-<timestamp>-<pid>.jsonl' | sort | uniq -c
+```
+
+下面两次运行的容器内存上限都是 8 GiB。[原始 trace](https://github.com/web-infra-dev/rstest/issues/2103#issuecomment-6983173374)
+
+| 覆盖率   | `compile:start` | `compile:end` | `worker:task:start` |
+| -------- | --------------- | ------------- | ------------------- |
+| Istanbul | 35              | 16            | 0                   |
+| 关闭     | 35              | 35            | 15                  |
+
+启用 Istanbul 时，worker 还没开始跑测试，可以先查编译和插桩。关闭覆盖率后，测试已经开始执行，可以看 worker 事件里的 `project` 和 `testPath`，找出当时在跑哪些文件。
+
+日志末尾缺少 `stop` 表示采集提前中断。要确认容器是否发生 OOM，可以在进程退出后查看内核日志，或检查 cgroup 的 `oom_kill` 计数是否增加。要比较多次运行的内存峰值，可参考 [rstest-debugging 的内存测量说明](https://github.com/rstackjs/agent-skills/blob/main/skills/rstest-debugging/references/runtime-output-memory.md#memory)。
+
 ## 使用 Rsdoctor
 
 [Rsdoctor](https://rsdoctor.rs/) 是一款为 Rspack 生态量身打造的构建分析工具。
