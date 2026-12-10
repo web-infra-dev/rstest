@@ -255,6 +255,8 @@ export const isDeno: boolean =
 export const isBun = (): boolean =>
   typeof process !== 'undefined' && process.versions?.bun !== undefined;
 
+export const isRelativePath = (p: string): boolean => /^\.\.?\//.test(p);
+
 export const isSubPath = (parentPath: string, targetPath: string): boolean => {
   const rel = relative(parentPath, targetPath);
   return rel !== '..' && !rel.startsWith('../') && !isAbsolute(rel);

@@ -8,6 +8,7 @@ import type { SerializedError, GetSourcemap } from '../types';
 import { type CodeFrameWindow, generateCodeFrame } from './codeFrame';
 import { globalApis } from './constants';
 import { walkErrorTree } from './errorTree';
+import { isRelativePath } from './helper';
 import { color, isDebug, logger } from './logger';
 import { getAggregateErrors } from './isError';
 import { formatTestPath } from './testFiles';
@@ -79,8 +80,6 @@ export const fromSerializedError = (serialized: SerializedError): Error => {
   error.stack = stack;
   return Object.assign(error, extra);
 };
-
-const isRelativePath = (p: string): boolean => /^\.\.?\//.test(p);
 
 const isHttpLikeFile = (file: string): boolean => /^https?:\/\//.test(file);
 

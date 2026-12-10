@@ -3,10 +3,9 @@ import { fileURLToPath } from 'node:url';
 import type vm from 'node:vm';
 import path from 'pathe';
 import type { AssetFiles } from '../../types/worker';
+import { isRelativePath } from '../../utils/helper';
 import { clearCacheCleaners, clearSyntheticModuleCache } from './interop';
 import { getVmExternalModules } from './vm/externalModulesLoader';
-
-export const isRelativePath = (p: string): boolean => /^\.\.?\//.test(p);
 
 export const defineRstestRequireResolve =
   ({
@@ -14,11 +13,13 @@ export const defineRstestRequireResolve =
     distPath,
     assetFiles,
     vmContext,
+    resolveFileUrl = false,
   }: {
     testPath: string;
     distPath: string;
     assetFiles: AssetFiles;
     vmContext?: vm.Context;
+    resolveFileUrl?: boolean;
   }) =>
   (
     specifier: string,
@@ -40,7 +41,9 @@ export const defineRstestRequireResolve =
       ? path.join(currentDirectory, specifier)
       : specifier;
     const normalizedPath = path.normalize(
-      joinedPath.startsWith('file://') ? fileURLToPath(joinedPath) : joinedPath,
+      resolveFileUrl && joinedPath.startsWith('file://')
+        ? fileURLToPath(joinedPath)
+        : joinedPath,
     );
 
     if (assetFiles[normalizedPath] !== undefined) {

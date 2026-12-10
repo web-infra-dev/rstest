@@ -4,12 +4,12 @@ import vm, { type SourceTextModule } from 'node:vm';
 import path from 'pathe';
 import type { AssetFiles } from '../../types/worker';
 import { getAssetText } from '../../utils/assetFiles';
+import { isBun, isRelativePath } from '../../utils/helper';
 import { logger } from '../../utils/logger';
 import { createVmContextCache } from './interop';
 import {
   clearLoaderCache,
   defineRstestRequireResolve,
-  isRelativePath,
 } from './moduleLoaderUtils';
 import {
   createImportMetaResolve,
@@ -37,9 +37,7 @@ enum EsmMode {
 }
 
 const sourceUrlCommentRE = /\/\/[#@]\s*sourceURL=/;
-export const shouldInjectSourceURL = (): boolean => {
-  return typeof process !== 'undefined' && process.versions?.bun !== undefined;
-};
+export const shouldInjectSourceURL = (): boolean => isBun();
 
 const isPromise = (value: unknown, vmContext?: vm.Context): boolean => {
   if (
@@ -304,6 +302,7 @@ export const loadModule = async ({
           testPath,
           distPath: distPath || testPath,
           vmContext,
+          resolveFileUrl: true,
         });
       },
       importModuleDynamically: (specifier, _referencer, importAttributes) => {

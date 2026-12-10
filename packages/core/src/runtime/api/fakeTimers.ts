@@ -7,21 +7,20 @@
 
 import { createRequire } from 'node:module';
 import type {
-  Config as FakeTimerInstallOpts,
   FakeTimers as FakeTimerWithContext,
   Clock as InstalledClock,
   Timer as FakeTimerRecord,
 } from '@sinonjs/fake-timers';
+import type {
+  FakeTimerInstallOpts,
+  FakeTimerSystemTime,
+  FakeTimerTickMode,
+  FakeTimerTickTime,
+} from '../../types/mock';
 import { getRealNow } from '../realTimers';
 import { mockDate, resetDate } from './mockDate';
 
 export type { FakeTimerInstallOpts };
-
-export type FakeTimerTickTime = Parameters<InstalledClock['tick']>[0];
-export type FakeTimerSystemTime = Parameters<
-  InstalledClock['setSystemTime']
->[0];
-export type FakeTimerTickMode = Parameters<InstalledClock['setTickMode']>[0];
 
 type FakeMethod = NonNullable<FakeTimerInstallOpts['toFake']>[number];
 

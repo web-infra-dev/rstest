@@ -1,13 +1,17 @@
 import type {
-  FakeTimerInstallOpts,
-  FakeTimerSystemTime,
-  FakeTimerTickMode,
-  FakeTimerTickTime,
-} from '../runtime/api/fakeTimers';
+  Clock as FakeTimerClock,
+  Config as FakeTimerInstallOpts,
+} from '@sinonjs/fake-timers';
 import type { FunctionLike, MaybePromise, Truthy } from './utils';
 import type { RuntimeConfig } from './worker';
 
 export type { FakeTimerInstallOpts };
+
+export type FakeTimerTickTime = Parameters<FakeTimerClock['tick']>[0];
+export type FakeTimerSystemTime = Parameters<
+  FakeTimerClock['setSystemTime']
+>[0];
+export type FakeTimerTickMode = Parameters<FakeTimerClock['setTickMode']>[0];
 
 type MockFactory<T = unknown> = () => Partial<T>;
 
