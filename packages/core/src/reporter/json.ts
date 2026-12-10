@@ -71,10 +71,8 @@ export class JsonReporter implements Reporter {
 
   private normalizeTest(test: TestResult): JsonTestResult {
     const { relativeTestPath, ...result } = test;
-    return {
-      ...result,
-      testPath: relativeTestPath,
-    };
+    result.testPath = relativeTestPath;
+    return result;
   }
 
   private createReport({
