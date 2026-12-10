@@ -23,26 +23,4 @@
 
   --color-line: var(--rp-c-divider-light);
   --color-line-strong: var(--rp-c-divider);
-
-  --color-syntax-keyword: var(--rs-syntax-keyword);
-  --color-syntax-string: var(--rs-syntax-string);
-  --color-syntax-fn: var(--rs-syntax-fn);
-  --color-syntax-comment: var(--rs-syntax-comment);
-  --color-syntax-pass: var(--rs-syntax-pass);
-}
-
-:root {
-  --rs-syntax-keyword: #cf222e;
-  --rs-syntax-string: #0a3069;
-  --rs-syntax-fn: #8250df;
-  --rs-syntax-comment: #6e7781;
-  --rs-syntax-pass: #1a7f37;
-}
-
-.dark {
-  --rs-syntax-keyword: #ff7b72;
-  --rs-syntax-string: #a5d6ff;
-  --rs-syntax-fn: #d2a8ff;
-  --rs-syntax-comment: #8b949e;
-  --rs-syntax-pass: #3fb950;
 }

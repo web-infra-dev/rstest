@@ -19,9 +19,6 @@ export const getCoverageSummaryEntry = <T>(
   )?.[1];
 };
 
-export const getTestName = (log: string, prefix: string) =>
-  log.slice(0, log.lastIndexOf('(')).split(prefix)[1]!.trim();
-
 export const expectFile = async (filePath: string, timeout = 3000) => {
   const { expect } = await import('@rstest/core');
   return expect

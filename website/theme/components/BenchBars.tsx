@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import styles from './BenchBars.module.scss';
 
-export interface BenchBar {
+interface BenchBar {
   label: string;
   /** Duration in seconds. */
   value: number;
@@ -10,7 +10,7 @@ export interface BenchBar {
   note?: string;
 }
 
-export interface BenchGroup {
+interface BenchGroup {
   label?: string;
   bars: BenchBar[];
 }
