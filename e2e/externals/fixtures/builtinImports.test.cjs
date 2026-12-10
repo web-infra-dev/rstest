@@ -1,7 +1,7 @@
 const { expect, it } = require('@rstest/core');
 
 it('synchronously requires a module that statically imports a builtin', () => {
-  const { filename } = require('./builtinConsumer.mjs');
+  const { filename } = require('./test-pkg/importPath.mjs');
   expect(filename).toBe('config.json');
 });
 
