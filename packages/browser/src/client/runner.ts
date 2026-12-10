@@ -30,9 +30,11 @@ import {
   RSTEST_IMPORT_META_GLOBAL_KEY,
   setRealTimers,
   runSetupFiles,
+  toError,
   unwrapRegex,
 } from '@rstest/core/internal/browser-runtime';
 import { normalize } from 'pathe';
+import { toContextKey } from '../pathUtils';
 import type {
   BrowserClientMessage,
   BrowserProjectWireRow,
@@ -399,34 +401,6 @@ const waitForConfig = (): Promise<void> => {
 };
 
 /**
- * Convert absolute path to context key (relative path)
- * e.g., '/project/src/foo.test.ts' -> './src/foo.test.ts'
- *       'D:/project/src/foo.test.ts' -> './src/foo.test.ts'
- *
- * Uses pathe's normalize to handle cross-platform path separators.
- */
-const toContextKey = (absolutePath: string, projectRoot: string): string => {
-  // Normalize both paths to use forward slashes for cross-platform compatibility
-  const normalizedAbsolute = normalize(absolutePath);
-  const normalizedRoot = normalize(projectRoot);
-
-  // Only strip the root at a path boundary: a bare `startsWith` would mangle a
-  // sibling like `/repo/pkg-extra/a.test.ts` under root `/repo/pkg`. Must stay
-  // in sync with the host `toContextKey` (hostController.ts) so the non-watch
-  // import-map keys resolve.
-  const withinRoot =
-    normalizedAbsolute === normalizedRoot ||
-    normalizedAbsolute.startsWith(`${normalizedRoot}/`);
-  if (!withinRoot) {
-    // Test file outside the project root: keep the absolute path as the key so
-    // `toAbsolutePath` round-trips it instead of re-rooting under projectRoot.
-    return normalizedAbsolute;
-  }
-  const relative = normalizedAbsolute.slice(normalizedRoot.length);
-  return relative.startsWith('/') ? `.${relative}` : `./${relative}`;
-};
-
-/**
  * Convert context key to absolute path
  * e.g., './src/foo.test.ts' -> '/project/src/foo.test.ts'
  */
@@ -515,7 +489,6 @@ const run = async () => {
         message: 'Browser test runtime is not configured.',
       },
     });
-    window.__RSTEST_DONE__ = true;
     return;
   }
 
@@ -544,7 +517,6 @@ const run = async () => {
         message: 'No project found for test file',
       },
     });
-    window.__RSTEST_DONE__ = true;
     return;
   }
 
@@ -565,7 +537,6 @@ const run = async () => {
         message: `Project ${currentProject.name} has no runtime row for instance ${pageInstanceName}`,
       },
     });
-    window.__RSTEST_DONE__ = true;
     return;
   }
 
@@ -600,7 +571,6 @@ const run = async () => {
         message: `Test context not found for project ${currentProject.name}`,
       },
     });
-    window.__RSTEST_DONE__ = true;
     return;
   }
 
@@ -683,8 +653,7 @@ const run = async () => {
           },
         });
       } catch (_error) {
-        const error =
-          _error instanceof Error ? _error : new Error(String(_error));
+        const error = toError(_error);
         const [serialized] = await formatTestError(error);
         send({
           type: 'fatal',
@@ -694,13 +663,11 @@ const run = async () => {
             cause: serialized?.cause,
           },
         });
-        window.__RSTEST_DONE__ = true;
         return;
       }
     }
 
     send({ type: 'collect-complete' });
-    window.__RSTEST_DONE__ = true;
     return;
   }
 
@@ -724,9 +691,7 @@ const run = async () => {
   };
   const onUnhandledRejection = (event: PromiseRejectionEvent): void => {
     const { reason } = event;
-    activeUnhandledErrors?.push(
-      reason instanceof Error ? reason : new Error(String(reason)),
-    );
+    activeUnhandledErrors?.push(toError(reason));
   };
   window.addEventListener('error', onWindowError);
   window.addEventListener('unhandledrejection', onUnhandledRejection);
@@ -1129,7 +1094,6 @@ const run = async () => {
             stack: error.stack,
           },
         });
-        window.__RSTEST_DONE__ = true;
         return;
       } finally {
         if (keepWorkerFixtures && fileIndex === testKeysToRun.length - 1) {
@@ -1146,8 +1110,7 @@ const run = async () => {
         await cleanupWorkerFixturesWithTimeout();
       } catch (error) {
         workerCleanupFailed = true;
-        const cleanupError =
-          error instanceof Error ? error : new Error(String(error));
+        const cleanupError = toError(error);
         send({
           type: 'fatal',
           payload: {
@@ -1164,17 +1127,15 @@ const run = async () => {
   window.removeEventListener('unhandledrejection', onUnhandledRejection);
 
   if (workerCleanupFailed) {
-    window.__RSTEST_DONE__ = true;
     return;
   }
 
   send({ type: 'complete' });
-  window.__RSTEST_DONE__ = true;
 };
 
 void run()
   .catch((error) => {
-    const err = error instanceof Error ? error : new Error(String(error));
+    const err = toError(error);
     send({
       type: 'fatal',
       payload: {
@@ -1182,7 +1143,6 @@ void run()
         stack: err.stack,
       },
     });
-    window.__RSTEST_DONE__ = true;
   })
   .finally(() => {
     disposeDispatchTransport();

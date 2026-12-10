@@ -1,6 +1,7 @@
 import { Button, Tooltip } from 'antd';
 import { RotateCw, SquareArrowOutUpRight } from 'lucide-react';
-import React, { useEffect, useRef, useState } from 'react';
+import React from 'react';
+import { useStatusFlash } from '../hooks/useStatusFlash';
 import type { TestStatus } from '../utils/constants';
 
 type TestFileTitleProps = {
@@ -27,22 +28,7 @@ export const TestFileTitle: React.FC<TestFileTitleProps> = ({
   onRerun,
   textColor,
 }) => {
-  const prevStatusRef = useRef<TestStatus | null>(null);
-  const [flashKey, setFlashKey] = useState(0);
-
-  const shouldFlash = FLASH_STATUSES.includes(status);
-
-  useEffect(() => {
-    // Only trigger flash when status actually changes to a flash-worthy status
-    if (
-      shouldFlash &&
-      prevStatusRef.current !== null &&
-      prevStatusRef.current !== status
-    ) {
-      setFlashKey((k) => k + 1);
-    }
-    prevStatusRef.current = status;
-  }, [status, shouldFlash]);
+  const flashKey = useStatusFlash(status, FLASH_STATUSES);
 
   return (
     <div

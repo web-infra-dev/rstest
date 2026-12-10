@@ -42,6 +42,7 @@ import type {
   TestCaseStartPayload,
   TestFileReadyPayload,
   TestSelection,
+  ThemeMode,
   VersionedTestFileSet,
 } from './types';
 import type {
@@ -71,8 +72,6 @@ const getDisplayName = (testFile: string): string => {
 // ============================================================================
 // App Component
 // ============================================================================
-
-type ThemeMode = 'dark' | 'light' | 'system';
 
 const BrowserRunner: React.FC<{
   options: BrowserHostConfig;

@@ -53,7 +53,7 @@ export type BrowserWatchReachability = {
   reachedPathKeys: ReadonlySet<string>;
 };
 
-export type BrowserWatchInvalidationOutcome = {
+type BrowserWatchInvalidationOutcome = {
   rerunAll: boolean;
   reason?: 'setup' | 'pre-entry';
   affectedTestFiles: string[];
@@ -618,43 +618,4 @@ export const resolveAffectedBrowserTestFiles = ({
     rerunAll: false,
     affectedTestFiles: Array.from(affectedTests),
   };
-};
-
-/**
- * Determine which browser test files must rerun after a dev compile by
- * computing reverse reachability on Rspack's live ModuleGraph.
- *
- * Browser watch pins `usedExports: false` and `concatenateModules: false` so
- * module identities and hashes stay independent of chunk layout and lazy
- * activation order: split shared chunks, Web Workers, `source.preEntry`
- * modules, extracted CSS `@import` chains, static assets, single-chunk builds
- * (`maxChunks: 1`), and mid-session `lazyCompilation` activations are all
- * handled uniformly without chunk co-location bleed or runtime-chunk noise.
- */
-export const getAffectedBrowserTestFiles = <TDependency>({
-  compilations,
-  entryTestFiles,
-  setupFiles,
-  manifestPath,
-  runnerEntryPath,
-  state,
-}: {
-  compilations: readonly WatchModuleCompilation<TDependency>[];
-  entryTestFiles: ReadonlySet<string>;
-  setupFiles: ReadonlySet<string>;
-  manifestPath?: string;
-  runnerEntryPath?: string;
-  state: BrowserWatchInvalidationState;
-}): BrowserWatchInvalidationOutcome => {
-  const reachability = collectBrowserWatchReachability({
-    compilations,
-    setupFiles,
-    manifestPath,
-    runnerEntryPath,
-    state,
-  });
-  return resolveAffectedBrowserTestFiles({
-    reachability,
-    entryTestFiles,
-  });
 };

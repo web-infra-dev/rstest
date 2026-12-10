@@ -3,6 +3,7 @@ import {
   browserIgnoredRuntimeConfigKeys,
   color,
   type InternalContext,
+  isObject,
   getReportedProjects,
   logger,
   resolveBrowserInstances,
@@ -90,10 +91,6 @@ const assertIgnoredKeysCovered = (): void => {
 };
 assertIgnoredKeysCovered();
 
-const isPlainObject = (value: unknown): value is Record<string, unknown> => {
-  return Object.prototype.toString.call(value) === '[object Object]';
-};
-
 const validateViewport = (viewport: unknown): void => {
   if (viewport == null) {
     return;
@@ -111,7 +108,7 @@ const validateViewport = (viewport: unknown): void => {
     return;
   }
 
-  if (isPlainObject(viewport)) {
+  if (isObject(viewport)) {
     const width = (viewport as any).width;
     const height = (viewport as any).height;
     if (!Number.isFinite(width) || width <= 0) {
@@ -290,7 +287,7 @@ export const validateBrowserConfig = (context: InternalContext): void => {
       );
     }
 
-    if (!isPlainObject(browser.providerOptions)) {
+    if (!isObject(browser.providerOptions)) {
       throw new Error('browser.providerOptions must be a plain object.');
     }
 

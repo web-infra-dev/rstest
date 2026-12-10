@@ -3,9 +3,11 @@ import type {
   RawTestFileResult,
 } from '@rstest/core/internal/browser';
 import {
+  createDeferred,
   createFileCleanupTimeoutResult,
   FIXTURE_CLEANUP_TIMEOUT_MS,
   logger,
+  toError,
 } from '@rstest/core/internal/browser';
 import type { SnapshotUpdateState } from '@vitest/snapshot';
 import { getTestPathKey } from './pathUtils';
@@ -24,11 +26,7 @@ import {
   attachHeadlessRunnerTransport,
   type HeadlessRunnerTransportHandlers,
 } from './headlessTransport';
-import {
-  createDeferredPromise,
-  type FatalPayload,
-  toError,
-} from './hostPayloads';
+import type { FatalPayload } from './hostPayloads';
 import type {
   BrowserClientMessage,
   BrowserDispatchRequest,
@@ -575,7 +573,7 @@ export const createHeadlessScheduler = async ({
     // once. Per-test/hook timeouts are enforced inside the runner, so the host
     // deliberately keeps no execution-duration watchdog. Our own teardown
     // close is ignored because `settled`/`run.cancelled` are set by then.
-    const crashDeferred = createDeferredPromise<string>();
+    const crashDeferred = createDeferred<string>();
     const onPageDead = (reason: string): void => {
       if (settled || run.cancelled || !runLifecycle.isTokenActive(run.token)) {
         return;

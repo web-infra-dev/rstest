@@ -34,6 +34,7 @@ import {
   type SelectedTestFile,
   serializableConfig,
   type SerializedError,
+  toError,
   toSelectedTestFile,
   type TestFileResult,
   type TestResult,
@@ -74,7 +75,6 @@ import { createHeadlessScheduler } from './headlessScheduler';
 import {
   matchBrowserScreenshot,
   ScreenshotMismatchError,
-  type ScreenshotMatchOptions,
   type ScreenshotMatchOutcome,
 } from './screenshotSnapshots';
 import type {
@@ -83,6 +83,7 @@ import type {
   BrowserProjectRuntime,
   BrowserRpcRequest,
   RunnerEnvelope,
+  ScreenshotMatchOptions,
   SnapshotRpcMethod,
   SnapshotRpcMethodResult,
   SnapshotRpcRequest,
@@ -111,7 +112,6 @@ import {
   type TestFileStartPayload,
   type TestSuiteResultPayload,
   type TestSuiteStartPayload,
-  toError,
   toFatalError,
 } from './hostPayloads';
 import {
@@ -273,7 +273,7 @@ const resolveProviderForTestPath = ({
 
 // ============================================================================
 
-export type BrowserControllerOptions = BrowserTestRunOptions & {
+type BrowserControllerOptions = BrowserTestRunOptions & {
   signal?: AbortSignal;
   /**
    * Watch only: core's watch-cycle driver (see `TestExecutor.onInvalidate`).
@@ -284,7 +284,7 @@ export type BrowserControllerOptions = BrowserTestRunOptions & {
   onSelected?: ExecutorRunCycleOptions['onSelected'];
 };
 
-export type BrowserControllerResult = BrowserTestRunResult & {
+type BrowserControllerResult = BrowserTestRunResult & {
   watchSession?: BrowserWatchSession;
 };
 

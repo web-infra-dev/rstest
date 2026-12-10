@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import type { BrowserExpectConfig } from '@rstest/core';
 import type { SnapshotUpdateState } from '@vitest/snapshot';
 import pixelmatch from 'pixelmatch';
 import {
@@ -12,7 +11,11 @@ import {
   resolve,
 } from 'pathe';
 import { PNG } from 'pngjs';
-import type { ScreenshotComparison } from './protocol';
+import type {
+  BrowserScreenshotConfig,
+  ScreenshotComparison,
+  ScreenshotMatchOptions,
+} from './protocol';
 import { createRegionDiff } from './screenshotDiff';
 import type { ScreenshotMatchOutcome } from './rpcProtocol';
 
@@ -26,19 +29,7 @@ export class ScreenshotMismatchError extends Error {
   }
 }
 
-type BrowserScreenshotConfig = NonNullable<
-  BrowserExpectConfig['toMatchScreenshot']
->;
-
-export type ScreenshotMatchOptions = NonNullable<
-  BrowserScreenshotConfig['comparatorOptions']
-> &
-  Omit<
-    BrowserScreenshotConfig,
-    'comparatorOptions' | 'screenshotDirectory' | 'resolveScreenshotPath'
-  >;
-
-export type ScreenshotPathOptions = Parameters<
+type ScreenshotPathOptions = Parameters<
   NonNullable<BrowserScreenshotConfig['resolveScreenshotPath']>
 >[0];
 

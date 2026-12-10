@@ -66,7 +66,6 @@ type TreeNode = {
   fullPath: string[];
   children: Map<string, TreeNode>;
   cases: CaseInfo[];
-  status: CaseStatus;
 };
 
 const rerunPattern = (names: string[], type: 'case' | 'suite'): string => {
@@ -162,7 +161,6 @@ export const TestFilesTree: React.FC<TestFilesTreeProps> = ({
         fullPath: [],
         children: new Map(),
         cases: [],
-        status: 'idle',
       };
 
       for (const testCase of cases) {
@@ -178,7 +176,6 @@ export const TestFilesTree: React.FC<TestFilesTreeProps> = ({
               fullPath,
               children: new Map(),
               cases: [],
-              status: 'idle',
             });
           }
           current = current.children.get(name)!;

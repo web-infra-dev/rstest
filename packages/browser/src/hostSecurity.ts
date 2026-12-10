@@ -1,20 +1,18 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { basename, dirname, resolve } from 'pathe';
-import { getTestPathKey } from './pathUtils';
+import {
+  getTestPathKey,
+  stripTrailingSlash,
+  WINDOWS_DRIVE_ROOT_RE,
+} from './pathUtils';
 
 const MAX_SYMLINK_DEPTH = 40;
-const WINDOWS_DRIVE_ROOT_RE = /^[a-z]:\/$/i;
 
 const isEnoent = (error: unknown): boolean =>
   error instanceof Error &&
   'code' in error &&
   (error as NodeJS.ErrnoException).code === 'ENOENT';
-
-const stripTrailingSlash = (value: string): string =>
-  value.length > 1 && value.endsWith('/') && !WINDOWS_DRIVE_ROOT_RE.test(value)
-    ? value.slice(0, -1)
-    : value;
 
 const relativeWithinRoot = (
   candidatePath: string,

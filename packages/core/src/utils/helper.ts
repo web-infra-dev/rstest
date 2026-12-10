@@ -12,7 +12,9 @@ import type { RuntimeConfig, TestResult } from '../types';
 import { TEST_DELIMITER } from './constants';
 import { color } from './logger';
 import { wrapRegex } from './regexpWireFormat';
-import { isError } from './isError';
+import { isError, toError } from './isError';
+
+export { toError };
 
 export const isQuotedFilter = (filter: string): boolean =>
   filter.length >= 2 &&
@@ -139,9 +141,6 @@ export function formatError(error: unknown): Error | string {
 
   return String(error);
 }
-
-export const toError = (err: unknown): Error =>
-  isError(err) ? err : new Error(String(err));
 
 export const prettyTime = (milliseconds: number): string => {
   if (milliseconds < 1000) {

@@ -32,10 +32,6 @@ export class HostDispatchRouter {
     this.handlers.set(namespace, handler);
   }
 
-  unregister(namespace: string): void {
-    this.handlers.delete(namespace);
-  }
-
   has(namespace: string): boolean {
     return this.handlers.has(namespace);
   }

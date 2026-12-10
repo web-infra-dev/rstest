@@ -10,7 +10,7 @@ import convert from 'convert-source-map';
 export type SourceMapPayload = EncodedSourceMapXInput | DecodedSourceMapXInput;
 type SourceMapPayloadInput = SourceMapPayload | SectionedSourceMapXInput;
 
-export type LoadedSourceMap = {
+type LoadedSourceMap = {
   sourceMap: SourceMapPayload;
   sourceMapUrl: string;
 };

@@ -9,7 +9,7 @@ export type BrowserLocatorFilterOptions = {
   hasNot?: BrowserLocatorIR;
 };
 
-export type BrowserLocatorStep =
+type BrowserLocatorStep =
   | { type: 'element'; id: string }
   | {
       type: 'getByRole';

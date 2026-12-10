@@ -11,7 +11,7 @@ import type {
 
 export type { ContainerRpcMethods, HostRpcMethods };
 
-export type ContainerRpc = BirpcReturn<ContainerRpcMethods, HostRpcMethods>;
+type ContainerRpc = BirpcReturn<ContainerRpcMethods, HostRpcMethods>;
 
 // ============================================================================
 // RPC Session & Hub - Multiplexes WebSocket connections per headed container
@@ -22,7 +22,7 @@ export type ContainerRpc = BirpcReturn<ContainerRpcMethods, HostRpcMethods>;
  * Multiple containers share a single WebSocketServer through {@link ContainerRpcHub},
  * while each session keeps its own transport epoch and settlement callbacks.
  */
-export class ContainerRpcSession {
+class ContainerRpcSession {
   private ws: WebSocket | null = null;
   private rpc: ContainerRpc | null = null;
   private methods: HostRpcMethods;

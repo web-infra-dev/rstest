@@ -2,7 +2,7 @@ import { Button, InputNumber, Popover, Select, Tooltip } from 'antd';
 import type { GlobalToken } from 'antd/es/theme/interface';
 import { Maximize, Ratio, Scaling, Smartphone, Tablet } from 'lucide-react';
 import React, { useMemo, useRef, useState } from 'react';
-import type { ViewportSelection } from '../utils/viewport';
+import { clamp, type ViewportSelection } from '../utils/viewport';
 import {
   DEVICE_PRESETS,
   type DevicePreset,
@@ -14,9 +14,6 @@ type ViewportSelectorProps = {
   value: ViewportSelection;
   onChange: (next: ViewportSelection) => void;
 };
-
-const clamp = (n: number, min: number, max: number): number =>
-  Math.min(max, Math.max(min, n));
 
 const presetLabelWithSize = (preset: DevicePreset): string => {
   const info = getPresetInfo(preset);

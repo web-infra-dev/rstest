@@ -4,6 +4,7 @@ import {
   logger,
   reporterFileKey,
   type SelectedTestFile,
+  toError,
   toSelectedTestFile,
 } from '@rstest/core/internal/browser';
 import type { SnapshotUpdateState } from '@vitest/snapshot';
@@ -11,7 +12,6 @@ import {
   type BrowserRuntime,
   drainPendingAffectedTestFiles,
 } from './browserRsbuild';
-import { toError } from './hostPayloads';
 import { getTestPathKey } from './pathUtils';
 import type { BrowserProjectRuntime, TestFileInfo } from './protocol';
 import {

@@ -11,7 +11,6 @@ import { describe, expect, it } from '@rstest/core';
 import {
   type BrowserWatchInvalidationState,
   collectBrowserWatchReachability,
-  getAffectedBrowserTestFiles,
   resolveAffectedBrowserTestFiles,
   type WatchModuleCompilation,
 } from '../src/watchInvalidation';
@@ -202,13 +201,15 @@ const createTracker = (
   const setupSet = new Set(setupFiles);
   const state: BrowserWatchInvalidationState = {};
   return <TDependency>(compilation: WatchModuleCompilation<TDependency>) =>
-    getAffectedBrowserTestFiles({
-      compilations: [compilation],
+    resolveAffectedBrowserTestFiles({
+      reachability: collectBrowserWatchReachability({
+        compilations: [compilation],
+        setupFiles: setupSet,
+        manifestPath,
+        runnerEntryPath,
+        state,
+      }),
       entryTestFiles: entrySet,
-      setupFiles: setupSet,
-      manifestPath,
-      runnerEntryPath,
-      state,
     });
 };
 

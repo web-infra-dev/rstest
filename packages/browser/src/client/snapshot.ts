@@ -6,20 +6,14 @@ import {
   getRpcTimeout,
 } from './dispatchTransport';
 import { SNAPSHOT_HEADER } from '@rstest/core/internal/browser-runtime';
-import { getTestPathKey } from '../pathUtils';
+import { getTestPathKey, stripTrailingSlash } from '../pathUtils';
 import { mapStackFrame } from './sourceMapSupport';
 
 const isPathWithinProjectRoot = (
   filepath: string,
   projectRoot: string,
 ): boolean => {
-  const normalizedRoot = getTestPathKey(projectRoot);
-  const rootKey =
-    normalizedRoot.length > 1 &&
-    normalizedRoot.endsWith('/') &&
-    !/^[a-z]:\/$/i.test(normalizedRoot)
-      ? normalizedRoot.slice(0, -1)
-      : normalizedRoot;
+  const rootKey = stripTrailingSlash(getTestPathKey(projectRoot));
   const targetKey = getTestPathKey(filepath);
   if (targetKey === rootKey) return true;
   const prefix = rootKey.endsWith('/') ? rootKey : `${rootKey}/`;
