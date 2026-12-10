@@ -9,6 +9,14 @@ import type { Envelope, WorkerRequest } from '../protocol';
 import { wrapWorkerRequest } from '../protocol';
 import { StderrCapture } from './stderrCapture';
 
+export type PoolWorkerOptions = {
+  name: string;
+  filename: string;
+  env?: NodeJS.ProcessEnv;
+  execArgv?: string[];
+  forwardStdio?: boolean;
+};
+
 /**
  * Shared scaffolding for `PoolWorker` implementations. Owns emitter, stderr
  * capture, exit state, and the trivially-shared parts of the public contract.
@@ -31,15 +39,21 @@ import { StderrCapture } from './stderrCapture';
 export abstract class BasePoolWorker implements PoolWorker {
   readonly name: string;
 
+  protected readonly filename: string;
+  protected readonly env?: NodeJS.ProcessEnv;
+  protected readonly execArgv?: string[];
   protected readonly emitter: EventEmitter = new EventEmitter();
   protected readonly stderrCapture: StderrCapture = new StderrCapture();
   protected readonly forwardStdio: boolean;
   protected exited = false;
   protected startPromise?: Promise<void>;
 
-  constructor(opts: { name: string; forwardStdio?: boolean }) {
-    this.name = opts.name;
-    this.forwardStdio = opts.forwardStdio ?? true;
+  constructor(options: PoolWorkerOptions) {
+    this.name = options.name;
+    this.filename = options.filename;
+    this.env = options.env;
+    this.execArgv = options.execArgv;
+    this.forwardStdio = options.forwardStdio ?? true;
   }
 
   abstract hasLiveChild(): boolean;

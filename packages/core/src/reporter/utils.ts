@@ -1,6 +1,5 @@
 import type { Agent } from 'package-manager-detector';
 import { resolveCommand } from 'package-manager-detector/commands';
-import { detect as detectPackageManager } from 'package-manager-detector/detect';
 import { relative } from 'pathe';
 import { parse as stackTraceParse } from 'stacktrace-parser';
 import type {
@@ -14,7 +13,13 @@ import type {
   TestRunSummary,
   UserConsoleLog,
 } from '../types';
-import { color, logger, prettyTestPath, prettyTime } from '../utils';
+import {
+  color,
+  escapeRegExp,
+  logger,
+  prettyTestPath,
+  prettyTime,
+} from '../utils';
 import { walkErrorTree } from '../utils/errorTree';
 
 export const computeSummary = (
@@ -322,13 +327,6 @@ const quoteShellArg = (value: string, alwaysQuote = false): string => {
   return value;
 };
 
-export const detectPackageManagerAgent = async (
-  cwd: string,
-): Promise<Agent> => {
-  const result = await detectPackageManager({ cwd });
-  return result?.agent ?? 'npm';
-};
-
 export const buildPackageManagerReproCommand = (
   relativePath: string,
   fullName: string,
@@ -339,10 +337,7 @@ export const buildPackageManagerReproCommand = (
 
   if (includeTestName && fullName) {
     // `--testNamePattern` is a RegExp, so escape the name to match it literally.
-    args.push(
-      '--testNamePattern',
-      fullName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
-    );
+    args.push('--testNamePattern', escapeRegExp(fullName));
   }
 
   const resolved = resolveCommand(agent, 'execute-local', args);

@@ -7,9 +7,12 @@ import type { RuntimeConfig } from './worker';
 
 export type { FakeTimerInstallOpts };
 
-type FakeTimerTickTime = Parameters<FakeTimerClock['tick']>[0];
-type FakeTimerSystemTime = Parameters<FakeTimerClock['setSystemTime']>[0];
-type FakeTimerTickMode = Parameters<FakeTimerClock['setTickMode']>[0];
+export type FakeTimerTickTime = Parameters<FakeTimerClock['tick']>[0];
+export type FakeTimerSystemTime = Parameters<
+  FakeTimerClock['setSystemTime']
+>[0];
+export type FakeTimerTickMode = Parameters<FakeTimerClock['setTickMode']>[0];
+
 type MockFactory<T = unknown> = () => Partial<T>;
 
 export type RealTimers = {

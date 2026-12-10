@@ -14,6 +14,7 @@ import {
   getWorkerSerialization,
   killAndWait,
   resolveColorEnabled,
+  toError,
 } from '../../utils';
 import { prepareAssetFilesForIPC } from '../../utils/assetFiles';
 import { getHostExecArgv } from '../../utils/workers';
@@ -162,7 +163,7 @@ export class GlobalSetupWorker {
           }
         });
       } catch (err) {
-        this.rejectPending(id, isError(err) ? err : new Error(String(err)));
+        this.rejectPending(id, toError(err));
       }
     });
   }

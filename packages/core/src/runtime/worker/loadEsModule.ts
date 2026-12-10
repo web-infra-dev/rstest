@@ -1,12 +1,16 @@
 import { existsSync } from 'node:fs';
-import { createRequire as createNativeRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import vm, { type SourceTextModule } from 'node:vm';
 import path from 'pathe';
 import type { AssetFiles } from '../../types/worker';
 import { getAssetText } from '../../utils/assetFiles';
+import { isBun, isRelativePath } from '../../utils/helper';
 import { logger } from '../../utils/logger';
-import { clearCacheCleaners, clearSyntheticModuleCache } from './interop';
+import { createVmContextCache } from './interop';
+import {
+  clearLoaderCache,
+  defineRstestRequireResolve,
+} from './moduleLoaderUtils';
 import {
   createImportMetaResolve,
   dynamicMockLookups,
@@ -23,7 +27,6 @@ import {
   RSTEST_REQUIRE_RESOLVE_HOOK,
 } from './runtimeHooks';
 import { workerCache } from './vm/cache';
-import { getVmExternalModules } from './vm/externalModulesLoader';
 import { isError } from '../../utils/isError';
 
 export const wrapperLength = 0;
@@ -34,11 +37,7 @@ enum EsmMode {
 }
 
 const sourceUrlCommentRE = /\/\/[#@]\s*sourceURL=/;
-export const shouldInjectSourceURL = (): boolean => {
-  return typeof process !== 'undefined' && process.versions?.bun !== undefined;
-};
-
-const isRelativePath = (p: string) => /^\.\.?\//.test(p);
+export const shouldInjectSourceURL = (): boolean => isBun();
 
 const isPromise = (value: unknown, vmContext?: vm.Context): boolean => {
   if (
@@ -85,50 +84,6 @@ export const appendSourceURL = (
     ? `${codeContent}${suffix}`
     : `${codeContent}\n${suffix}`;
 };
-
-const defineRstestRequireResolve =
-  ({
-    testPath,
-    distPath,
-    assetFiles,
-    vmContext,
-  }: {
-    testPath: string;
-    distPath: string;
-    assetFiles: AssetFiles;
-    vmContext?: vm.Context;
-  }) =>
-  (
-    specifier: string,
-    optionsOrOrigin?: string | { paths?: string[] },
-    maybeOrigin?: string,
-  ): string => {
-    const options =
-      typeof optionsOrOrigin === 'string' ? undefined : optionsOrOrigin;
-    const origin =
-      typeof optionsOrOrigin === 'string' ? optionsOrOrigin : maybeOrigin;
-    const resolveBase = origin ?? testPath;
-
-    const currentDirectory = path.dirname(origin ?? distPath);
-    const joinedPath = isRelativePath(specifier)
-      ? path.join(currentDirectory, specifier)
-      : specifier;
-    const normalizedPath = path.normalize(
-      joinedPath.startsWith('file://') ? fileURLToPath(joinedPath) : joinedPath,
-    );
-
-    if (assetFiles[normalizedPath] !== undefined) {
-      return normalizedPath;
-    }
-
-    return vmContext
-      ? getVmExternalModules(vmContext).resolveRequire(
-          specifier,
-          resolveBase,
-          options,
-        )
-      : createNativeRequire(resolveBase).resolve(specifier, options);
-  };
 
 const defineRstestDynamicImport =
   ({
@@ -240,21 +195,9 @@ const defineRstestDynamicImport =
     });
   };
 
-const esmCache = new Map<string, SourceTextModule>();
-const vmEsmCaches = new WeakMap<vm.Context, Map<string, SourceTextModule>>();
-
-const getEsmCache = (vmContext?: vm.Context): Map<string, SourceTextModule> => {
-  if (!vmContext) {
-    return esmCache;
-  }
-
-  let cache = vmEsmCaches.get(vmContext);
-  if (!cache) {
-    cache = new Map();
-    vmEsmCaches.set(vmContext, cache);
-  }
-  return cache;
-};
+const esmCaches = createVmContextCache<SourceTextModule>();
+const esmCache = esmCaches.defaultCache;
+const getEsmCache = esmCaches.get;
 
 // Cache only V8's parse/compile metadata; SourceTextModule instances remain
 // tied to the VM context that evaluated them.
@@ -359,6 +302,7 @@ export const loadModule = async ({
           testPath,
           distPath: distPath || testPath,
           vmContext,
+          resolveFileUrl: true,
         });
       },
       importModuleDynamically: (specifier, _referencer, importAttributes) => {
@@ -441,30 +385,13 @@ export const clearModuleCache = (
   keep?: string,
   evictAssetPaths?: readonly string[],
 ): void => {
-  if (keep) {
-    keptRuntimeChunks.add(keep);
-    for (const key of esmCache.keys()) {
-      if (!keptRuntimeChunks.has(key)) {
-        esmCache.delete(key);
-      }
-    }
-    if (evictAssetPaths) {
-      for (const assetPath of evictAssetPaths) {
-        if (!keptRuntimeChunks.has(assetPath)) {
-          delete accumulatedAssetFiles[assetPath];
-        }
-      }
-    }
-  } else {
-    esmCache.clear();
-    keptRuntimeChunks.clear();
-    // Nothing is kept, so no hook holds a reference to the accumulated assets.
-    for (const key of Object.keys(accumulatedAssetFiles)) {
-      delete accumulatedAssetFiles[key];
-    }
-    clearCacheCleaners();
-  }
-  clearSyntheticModuleCache();
+  clearLoaderCache({
+    cache: esmCache,
+    keptRuntimeChunks,
+    accumulatedAssetFiles,
+    keep,
+    evictAssetPaths,
+  });
 };
 
 export const clearCompilationCache = (): void => {

@@ -57,6 +57,18 @@ export function readPackageJson(cwd: string): Record<string, unknown> | null {
   }
 }
 
+function updatePackageJson(
+  cwd: string,
+  updater: (pkg: Record<string, unknown>) => void,
+): void {
+  const pkgPath = path.join(cwd, 'package.json');
+  const pkg: Record<string, unknown> = fs.existsSync(pkgPath)
+    ? JSON.parse(fs.readFileSync(pkgPath, 'utf-8'))
+    : {};
+  updater(pkg);
+  fs.writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`, 'utf-8');
+}
+
 /**
  * Update package.json scripts.
  */
@@ -64,20 +76,10 @@ export function updatePackageJsonScripts(
   cwd: string,
   scripts: Record<string, string>,
 ): void {
-  const pkgPath = path.join(cwd, 'package.json');
-
-  let pkg: Record<string, unknown>;
-  if (fs.existsSync(pkgPath)) {
-    const content = fs.readFileSync(pkgPath, 'utf-8');
-    pkg = JSON.parse(content);
-  } else {
-    pkg = {};
-  }
-
-  const existingScripts = (pkg.scripts ?? {}) as Record<string, string>;
-  pkg.scripts = { ...existingScripts, ...scripts };
-
-  fs.writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`, 'utf-8');
+  updatePackageJson(cwd, (pkg) => {
+    const existingScripts = (pkg.scripts ?? {}) as Record<string, string>;
+    pkg.scripts = { ...existingScripts, ...scripts };
+  });
 }
 
 /**
@@ -88,26 +90,19 @@ export function updatePackageJsonDevDeps(
   cwd: string,
   deps: Record<string, string>,
 ): void {
-  const pkgPath = path.join(cwd, 'package.json');
+  updatePackageJson(cwd, (pkg) => {
+    const existingDevDeps = (pkg.devDependencies ?? {}) as Record<
+      string,
+      string
+    >;
 
-  let pkg: Record<string, unknown>;
-  if (fs.existsSync(pkgPath)) {
-    const content = fs.readFileSync(pkgPath, 'utf-8');
-    pkg = JSON.parse(content);
-  } else {
-    pkg = {};
-  }
-
-  const existingDevDeps = (pkg.devDependencies ?? {}) as Record<string, string>;
-
-  // Only add deps that don't already exist
-  for (const [name, version] of Object.entries(deps)) {
-    if (!existingDevDeps[name]) {
-      existingDevDeps[name] = version;
+    // Only add deps that don't already exist
+    for (const [name, version] of Object.entries(deps)) {
+      if (!existingDevDeps[name]) {
+        existingDevDeps[name] = version;
+      }
     }
-  }
 
-  pkg.devDependencies = existingDevDeps;
-
-  fs.writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`, 'utf-8');
+    pkg.devDependencies = existingDevDeps;
+  });
 }

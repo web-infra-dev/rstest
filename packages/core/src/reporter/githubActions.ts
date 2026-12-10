@@ -14,13 +14,13 @@ import type {
 import { logger, prettyTime, TEST_DELIMITER } from '../utils';
 import { formatStack } from '../utils/error';
 import { walkErrorTree } from '../utils/errorTree';
+import { detectPackageManagerAgent } from '../utils/packageInstaller';
 import { isFlakyResult } from '../utils/testSummary';
 import { formatInterruptedRun, formatStatusCounts } from './summary';
 import {
   buildPackageManagerReproCommand,
   collectFailures,
   createUnknownFailure,
-  detectPackageManagerAgent,
   escapeMarkdownTableCell,
   type FailureItem,
   formatBuildTime,

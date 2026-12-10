@@ -99,11 +99,11 @@ import {
   renderFrameCodeFrame,
   stackIgnores,
 } from '../utils/error';
+import { detectPackageManagerAgent } from '../utils/packageInstaller';
 import {
   buildPackageManagerReproCommand,
   collectFailures,
   createUnknownFailure,
-  detectPackageManagerAgent,
   ensureSingleBlankLine,
   type FailureItem,
   getErrorType,

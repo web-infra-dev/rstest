@@ -86,17 +86,7 @@ function coerceCliBoolean(value: unknown): boolean | undefined {
 
 const normalizeBooleanLikeCliValue = (
   value: boolean | string,
-): boolean | string => {
-  if (value === 'false') {
-    return false;
-  }
-
-  if (value === 'true') {
-    return true;
-  }
-
-  return value;
-};
+): boolean | string => coerceCliBoolean(value) ?? value;
 
 /**
  * Generic list parsing for the browser names handed in through CLI/API browser

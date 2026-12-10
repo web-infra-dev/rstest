@@ -252,22 +252,33 @@ export const isTTY = (type: 'stdin' | 'stdout' = 'stdout'): boolean => {
 export const isDeno: boolean =
   typeof process !== 'undefined' && process.versions?.deno !== undefined;
 
+export const isBun = (): boolean =>
+  typeof process !== 'undefined' && process.versions?.bun !== undefined;
+
+export const isRelativePath = (p: string): boolean => /^\.\.?\//.test(p);
+
+export const isSubPath = (parentPath: string, targetPath: string): boolean => {
+  const rel = relative(parentPath, targetPath);
+  return rel !== '..' && !rel.startsWith('../') && !isAbsolute(rel);
+};
+
+export const escapeRegExp = (value: string): string =>
+  value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 export const getWorkerSerialization = (): 'advanced' | 'json' => {
-  return typeof process !== 'undefined' && process.versions?.bun !== undefined
-    ? 'json'
-    : 'advanced';
+  return isBun() ? 'json' : 'advanced';
 };
 
 export type Deferred<T = void> = {
   promise: Promise<T>;
-  resolve: (value: T) => void;
-  reject: (err: Error) => void;
+  resolve: (value: T | PromiseLike<T>) => void;
+  reject: (reason?: unknown) => void;
 };
 
 /** A promise plus its settle functions, for hand-off points with no callback. */
 export const createDeferred = <T = void>(): Deferred<T> => {
-  let resolve!: (value: T) => void;
-  let reject!: (err: Error) => void;
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
   const promise = new Promise<T>((res, rej) => {
     resolve = res;
     reject = rej;

@@ -50,14 +50,8 @@ import {
   getReportedProjects,
   selectCliInstanceProjects,
 } from './browser/browserInstances';
+import { formatEnvironmentName } from './environment/environmentGroups';
 import { TestStateManager } from './execution/stateManager';
-
-/**
- * Only letters, numbers, "-", "_", and "$" are allowed.
- */
-function formatEnvironmentName(name: string): string {
-  return name.replace(/[^a-zA-Z0-9\-_$]/g, '_');
-}
 
 type OutputModuleConfig = {
   federation: boolean;
