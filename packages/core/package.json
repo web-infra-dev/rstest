@@ -61,7 +61,7 @@
   "scripts": {
     "build": "rs lib build",
     "dev": "cross-env SOURCEMAP=true rs lib build --watch",
-    "test": "npx rstest --globals"
+    "test": "rstest --globals"
   },
   "dependencies": {
     "@rsbuild/core": "catalog:",
