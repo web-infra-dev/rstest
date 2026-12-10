@@ -1568,25 +1568,14 @@ type RstestBeforeAll = typeof rstestBeforeAll;
 type RstestBeforeEach = typeof rstestBeforeEach;
 type RstestDescribe = typeof rstestDescribe;
 
-const wrapBeforeAll = (hook: RstestBeforeAll): RstestBeforeAll => {
-  return ((fn, timeout) =>
-    hook(wrapTestContextCallback(fn), timeout)) as RstestBeforeAll;
-};
-
-const wrapAfterAll = (hook: RstestAfterAll): RstestAfterAll => {
-  return ((fn, timeout) =>
-    hook(wrapTestContextCallback(fn), timeout)) as RstestAfterAll;
-};
-
-const wrapAfterEach = (hook: RstestAfterEach): RstestAfterEach => {
-  return ((fn, timeout) =>
-    hook(wrapTestContextCallback(fn), timeout)) as RstestAfterEach;
-};
-
-const wrapBeforeEach = (hook: RstestBeforeEach): RstestBeforeEach => {
-  return ((fn, timeout) =>
-    hook(wrapTestContextCallback(fn), timeout)) as RstestBeforeEach;
-};
+const wrapHook = <
+  THook extends (fn: (...args: unknown[]) => never, timeout?: number) => void,
+>(
+  hook: THook,
+): THook =>
+  // TypeScript cannot prove a concrete wrapper satisfies a generic hook signature.
+  ((fn: (...args: unknown[]) => never, timeout?: number) =>
+    hook(wrapTestContextCallback(fn), timeout)) as THook;
 
 type MergeContext<ExtraContext, FixturesContext> = {
   [
@@ -1868,16 +1857,16 @@ const createPlaywrightTest = <ExtraContext>(
     },
     get(target, key, receiver) {
       if (key === 'afterAll') {
-        return wrapAfterAll(rstestAfterAll);
+        return wrapHook(rstestAfterAll);
       }
       if (key === 'afterEach') {
-        return wrapAfterEach(rstestAfterEach);
+        return wrapHook(rstestAfterEach);
       }
       if (key === 'beforeAll') {
-        return wrapBeforeAll(rstestBeforeAll);
+        return wrapHook(rstestBeforeAll);
       }
       if (key === 'beforeEach') {
-        return wrapBeforeEach(rstestBeforeEach);
+        return wrapHook(rstestBeforeEach);
       }
       if (key === 'describe') {
         return rstestDescribe;
@@ -1988,8 +1977,8 @@ const lazyPlaywrightBase = new Proxy(base as RstestTestAPI<PlaywrightFixture>, {
 
 export const test: PlaywrightTest = createPlaywrightTest(lazyPlaywrightBase);
 
-export const afterAll: RstestAfterAll = wrapAfterAll(rstestAfterAll);
-export const afterEach: RstestAfterEach = wrapAfterEach(rstestAfterEach);
-export const beforeAll: RstestBeforeAll = wrapBeforeAll(rstestBeforeAll);
-export const beforeEach: RstestBeforeEach = wrapBeforeEach(rstestBeforeEach);
+export const afterAll: RstestAfterAll = wrapHook(rstestAfterAll);
+export const afterEach: RstestAfterEach = wrapHook(rstestAfterEach);
+export const beforeAll: RstestBeforeAll = wrapHook(rstestBeforeAll);
+export const beforeEach: RstestBeforeEach = wrapHook(rstestBeforeEach);
 export const describe: RstestDescribe = rstestDescribe;

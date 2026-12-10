@@ -1,11 +1,115 @@
-import { normalize, resolve } from 'node:path';
-import { describe, expect, it } from '@rstest/core';
+import { join, normalize, resolve } from 'node:path';
+import { describe, expect, it, rs } from '@rstest/core';
 import {
   applyModifyConfig,
   isNodeTarget,
+  resolveAdapterConfig,
   resolveCacheDependency,
   resolveTestEnvironmentFromTarget,
 } from '../src/adapter';
+
+describe('resolveAdapterConfig', () => {
+  it('returns inlineConfig with undefined filePath and skips loadConfig when configPath is omitted', async () => {
+    const inlineConfig = { source: { define: { FOO: '"bar"' } } };
+    const loadConfig = rs.fn(async () => ({
+      content: { source: { define: { FOO: '"loaded"' } } },
+      filePath: resolve('/repo/project/rsbuild.config.ts'),
+    }));
+
+    const result = await resolveAdapterConfig({
+      inlineConfig,
+      cwd: resolve('/repo/project'),
+      loadConfig,
+    });
+
+    expect(result).toEqual({
+      config: inlineConfig,
+      filePath: undefined,
+    });
+    expect(result?.config).toBe(inlineConfig);
+    expect(loadConfig).not.toHaveBeenCalled();
+  });
+
+  it('resolves relative and absolute configPath metadata for inlineConfig without invoking loadConfig', async () => {
+    const inlineConfig = { root: '/app' };
+    const cwd = resolve('/repo/project');
+    const loadConfig = rs.fn(async () => ({
+      content: inlineConfig,
+      filePath: resolve('/repo/project/rsbuild.config.ts'),
+    }));
+
+    const relativeResult = await resolveAdapterConfig({
+      inlineConfig,
+      configPath: './configs/rsbuild.config.ts',
+      cwd,
+      loadConfig,
+    });
+    expect(relativeResult).toEqual({
+      config: inlineConfig,
+      filePath: join(cwd, './configs/rsbuild.config.ts'),
+    });
+
+    const absoluteConfigPath = resolve('/repo/shared/rsbuild.config.ts');
+    const absoluteResult = await resolveAdapterConfig({
+      inlineConfig,
+      configPath: absoluteConfigPath,
+      cwd,
+      loadConfig,
+    });
+    expect(absoluteResult).toEqual({
+      config: inlineConfig,
+      filePath: absoluteConfigPath,
+    });
+    expect(loadConfig).not.toHaveBeenCalled();
+  });
+
+  it('loads config from disk via loadConfig when inlineConfig is omitted', async () => {
+    const cwd = resolve('/repo/project');
+    const loadedFilePath = resolve('/repo/project/rslib.config.ts');
+    const loadedContent = { lib: [{ format: 'esm' }] };
+    const loadConfig = rs.fn(async () => ({
+      content: loadedContent,
+      filePath: loadedFilePath,
+    }));
+
+    const result = await resolveAdapterConfig({
+      configPath: './rslib.config.ts',
+      cwd,
+      loadConfig,
+    });
+
+    expect(loadConfig).toHaveBeenCalledWith({
+      cwd,
+      path: './rslib.config.ts',
+    });
+    expect(result).toEqual({
+      config: loadedContent,
+      filePath: loadedFilePath,
+    });
+  });
+
+  it('returns null when loadConfig reports a missing or null filePath', async () => {
+    const cwd = resolve('/repo/project');
+
+    const nullPathResult = await resolveAdapterConfig({
+      cwd,
+      loadConfig: async () => ({
+        content: {},
+        filePath: null,
+      }),
+    });
+    expect(nullPathResult).toBeNull();
+
+    const missingPathResult = await resolveAdapterConfig({
+      cwd,
+      loadConfig: async () => ({
+        content: {},
+        filePath: undefined,
+      }),
+    });
+    expect(missingPathResult).toBeNull();
+  });
+});
 
 describe('resolveCacheDependency', () => {
   it('normalizes an absolute dependency', () => {
