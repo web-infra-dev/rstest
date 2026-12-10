@@ -139,6 +139,19 @@ function matchesBundledDependency(
   });
 }
 
+function isNodeBuiltin(request: string): boolean {
+  return (
+    isBuiltin(request) ||
+    ADDITIONAL_NODE_BUILTINS.some((builtin) => {
+      if (typeof builtin === 'string') {
+        return builtin === request;
+      }
+
+      return builtin.test(request);
+    })
+  );
+}
+
 const autoExternalNodeModules: (
   outputModule: boolean,
   bundledDependencies?: BundleDependencyPattern[],
@@ -157,11 +170,12 @@ const autoExternalNodeModules: (
     }
 
     if (
+      // @swc/helpers can be required but resolve to ESM.
       request.startsWith('@swc/helpers/') ||
       request.endsWith('.wasm') ||
-      hasInlineLoader(request)
+      hasInlineLoader(request) ||
+      isNodeBuiltin(request)
     ) {
-      // @swc/helper is a special case (Load by require but resolve to esm)
       return callback();
     }
 
@@ -227,22 +241,7 @@ function autoExternalNodeBuiltin(
     type?: Rspack.ExternalsType,
   ) => void,
 ): void {
-  if (!request) {
-    callback();
-    return;
-  }
-
-  const isNodeBuiltin =
-    isBuiltin(request) ||
-    ADDITIONAL_NODE_BUILTINS.some((builtin) => {
-      if (typeof builtin === 'string') {
-        return builtin === request;
-      }
-
-      return builtin.test(request);
-    });
-
-  if (isNodeBuiltin) {
+  if (request && isNodeBuiltin(request)) {
     callback(
       undefined,
       request,
@@ -295,8 +294,11 @@ export const pluginExternal: (context: InternalContext) => RsbuildPlugin = (
         },
         tools: {
           rspack: (config) => {
-            // Environment configurations can share the same user-owned array.
-            config.externals = [...castArray(config.externals)];
+            config.externals = [
+              rstestCoreGlobalExternal,
+              ...castArray(config.externals),
+              autoExternalNodeBuiltin,
+            ];
 
             // A CommonJS bundle loads plain string externals with synchronous
             // require() by default. VM contexts cannot synchronously link an
@@ -311,11 +313,8 @@ export const pluginExternal: (context: InternalContext) => RsbuildPlugin = (
               config.externalsType = 'import';
             }
 
-            config.externals.unshift(rstestCoreGlobalExternal);
-
             config.externalsPresets ??= {};
             config.externalsPresets.node = false;
-            config.externals.unshift(autoExternalNodeBuiltin);
           },
         },
       });
