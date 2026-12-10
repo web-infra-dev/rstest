@@ -30,7 +30,6 @@ export type PoolOptions = {
   isolate: boolean;
   /** Recycle after this many bytes of RSS (forks) or V8 heap (VM pools). */
   memoryLimit?: number;
-  env?: Record<string, string>;
   execArgv?: string[];
   /**
    * Whether to forward worker stdio to the host process. Defaults to `true`

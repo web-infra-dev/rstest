@@ -1,7 +1,6 @@
 import { createContext, runInContext } from 'node:vm';
 import type { Window as HappyDOMWindow } from 'happy-dom';
 import type {
-  TestEnvironment,
   TestEnvironmentContext,
   TestEnvironmentReturn,
 } from '../../../types';
@@ -54,12 +53,8 @@ const createHappyDOMWindow = (
 const closeHappyDOMWindow = async (
   win: InstanceType<HappyDOMModule['Window']>,
 ): Promise<void> => {
-  if (win.close && win.happyDOM.abort) {
-    await win.happyDOM.abort();
-    win.close();
-  } else {
-    await win.happyDOM.cancelAsync();
-  }
+  await win.happyDOM.abort();
+  win.close();
 };
 
 export const setupEnvironment = async (
@@ -151,9 +146,3 @@ export const setupVM = async (
     },
   };
 };
-
-export const environment: TestEnvironment<typeof globalThis, HappyDOMOptions> =
-  {
-    name: 'happy-dom',
-    setup: setupEnvironment,
-  };

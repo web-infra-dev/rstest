@@ -11,13 +11,13 @@ describe('test environment registry', () => {
     expect('node' in environmentLoaders).toBe(false);
   });
 
-  it('each loader resolves to an adapter whose name matches its registry key', async () => {
+  it('each loader resolves to setup and setupVM hooks', async () => {
     for (const key of Object.keys(environmentLoaders) as Array<
       keyof typeof environmentLoaders
     >) {
-      const { environment } = await environmentLoaders[key]();
-      expect(environment.name).toBe(key);
-      expect(typeof environment.setup).toBe('function');
+      const { setup, setupVM } = await environmentLoaders[key]();
+      expect(typeof setup).toBe('function');
+      expect(typeof setupVM).toBe('function');
     }
   });
 });

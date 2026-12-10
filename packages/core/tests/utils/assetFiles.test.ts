@@ -1,7 +1,6 @@
 import {
   compressSourceMap,
   decompressSourceMap,
-  getAssetBuffer,
   getAssetText,
   prepareAssetFilesForIPC,
 } from '../../src/utils/assetFiles';
@@ -79,44 +78,33 @@ describe('asset files', () => {
     }
   });
 
-  it('normalizes thread and Bun payloads at the text or buffer consumer', () => {
-    const backing = Uint8Array.from([1, 2, 0, 0xff, 0x80, 0x41, 3]);
-    const threadContent = backing.subarray(2, 6);
+  it('normalizes thread and Bun payloads when reading asset text', () => {
+    const backing = Uint8Array.from([
+      1,
+      2,
+      ...Buffer.from('export default 2'),
+      3,
+    ]);
+    const threadContent = backing.subarray(2, backing.length - 1);
     const assetFiles = {
-      '/thread.bin': threadContent,
-      '/bun.bin': {
+      '/thread.js': threadContent,
+      '/bun.js': {
         encoding: 'base64' as const,
-        data: Buffer.from([0, 0xff, 0x80, 0x41]).toString('base64'),
+        data: Buffer.from('export default 3').toString('base64'),
       },
       '/entry.js': Buffer.from('export default 1'),
     };
 
-    expect(getAssetBuffer(assetFiles, '/thread.bin')).toEqual(
-      Buffer.from([0, 0xff, 0x80, 0x41]),
-    );
-    expect(getAssetBuffer(assetFiles, '/bun.bin')).toEqual(
-      Buffer.from([0, 0xff, 0x80, 0x41]),
-    );
+    expect(getAssetText(assetFiles, '/thread.js')).toBe('export default 2');
+    expect(getAssetText(assetFiles, '/bun.js')).toBe('export default 3');
     expect(getAssetText(assetFiles, '/entry.js')).toBe('export default 1');
   });
 
-  it('preserves canonical bytes across text and buffer reads', () => {
+  it('preserves canonical bytes across text reads', () => {
     const content = Buffer.from([0xff, 0x80, 0x41]);
     const assetFiles = { '/asset.bin': content };
 
     expect(getAssetText(assetFiles, '/asset.bin')).toBe('\ufffd\ufffdA');
-    expect(getAssetBuffer(assetFiles, '/asset.bin')).toEqual(content);
-    expect(assetFiles['/asset.bin']).toBe(content);
-  });
-
-  it('returns isolated buffers', () => {
-    const content = Buffer.from([0, 0xff, 0x80, 0x41]);
-    const assetFiles = { '/asset.bin': content };
-    const first = getAssetBuffer(assetFiles, '/asset.bin');
-
-    first[0] = 42;
-
-    expect(getAssetBuffer(assetFiles, '/asset.bin')).toEqual(content);
     expect(assetFiles['/asset.bin']).toBe(content);
   });
 

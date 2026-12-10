@@ -3,8 +3,8 @@ import { promisify } from 'node:util';
 import { expect, test } from '@rstest/core';
 import type { DOMWindow } from 'jsdom';
 import {
-  environment,
   forwardVirtualConsole,
+  setupEnvironment,
   setupVM,
 } from '../../../../src/runtime/worker/env/jsdom';
 
@@ -27,7 +27,7 @@ test('bridges Node AbortSignal to jsdom event listeners', async () => {
   let JSDOMAbortController!: typeof AbortController;
   let eventTargetPrototype!: EventTarget;
   let originalAddEventListener!: EventTarget['addEventListener'];
-  const { teardown } = await environment.setup(
+  const { teardown } = await setupEnvironment(
     testGlobal,
     {
       beforeParse(window: DOMWindow) {
@@ -250,7 +250,7 @@ test('clears pending Node timers during jsdom teardown', async () => {
     clearedIntervals.push(timer);
     nativeTimers.clearInterval(timer);
   }) as typeof clearInterval;
-  const { teardown } = await environment.setup(
+  const { teardown } = await setupEnvironment(
     testGlobal,
     {},
     { scope: 'file' },
@@ -293,7 +293,7 @@ test('clears pending Node timers during jsdom teardown', async () => {
 test('should preserve URL customizations from beforeParse', async () => {
   const testGlobal = { console, URL, URLSearchParams } as typeof globalThis;
   const originalURL = testGlobal.URL;
-  const { teardown } = await environment.setup(
+  const { teardown } = await setupEnvironment(
     testGlobal,
     {
       beforeParse(window: DOMWindow) {

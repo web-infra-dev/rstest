@@ -5,7 +5,6 @@ import { runInContext } from 'node:vm';
 import type vm from 'node:vm';
 import type { ConstructorOptions, DOMWindow } from 'jsdom';
 import type {
-  TestEnvironment,
   TestEnvironmentContext,
   TestEnvironmentReturn,
 } from '../../../types';
@@ -449,9 +448,4 @@ export const setupVM = async (
       dom.window.close();
     },
   };
-};
-
-export const environment: TestEnvironment<typeof globalThis> = {
-  name: 'jsdom',
-  setup: setupEnvironment,
 };

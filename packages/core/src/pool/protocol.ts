@@ -86,17 +86,17 @@ export type WorkerResponse =
       error: TransportSerializedError;
     };
 
-export type RpcEnvelope = {
+type RpcEnvelope = {
   [RPC_TAG]: true;
   payload: unknown;
 };
 
-export type WorkerRequestEnvelope = {
+type WorkerRequestEnvelope = {
   [WORKER_REQUEST_TAG]: true;
   request: WorkerRequest;
 };
 
-export type WorkerResponseEnvelope = {
+type WorkerResponseEnvelope = {
   [WORKER_RESPONSE_TAG]: true;
   response: WorkerResponse;
 };

@@ -5,7 +5,7 @@ import {
 } from '../../../src/runtime/fileContext';
 import type { WorkerState } from '../../../src/types';
 
-export function createWorkerState(): WorkerState {
+function createWorkerState(): WorkerState {
   return {
     runtimeConfig: {
       testTimeout: 1_000,

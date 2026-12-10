@@ -70,7 +70,7 @@ const BLOB_FORMAT_VERSION = `${RSTEST_VERSION}:2`;
 export const blobFileName = (shard?: ShardConfig): string =>
   shard ? `blob-${shard.index}-${shard.count}.json` : 'blob.json';
 
-export const BLOB_FILE_RE: RegExp = /^blob(-\d+-\d+)?\.json$/;
+const BLOB_FILE_RE: RegExp = /^blob(-\d+-\d+)?\.json$/;
 
 export const isBlobFile = (name: string): boolean => BLOB_FILE_RE.test(name);
 

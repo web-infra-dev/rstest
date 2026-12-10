@@ -9,7 +9,6 @@ import type {
 
 type BinaryAssetFileContent = Exclude<AssetFileContent, string>;
 
-const bufferCache = new WeakMap<BinaryAssetFileContent, Buffer>();
 const textCache = new WeakMap<BinaryAssetFileContent, string>();
 
 const toBuffer = (content: BinaryAssetFileContent): Buffer => {
@@ -45,29 +44,6 @@ export const prepareAssetFilesForIPC = (
   );
 };
 
-const getCachedBuffer = (content: BinaryAssetFileContent): Buffer => {
-  const cached = bufferCache.get(content);
-  if (cached) {
-    return cached;
-  }
-
-  const buffer = toBuffer(content);
-  bufferCache.set(content, buffer);
-  return buffer;
-};
-
-export const getAssetBuffer = (
-  assetFiles: AssetFiles,
-  name: string,
-): Buffer => {
-  const content = assetFiles[name]!;
-  if (typeof content === 'string') {
-    return Buffer.from(content, 'utf8');
-  }
-
-  return Buffer.from(getCachedBuffer(content));
-};
-
 export const getAssetText = (assetFiles: AssetFiles, name: string): string => {
   const content = assetFiles[name]!;
   if (typeof content === 'string') {
@@ -79,7 +55,7 @@ export const getAssetText = (assetFiles: AssetFiles, name: string): string => {
     return cached;
   }
 
-  const text = getCachedBuffer(content).toString('utf8');
+  const text = toBuffer(content).toString('utf8');
   textCache.set(content, text);
   return text;
 };

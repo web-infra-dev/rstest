@@ -1,8 +1,6 @@
 import type {
   DotReporterOptions,
-  NormalizedProjectConfig,
   Reporter,
-  RstestTestState,
   TestResult,
   TestResultStatus,
   TestRunEndPayload,
@@ -45,8 +43,6 @@ export class DotReporter implements Reporter {
   }: {
     rootPath: string;
     options: DotReporterOptions;
-    testState: RstestTestState;
-    projectConfigs?: Map<string, NormalizedProjectConfig>;
   }) {
     this.rootPath = rootPath;
     this.options = options;

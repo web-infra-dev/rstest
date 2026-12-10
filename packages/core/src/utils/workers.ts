@@ -47,7 +47,7 @@ export const getHostExecArgv = (
 };
 
 export const getNumCpus = (): number => {
-  return os.availableParallelism?.() ?? os.cpus().length;
+  return os.availableParallelism();
 };
 
 export interface ResolveWorkerCountOptions {

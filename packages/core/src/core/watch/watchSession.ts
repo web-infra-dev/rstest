@@ -53,10 +53,10 @@ import {
  * the initial compile is what signals it — but nothing can be queued behind an
  * executor before its first cycle, so it folds with nothing reachable either.)
  */
-export type WatchCycleTrigger =
+type WatchCycleTrigger =
   'invalidation' | 'run-all' | 'run-failed' | 'update-snapshot';
 
-export type WatchCycleOptions = {
+type WatchCycleOptions = {
   mode?: 'all' | 'on-demand';
   fileFilters?: string[];
   trigger?: WatchCycleTrigger;
@@ -83,7 +83,7 @@ export type WatchCycleOptions = {
  * The one place a watch cycle happens, for every executor and every trigger
  * (dev rebuild, HMR, CLI shortcut, in-page rerun button).
  */
-export interface WatchCycleDriver {
+interface WatchCycleDriver {
   runCycle(executor: TestExecutor, options?: WatchCycleOptions): Promise<void>;
   /**
    * Await node startup, whose first cycle is started by a compiler callback.
@@ -639,7 +639,7 @@ export function createWatchShortcutHandlers(
  * shortcut, the fatal-signal handler, and the config-change restart hook — so
  * none of them can drop an executor the others close.
  */
-export interface WatchTeardown {
+interface WatchTeardown {
   close(): Promise<void>;
   /**
    * Record a startup phase that runs before any executor can be closed

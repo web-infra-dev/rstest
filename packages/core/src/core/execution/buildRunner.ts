@@ -101,17 +101,6 @@ export const getForceRerunTriggerFiles = ({
   );
 };
 
-export const hasForceRerunTrigger = ({
-  changedFiles,
-  triggers,
-  rootPath,
-}: {
-  changedFiles: string[];
-  triggers: string[];
-  rootPath: string;
-}): boolean =>
-  getForceRerunTriggerFiles({ changedFiles, triggers, rootPath }).length > 0;
-
 export const resolveChangedFiles = async (
   cwd: string,
   since?: string,

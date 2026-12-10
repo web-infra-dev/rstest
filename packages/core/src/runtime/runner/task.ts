@@ -192,25 +192,6 @@ const traverseUpdateTestRunModeWithContext = (
   testSuite.runMode = allTodoTest ? 'todo' : 'skip';
 };
 
-export const traverseUpdateTestRunMode = (
-  testSuite: TestSuite,
-  parentRunMode: TestRunMode,
-  runOnly: boolean,
-  testNamePattern?: RegExp | string,
-): void => {
-  const suiteHasOnlyDescendants = new WeakMap<TestSuite, boolean>();
-  collectOnlyTests(
-    [testSuite],
-    suiteHasOnlyDescendants,
-    parentRunMode === 'skip' || parentRunMode === 'todo',
-  );
-
-  traverseUpdateTestRunModeWithContext(testSuite, parentRunMode, runOnly, {
-    shouldSkipByName: createShouldSkipByName(testNamePattern),
-    suiteHasOnlyDescendants,
-  });
-};
-
 /**
  * sets the runMode of the test based on the runMode of its parent suite
  * - if the parent suite is 'todo', set the test to 'todo'

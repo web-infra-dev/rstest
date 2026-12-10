@@ -215,29 +215,6 @@ export const serializableConfig = <
   };
 };
 
-const getNodeVersion = (): {
-  major: number;
-  minor: number;
-  patch: number;
-} => {
-  if (typeof process.versions?.node === 'string') {
-    const [major = 0, minor = 0, patch = 0] = process.versions.node
-      .split('.')
-      .map(Number);
-    return { major, minor, patch };
-  }
-  return { major: 0, minor: 0, patch: 0 };
-};
-
-export const needFlagExperimentalDetectModule = (): boolean => {
-  const { major, minor } = getNodeVersion();
-  // `--experimental-detect-module` is introduced in Node.js 20.10.0.
-  if (major === 20 && minor >= 10) return true;
-  // `--experimental-detect-module` is enabled by default since Node.js 22.7.0.
-  if (major === 22 && minor < 7) return true;
-  return false;
-};
-
 export const ADDITIONAL_NODE_BUILTINS: (string | RegExp)[] = [
   /^node:/,
   // cspell:word pnpapi

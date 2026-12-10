@@ -58,13 +58,6 @@ export abstract class BasePoolWorker implements PoolWorker {
     this.emitter.on(event, listener as (...args: any[]) => void);
   }
 
-  off<E extends PoolWorkerEventName>(
-    event: E,
-    listener: PoolWorkerEvents[E],
-  ): void {
-    this.emitter.off(event, listener as (...args: any[]) => void);
-  }
-
   getCapturedStderr(): string {
     return this.stderrCapture.get();
   }

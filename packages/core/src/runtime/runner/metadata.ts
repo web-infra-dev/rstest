@@ -1,6 +1,6 @@
 import type { TaskMeta, TaskMetaValue } from '../../types';
 
-export const cloneTaskMetaValue = (value: TaskMetaValue): TaskMetaValue => {
+const cloneTaskMetaValue = (value: TaskMetaValue): TaskMetaValue => {
   if (Array.isArray(value)) {
     return value.map(cloneTaskMetaValue);
   }

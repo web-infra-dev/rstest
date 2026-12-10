@@ -28,9 +28,8 @@ import { isError } from '../../utils/isError';
 
 export const wrapperLength = 0;
 
-export enum EsmMode {
+enum EsmMode {
   Unknown = 0,
-  Evaluated = 1,
   Unlinked = 2,
 }
 

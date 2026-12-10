@@ -1,26 +1,15 @@
 import { describe, expect, it, onTestFinished, rs } from '@rstest/core';
 import { JsonReporter } from '../../src/reporter/json';
-import type {
-  Duration,
-  NormalizedConfig,
-  TestFileResult,
-  TestResult,
-} from '../../src/types';
+import type { Duration, TestFileResult, TestResult } from '../../src/types';
 import {
   emptyFileSummary,
   emptyRunEndPayload,
   emptySnapshotSummary,
 } from './helpers';
 
-const baseConfig = {
-  passWithNoTests: false,
-} as NormalizedConfig;
-
 describe('JsonReporter', () => {
   it('should create JSON report correctly', async () => {
     const reporter = new JsonReporter({
-      config: baseConfig,
-      rootPath: '/test/root',
       options: {},
     });
 
@@ -154,8 +143,6 @@ describe('JsonReporter', () => {
     'preserves the host status %s for empty runs',
     async (status) => {
       const reporter = new JsonReporter({
-        config: baseConfig,
-        rootPath: '/test/root',
         options: {},
       });
 
@@ -183,8 +170,6 @@ describe('JsonReporter', () => {
 
   it('keeps the cause chain of unhandled errors', async () => {
     const reporter = new JsonReporter({
-      config: baseConfig,
-      rootPath: '/test/root',
       options: {},
     });
 
@@ -237,8 +222,6 @@ describe('JsonReporter', () => {
 
     const setup = () => {
       const reporter = new JsonReporter({
-        config: baseConfig,
-        rootPath: '/test/root',
         options: {},
       });
 

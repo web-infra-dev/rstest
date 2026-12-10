@@ -263,10 +263,7 @@ export function getInstallCommand(agent: Agent): string {
 /**
  * Get Playwright browsers install command.
  */
-export function getPlaywrightInstallCommand(
-  agent: Agent,
-  _provider: BrowserProvider,
-): string {
+export function getPlaywrightInstallCommand(agent: Agent): string {
   const resolved = resolveCommand(agent, 'execute', [
     'playwright',
     'install',

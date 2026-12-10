@@ -30,7 +30,7 @@ export type EntryInfo = {
   size?: number;
 };
 
-export type Base64AssetFile = {
+type Base64AssetFile = {
   encoding: 'base64';
   data: string;
 };
@@ -187,7 +187,6 @@ export type RunWorkerOptions = {
     /** Per-task dispatch metadata like assets, not persistent worker state. */
     knownCoverageStructures?: KnownCoverageStructure[];
   };
-  rpcMethods: RuntimeRPC;
 };
 
 export type WorkerState = WorkerContext & {

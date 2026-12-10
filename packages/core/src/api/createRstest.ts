@@ -41,7 +41,7 @@ import type {
   WatchOptions,
 } from './types';
 
-export type HostRuntime = {
+type HostRuntime = {
   embedded: boolean;
   packageInstallerConfirm?: PackageInstallerConfirm;
   onExitCodeChange?: (code: number) => void;

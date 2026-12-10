@@ -167,7 +167,7 @@ export const createCoverageResourceLoaders = (
  * launch) becomes optional-chainable — a node side that stopped implementing it
  * would compile into a silent no-op instead of a build error.
  */
-export type NodeExecutor = TestExecutor &
+type NodeExecutor = TestExecutor &
   Required<Pick<TestExecutor, 'onInvalidate'>> & {
     /**
      * Start the dev server + worker pool up front (idempotent, in-flight
@@ -301,7 +301,6 @@ export function createNodeExecutor(
         setupFiles: setupFileState.setupFiles,
         globalSetupFiles: setupFileState.globalSetupFiles,
         rsbuildInstance,
-        rootPath,
         onCompileFailed: (hint) => notifyCompileFailed?.(hint),
       }),
     });

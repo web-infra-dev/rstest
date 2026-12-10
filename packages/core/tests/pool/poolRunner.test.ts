@@ -74,13 +74,6 @@ class CleanupTimeoutWorker implements PoolWorker {
     this.events.on(event, listener);
   }
 
-  off<E extends PoolWorkerEventName>(
-    event: E,
-    listener: PoolWorkerEvents[E],
-  ): void {
-    this.events.off(event, listener);
-  }
-
   getCapturedStderr(): string {
     return '';
   }
@@ -185,13 +178,6 @@ class WorkerCleanupErrorWorker implements PoolWorker {
     this.events.on(event, listener);
   }
 
-  off<E extends PoolWorkerEventName>(
-    event: E,
-    listener: PoolWorkerEvents[E],
-  ): void {
-    this.events.off(event, listener);
-  }
-
   getCapturedStderr(): string {
     return '';
   }
@@ -263,13 +249,6 @@ class MemoryReportingWorker implements PoolWorker {
     listener: PoolWorkerEvents[E],
   ): void {
     this.events.on(event, listener);
-  }
-
-  off<E extends PoolWorkerEventName>(
-    event: E,
-    listener: PoolWorkerEvents[E],
-  ): void {
-    this.events.off(event, listener);
   }
 
   getCapturedStderr(): string {

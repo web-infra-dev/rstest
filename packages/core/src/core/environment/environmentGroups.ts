@@ -31,9 +31,8 @@ const formatEnvironmentName = (name: string): string =>
 const formatGroupName = (projectName: string, groupIndex: number): string =>
   `${projectName}-environment-${groupIndex}`;
 
-export const getProjectEnvironmentKey = (
-  project: InternalProjectContext,
-): string => stableJson(project.normalizedConfig.testEnvironment);
+const getProjectEnvironmentKey = (project: InternalProjectContext): string =>
+  stableJson(project.normalizedConfig.testEnvironment);
 
 export const getEnvironmentKey = (
   testEnvironment: NormalizedProjectConfig['testEnvironment'],

@@ -4,13 +4,13 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { basename, dirname, extname, join, parse } from 'pathe';
 import { workerCache } from './cache';
 
-export type ExternalModuleFormat =
+type ExternalModuleFormat =
   'commonjs' | 'data' | 'json' | 'module' | 'native' | 'unsupported' | 'wasm';
-export type ExternalModuleLoadMode = 'import' | 'require';
+type ExternalModuleLoadMode = 'import' | 'require';
 
 type PackageType = 'ambiguous' | 'commonjs' | 'module';
 
-export type CommonJsCompilationCacheEntry = {
+type CommonJsCompilationCacheEntry = {
   cachedData: Buffer;
   code: string;
 };
@@ -20,7 +20,7 @@ type EsmCompilationCacheEntry = {
   code: string;
 };
 
-export type ParsedDataUri =
+type ParsedDataUri =
   | { code: Buffer; mime: 'application/wasm' }
   | {
       code: string;

@@ -5,8 +5,8 @@ import {
   cleanupWorkerFixtures,
   normalizeFixtures,
   normalizeNamedFixture,
-  registerWorkerCleanup,
 } from '../../../src/runtime/runner/fixtures';
+import { registerWorkerCleanup } from '../../../src/runtime/runner/workerCleanup';
 
 describe('worker cleanup callbacks', () => {
   it('runs registered callbacks when the worker scope is cleaned up', async () => {

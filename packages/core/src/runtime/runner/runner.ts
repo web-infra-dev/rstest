@@ -7,7 +7,6 @@ import type {
 import type {
   AfterEachListener,
   BeforeAllListener,
-  CoverageProvider,
   SerializedError,
   OnTestFailedHandler,
   OnTestFinishedHandler,
@@ -249,7 +248,6 @@ export class TestRunner {
     hooks: RunnerHooks & FileCleanupHooks;
     snapshotClient: SnapshotClient;
     api: Rstest;
-    coverageProvider?: CoverageProvider;
   }): Promise<RawTestFileResult> {
     this.workerState = state;
     const {
