@@ -12,13 +12,14 @@ import type {
   RuntimeConfig,
   RunWorkerOptions,
   RawTestFileResult,
+  WorkerSourceMaps,
   WorkerState,
 } from '../../types';
 import type {
   CollectTaskResult,
   TestEnvironmentModuleFallback,
 } from '../../pool/protocol';
-import { getAssetText } from '../../utils/assetFiles';
+import { decompressSourceMap, getAssetText } from '../../utils/assetFiles';
 import {
   RSTEST_API_GLOBAL_KEY,
   RSTEST_IMPORT_META_GLOBAL_KEY,
@@ -78,7 +79,7 @@ const esmLoader = {
   wrapperLength: esModuleWrapperLength,
 };
 
-let sourceMaps: Record<string, string> = {};
+let sourceMaps: WorkerSourceMaps = {};
 let currentEnvironmentBundle: { path: string; url: string } | undefined;
 
 // Threads-pool workers all share `process.pid` with the host, and each
@@ -104,10 +105,11 @@ const installSourceMapSupport = () => {
     environment: 'node',
     handleUncaughtExceptions: false,
     retrieveSourceMap: (source) => {
-      if (sourceMaps[source]) {
+      const rawSourceMap = sourceMaps[source];
+      if (rawSourceMap?.length) {
         return {
           url: source,
-          map: JSON.parse(sourceMaps[source]),
+          map: JSON.parse(decompressSourceMap(rawSourceMap)),
         };
       }
       // Stack frames may identify the same ESM file as either a filesystem path
@@ -1168,7 +1170,12 @@ export async function runInPool(
             .filter((name) => /\.[cm]?js$/.test(name))
             .map((name) => [name, getAssetText(loadedAssetFiles, name)]),
         );
-        collectOptions.sourceMaps = sourceMaps;
+        collectOptions.sourceMaps = Object.fromEntries(
+          Object.entries(sourceMaps).map(([name, content]) => [
+            name,
+            decompressSourceMap(content),
+          ]),
+        );
         collectOptions.wrapperLength = wrapperLength;
       }
 

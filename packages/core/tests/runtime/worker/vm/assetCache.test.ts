@@ -7,6 +7,10 @@ import {
   loadTaskAssets,
 } from '../../../../src/runtime/worker/vm/assetCache';
 import { WorkerCache } from '../../../../src/runtime/worker/vm/cache';
+import {
+  compressSourceMap,
+  decompressSourceMap,
+} from '../../../../src/utils/assetFiles';
 
 describe('WorkerCache', () => {
   it('evicts the least recently used assets by byte size', () => {
@@ -87,6 +91,29 @@ describe('WorkerCache', () => {
 
     expect(assets.sourceMaps).toEqual({});
     expect(cache.sourceMaps.get('manifest.json')).toBe('');
+  });
+
+  it('caches compressed Uint8Array source maps by compressed byteLength', async () => {
+    const rawMap = `{"version":3,"sources":["src/heavy.ts"],"mappings":"${'AAAA;'.repeat(160)}"}`;
+    const compressed = compressSourceMap(rawMap);
+    const budget = 300;
+    expect(budget).toBeLessThan(Buffer.byteLength(rawMap));
+
+    const cache = createWorkerAssetCache(new WorkerCache(budget));
+    const loadAssets = rs.fn(async () => ({
+      assetFiles: {},
+      sourceMaps: { 'entry.js': compressed, 'empty.js': new Uint8Array(0) },
+    }));
+    const names = ['entry.js', 'empty.js'];
+
+    const first = await loadCachedAssets(names, cache, loadAssets);
+    expect(first.sourceMaps).toEqual({ 'entry.js': compressed });
+    expect(decompressSourceMap(first.sourceMaps['entry.js']!)).toBe(rawMap);
+    expect(cache.sourceMaps.get('empty.js')).toBe('');
+
+    const second = await loadCachedAssets(names, cache, loadAssets);
+    expect(loadAssets).toHaveBeenNthCalledWith(2, names, []);
+    expect(second.sourceMaps).toEqual({ 'entry.js': compressed });
   });
 
   it('shares one byte budget across cache namespaces', () => {

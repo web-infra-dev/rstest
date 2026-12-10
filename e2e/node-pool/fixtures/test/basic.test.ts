@@ -254,3 +254,7 @@ it('compares proxies that reject binary candidate checks', () => {
   expect(value).toStrictEqual(new Proxy({ value: 1 }, handler));
   expect(value).not.toStrictEqual(new Proxy({ value: 2 }, handler));
 });
+
+it('maps error stack traces to original TypeScript lines', () => {
+  expect(new Error('stack-check').stack).toContain('basic.test.ts:259:');
+});

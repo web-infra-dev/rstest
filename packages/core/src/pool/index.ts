@@ -15,6 +15,7 @@ import type {
   TestFileResult,
   TestResult,
   TestEnvironmentModuleReference,
+  WorkerSourceMaps,
 } from '../types';
 import {
   getFileTaskId,
@@ -38,7 +39,10 @@ import { getEnvironmentKey } from '../core/environment/environmentGroups';
 import { formatTestEnvironmentPrebundleFallbackWarning } from '../core/environment/envDependencies';
 import { projectRuntimeConfig } from '../core/execution/runtimeConfigProjection';
 import { composeWorkerEnv } from '../core/environment/workerEnv';
-import { prepareAssetFilesForIPC } from '../utils/assetFiles';
+import {
+  prepareAssetFilesForIPC,
+  supportsBinaryWorkerIPC,
+} from '../utils/assetFiles';
 import {
   type BundleCoverageResult,
   isBundleCoverageDebugEnabled,
@@ -121,6 +125,9 @@ type PoolDispatchParams = {
   assetNames: string[];
   getAssetFiles: (names: string[]) => Promise<Record<string, Buffer>>;
   getSourceMaps: (names: string[]) => Promise<Record<string, string>>;
+  getCompressedSourceMaps?: (
+    names: string[],
+  ) => Promise<Record<string, Buffer>>;
   diskSourceMapPaths?: Record<string, string>;
   setupEntries: EntryInfo[];
   updateSnapshot: SnapshotUpdateState;
@@ -149,6 +156,7 @@ const buildTask = async ({
   updateSnapshot,
   getAssetFiles,
   getSourceMaps,
+  getCompressedSourceMaps,
   diskSourceMapPaths: projectDiskSourceMapPaths,
   rpcMethods,
   getKnownCoverageStructures,
@@ -173,6 +181,7 @@ const buildTask = async ({
   updateSnapshot: SnapshotUpdateState;
   getAssetFiles: PoolDispatchParams['getAssetFiles'];
   getSourceMaps: PoolDispatchParams['getSourceMaps'];
+  getCompressedSourceMaps?: PoolDispatchParams['getCompressedSourceMaps'];
   diskSourceMapPaths?: PoolDispatchParams['diskSourceMapPaths'];
   rpcMethods: Omit<RuntimeRPC, 'getAssetsByEntry'>;
   getKnownCoverageStructures?: PoolTask['getKnownCoverageStructures'];
@@ -202,13 +211,17 @@ const buildTask = async ({
       if (mapPath) diskSourceMapPaths[name] = mapPath;
     }
   }
+  const loadWorkerSourceMaps: (names: string[]) => Promise<WorkerSourceMaps> =
+    getCompressedSourceMaps && supportsBinaryWorkerIPC(workerKind)
+      ? getCompressedSourceMaps
+      : getSourceMaps;
   const getAssets = async (
     requestedAssetNames = taskAssetNames,
     requestedSourceMapNames = requestedAssetNames,
   ) => {
     const [neededFiles, neededSourceMaps] = await Promise.all([
       getAssetFiles(requestedAssetNames),
-      getSourceMaps(requestedSourceMapNames),
+      loadWorkerSourceMaps(requestedSourceMapNames),
     ]);
     const assets = {
       assetFiles: neededFiles,
@@ -494,6 +507,7 @@ export const createPool = async ({
       assetNames,
       getAssetFiles,
       getSourceMaps,
+      getCompressedSourceMaps,
       diskSourceMapPaths,
       setupEntries,
       project,
@@ -556,6 +570,7 @@ export const createPool = async ({
                 updateSnapshot,
                 getAssetFiles,
                 getSourceMaps,
+                getCompressedSourceMaps,
                 diskSourceMapPaths,
                 rpcMethods,
                 getKnownCoverageStructures,
@@ -671,6 +686,7 @@ export const createPool = async ({
       assetNames,
       getAssetFiles,
       getSourceMaps,
+      getCompressedSourceMaps,
       diskSourceMapPaths,
       setupEntries,
       project,
@@ -706,6 +722,7 @@ export const createPool = async ({
             updateSnapshot,
             getAssetFiles,
             getSourceMaps,
+            getCompressedSourceMaps,
             diskSourceMapPaths,
             rpcMethods,
             // `collect` does not participate in tracing.

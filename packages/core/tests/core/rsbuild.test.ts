@@ -23,6 +23,7 @@ import type {
   TestEnvironmentModuleReference,
 } from '../../src/types';
 import { castArray, TEMP_RSTEST_OUTPUT_DIR } from '../../src/utils';
+import { decompressSourceMap } from '../../src/utils/assetFiles';
 import { withTempDir } from '../helpers/tempDir';
 
 process.env.DEBUG = 'false';
@@ -464,6 +465,129 @@ describe('prepareRsbuild', () => {
     expect(globalSetupEntries.map((entry) => entry.files)).toEqual([
       ['/out/globalSetupEntry.mjs'],
     ]);
+  });
+
+  const createSourceMapStatsServer = async (
+    devtool: string,
+    assets: Array<{ name: string; info?: Record<string, unknown> }>,
+    getFile: (name: string) => string,
+    isWatchMode = false,
+  ) => {
+    const readFile = rs.fn(
+      (name: string, cb: (err: Error | null, data?: Buffer) => void) => {
+        try {
+          cb(null, Buffer.from(getFile(name)));
+        } catch (err) {
+          cb(err as Error);
+        }
+      },
+    );
+    const { rsbuildInstance } = createFakeRsbuild({
+      compiler: {
+        outputFileSystem: { readFile },
+      } as unknown as Rspack.Compiler,
+      environments: {
+        node: {
+          getStats: async () => ({
+            compilation: { options: { devtool } },
+            toJson: () => ({
+              outputPath: '/out',
+              chunks: [],
+              entrypoints: {},
+              assets: assets.map(({ name, info = {} }) => ({
+                name,
+                size: 1,
+                info,
+              })),
+            }),
+          }),
+          context: {
+            config: { dev: { writeToDisk: false } },
+            manifest: { entries: {} },
+          },
+        },
+      },
+    });
+    const { getRsbuildStats } = await createRsbuildServer({
+      globTestSourceEntries: async () => ({}),
+      setupFiles: {},
+      globalSetupFiles: {},
+      isWatchMode,
+      rootPath,
+      rsbuildInstance,
+    });
+    return {
+      readFile,
+      getStats: () => getRsbuildStats({ environmentName: 'node' }),
+    };
+  };
+
+  it('caches compressed external source maps per compile round and reuses them for getSourceMaps', async () => {
+    let mapJson = `{"version":3,"sources":["a.ts"],"mappings":"${'AAAA;'.repeat(40)}"}`;
+    let failOnce = true;
+    const { readFile, getStats } = await createSourceMapStatsServer(
+      'nosources-source-map',
+      [
+        { name: 'a.js', info: { related: { sourceMap: ['a.js.map'] } } },
+        { name: 'plain.js' },
+      ],
+      (name) => {
+        if (name === '/out/a.js.map' && failOnce) {
+          failOnce = false;
+          throw new Error('transient read error');
+        }
+        return name === '/out/a.js.map' ? mapJson : 'export const a = 1;';
+      },
+      true,
+    );
+
+    const round1 = await getStats();
+    await expect(round1.getCompressedSourceMaps(['/out/a.js'])).rejects.toThrow(
+      'transient read error',
+    );
+    const [first, second] = await Promise.all([
+      round1.getCompressedSourceMaps(['/out/a.js', '/out/plain.js']),
+      round1.getCompressedSourceMaps(['/out/a.js']),
+    ]);
+    expect(Object.keys(first)).toEqual(['/out/a.js']);
+    expect(first['/out/a.js']).toBeInstanceOf(Uint8Array);
+    expect(first['/out/a.js']).toBe(second['/out/a.js']);
+    expect(decompressSourceMap(first['/out/a.js']!)).toBe(mapJson);
+    expect(await round1.getSourceMaps(['/out/a.js', '/out/plain.js'])).toEqual({
+      '/out/a.js': mapJson,
+    });
+    expect(readFile).toHaveBeenCalledTimes(2);
+
+    mapJson = `{"version":3,"sources":["a.ts"],"mappings":"${'BBBB;'.repeat(40)}"}`;
+    const rebuilt = await (
+      await getStats()
+    ).getCompressedSourceMaps(['/out/a.js']);
+    expect(decompressSourceMap(rebuilt['/out/a.js']!)).toBe(mapJson);
+    expect(readFile).toHaveBeenCalledTimes(3);
+  });
+
+  it('compresses inline source maps, omits assets without one, and shares bundle reads', async () => {
+    const inlineMap = `{"version":3,"sources":["inline.ts"],"mappings":"${'AAAA;'.repeat(40)}"}`;
+    const files: Record<string, string> = {
+      '/out/inline.js': `export const x = 1;\n//# sourceMappingURL=data:application/json;base64,${Buffer.from(inlineMap).toString('base64')}`,
+      '/out/no-map.js': 'export const y = 2;',
+    };
+    const { readFile, getStats } = await createSourceMapStatsServer(
+      'inline-source-map',
+      [{ name: 'inline.js' }, { name: 'no-map.js' }],
+      (name) => files[name]!,
+    );
+    const { getAssetFiles, getCompressedSourceMaps, getSourceMaps } =
+      await getStats();
+    const names = ['/out/inline.js', '/out/no-map.js'];
+
+    await getAssetFiles(names);
+    const compressed = await getCompressedSourceMaps(names);
+    expect(Object.keys(compressed)).toEqual(['/out/inline.js']);
+    expect(compressed['/out/inline.js']).toBeInstanceOf(Uint8Array);
+    expect(decompressSourceMap(compressed['/out/inline.js']!)).toBe(inlineMap);
+    expect(await getSourceMaps(names)).toEqual({ '/out/inline.js': inlineMap });
+    expect(readFile).toHaveBeenCalledTimes(2);
   });
 
   it('closes the dev server when config inspection fails', async () => {

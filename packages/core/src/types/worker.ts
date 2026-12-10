@@ -40,6 +40,11 @@ export type AssetFileContent = string | Uint8Array | Base64AssetFile;
 
 export type AssetFiles = Record<string, AssetFileContent>;
 
+/** Source map representation accepted by every node worker transport. */
+export type SourceMapContent = string | Uint8Array;
+
+export type WorkerSourceMaps = Record<string, SourceMapContent>;
+
 /** Server to Runtime */
 export type ServerRPC = object;
 
@@ -52,7 +57,7 @@ export type RuntimeRPC = {
     sourceMapNames?: string[],
   ) => Promise<{
     assetFiles: AssetFiles;
-    sourceMaps: Record<string, string>;
+    sourceMaps: WorkerSourceMaps;
   }>;
   onTestSuiteStart: (test: RawTestSuiteInfo) => Promise<void>;
   onTestSuiteResult: (result: RawTestResult) => Promise<void>;
@@ -177,7 +182,7 @@ export type RunWorkerOptions = {
      */
     assets?: {
       assetFiles: AssetFiles;
-      sourceMaps: Record<string, string>;
+      sourceMaps: WorkerSourceMaps;
     };
     /** Per-task dispatch metadata like assets, not persistent worker state. */
     knownCoverageStructures?: KnownCoverageStructure[];

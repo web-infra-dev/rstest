@@ -1,4 +1,6 @@
 import {
+  compressSourceMap,
+  decompressSourceMap,
   getAssetBuffer,
   getAssetText,
   prepareAssetFilesForIPC,
@@ -116,5 +118,20 @@ describe('asset files', () => {
 
     expect(getAssetBuffer(assetFiles, '/asset.bin')).toEqual(content);
     expect(assetFiles['/asset.bin']).toBe(content);
+  });
+
+  it('round-trips source maps through raw deflate', () => {
+    const raw = `{"version":3,"sources":["src/中文/🧪.ts"],"mappings":"${'AAAA;'.repeat(50)}"}`;
+    const compressed = compressSourceMap(raw);
+    const slice = Uint8Array.from([0xde, 0xad, ...compressed, 0xef]).subarray(
+      2,
+      2 + compressed.byteLength,
+    );
+
+    expect(compressed.byteLength).toBeLessThan(Buffer.byteLength(raw));
+    expect(decompressSourceMap(compressed)).toBe(raw);
+    expect(decompressSourceMap(compressSourceMap(Buffer.from(raw)))).toBe(raw);
+    expect(decompressSourceMap(slice)).toBe(raw);
+    expect(decompressSourceMap(raw)).toBe(raw);
   });
 });
