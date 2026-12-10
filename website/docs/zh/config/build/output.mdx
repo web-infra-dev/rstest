@@ -129,7 +129,7 @@ export default defineConfig({
 });
 ```
 
-你也可以通过 [`externalsType` 配置项](https://rspack.rs/config/externals#externalstype) 来指定所有依赖的默认 external 类型。
+[`tools.rspack.externalsType`](https://rspack.rs/config/externals#externalstype) 指定 external 的默认类型，对 Node 内置模块和 Rstest 自动 external 的第三方包也生效。单个依赖显式指定的类型优先。
 
 ```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
@@ -142,6 +142,8 @@ export default defineConfig({
   },
 });
 ```
+
+Rstest 会先解析自动 external 的第三方包，再应用 external 类型。如果解析得到的是 ES 模块，`commonjs` 会用 `require()` 加载这个文件，需要当前 Node.js 版本和测试池支持同步加载。
 
 ## output.bundleDependencies
 
