@@ -221,8 +221,12 @@ const formatTemplate = (template: string, param: unknown): string => {
   const values = isArrayRow ? param : [param];
   let valueIndex = 0;
   // Match both forms in one pass so inserted values are never interpolated.
+  // A `$` key is a dotted path of names in any script, so `$café` is read
+  // whole and a period that ends the sentence stays outside the key.
   // cspell:ignore sdjifo
-  return template.replace(/%[sdjifoOc%]|\$([$\w.]+)/g, (specifier, key) => {
+  const placeholders =
+    /%[sdjifoOc%]|\$([$\p{ID_Continue}]+(?:\.[$\p{ID_Continue}]+)*)/gu;
+  return template.replace(placeholders, (specifier, key) => {
     if (key !== undefined) {
       if (isArrayRow) {
         return specifier;

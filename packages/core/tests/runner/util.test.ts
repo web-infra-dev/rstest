@@ -67,6 +67,19 @@ it('test formatName', () => {
   expect(formatName('%j', { a: { b: 1 } }, 0)).toBe('{"a":{"b":1}}');
 });
 
+it('reads $ keys with letters outside ASCII in each names', () => {
+  expect(formatName('$naïve', { naïve: 1 }, 0)).toBe('1');
+  expect(formatName('$名前 is $年齢', { 名前: 'Ada', 年齢: 36 }, 0)).toBe(
+    'Ada is 36',
+  );
+  expect(formatName('$café.price', { café: { price: 3 } }, 0)).toBe('3');
+});
+
+it('leaves a period that ends the sentence out of the $ key', () => {
+  expect(formatName('returns $value.', { value: 1 }, 0)).toBe('returns 1.');
+  expect(formatName('$a.b. Next', { a: { b: 2 } }, 0)).toBe('2. Next');
+});
+
 it('formats %s, %o, %O and %c in each names like util.format', () => {
   class Named {
     toString() {

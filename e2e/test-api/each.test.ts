@@ -167,6 +167,14 @@ it.for([{ id: caseId }])('custom id $id', () => {
   expect(expect.getState().currentTestName).toBe('custom id 42');
 });
 
+it.each([{ naïve: 1, 名前: 'Ada' }])('$naïve and $名前', () => {
+  expect(expect.getState().currentTestName).toBe('1 and Ada');
+});
+
+it.for([{ value: 1 }])('returns $value.', () => {
+  expect(expect.getState().currentTestName).toBe('returns 1.');
+});
+
 const growing: unknown[] = [
   {
     toJSON() {
