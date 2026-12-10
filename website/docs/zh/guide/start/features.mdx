@@ -1,16 +1,16 @@
 ---
-description: 总览 Rstest 的核心能力，涵盖构建集成、运行环境、测试编写、本地反馈、性能分析与 CI 扩展。
+description: 总览 Rstest 的核心能力，涵盖构建集成、运行环境、测试编写、本地反馈、性能分析与大规模 CI 运行。
 ---
 
 # 功能导航
 
-Rstest 基于 Rspack 和 Rsbuild 构建，一套工具覆盖单元测试、组件测试与端到端测试。初次使用可先看[快速上手](/guide/start/quick-start)；已有测试套件可参考 [Jest 迁移指南](/guide/migration/jest)或 [Vitest 迁移指南](/guide/migration/vitest)。
+Rstest 基于 Rspack 和 Rsbuild 构建，一套工具覆盖单元测试、组件测试与 E2E 测试。初次使用可先看[快速上手](/guide/start/quick-start)；已有测试套件可参考 [Jest 迁移指南](/guide/migration/jest)或 [Vitest 迁移指南](/guide/migration/vitest)。
 
 ## 构建集成 \{#build-integration}
 
 ### 基于 Rspack 的打包执行 \{#fast-bundle-based-execution}
 
-Rstest 使用 Rspack 按依赖图打包测试，通过内置 SWC loader 开箱支持 TypeScript、JSX、ESM、CJS 与 CSS Modules。构建期优化会直接生效于测试流程，例如 [lazyBarrel](https://rspack.rs/zh/guide/advanced/lazy-barrel) 会跳过无副作用 barrel 文件中未使用的重导出，减少大型项目的模块处理开销；重复运行测试时，也可开启 [`performance.buildCache`](/config/build/performance#performancebuildcache)（实验性）复用持久化构建缓存。
+Rstest 使用 Rspack 按依赖图打包测试，通过内置 SWC loader 无需额外配置即可支持 TypeScript、JSX、ESM、CJS 与 CSS Modules。构建期优化会直接作用于测试流程，例如 [lazyBarrel](https://rspack.rs/zh/guide/advanced/lazy-barrel) 会跳过无副作用 barrel 文件中未使用的重新导出，减少大型项目的模块处理开销；重复运行测试时，也可开启 [`performance.buildCache`](/config/build/performance#performancebuildcache)（实验性）复用持久化构建缓存。
 
 ### 复用现有构建配置 \{#reuse-existing-build-setup}
 
@@ -18,7 +18,7 @@ Rstest 使用 Rspack 按依赖图打包测试，通过内置 SWC loader 开箱�
 
 ## 在 Node.js 和浏览器中测试 \{#test-in-nodejs-and-browsers}
 
-按测试对象选择合适的运行环境，从轻量的单元测试一路覆盖到真实浏览器和完整应用验证。
+按测试目标选择合适的运行环境，覆盖从轻量单元测试到真实浏览器与完整应用验证的各类场景。
 
 ### Node.js 与模拟 DOM \{#nodejs-and-simulated-dom}
 
@@ -26,11 +26,11 @@ Rstest 使用 Rspack 按依赖图打包测试，通过内置 SWC loader 开箱�
 
 ### 浏览器模式 \{#browser-mode}
 
-需要验证真实布局、计算样式或原生浏览器 API 时，可使用基于 [Playwright](https://playwright.dev/) 的[浏览器模式](/guide/browser-testing)（Browser Mode），在 Chromium、Firefox 或 WebKit 中运行测试。它提供 Playwright 风格的 Locator 查询与自动等待断言（`expect.element`），并支持配合 [@rstest/browser-react](https://github.com/web-infra-dev/rstest/tree/main/packages/browser-react) 等框架工具测试组件。
+需要验证真实布局、computed styles 或原生浏览器 API 时，可使用基于 [Playwright](https://playwright.dev/) 的[浏览器模式](/guide/browser-testing)（Browser Mode），在 Chromium、Firefox 或 WebKit 中运行测试。该模式内置 Playwright 风格的 Locator 查询与自动等待断言（`expect.element`），并支持配合 [@rstest/browser-react](https://github.com/web-infra-dev/rstest/tree/main/packages/browser-react) 等框架工具测试组件。
 
 ### Playwright E2E 测试 \{#playwright-driven-e2e-tests}
 
-使用 [@rstest/playwright](https://github.com/web-infra-dev/rstest/tree/main/packages/playwright) 编写端到端测试，在 Node.js worker 中驱动 Playwright 访问本地 dev server、preview server 或已部署的 URL，同时沿用 Rstest 的配置、过滤和报告器。接入方式见 [E2E 测试](/guide/basic/e2e-testing)。
+使用 [@rstest/playwright](https://github.com/web-infra-dev/rstest/tree/main/packages/playwright) 编写 E2E 测试，在 Node.js worker 中驱动 Playwright 访问本地 dev server、preview server 或已部署的 URL，同时沿用 Rstest 的配置、过滤和 Reporter。接入方式见 [E2E 测试](/guide/basic/e2e-testing)。
 
 ### 模块联邦测试 \{#test-module-federation-applications}
 
@@ -39,15 +39,15 @@ Rstest 使用 Rspack 按依赖图打包测试，通过内置 SWC loader 开箱�
 ## 编写与组织测试 \{#write-and-organize-tests}
 
 - **断言与快照**：提供与 Jest 兼容的 [`expect` 断言](/api/runtime-api/test-api/expect)和[快照测试](/guide/basic/snapshot)，覆盖返回值、异常与结构化输出校验。
-- **Mock 与 Spy**：支持模块 mock、函数 spy、全局变量与定时器替换，通过[模拟工具](/guide/basic/mock)隔离外部依赖并检查调用参数，还可配合 `using` 语法做[作用域清理](/guide/advanced/scoped-cleanup)。
-- **文件隔离与生命周期**：默认按测试文件[隔离状态](/config/test/isolate)，避免用例互相污染；文件内可用 [`beforeEach`、`afterEach` 等钩子](/api/runtime-api/test-api/hooks)管理准备和清理逻辑。
-- **可复用 Fixture**：通过 [`test.extend`](/api/runtime-api/test-api/test#testextend) 封装测试夹具，在多个用例间复用 API 客户端、测试数据等资源的创建与销毁。
+- **Mock 与 Spy**：支持模块 mock、函数 spy、全局变量与定时器替换，通过 [Mock 工具](/guide/basic/mock)隔离外部依赖并检查调用参数，还可配合 `using` 语法做[作用域清理](/guide/advanced/scoped-cleanup)。
+- **文件隔离与生命周期**：默认按测试文件[隔离状态](/config/test/isolate)，避免用例互相污染；文件内可用 [`beforeEach`、`afterEach` 等 Hook](/api/runtime-api/test-api/hooks) 管理准备和清理逻辑。
+- **可复用 Fixture**：通过 [`test.extend`](/api/runtime-api/test-api/test#testextend) 封装可复用的 Fixture，在多个用例间复用 API 客户端、测试数据等资源的创建与销毁。
 - **源码内联测试**：配置 [`includeSource`](/config/test/include-source) 后，可将小型工具函数的测试直接写在源码的 `if (import.meta.rstest)` 块中（类 [Rust 模块测试](https://doc.rust-lang.org/book/ch11-03-test-organization.html#the-tests-module-and-cfgtest)风格），无需另建测试文件。
 - **测试代码检查**：配合 [Rslint](/integration/rslint) 内置的 `rstestPlugin`，静态检查测试结构、断言、mock 与快照中的常见问题，并支持 `globals: true` 下的全局 API 声明。
 
 ## 加快本地反馈 \{#get-faster-feedback}
 
-### Watch 模式 \{#watch-mode}
+### watch 模式 \{#watch-mode}
 
 开发时运行 `rstest watch`，Rstest 会根据模块依赖图仅重跑受改动影响的测试文件。在交互式终端按 `f` 可快速重跑当前会话中失败的测试，按 `h` 查看全部快捷键。
 
@@ -60,7 +60,7 @@ Rstest 使用 Rspack 按依赖图打包测试，通过内置 SWC loader 开箱�
 
 ### VM 模式 \{#vm-mode}
 
-当 worker 启动和依赖编译占用较多时间时，可以尝试 VM 模式提供的 `vmForks` 和 `vmThreads` pool。它们复用子进程或 worker 线程，同时为每个测试文件创建独立的 `vm.Context` 与模块图，减少重复启动和编译开销。建议先使用默认的 `forks` pool，切换前在[选择 pool](/config/test/pool) 中确认内存回收与兼容性要求。
+当 worker 启动和依赖编译占用较多时间时，可以尝试 VM 模式提供的 `vmForks` 和 `vmThreads` pool。它们复用子进程或 worker 线程，同时为每个测试文件创建独立的 `vm.Context` 与模块依赖图，减少重复启动和编译开销。建议先使用默认的 `forks` pool，切换前在[选择 pool](/config/test/pool) 中确认内存回收与兼容性要求。
 
 ### 性能分析与调试 \{#profiling-and-debugging}
 
@@ -74,16 +74,16 @@ Rstest 使用 Rspack 按依赖图打包测试，通过内置 SWC loader 开箱�
 
 ### 测试分片（Sharding） \{#test-sharding}
 
-借助[测试分片](/guide/basic/cli#sharding-tests)将测试文件拆分到多台 CI 机器并行执行，全部完成后通过 `blob` 报告器和 `rstest merge-reports` 汇总测试结果与覆盖率。
+借助[测试分片](/guide/basic/cli#sharding-tests)将测试文件拆分到多台 CI 机器并行执行，全部完成后通过 `blob` Reporter 和 `rstest merge-reports` 汇总测试结果与覆盖率。
 
 ### 代码覆盖率 \{#code-coverage}
 
-使用 `v8` 或 `istanbul` provider 收集[代码覆盖率](/config/test/coverage)、生成多格式报告并在 CI 中校验覆盖率阈值，浏览器模式同样支持。
+使用 `v8` 或 `istanbul` Provider 收集[代码覆盖率](/config/test/coverage)、生成多格式报告并在 CI 中校验覆盖率阈值，浏览器模式同样支持。
 
-### 报告器与 CI 集成 \{#reporters-and-ci-integration}
+### Reporter 与 CI 集成 \{#reporters-and-ci-integration}
 
-内置 `default`、`verbose`、`junit`、`json`、`github-actions`、`md` 等多种[报告器](/guide/basic/reporters)，既可导出 JUnit XML 或在 GitHub 上直接标注失败位置，也支持编写自定义报告器。对于需要深度集成的平台或工具，可为用例附加结构化 [Metadata](/guide/advanced/metadata)，并通过 [JavaScript API](/api/javascript-api/instance) 以编程方式创建和调度 Rstest 运行。工作流示例见 [CI 指南](/guide/advanced/ci)。
+内置 `default`、`verbose`、`junit`、`json`、`github-actions`、`md` 等多种 [Reporter](/guide/basic/reporters)，既可导出 JUnit XML 或在 GitHub 上直接标注失败位置，也支持编写自定义 Reporter。对于需要深度集成的平台或工具，可为用例附加结构化 [Metadata](/guide/advanced/metadata)，并通过 [JavaScript API](/api/javascript-api/instance) 以代码方式创建并调度测试运行。工作流示例见 [CI 指南](/guide/advanced/ci)。
 
 ## AI 与 Coding Agent \{#ai-and-coding-agents}
 
-面向 Coding Agent 提供安装与迁移 prompt、[Agent Skills](/guide/start/ai#agent-skills)、`llms.txt` 与纯文本 Markdown 文档；在 Agent 环境中还会自动切换为精简的 `md` 报告器。完整说明见 [AI 指南](/guide/start/ai)。
+面向 Coding Agent 提供安装与迁移 Prompt、[Agent Skills](/guide/start/ai#agent-skills)、`llms.txt` 与纯文本 Markdown 文档；在 Agent 环境中还会自动切换为精简的 `md` Reporter。完整说明见 [AI 指南](/guide/start/ai)。

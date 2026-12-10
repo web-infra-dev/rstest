@@ -1,5 +1,5 @@
 ---
-description: 收集代码覆盖率并生成覆盖率报告，支持 istanbul 和 v8。
+description: 收集代码覆盖率并生成覆盖率报告，支持 Istanbul 和 V8。
 ---
 
 import { PackageManagerTabs, Tab, Tabs } from '@theme';
@@ -111,7 +111,7 @@ export default defineConfig({
 选择覆盖率收集方式：
 
 - `'istanbul'`：在 transform 阶段通过 SWC 插桩收集覆盖率，Istanbul 语义稳定；但已执行模块会保留覆盖率计数器，运行时内存占用相对较高。
-- `'v8'`：通过 Node.js inspector 或 Chromium 原生 coverage API 收集数据并重映射为 Istanbul 格式；运行时内存占用更低，适合受内存压力影响的大型测试套件。
+- `'v8'`：通过 Node.js inspector 或 Chromium 原生 coverage API 收集数据并映射为 Istanbul 格式；运行时内存占用更低，适合内存吃紧的大型测试套件。
 
 ```ts filename='rstest.config.ts'
 import { defineConfig } from '@rstest/core';
@@ -148,7 +148,7 @@ export default defineConfig({
 });
 ```
 
-对于仍需统计覆盖率的文件中的少量代码片段，可使用 Istanbul ignore 注释（`/* istanbul ignore file */`、`/* istanbul ignore next */`、`/* istanbul ignore if */`、`/* istanbul ignore else */`）：
+如果文件仍需统计覆盖率、只需跳过其中少量代码片段，可使用 Istanbul 忽略注释（`/* istanbul ignore file */`、`/* istanbul ignore next */`、`/* istanbul ignore if */`、`/* istanbul ignore else */`）：
 
 ```ts
 /* istanbul ignore next */
@@ -176,7 +176,7 @@ if (hasNativeFeature()) {
 以下场景可能导致覆盖率不准确或插桩代码执行失败：
 
 - **Legacy decorators 和 metadata**：生成的语句和分支可能被计入源码覆盖率，即使所有源码分支都已测试，报告中的覆盖率仍可能偏低。参见 [SWC #5535](https://github.com/swc-project/swc/issues/5535)。
-- **TypeScript 运行时代码**：`enum`、`namespace` 和构造器参数属性可能引入生成代码的计数，包括位于第 `0` 行的记录。参见 [swc-plugin-coverage-instrument #300](https://github.com/kwonoj/swc-plugin-coverage-instrument/issues/300)。
+- **TypeScript 运行时代码**：`enum`、`namespace` 和构造函数参数属性可能引入生成代码的计数，包括位于第 `0` 行的记录。参见 [swc-plugin-coverage-instrument #300](https://github.com/kwonoj/swc-plugin-coverage-instrument/issues/300)。
 - **模块重载**：在 `rs.resetModules()` 后重新导入模块，可能重置其覆盖率计数器并丢失此前记录的执行情况。参见 [swc-plugin-coverage-instrument #295](https://github.com/kwonoj/swc-plugin-coverage-instrument/issues/295)。
 - **序列化函数**：将插桩后的函数序列化到其他作用域或执行环境（如 `page.evaluate` 或 `Worker`）运行，可能因缺少覆盖率辅助函数而报错 `ReferenceError: cov_... is not defined`。
 
@@ -190,9 +190,9 @@ if (hasNativeFeature()) {
 
 你可以用 V8 覆盖率数据评估 Node.js 测试构建产物的利用率。具体用法见[查看构建产物的覆盖率](/guide/debug/debugging#inspect-bundle-coverage)。
 
-##### Ignore hints
+##### 忽略注释
 
-`v8` provider 支持 `istanbul`、`c8`、`v8` 和 `node:coverage` 前缀的忽略注释（`next`、`if`、`else`、`start`/`stop`、`file`）。建议在项目中统一使用同一种前缀：
+`v8` Provider 支持 `istanbul`、`c8`、`v8` 和 `node:coverage` 前缀的忽略注释（`next`、`if`、`else`、`start`/`stop`、`file`）。建议在项目中统一使用同一种前缀：
 
 ```ts
 /* v8 ignore start */
@@ -200,11 +200,11 @@ const generatedLookup = createGeneratedLookup();
 /* v8 ignore stop */
 ```
 
-`ignore file` 会在 source map 重映射前作用于生成后的 coverage entry；由于单个生成 chunk 可能包含多个源文件，跳过整个源文件请优先使用 `coverage.exclude`。
+`ignore file` 会在 source map 映射前作用于编译产物对应的覆盖率记录；由于单个产物 chunk 可能包含多个源文件，跳过整个源文件请优先使用 `coverage.exclude`。
 
-`v8` provider 适用于 `node`、`jsdom` 和 `happy-dom` 环境。Browser Mode 的稳定支持仅限使用 Playwright provider 的 headless、非 watch Chromium 运行：Chromium 从 HTTP(S) 脚本（支持 classic、module 脚本及带 query 的 URL）收集覆盖率，并通过 source map 重映射，无需对应用代码插桩。
+`v8` Provider 适用于 `node`、`jsdom` 和 `happy-dom` 环境。在 Browser Mode 下，目前仅对使用 Playwright Provider、以 headless 非 watch 模式运行的 Chromium 提供稳定支持：Chromium 会直接收集 HTTP(S) 脚本（支持 classic、module 脚本及带 query 参数的 URL）的覆盖率，并通过 source map 映射回源码，无需对应用代码插桩。
 
-headed 和 watch 模式下的 Browser Mode V8 覆盖率为实验性能力：报告可能包含容器或非活跃 runner frame 的执行数据，watch 重建也可能使脚本与 source map 配对不准确。Firefox 和 WebKit 未暴露原生覆盖率 API。浏览器原生 V8 覆盖率也不会收集 `blob:`、`data:`、其他非 HTTP 或匿名脚本（如 `eval`、`new Function`），以及仅在独立 `Worker` 或 `SharedWorker` 中运行的代码。上述场景请改用 `istanbul`。
+headed 和 watch 模式下的 Browser Mode V8 覆盖率为实验性能力：报告可能包含容器页面或非活跃 runner frame 的执行数据，watch 模式下的重新构建也可能导致脚本与 source map 对应错位。Firefox 和 WebKit 未暴露原生覆盖率 API。浏览器原生 V8 覆盖率也不会收集 `blob:`、`data:`、其他非 HTTP 或匿名脚本（如 `eval`、`new Function`），以及仅在独立 `Worker` 或 `SharedWorker` 中运行的代码。上述场景请改用 `istanbul`。
 
 ### include
 
@@ -240,7 +240,7 @@ export default defineConfig({
 `coverage.changed` 只过滤覆盖率报告范围，不改变执行的测试范围：
 
 - `--changed` 仅运行与变更文件相关的测试。
-- `--coverage.changed` 运行正常的测试集，但覆盖率报告仅包含变更的源文件。
+- `--coverage.changed` 按正常范围运行测试，但覆盖率报告仅包含变更的源文件。
 
 ```ts filename='rstest.config.ts'
 import { defineConfig } from '@rstest/core';
@@ -308,15 +308,15 @@ export default defineConfig({
 - **默认值：** `['text', 'html', 'clover', 'json']`
 - **CLI：** `--coverage.reporters <reporter>`
 
-用于生成覆盖率报告的 reporter。Rstest 使用标准的 [Istanbul reporter API](https://istanbul.js.org/docs/advanced/alternative-reporters/)。
+用于生成覆盖率报告的 Reporter。Rstest 使用标准的 [Istanbul Reporter API](https://istanbul.js.org/docs/advanced/alternative-reporters/)。
 
-每一项可以是 reporter 名称、`[name, options]` 元组，或带有 `execute(context)` 方法且兼容 Istanbul 的 reporter 对象。在 CLI 中可通过重复参数传入多个 reporter 名称：
+每一项可以是 Reporter 名称、`[name, options]` 元组，或带有 `execute(context)` 方法且兼容 Istanbul 的 Reporter 对象。在 CLI 中可通过重复参数传入多个 Reporter 名称：
 
 ```bash
 npx rstest run --coverage.reporters text --coverage.reporters=json
 ```
 
-可用的内置 reporter 名称详见 [Istanbul Reporters](https://istanbul.js.org/docs/advanced/alternative-reporters/)，各 reporter 的选项详见 [@types/istanbul-reports](https://github.com/DefinitelyTyped/DefinitelyTyped/blob/master/types/istanbul-reports/index.d.ts)。
+可用的内置 Reporter 名称详见 [Istanbul Reporters](https://istanbul.js.org/docs/advanced/alternative-reporters/)，各 Reporter 的选项详见 [@types/istanbul-reports](https://github.com/DefinitelyTyped/DefinitelyTyped/blob/master/types/istanbul-reports/index.d.ts)。
 
 ```ts filename='rstest.config.ts'
 import { defineConfig } from '@rstest/core';
@@ -331,7 +331,7 @@ export default defineConfig({
 
 #### 自定义 coverage reporter
 
-自定义 coverage reporter 遵循 Istanbul reporter 约定：coverage provider 会加载对应的包或文件路径，用元组中的选项实例化，并传入 `istanbul-lib-report` 的 `Context` 调用：
+自定义 coverage Reporter 遵循 Istanbul Reporter 约定：coverage Provider 会加载对应的包或文件路径，用元组中的选项实例化，并传入 `istanbul-lib-report` 的 `Context` 调用：
 
 ```js filename='custom-coverage-reporter.mjs'
 export default class CustomCoverageReporter {
@@ -347,7 +347,7 @@ export default class CustomCoverageReporter {
 }
 ```
 
-可以在 `rstest.config.ts` 中通过包名或文件路径引用，也可以直接传入带有 `execute(context)` 方法的内联 reporter 对象：
+可以在 `rstest.config.ts` 中通过包名或文件路径引用，也可以直接传入带有 `execute(context)` 方法的内联 Reporter 对象：
 
 ```ts filename='rstest.config.ts'
 import { defineConfig } from '@rstest/core';
@@ -497,7 +497,7 @@ Error: uncovered lines 20 exceeds maximum global threshold allowed 10
 
 #### glob 模式
 
-在全局阈值之外按 glob 模式设置阈值。如果指定的路径不存在，则会返回错误。
+在全局阈值之外按 glob 模式设置阈值。如果指定的路径不存在，则会报错。
 
 ```ts filename='rstest.config.ts'
 import { defineConfig } from '@rstest/core';

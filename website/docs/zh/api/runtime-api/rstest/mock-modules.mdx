@@ -46,7 +46,7 @@ Rstest 在 `rs`（别名 `rstest`）上提供了用于 mock ESM 和 CommonJS 模
 
 #### Mock 虚拟模块
 
-Rstest 可以 mock 磁盘上不存在的模块（如生成模块、原生模块），在 Node 模式和浏览器模式下配置方式相同：
+Rstest 可以 mock 磁盘上不存在的模块（如构建生成的模块、原生模块），在 Node Mode 和 Browser Mode 下配置方式相同：
 
 1. 为 TypeScript 声明模块类型：
 
@@ -111,7 +111,7 @@ test('formatDate 被 mock，parseDate 保持原实现', () => {
 });
 ```
 
-如果真实模块或其依赖使用了 top-level `await`，请不要在同一测试文件中静态导入被 mock 的模块——否则工厂函数可能在真实模块求值完成前执行。请保留 `importActual` 导入，并在异步测试中通过 `await import()` 动态导入被 mock 的模块：
+如果真实模块或其依赖使用了 top-level `await`，请不要在同一测试文件中静态导入被 mock 的模块——否则工厂函数可能在真实模块加载执行完成前执行。请保留 `importActual` 导入，并在异步测试中通过 `await import()` 动态导入被 mock 的模块：
 
 ```ts filename="src/api.test.ts"
 import { expect, it, rs } from '@rstest/core';
@@ -129,7 +129,7 @@ it('使用真实导出', async () => {
 
 调用 `rs.mock` 且不传第二个参数时，Rstest 会先在 `__mocks__` 目录中查找同名手写 mock；若未找到，则回退为自动 mock（等价于传入 `{ mock: true }`）。
 
-如果 CommonJS 模块直接导出函数，自动 mock 后，只要默认导入和 `require()` 解析到同一模块，两者就会拿到同一个 mock 函数。如果要用工厂提供可直接通过 `require()` 调用的函数，请使用 `rs.mockRequire(path, () => rs.fn())`。
+如果 CommonJS 模块直接导出函数，自动 mock 后，只要默认导入和 `require()` 解析到同一模块，两者就会拿到同一个 mock 函数。如果要用工厂函数提供可直接通过 `require()` 调用的函数，请使用 `rs.mockRequire(path, () => rs.fn())`。
 
 **解析规则：**
 
@@ -232,7 +232,7 @@ rs.mock(import('../src/b'), () => ({
 
 - **类型：** `<T = unknown>(moduleName: string | Promise<T>, factoryOrOptions?: (() => Partial<T>) | { spy: true } | { mock: true }) => void`
 
-`rs.mock` 的非提升版本。仅在执行时生效，因此在此之前求值的导入保持原始模块，之后的动态 `import()` 会获得 mock 模块。
+`rs.mock` 的非提升版本。仅在执行时生效，因此此前已执行的导入仍指向原始模块，之后的动态 `import()` 才会拿到 mock 模块。
 
 第二个参数支持与 `rs.mock` 相同的选项（工厂函数、`__mocks__` 回退、`{ spy: true }` 或 `{ mock: true }`）。
 
@@ -270,7 +270,7 @@ rs.mockRequire('./math.cjs', () => ({
   sum: (a, b) => a + b + 100,
 }));
 
-test('使用 require mock cjs 模块', () => {
+test('使用 require mock CJS 模块', () => {
   expect(sum(1, 2)).toBe(103);
 });
 ```
@@ -411,7 +411,7 @@ test('加载原始 CommonJS 模块', () => {
 
 - 若已通过 `rs.mock` 或 `rs.doMock` 注册 mock，则返回该已注册的 mock（已注册的工厂函数优先于 `__mocks__`，且其导出函数保持原样，不会自动包装为 `rs.fn()`）。
 - 若未注册 mock 且 `path` 为字符串字面量，则加载匹配的 `__mocks__` 文件（若存在）。
-- 若两者均不存在，返回的 Promise 会以模块未找到错误 reject。
+- 若两者均不存在，返回的 Promise 会因找不到模块而 reject。
 
 如需自动 mock 模块，请先调用 `rs.mock('./sum', { mock: true })` 注册。
 
@@ -474,7 +474,7 @@ test('加载已注册的 CommonJS mock', () => {
 
 - **类型：** `(path: string) => void`
 
-取消指定模块的 mock，使后续 `import` 加载原始模块。与 `rs.mock` 一样，调用会被提升到文件顶部，可用于取消 `setupFiles` 或同文件更早提升的 `rs.mock` 注册的 mock。
+取消指定模块的 mock，使后续 `import` 加载原始模块。与 `rs.mock` 一样，调用会被提升到文件顶部，可用于撤销 `setupFiles` 中注册的 mock，或同文件中更早提升的 `rs.mock` 调用。
 
 <div style={{ display: 'flex', gap: '1rem' }}>
   <div>

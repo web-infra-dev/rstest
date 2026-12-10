@@ -11,7 +11,7 @@ import { ApiMeta } from '@components/ApiMeta';
 `Locator` 是 Browser Mode 中用于元素查询与交互的核心 API。通过 `page.getBy*` 或 `page.locator()` 构建查询链后，可调用交互方法或将其传给 [`expect.element`](/api/runtime-api/browser-mode/assertion) 执行断言。具体执行语义由配置的 browser `provider` 决定。
 
 :::tip 自动等待
-使用 Playwright provider 时，`Locator` 交互方法（如 `click`、`fill`、`check`）会在执行前自动等待元素进入可操作状态（可见、启用、稳定）。这与 `expect.element` 断言的[自动重试](/api/runtime-api/browser-mode/assertion#自动重试与超时)机制不同。
+使用 Playwright Provider 时，`Locator` 交互方法（如 `click`、`fill`、`check`）会在执行前自动等待元素进入可操作状态（可见、启用、稳定）。这与 `expect.element` 断言的[自动重试](/api/runtime-api/browser-mode/assertion#自动重试与超时)机制不同。
 :::
 
 ```ts filename="src/locator.test.ts"
@@ -86,7 +86,7 @@ headless 模式会恢复当前浏览器实例的初始视口尺寸，headed 模�
 
 要让一组测试使用相同尺寸，可以配置 [`browser.viewport`](/config/test/browser#viewport)，或在 `beforeEach` 中调用 `page.viewport()`。在 `beforeAll` 中设置的尺寸会在第一次测试执行结束后恢复，之后的重试、重复执行和其他测试不会自动沿用这个尺寸。
 
-并发测试共享视口，因此不能调用 `page.viewport()`。如果测试组内有会执行的并发测试，组内的 `beforeAll`、`afterAll` 及清理函数同样不能调用该 API，否则会抛出错误。
+并发测试共享视口，因此不能调用 `page.viewport()`。如果测试组内包含待执行的并发测试，组内的 `beforeAll`、`afterAll` 及清理函数同样不能调用该 API，否则会抛出错误。
 
 在 headless 模式下，Playwright 调整视口时还会更新 `window.screen`。恢复视口时，通过 `browser.providerOptions.context.screen` 配置的屏幕尺寸不会还原。
 
@@ -109,7 +109,7 @@ const activeItem = page.locator('.todo-item', { hasText: 'Active' });
 
 - **类型：** `(role: LocatorAriaRole | (string & {}), options?: LocatorGetByRoleOptions) => Locator`
 
-按 ARIA 语义角色查询元素。当语义角色可用时，优先使用此方法，而不是 CSS selector 或 test ID。
+按 ARIA 语义角色查询元素。如果元素具备语义角色，优先使用此方法，而不是 CSS selector 或 test ID。
 
 ```ts
 const saveBtn = page.getByRole('button', { name: 'Save' });
@@ -179,7 +179,7 @@ const settingsPanel = page.getByTestId('settings-panel');
 
 - **类型：** `(element: Element) => Locator`
 
-将当前测试文档中的 DOM `Element` 同步转换为 `Locator`，用于对 Testing Library 或原生 DOM 查询返回的元素执行浏览器操作和断言。支持 HTML、SVG 以及 shadow DOM 中的元素。
+将当前测试文档中的 DOM `Element` 同步转换为 `Locator`，用于对 Testing Library 或原生 DOM 查询返回的元素执行浏览器操作和断言。支持 HTML、SVG 以及 Shadow DOM 中的元素。
 
 ```ts
 import { getByRole } from '@testing-library/dom';
@@ -189,7 +189,7 @@ await page.elementLocator(button).click();
 await expect.element(button).toBeEnabled();
 ```
 
-`Locator` 始终指向原始 DOM 节点，不会修改 DOM 属性。如果重渲染替换了节点，该 `Locator` 仍指向旧节点：已卸载断言会通过，交互操作会等待原节点重新挂载或超时。需要在重渲染后重新查找元素时，请改用 `page.getByRole()` 等查询 Locator。
+`Locator` 始终指向原始 DOM 节点，不会修改 DOM 属性。如果重渲染替换了节点，该 `Locator` 仍指向旧节点：针对元素卸载状态的断言（如 `toBeDetached`）会通过，交互操作会等待原节点重新挂载或超时。需要在重渲染后重新查找元素时，请改用 `page.getByRole()` 等查询 Locator。
 
 传入其他文档或 iframe 中的元素会抛出错误。当前文档中尚未挂载的元素可以提前转换。
 
@@ -199,7 +199,7 @@ await expect.element(button).toBeEnabled();
 
 - **类型：** `(attribute: string) => Promise<void>`
 
-设置 `getByTestId()` 使用的属性名，默认为 `'data-testid'`。该设置会转发给浏览器 provider（例如 Playwright 的 `selectors.setTestIdAttribute()`）。
+设置 `getByTestId()` 使用的属性名，默认为 `'data-testid'`。该设置会转发给浏览器 Provider（例如 Playwright 的 `selectors.setTestIdAttribute()`）。
 
 由于这是全局配置，建议在 [setup 文件](/config/test/setup-files)中统一设置一次，避免在测试执行中途修改：
 
@@ -278,7 +278,7 @@ const total = await page.getByRole('listitem').count();
 
 - **类型：** `() => Promise<Locator[]>`
 
-解析当前匹配到的元素数量，并返回由 `nth(index)` 组成的 `Locator` 数组。该方法不会自动等待元素出现。
+获取当前匹配到的元素数量，并返回按 `nth(index)` 指向各个匹配元素的 `Locator` 数组。该方法不会自动等待元素出现。
 
 ```ts
 for (const item of await page.getByRole('listitem').all()) {
@@ -318,7 +318,7 @@ await page.getByText('Open details').dblclick();
 
 - **类型：** `(target: Locator, options?: LocatorDragToOptions) => Promise<void>`
 
-将当前元素拖到目标 `Locator`。`sourcePosition` 和 `targetPosition` 分别相对于源元素和目标元素左上角内边距边界计算。
+将当前元素拖到目标 `Locator`。`sourcePosition` 和 `targetPosition` 分别相对于源元素和目标元素 padding box 左上角计算。
 
 ```ts
 await page.getByTestId('card').dragTo(page.getByTestId('column'));
@@ -448,7 +448,7 @@ await page.getByRole('button', { name: 'Event' }).dispatchEvent('custom');
 
 - **类型：** `(values: LocatorSelectOptionValue, options?: LocatorSelectOptionOptions) => Promise<string[]>`
 
-按值字符串，或 <ApiMeta sup addedVersion="1.0.0" /> `{ value?, label?, index? }`、它们的数组或 `null`（取消全部选中）选择 `<select>` 元素的选项，并返回已选中选项的 `value` 数组 <ApiMeta sup addedVersion="1.0.0" />。
+选择 `<select>` 元素的选项：支持传入值字符串，也支持 <ApiMeta sup addedVersion="1.0.0" /> `{ value?, label?, index? }` 对象、字符串数组、选项对象数组，或传入 `null` 取消全部选中。返回已选中选项的 `value` 数组 <ApiMeta sup addedVersion="1.0.0" />。
 
 ```ts
 await page.getByLabel('Choice').selectOption('b');

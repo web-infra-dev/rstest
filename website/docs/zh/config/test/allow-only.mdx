@@ -15,7 +15,7 @@ import { Tab, Tabs } from '@theme';
 
 控制是否允许运行标记了 `.only` 的测试和套件（包括 `test.only`、`it.only`、`describe.only`，以及 `.only.each`、`.only.for`、`.only.fails` 等变体）。
 
-默认情况下，Rstest 在本地开发时允许 `.only`，在 CI 环境（通过 [std-env](https://github.com/unjs/std-env) 检测）中会拒绝 `.only`，以避免误提交的 `.only` 修饰符静默跳过其余测试。
+默认情况下，Rstest 在本地开发时允许 `.only`，在 CI 环境（通过 [std-env](https://github.com/unjs/std-env) 检测）中会拒绝 `.only`，以避免误提交的 `.only` 修饰符在无提示的情况下跳过其余测试。
 
 <Tabs defaultValue="CLI">
   <Tab label="CLI">
@@ -47,8 +47,8 @@ allowOnly: true,
 
 当 `allowOnly` 为 `false` 时：
 
-- 收集到的测试文件中只要存在任意 `.only` 修饰符，就会将对应测试或套件标记为失败并以退出码 `1` 退出——包括嵌套在 `describe.skip` 或 `describe.todo` 内的 `.only`、空的 `describe.only` 块，以及未匹配 [`testNamePattern`](/config/test/test-name-pattern)（`-t`）的 `.only` 测试。
-- 被拦截的 `.only` 任务会立即失败，不会执行其 hook（`beforeAll`、`afterAll`、`beforeEach`、`afterEach`）、fixture、测试体、重试（`retry`）或重复执行（`repeats`）。
+- 收集到的测试文件中只要存在任意 `.only` 修饰符，就会将对应测试或套件标记为失败并以退出码 `1` 退出，包括嵌套在 `describe.skip` 或 `describe.todo` 内的 `.only`、空的 `describe.only` 块，以及未匹配 [`testNamePattern`](/config/test/test-name-pattern)（`-t`）的 `.only` 测试。
+- 被拦截的 `.only` 任务会立即失败，不会执行其 Hook（`beforeAll`、`afterAll`、`beforeEach`、`afterEach`）、fixture、测试函数体、重试（`retry`）或重复执行（`repeats`）。
 - [`rstest list`](/guide/basic/cli#rstest-list) 和 [`rstest.listTests`](/api/javascript-api/instance#rstestlisttests) 不受影响，测试发现和编辑器集成仍可正常列出测试。
 
-当 `allowOnly` 为 `true` 时，嵌套在 `describe.skip` 或 `describe.todo` 内的 `.only` 仍会被跳过，不会抑制同级套件的执行。
+当 `allowOnly` 为 `true` 时，嵌套在 `describe.skip` 或 `describe.todo` 内的 `.only` 仍会被跳过，不会影响同级套件的正常执行。

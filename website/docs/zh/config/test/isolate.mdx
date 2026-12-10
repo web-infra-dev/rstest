@@ -14,19 +14,19 @@ description: 控制测试文件之间的模块状态和测试环境隔离。
 
 对于 `forks` 和 `threads`，设置 `isolate: false` 后，同一 worker 中的文件可以复用模块缓存和测试环境。如果文件不会留下影响后续测试的状态，这样可以提升性能。
 
-在 [Browser Mode](/config/test/browser) 下，如果未配置 [`setupFiles`](/config/test/setup-files)，headless 模式下设置 `isolate: false` 会让每个 headless 浏览器 worker（最多受 [`pool.maxWorkers`](/config/test/pool#poolmaxworkers) 限制）在其负责的文件间复用各自的 browser context 和页面；headed 模式（`browser.headless: false`）和包含 `setupFiles` 的项目始终按文件隔离。
+在 [Browser Mode](/config/test/browser) 下，如果未配置 [`setupFiles`](/config/test/setup-files)，在 headless 模式中设置 `isolate: false` 后，每个浏览器 worker（数量上限为 [`pool.maxWorkers`](/config/test/pool#poolmaxworkers)）会在其负责的文件间复用各自的 browser context 和页面；headed 模式（`browser.headless: false`）和包含 `setupFiles` 的项目始终按文件隔离。
 
 隔离不控制并行数量。限制 Node.js 测试 worker 数量请使用 [`pool.maxWorkers`](/config/test/pool#poolmaxworkers)，限制文件内并发测试用例数量请使用 [`maxConcurrency`](/config/test/max-concurrency)。
 
 :::info `vmForks` 和 `vmThreads` 始终按文件隔离
-当 [`pool.type`](/config/test/pool#vmforks) 为 `vmForks` 或 `vmThreads` 时，此选项不生效。Rstest 会复用 worker，但会为每个文件创建新的 VM context、module graph 和 test environment。因此，setup 文件和 worker scope fixture 也仍保持文件级生命周期。
+当 [`pool.type`](/config/test/pool#vmforks) 为 `vmForks` 或 `vmThreads` 时，此选项不生效。Rstest 会复用 worker，但会为每个文件创建新的 VM context、module graph 和测试环境。因此，setup 文件和 worker 作用域的 fixture 也仍保持文件级生命周期。
 :::
 
 :::warning 关闭隔离后的共享状态
 对于 `forks` 和 `threads`，设置 `isolate: false` 后：
 
-- 多个文件引入同一模块时，该模块**每个 worker 只执行一次**。因此，在共用 helper 顶层注册的 hook 只会对第一个引入它的文件生效。
-- [`setupFiles`](/config/test/setup-files) 仍会在每个测试文件执行前运行。共用 hook 的注册和按文件重置状态的逻辑应放在这里。
+- 多个文件引入同一模块时，该模块**每个 worker 只执行一次**。因此，在共用 helper 顶层注册的 Hook 只会对第一个引入它的文件生效。
+- [`setupFiles`](/config/test/setup-files) 仍会在每个测试文件执行前运行。共用 Hook 的注册和按文件重置状态的逻辑应放在这里。
 - 同一 worker 会复用[测试环境](/config/test/test-environment)。DOM 状态、未清理的 timer 和已安装的 fake timers 可能跨文件保留；后续文件需要干净的环境时，必须显式重置这些状态。
 
 :::
@@ -92,6 +92,6 @@ test('loads the real user name', () => {
 
 `profile.test.ts` 无需任何修改：无论它在 `user-service.test.ts` 之前还是之后执行，拿到的都是真实的 `./api`。
 
-- 在 [`rs.hoisted()`](/api/runtime-api/rstest/mock-modules#rshoisted) 中调用 [`rs.resetModules()`](/api/runtime-api/rstest/mock-modules#rsresetmodules)，让模块缓存在静态 import 执行之前被清空。
+- 在 [`rs.hoisted()`](/api/runtime-api/rstest/mock-modules#rshoisted) 中调用 [`rs.resetModules()`](/api/runtime-api/rstest/mock-modules#rsresetmodules)，在静态 import 执行前清空模块缓存。
 - 在 `afterAll` 中对该文件 mock 的每个模块调用 [`rs.doUnmock()`](/api/runtime-api/rstest/mock-modules#rsdounmock)。
-- 两次 `rs.resetModules()` 都会清空共享的模块缓存，因此当前文件和同一 worker 中的下一个文件都会重新求值模块。没有使用这种写法的文件仍然共享模块。
+- 两次 `rs.resetModules()` 都会清空共享的模块缓存，因此当前文件和同一 worker 中的下一个文件都会重新加载执行模块。没有使用这种写法的文件仍然共享模块。

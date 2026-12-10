@@ -12,21 +12,21 @@ description: Rstest 常见问题排查，包括迁移和运行时差异。
 
 ## Bundle graph 之外的代码使用 Node.js 原生行为
 
-Rstest 采用基于 bundle 的执行模型来运行测试。进入 bundle graph 的文件会经过 Rstest 的构建流水线转换，因此 TypeScript、JSX、别名以及选中的依赖转换，都可以在 test worker 执行前完成。
+Rstest 采用基于 bundle 的执行模型来运行测试。进入 bundle graph 的文件会经过 Rstest 的构建流水线转换，因此 TypeScript、JSX、别名以及指定依赖的转换，都可以在 test worker 执行前完成。
 
 有些代码仍然会在运行时交给 Node.js 加载，而不是交给 bundler 处理。常见场景包括：
 
 - 后续动态执行的 `require()` 或 `import(dynamicPath)` 调用；
 - 被 external 到 bundle 之外的模块；
-- 通过自定义 Node.js loader 或 register hook 加载的代码；
+- 通过自定义 Node.js loader 或 register Hook 加载的代码；
 - test bundle 启动后，再通过 Node.js API 加载的代码。
 
-对于这些部分，Rstest 目前会保留 Node.js 原生语义。这让 Node.js flags、`--require`、`--import` 和 `node:module` register hooks 可以在 test worker 中使用，但也意味着 Rstest 不会模拟 Jest、`ts-jest` 或 Vitest 的每一种 transform-time 便利行为。
+对于这类代码，Rstest 目前会保留 Node.js 原生语义。这样可以在 test worker 中正常使用 Node.js 参数、`--require`、`--import` 以及 `node:module` register Hook，但这也意味着 Rstest 不会逐一模拟 Jest、`ts-jest` 或 Vitest 在转换阶段提供的各种隐式兼容行为。
 
-经验规则是：
+基本原则如下：
 
 - 静态 import 和进入 bundle graph 的模块 → 交给 Rstest 转换或打包。
-- 后续动态 `require()` 或 `import(dynamicPath)` / Node.js loader hook / 被 external 的模块 → 除非注册 loader 或调整打包策略，否则按 Node.js 原生行为处理。
+- 后续动态 `require()` 或 `import(dynamicPath)` / Node.js loader Hook / 被 external 的模块 → 除非注册 loader 或调整打包策略，否则按 Node.js 原生行为处理。
 
 ## `type: module` 中运行时 `require()` CommonJS 风格的 TypeScript 文件失败
 
@@ -53,7 +53,7 @@ const require = createRequire(import.meta.url);
 const plugin = require('./plugin.ts');
 ```
 
-在支持直接运行 `.ts` 文件的 Node.js 版本中，`require('./plugin.ts')` 会遵循 Node.js 原生模块判定。在 `type: module` 的 package scope 下，Node.js 会把 `plugin.ts` 当作 ESM 而不是 CommonJS，因此 `module.exports = ...` 这样的 CommonJS 赋值不会作为 CommonJS 值导出。
+在支持直接运行 `.ts` 文件的 Node.js 版本中，`require('./plugin.ts')` 会遵循 Node.js 原生模块判定。在 `type: module` 的 package scope 下，Node.js 会把 `plugin.ts` 当作 ESM 而不是 CommonJS，因此 `module.exports = ...` 这样的 CommonJS 赋值不会作为 CommonJS 导出值生效。
 
 ### 原因
 
@@ -67,9 +67,9 @@ const plugin = require('./plugin.ts');
 - 或者在 `type: module` 作用域内把文件改成 ESM 语法。
 - 或者把它移到 `"type": "commonjs"` 的 package scope 下。
 
-如果这个动态加载依赖自定义转换，需要显式注册该转换。对从 Jest 迁移的项目来说，最简单的位置是 [`setupFiles`](/config/test/setup-files)：
+如果这个动态加载依赖自定义转换，需要显式注册该转换。对从 Jest 迁移的项目来说，最简单的做法是在 [`setupFiles`](/config/test/setup-files) 中注册：
 
-先安装你准备注册的 runtime loader。Rstest 不会默认安装这些 loader；例如，[@swc-node/register](https://github.com/swc-project/swc-node) 提供基于 SWC 的 TypeScript require hook，而 [ts-node](https://github.com/TypeStrong/ts-node) 提供 `ts-node/register` hook：
+先安装你准备注册的 runtime loader。Rstest 不会默认安装这些 loader；例如，[@swc-node/register](https://github.com/swc-project/swc-node) 提供基于 SWC 的 TypeScript require Hook，而 [ts-node](https://github.com/TypeStrong/ts-node) 提供 `ts-node/register` Hook：
 
 ```bash
 npm add -D @swc-node/register
@@ -89,7 +89,7 @@ export default defineConfig({
 });
 ```
 
-如果这个 hook 必须在 worker runtime 代码启动前生效，可以通过 [`pool.execArgv`](/config/test/pool#向-worker-传递-nodejs-flags) 传递 Node.js register flags：
+如果这个 Hook 必须在 worker runtime 代码启动前生效，可以通过 [`pool.execArgv`](/config/test/pool#向-worker-传递-nodejs-flags) 传递 Node.js register flags：
 
 ```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
@@ -116,7 +116,7 @@ import { create } from 'enhanced-resolve';
 
 ### 原因
 
-当 CommonJS 依赖在[bundle graph 之外](#bundle-graph-之外的代码使用-nodejs-原生行为)由 Node.js 执行时，原生 ESM interop 只能暴露 CommonJS lexer 可静态识别的命名导出。通过 getter 或 `Object.defineProperty` 动态挂出导出的包无法使用 `import { create } from 'pkg'`（尽管 `import pkg from 'pkg'` 仍可工作，而 Vitest 可能因转换了更多依赖而屏蔽了该差异）。
+当 CommonJS 依赖在[bundle graph 之外](#bundle-graph-之外的代码使用-nodejs-原生行为)由 Node.js 执行时，原生 ESM interop 只能暴露 CommonJS lexer 可静态识别的命名导出。通过 getter 或 `Object.defineProperty` 动态定义导出的包无法使用 `import { create } from 'pkg'`（尽管 `import pkg from 'pkg'` 仍然可用，而 Vitest 可能因转换了更多依赖而屏蔽了该差异）。
 
 ### 解决方式
 

@@ -1,15 +1,15 @@
 ---
 title: Reporter
-description: 通过实现 Reporter 接口创建自定义测试结果处理器和输出格式器。
+description: 实现 Reporter 接口，自定义测试结果处理逻辑与输出格式。
 ---
 
 import { ApiMeta } from '@components/ApiMeta';
 
 # Reporter API
 
-通过实现 `Reporter` 接口来创建自定义测试结果处理器和输出格式器。内置 Reporter 和配置说明见[报告器指南](/guide/basic/reporters)。
+实现 `Reporter` 接口即可自定义测试结果处理逻辑与输出格式。内置 Reporter 和配置说明见 [Reporters 指南](/guide/basic/reporters)。
 
-## 使用自定义报告器
+## 使用自定义 Reporter
 
 将实现 `Reporter` 接口的对象传入 [`reporters`](/config/test/reporters)：
 
@@ -44,12 +44,12 @@ export default defineConfig({
 
 ## 接口概览
 
-`Reporter` 提供测试执行各阶段的生命周期钩子：
+`Reporter` 提供测试执行各阶段的生命周期 Hook：
 
-- **文件级钩子**：`onTestFileStart`、`onTestFileReady`、`onTestFileResult`
-- **套件级钩子**：`onTestSuiteStart`、`onTestSuiteResult`
-- **用例级钩子**：`onTestCaseStart`、`onTestCaseResult`
-- **运行级钩子**：`onTestRunStart`、`onTestRunEnd`、`onUserConsoleLog`、`onExit`
+- **文件级 Hook**：`onTestFileStart`、`onTestFileReady`、`onTestFileResult`
+- **套件级 Hook**：`onTestSuiteStart`、`onTestSuiteResult`
+- **用例级 Hook**：`onTestCaseStart`、`onTestCaseResult`
+- **运行级 Hook**：`onTestRunStart`、`onTestRunEnd`、`onUserConsoleLog`、`onExit`
 
 ```ts
 interface Reporter {
@@ -67,9 +67,9 @@ interface Reporter {
 }
 ```
 
-- `onTestSuiteResult`：`result.errors` 仅包含套件级错误——即套件钩子（`beforeAll` 和 `afterAll`）错误以及运行器生成的套件错误（例如 `passWithNoTests` 为 `false` 时空套件产生的 `No tests` 错误），不包含子测试用例的失败错误。
-- **元数据（Metadata）**：通过 `context.task.meta` 写入的运行时元数据可在 `onTestCaseResult` 收到的 `TestResult.meta` 中读取；通过钩子 `ctx.meta` 写入的元数据分别在 `onTestSuiteResult` 的 `TestResult.meta` 和 `onTestFileResult` 的 `TestFileResult.meta` 中读取。详见[在自定义 Reporter 中读取 metadata](/guide/advanced/metadata#在自定义-reporter-中读取-metadata)。
-- **`onExit`**：Reporter 所属的上下文释放时调用，涵盖正常 run/merge 结束、watch 关闭、启动失败以及 CLI 异常退出。适合用来释放流或渲染器等资源。`onExit` 抛出的错误不会覆盖操作本身的结果或错误。（list 上下文不挂载 Reporter，因此 `listTests` 不会触发 `onExit`。）
+- `onTestSuiteResult`：`result.errors` 仅包含套件级错误——即套件 Hook（`beforeAll` 和 `afterAll`）错误以及测试 runner 生成的套件错误（例如 `passWithNoTests` 为 `false` 时空套件产生的 `No tests` 错误），不包含子测试用例的失败错误。
+- **元数据（Metadata）**：通过 `context.task.meta` 写入的运行时元数据可在 `onTestCaseResult` 收到的 `TestResult.meta` 中读取；通过 Hook 的 `ctx.meta` 写入的元数据分别在 `onTestSuiteResult` 的 `TestResult.meta` 和 `onTestFileResult` 的 `TestFileResult.meta` 中读取。详见[在自定义 Reporter 中读取 metadata](/guide/advanced/metadata#在自定义-reporter-中读取-metadata)。
+- **`onExit`**：Reporter 所属的上下文释放时调用，涵盖正常 run/merge 结束、watch 关闭、启动失败以及 CLI 异常退出。适合用来释放流或渲染器等资源。`onExit` 抛出的错误不会覆盖操作本身的结果或错误。（`listTests` 不会挂载 Reporter，因此不会触发 `onExit`。）
 
 ### onTestRunStart
 
@@ -135,7 +135,7 @@ watch 模式下，`results`、`testResults` 和 `summary` 会累计整个会话�
 
 `duration.prebundleTime` <ApiMeta sup addedVersion="1.0.0" /> 按环境包记录预打包耗时（毫秒），已计入 `duration.buildTime`。
 
-当测试组按构建产物就绪顺序派发时，`buildTime` 从整轮开始计到最后一组产物就绪（包含环境准备）。`testTime` 包含最后一组就绪之后的时间（含 worker 清理），以及此前至少有一组测试处于执行状态的时间（含 worker 准备）。并发执行的测试组只统计一次，仅存在构建活动的空档计入 `buildTime`。由于两个阶段可能重叠，两者之和大于等于 `totalTime`；整轮实际耗时请以 `totalTime` 为准。
+当测试组按构建产物就绪顺序派发时，`buildTime` 从整轮开始计到最后一组产物就绪（包含环境准备）。`testTime` 包含最后一组就绪之后的时间（含 worker 清理），以及此前至少有一组测试处于执行状态的时间（含 worker 准备）。并发执行的测试组只统计一次，仅在进行构建的空档计入 `buildTime`。由于两个阶段可能重叠，两者之和大于等于 `totalTime`；整轮实际耗时请以 `totalTime` 为准。
 
 ### ReporterContext
 
@@ -247,7 +247,7 @@ interface TestResult {
   relativeTestPath: string; // 相对于 rootPath 的 POSIX 路径。
   parentNames?: string[];
   duration?: number; // 执行耗时（毫秒）。
-  errors?: SerializedError[]; // 最后一次执行产生的错误（套件结果中为套件钩子错误）。
+  errors?: SerializedError[]; // 最后一次执行产生的错误（套件结果中为套件 Hook 错误）。
   retryErrors?: SerializedError[]; // 之前重试产生的错误。
   retryCount?: number;
   project: string;
@@ -281,7 +281,7 @@ interface TestFileResult extends TestResult {
 
 #### 文件耗时 \{#file-timing}
 
-在 Node pool 中，`loadDuration` 以毫秒记录 worker 内的产物加载、setup 文件执行以及测试模块求值与收集耗时。即使加载失败也会记录；尚未开始加载或使用 Browser Mode 时该字段缺省。`duration` 记录测试执行耗时，包含 hooks 和快照收尾。两者之和用于 Node 测试文件调度，不包含 worker 启动、环境初始化、排队和 worker 销毁耗时。
+在 Node pool 中，`loadDuration` 以毫秒记录 worker 内的产物加载、setup 文件执行以及测试模块执行与收集耗时。即使加载失败也会记录；尚未开始加载或使用 Browser Mode 时不包含该字段。`duration` 记录测试执行耗时，包含 Hook 和快照收尾。两者之和用于 Node 测试文件调度，不包含 worker 启动、环境初始化、排队和 worker 销毁耗时。
 
 ### UserConsoleLog
 
@@ -307,7 +307,7 @@ interface UserConsoleLog {
 
 ## 示例
 
-### 简单自定义报告器
+### 简单自定义 Reporter
 
 ```ts
 import type { Reporter } from '@rstest/core';
@@ -330,7 +330,7 @@ const simpleReporter: Reporter = {
 };
 ```
 
-### 文件输出报告器
+### 文件输出 Reporter
 
 ```ts
 import { writeFileSync } from 'node:fs';

@@ -36,7 +36,7 @@ export default defineConfig({
 
 Rspack 配置文件路径。相对路径基于 `cwd` 解析。
 
-未指定时，适配器会在 `cwd` 中按顺序查找 `rspack.config.{js,ts,mjs,mts,cjs,cts}`（优先 `.js`）。如果未找到配置文件或指定路径不存在，`withRspackConfig` 会静默返回 `{}`。
+未指定时，适配器会在 `cwd` 中按顺序查找 `rspack.config.{js,ts,mjs,mts,cjs,cts}`（优先 `.js`）。如果未找到配置文件或指定路径不存在，`withRspackConfig` 不会报错，而是直接返回 `{}`。
 
 成功加载配置文件后，该文件路径会被加入 [`forceRerunTriggers`](/config/test/force-rerun-triggers)；若启用了持久化缓存，还会加入 `performance.buildCache.buildDependencies`。
 
@@ -169,7 +169,7 @@ export default defineConfig({
 
 与 `rspackConfig` 关联的源配置文件路径。适配器不会读取该路径，仅将其规范化后加入 [`forceRerunTriggers`](/config/test/force-rerun-triggers) 和持久化缓存的 `performance.buildCache.buildDependencies`。
 
-同时支持 `cwd`（用于解析相对的 `rspackConfig.context`，或在未设置 `context` 时作为默认缓存根目录）、`configName`（覆盖 `name`）和 `modifyRspackConfig`，详见 [`withRspackConfig`](#withrspackconfigoptions)。
+同时支持 `cwd`（用于解析相对路径形式的 `rspackConfig.context`，或在未设置 `context` 时作为默认缓存根目录）、`configName`（覆盖 `name`）和 `modifyRspackConfig`，详见 [`withRspackConfig`](#withrspackconfigoptions)。
 
 ## 配置映射
 
@@ -190,7 +190,7 @@ export default defineConfig({
 | `context`                                                       | 持久化缓存路径           | 用于解析 `cache.storage.directory`、`cache.storage.location` 和 `cache.buildDependencies` 中的相对路径                 |
 | `mode`                                                          | 持久化缓存标识           | 参与生成默认缓存名称（`<name>-<mode>`，未设置时按 `'production'` 处理）；编译器 `mode` 由 Rstest 根据 `NODE_ENV` 控制  |
 
-### 与 Rstest 编译器钩子合并
+### 与 Rstest 编译器 hook 合并
 
 这些选项通过 `tools.rspack` 参与 Rspack 编译，同时 Rstest 会保留测试运行时所需的约束：
 
@@ -202,8 +202,8 @@ export default defineConfig({
 | `resolve`          | 合并 `fallback`、`byDependency`、`extensionAlias`、`preferRelative`、`tsConfig` 等 Rspack 专属选项；`alias: false` 会在编译器层清除别名，Rstest 仍保留 `.cjs`、`extensionAlias` 和 Node/CommonJS 默认解析规则 |
 | `experiments`      | 合并 `experiments`。`runtimeMode` 默认为 `'rspack'`，设为 `'webpack'` 可使用 webpack 运行时。Rstest 会禁用 `asyncWebAssembly`。                                                                               |
 | `optimization`     | 合并 `optimization`，但 Rstest 会保留共享的 `runtimeChunk` 和 `emitOnErrors: true`                                                                                                                            |
-| `devtool`          | 保留 inline 类型的 source map；非 inline 或未设置时由 Rstest 归一化为 `'nosources-source-map'`                                                                                                                |
-| `watchOptions`     | 合并 Rstest 在 watch 模式下使用的监听选项                                                                                                                                                                     |
+| `devtool`          | 保留 inline 类型的 source map；非 inline 或未设置时由 Rstest 统一设为 `'nosources-source-map'`                                                                                                                |
+| `watchOptions`     | 合并 Rstest 在 watch 模式下使用的 watch 选项                                                                                                                                                                  |
 | `externalsPresets` | 合并兼容的 presets，随后由 Rstest 固定 `node: false` 以便按请求分配 external 类型                                                                                                                             |
 | `cache`            | 直接应用 `false` 或 `{ type: 'memory' }`；对于 `{ type: 'persistent' }`，Rstest 会重新生成持久化缓存配置并保留解析后的 `storage.location`                                                                     |
 
@@ -228,7 +228,7 @@ export default defineConfig({
 
 ### 由 Rstest 控制或忽略
 
-这些选项用于描述应用入口、多编译器编排、dev server 或由 Rstest 接管的输出，因此不会被转发：
+这些选项用于描述应用入口、多编译器构建、dev server 或由 Rstest 接管的输出，因此不会被转发：
 
 | Rspack 选项       | 原因                                                                                                               |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------ |
@@ -239,7 +239,7 @@ export default defineConfig({
 | `context`         | Rstest 将编译器 `context` 设为项目根目录；Rspack 的 `context` 仅用于解析缓存路径                                   |
 | `mode`            | Rstest 根据 `NODE_ENV` 设置编译器 `mode`（`'production'` 或 `'development'`）；Rspack 的 `mode` 仅参与生成缓存名称 |
 | `node`            | Rstest 会保留每个源模块的文件名和目录                                                                              |
-| `stats`           | Rstest 控制编译器 stats 提取和 reporter 输出                                                                       |
+| `stats`           | Rstest 控制编译器 stats 提取和 Reporter 输出                                                                       |
 | `bail`            | Rstest 控制编译错误处理                                                                                            |
 | `performance`     | 应用产物体积限制不适用于测试构建产物                                                                               |
 | `watch`           | Rstest 控制编译器的 watch 模式                                                                                     |

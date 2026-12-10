@@ -52,17 +52,17 @@ const defaultPool = {
 
 ## 如何选择 pool 类型
 
-建议先使用默认的 `forks`。它在四种 pool 中引入的执行限制最少，对 Node.js API 和 native addon 的兼容性更好。默认的 [`isolate: true`](/config/test/isolate) 还会为每个测试文件创建独立进程，避免进程级状态在文件之间残留，并将原生崩溃的影响限制在子进程内。
+建议先使用默认的 `forks`。它在四种 pool 中引入的执行限制最少，对 Node.js API 和 native addon 的兼容性更好。默认的 [`isolate: true`](/config/test/isolate) 还会为每个测试文件创建独立进程，避免进程级状态在文件之间残留，并将 native 代码崩溃的影响限制在子进程内。
 
 性能不符合预期时，先通过[性能分析](/guide/debug/profiling)确认耗时集中在哪个阶段。如果瓶颈确实在 worker 启动或模块加载，再考虑下面的选择：
 
-| 场景                                                | 可以尝试    | 切换前需要确认                                            |
-| --------------------------------------------------- | ----------- | --------------------------------------------------------- |
-| 单文件测试较短，worker 启动占用较多时间             | `threads`   | 测试及依赖兼容 worker thread 的 API 和 native addon 限制  |
-| 文件较多，重复启动 worker、加载和编译依赖的成本较高 | `vmThreads` | 测试兼容 worker thread 和跨 realm 限制                    |
-| 希望复用 worker，同时需要进程 API                   | `vmForks`   | 测试能接受同一 worker 内的进程状态残留，以及跨 realm 限制 |
+| 场景                                                | 可以尝试    | 切换前需要确认                                               |
+| --------------------------------------------------- | ----------- | ------------------------------------------------------------ |
+| 单文件测试较短，worker 启动占用较多时间             | `threads`   | 测试及依赖不受 worker thread 的 API 和 native addon 限制影响 |
+| 文件较多，重复启动 worker、加载和编译依赖的成本较高 | `vmThreads` | 测试不受 worker thread 和跨 realm 限制影响                   |
+| 希望复用 worker，同时需要进程 API                   | `vmForks`   | 测试能接受同一 worker 内的进程状态残留，以及跨 realm 限制    |
 
-VM pool 会复用 worker 和编译资源，因此测试文件多、setup 依赖较大时可能受益。不过，setup 文件、测试环境创建和模块求值仍会逐文件执行。如果主要耗时来自 setup 中的数据库初始化或网络请求，切换 VM pool 并不会省去这些工作。最终应以项目自身的耗时和内存测量结果为准。
+VM pool 会复用 worker 和编译资源，因此在测试文件较多或 setup 依赖较重时往往能带来性能提升。不过，每个测试文件仍会各自运行 setup 文件、创建测试环境并重新执行模块代码。如果主要耗时来自 setup 中的数据库初始化或网络请求，切换 VM pool 并不会省去这部分开销。最终应以项目自身的耗时和内存测量结果为准。
 
 ## 测试文件调度
 
@@ -108,7 +108,7 @@ export default defineConfig({
 
 - 不支持 `process.chdir()`、`process.abort()` 和修改用户或用户组 ID 的方法，也不能修改 `process.title`。
 - `process.on()` 不会收到操作系统信号；`process.exit()` 只结束当前 worker thread。
-- native addon 必须支持在 worker thread 中使用，原生崩溃可能影响整个进程。
+- native addon 必须支持在 worker thread 中使用，native 代码崩溃可能影响整个进程。
 
 完整差异见 [Node.js Worker 文档](https://nodejs.org/api/worker_threads.html#class-worker)。
 
@@ -130,7 +130,7 @@ export default defineConfig({
 
 默认值会根据 CPU 数量和运行模式自动计算。你可以传入正整数，或传入可用 CPU 数量的百分比。
 
-在 [Browser Mode](/config/test/browser) 下，`maxWorkers` 还会限制同时打开的浏览器数量。浏览器在第一个测试文件需要它时才会启动，空闲的浏览器会在其他浏览器需要名额时关闭，因此有三个浏览器且 `maxWorkers: 1` 时，同一时间只会打开一个浏览器。headed 浏览器窗口不计入该数量，它会在整个 run 期间保持打开。
+在 [Browser Mode](/config/test/browser) 下，`maxWorkers` 还会限制同时打开的浏览器数量。浏览器会在首个测试文件需要时才启动，空闲的浏览器会在其他浏览器需要名额时关闭，因此有三个浏览器且 `maxWorkers: 1` 时，同一时间只会打开一个浏览器。headed 浏览器窗口不计入该数量，会在整个测试运行期间保持打开。
 
 ```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
@@ -151,7 +151,7 @@ npx rstest --pool.maxWorkers 1
 常见取值：
 
 - `1`：让测试文件逐个运行。这等价于 Vitest 的 `fileParallelism: false` 和 Jest 的 `--runInBand`。
-- `50%`：根据可用 CPU 数量按比例控制并行度，适合容量共享的 CI 机器。
+- `50%`：根据可用 CPU 数量按比例控制并行度，适合共享资源的 CI 机器。
 - 固定数字，如 `4`：将同时运行的 worker 数量限制为 4，不随机器的 CPU 数量变化。
 
 `maxWorkers` 控制的是文件级并行度。它不会限制单个测试文件内的 `test.concurrent` 用例；如需限制这类用例，请使用 [`maxConcurrency`](/config/test/max-concurrency)。
@@ -193,7 +193,7 @@ npx rstest --pool vmThreads --pool.memoryLimit 256MB
 
 调低 `memoryLimit` 可能增加加载和编译的开销。
 
-## 向 worker 传递 Node.js flags
+## 向 worker 传递 Node.js 启动参数 \{#向-worker-传递-nodejs-flags}
 
 使用 `pool.execArgv` 向 worker 传递 Node.js 启动参数。这些参数会追加在 worker 从主进程继承的参数之后：对于单值参数，例如 `forks` 或 `vmForks` 下的 `--max-old-space-size`，以配置的值为准；`--conditions`、`--require` 等可重复参数则会叠加生效。例如，下面的配置启用 `development` condition：
 
@@ -207,7 +207,7 @@ export default defineConfig({
 });
 ```
 
-不同 pool 从主进程继承的 flags 如下：
+不同 pool 从主进程继承的启动参数如下：
 
 | Pool                                | 继承                                                                                                             | 不继承                                                              |
 | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
@@ -237,13 +237,13 @@ export default defineConfig({
 
 每个文件都有新的 VM context、模块图和测试环境，worker scope fixture 也按文件创建和清理；[`isolate`](/config/test/isolate) 对此不生效。但 worker 会复用，`process.env`、native addon 等 VM 之外的状态可能跨文件保留。
 
-`fs` 和 `fs/promises` 使用 worker 的原生模块。`fs` 与 `node:fs`、`fs.promises` 与 `fs/promises` 等别名共享底层状态。复合操作、stream 和 `syncBuiltinESMExports()` 保持 Node.js 行为，包括原生实现可能在初始化时捕获某个方法。直接赋值和 `graceful-fs` 等依赖的补丁可能跨文件保留；不应保留的直接修改需要自行恢复。
+`fs` 和 `fs/promises` 使用 worker 的原生模块。`fs` 与 `node:fs`、`fs.promises` 与 `fs/promises` 等别名共享底层状态。复合操作、stream 和 `syncBuiltinESMExports()` 均保持 Node.js 原生行为，包括原生实现在初始化时提前缓存内部方法引用的情况。直接赋值以及 `graceful-fs` 等依赖施加的补丁可能跨文件保留；如果某些直接修改不应跨文件生效，需要自行恢复。
 
-每个 VM 测试文件结束时，Rstest 会重置已注册的 mock（包括调用记录和待执行的单次实现），并恢复 spy。清理发生在文件清理回调之后、环境 teardown 之前，即使测试或清理回调失败也会执行。这不受 `clearMocks`、`resetMocks` 和 `restoreMocks` 影响，这些配置控制的是测试用例之间的清理。恢复后还会同步原生 builtin 的 ESM 导出。此文件结束时的 mock 清理仅适用于 VM pool。
+每个 VM 测试文件结束时，Rstest 会重置已注册的 mock（包括调用记录和待执行的单次实现），并恢复 spy。清理发生在文件清理回调之后、环境 teardown 之前，即使测试或清理回调失败也会执行。这不受 `clearMocks`、`resetMocks` 和 `restoreMocks` 影响，这些配置控制的是测试用例之间的清理。恢复后还会同步 Node.js 内置模块的 ESM 导出。这种在文件结束时执行的 mock 清理仅适用于 VM pool。
 
 测试仍需在文件结束前 `await` 或取消异步任务。teardown 会清理受 Rstest 管理的定时器，但不会取消任意 Promise 链、原生 I/O 或后台任务。
 
-尚未完成的已包装 `node:timers/promises` 和 promisify timeout/immediate 操作会以 `AbortError` 取消。这可能触发用户的 `catch` 或 `finally`，因此不能保证 teardown 后不再执行用户代码。
+经过 Rstest 包装的 `node:timers/promises` 以及 promisify 后的 timeout / immediate 操作如果尚未完成，会以 `AbortError` 被取消。这可能触发用户的 `catch` 或 `finally`，因此不能保证 teardown 后不再执行用户代码。
 
 ### 跨 realm 断言
 
@@ -251,9 +251,9 @@ export default defineConfig({
 
 ### 模块加载
 
-测试和 setup bundle、external JavaScript ESM 与 CommonJS 均可在 VM 中执行。自定义 Node.js loader 和 external TypeScript 执行不受支持，请先编译或 bundle。
+测试和 setup bundle、external JavaScript（ESM 与 CommonJS）均可在 VM 中执行。不支持自定义 Node.js loader 以及直接执行 external TypeScript，请先完成编译或打包。
 
-在 VM pool 中调用 `module.register()` 或 `module.registerHooks()` 会抛出错误。需要注册 Node.js loader hook 的测试请使用 `forks` 或 `threads`。
+在 VM pool 中调用 `module.register()` 或 `module.registerHooks()` 会抛出错误。需要注册 Node.js loader Hook 的测试请使用 `forks` 或 `threads`。
 
 同步 `require(esm)` 需要 Node.js 24.9+、VM graph API 可用且依赖图不含 top-level await，否则应改用动态 `import()`。native addon 仅支持通过 CommonJS `require()` 直接加载，其状态不受 VM 隔离。
 

@@ -37,7 +37,7 @@ test('asserts element states in browser mode', async () => {
 
 ## 自动重试与超时
 
-使用 Playwright provider 时，`expect.element` 的 matcher 是 **web-first assertion**：它们会持续重试直到条件成立或超时，无需手写 `waitFor` 或轮询逻辑。
+使用 Playwright Provider 时，`expect.element` 的 matcher 是 **web-first assertion**：它们会持续重试直到条件成立或超时，无需手写 `waitFor` 或轮询逻辑。
 
 ```ts
 // 使用 Browser Mode 的 expect.poll.timeout 默认值（5000ms），
@@ -50,11 +50,11 @@ await expect.element(page.getByText('Done')).toBeVisible({ timeout: 10000 });
 
 ### 超时优先级
 
-1. **单次断言超时**：直接传给 matcher 的 `options.timeout` 优先级最高，包括 `0`。使用 Playwright 时，如果当前没有有限的 active test 或 hook deadline，显式传入 `0` 表示不设置 matcher 超时；在有限的非并发 test 或 hook 中，仍受当前作用域剩余时间限制。
+1. **单次断言超时**：直接传给 matcher 的 `options.timeout` 优先级最高，包括 `0`。使用 Playwright 时，如果当前运行的测试或 Hook 未设置有限的超时上限，显式传入 `0` 表示不设置 matcher 超时；在设置了有限超时时间的非并发测试或 Hook 中，仍受当前作用域剩余时间限制。
 2. **配置的轮询超时**：未传 matcher timeout 时，断言使用 `expect.poll.timeout`（Node Mode 默认为 `1000ms`，Browser Mode 默认为 `5000ms`）。
-3. **当前测试或 hook 的剩余时间**：在非并发流程中，实际超时受当前 test 或 hook 的 deadline 限制（Browser Mode 测试默认 `testTimeout` 为 `15000ms`）。未传单次断言超时时取 `min(expect.poll.timeout, 剩余时间)`；显式传入时取 `min(timeout, 剩余时间)`。
+3. **当前测试或 Hook 的剩余时间**：在非并发流程中，实际超时受当前测试或 Hook 的超时上限限制（Browser Mode 测试默认 `testTimeout` 为 `15000ms`）。未传单次断言超时时取 `min(expect.poll.timeout, 剩余时间)`；显式传入时取 `min(timeout, 剩余时间)`。
 
-对于 `test.concurrent`，请使用测试作用域内的 `expect` fixture（`async ({ expect }) => ...`），这样断言才会遵循该测试的剩余时间。由于浏览器无法可靠跟踪并发异步流程，共享的文件级 `expect` 会使用 `expect.poll.timeout`。`describe.concurrent` 内的 hook 遵循相同规则，但外层 hook timeout 仍会提前结束断言。
+对于 `test.concurrent`，请使用测试作用域内的 `expect` fixture（`async ({ expect }) => ...`），这样断言才会遵循该测试的剩余时间。由于浏览器无法可靠跟踪并发异步流程，共享的文件级 `expect` 会使用 `expect.poll.timeout`。`describe.concurrent` 内的 Hook 遵循相同规则，但外层 Hook 超时仍会提前结束断言。
 
 ### 失败输出
 
@@ -83,7 +83,7 @@ await expect.element(button).toBeEnabled();
 await expect.element(button).not.toBeDisabled();
 ```
 
-每次重试都会检查同一 DOM 节点。如果重渲染替换了节点，请使用查询 `Locator` 查找新节点。来自其他文档或 iframe 的元素会被拒绝。
+每次重试都会检查同一 DOM 节点。如果重渲染替换了节点，请使用查询 `Locator` 查找新节点。不支持其他文档或 iframe 中的元素。
 
 ## 截图匹配 \{#screenshot-matching}
 
@@ -99,7 +99,7 @@ function toMatchScreenshot(
 ): Promise<void>;
 ```
 
-使用 Playwright provider 时，截取 `Locator` 或 `page` 并与存储的 PNG 基线对比。若当前 snapshot 更新模式允许新增基线，首次运行会保存基线；后续运行会与基线比较，使用 `--update` 可替换不匹配的基线。不支持 `.not`。
+使用 Playwright Provider 时，截取 `Locator` 或 `page` 并与存储的 PNG 基线对比。若当前 snapshot 更新模式允许新增基线，首次运行会保存基线；后续运行会与基线比较，使用 `--update` 可替换不匹配的基线。不支持 `.not`。
 
 默认使用当前测试名称作为基线名称。传入 `name` 可以让多个断言共用一份基线，或为同一测试中的多张截图分别命名；只传入选项对象时则继续使用默认基线名称。同一测试中的未命名断言会从 `1` 开始自动编号。在 `test.concurrent` 中，使用测试作用域内的 `expect` fixture（`async ({ expect }) => ...`）可继续使用测试名称，使用共享的文件级 `expect` 时需显式传入 `name`。
 
@@ -133,7 +133,7 @@ await expect(page.locator('#profile-card')).toMatchScreenshot({
 | `scale`             | `'device'`  | 截图缩放模式（`'css'` 或 `'device'`）。                                                 |
 | `omitBackground`    | `false`     | 省略默认的白色页面背景，保留透明区域。                                                  |
 
-`maxDiffPixels` 与 `maxDiffPixelRatio` 均未设置时，应用 `threshold` 后不允许有像素差异。Rstest 在截图时会禁用 CSS 动画。基线 PNG 保存在 `__screenshots__` 目录下并按测试文件分组，文件名包含经过路径清理的基线名、浏览器和操作系统（清理后可能冲突的名称会追加稳定哈希后缀）。断言不匹配时，Rstest 会将实际截图和差异图写入同级的 `__failures__` 目录。截图捕获受当前测试剩余超时时间限制；设置 `testTimeout: 0` 时不受测试超时限制，但 `stabilityTimeout` 仍生效。
+`maxDiffPixels` 与 `maxDiffPixelRatio` 均未设置时，应用 `threshold` 后不允许有像素差异。Rstest 在截图时会禁用 CSS 动画。基线 PNG 保存在 `__screenshots__` 目录下并按测试文件分组，文件名包含过滤非法路径字符后的基线名、浏览器和操作系统（处理后可能重名的名称会追加稳定哈希后缀）。断言不匹配时，Rstest 会将实际截图和差异图写入同级的 `__failures__` 目录。截图捕获受当前测试剩余超时时间限制；设置 `testTimeout: 0` 时不受测试超时限制，但 `stabilityTimeout` 仍生效。
 
 可通过 [`browser.expect.toMatchScreenshot`](/config/test/browser#expecttomatchscreenshot) 设置项目级 matcher 默认值和基线路径。
 

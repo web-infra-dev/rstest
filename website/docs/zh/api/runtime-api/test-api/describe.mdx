@@ -99,7 +99,7 @@ describe.skip('跳过这个套件', () => {
 });
 ```
 
-套件回调本身仍会在收集阶段执行，以便 Rstest 收集其中的跳过测试并追踪快照，但内部的测试体不会运行：
+套件回调本身仍会在收集阶段执行，以便 Rstest 收集其中被跳过的测试并追踪快照，但内部的测试函数体不会运行：
 
 ```ts
 describe.skip('a', () => {
@@ -151,7 +151,7 @@ describe.each<T extends Record<string, unknown>>(
 ): DescribeCall<(param: T) => void | Promise<void>>;
 ```
 
-为 `cases` 或标签模板表格中的每一项生成一个 `describe` 块。第二个参数同样可选接受 [`TestOptions`](#testoptions)，并作用于生成的每个套件。
+为 `cases` 或标签模板表格中的每一项生成一个 `describe` 块。第二个参数同样支持传入可选的 [`TestOptions`](#testoptions)，并作用于生成的每个套件。
 
 ```ts
 describe.each([
@@ -199,7 +199,7 @@ describe.for<T extends Record<string, unknown>>(
 ): DescribeCall<(param: T) => void | Promise<void>>;
 ```
 
-`describe.each` 的替代方法，始终将每条用例整体作为单个 `param` 参数传入，不会展开数组行。第二个参数同样可选接受 [`TestOptions`](#testoptions)。
+`describe.each` 的替代方法，始终将每条用例整体作为单个 `param` 参数传入，不会展开数组行。第二个参数同样支持传入可选的 [`TestOptions`](#testoptions)。
 
 ```ts
 describe.for([

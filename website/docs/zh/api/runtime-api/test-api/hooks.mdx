@@ -33,7 +33,7 @@ beforeAll(async (ctx) => {
 });
 ```
 
-Rstest 会等待钩子执行完毕，并忽略函数以外的返回值。`beforeAll` 返回的函数会注册为套件级清理回调，在所属套件的 `afterAll` 之后执行，执行顺序由 [`sequence.hooks`](/config/test/sequence#sequencehooks) 控制：
+Rstest 会等待 Hook 执行完毕，并忽略函数以外的返回值。`beforeAll` 返回的函数会注册为套件级清理回调，在所属套件的 `afterAll` 之后执行，执行顺序由 [`sequence.hooks`](/config/test/sequence#sequencehooks) 控制：
 
 ```ts
 import { beforeAll } from '@rstest/core';
@@ -77,7 +77,7 @@ beforeEach(async () => {
 });
 ```
 
-Rstest 会等待钩子执行完毕，并忽略函数以外的返回值。`beforeEach` 返回的函数会注册为单测清理回调，在该测试的所有 `afterEach` 之后执行，执行顺序由 [`sequence.hooks`](/config/test/sequence#sequencehooks) 控制：
+Rstest 会等待 Hook 执行完毕，并忽略函数以外的返回值。`beforeEach` 返回的函数会注册为测试级清理回调，在该测试的所有 `afterEach` 之后执行，执行顺序由 [`sequence.hooks`](/config/test/sequence#sequencehooks) 控制：
 
 ```ts
 import { beforeEach } from '@rstest/core';
@@ -91,7 +91,7 @@ beforeEach(async () => {
 });
 ```
 
-`beforeEach`、`afterEach` 以及 `beforeEach` 返回的清理函数都可以使用 `test.extend` 创建的 fixture。将 fixture 接口作为 `ExtraContext` 传入，并在回调参数中通过直接对象解构声明所需的 fixture。Rstest 不会从函数体内推断 fixture 依赖，且不支持对象 rest 属性和默认值。详见[在 hook 中使用 fixture](/api/runtime-api/test-api/test#在-hook-中使用-fixture)。
+`beforeEach`、`afterEach` 以及 `beforeEach` 返回的清理函数都可以使用 `test.extend` 创建的 fixture。将 fixture 接口作为 `ExtraContext` 传入，并在回调参数中通过直接对象解构声明所需的 fixture。Rstest 不会从函数体内推断 fixture 依赖，且不支持对象 rest 属性和默认值。详见[在 Hook 中使用 fixture](/api/runtime-api/test-api/test#在-hook-中使用-fixture)。
 
 ## afterEach
 

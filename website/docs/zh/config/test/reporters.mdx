@@ -1,5 +1,5 @@
 ---
-description: 配置用于测试结果输出的报告器。
+description: 配置用于测试结果输出的 Reporter。
 ---
 
 # reporters
@@ -29,14 +29,14 @@ process.env.GITHUB_ACTIONS === 'true'
 
 - **CLI：** `--reporters=<name> --reporters=<name1>`（同时兼容 `--reporter` 作为别名）
 
-配置用于测试结果输出的报告器。
+配置用于测试结果输出的 Reporter。
 
-内置报告器名称包括 `default`、`dot`、`verbose`、`md`、`github-actions`、`junit`、`json` 和 `blob`。
+内置 Reporter 名称包括 `default`、`dot`、`verbose`、`md`、`github-actions`、`junit`、`json` 和 `blob`。
 
 这是一个全局配置项，只能在根配置中设置，无法在 [`projects`](/config/test/projects) 中按项目覆盖。
 
-:::info AI agent 环境
-未显式配置 `reporters`（配置文件未设置 `reporters`，且 CLI 未传入 `--reporters`）时，Rstest 在 AI agent 环境中默认使用 `['md']`，将适合 AI agent 读取的 Markdown 输出到 stdout。
+:::info AI Agent 环境
+未显式配置 `reporters`（配置文件未设置 `reporters`，且 CLI 未传入 `--reporters`）时，Rstest 在 AI Agent 环境中默认使用 `['md']`，将适合 AI Agent 读取的 Markdown 输出到 stdout。
 :::
 
 ## 使用方法
@@ -66,9 +66,9 @@ export default defineConfig({
   </Tab>
 </Tabs>
 
-### 多个报告器
+### 多个 Reporter
 
-传入数组可同时启用多种报告器，例如同时输出控制台结果和 CI/CD 所需的报告文件：
+传入数组可同时启用多种 Reporter，例如同时输出控制台结果和 CI/CD 所需的报告文件：
 
 <Tabs defaultValue='rstest.config.ts'>
   <Tab label="CLI">
@@ -91,9 +91,9 @@ export default defineConfig({
   </Tab>
 </Tabs>
 
-### 报告器选项配置
+### 配置 Reporter 选项
 
-在 `reporters` 数组中传入 `[reporterName, options]`，可为报告器传递配置选项。各内置报告器支持的选项见[报告器指南](/guide/basic/reporters)：
+在 `reporters` 数组中传入 `[reporterName, options]`，可为 Reporter 传递配置选项。各内置 Reporter 支持的选项见 [Reporters 指南](/guide/basic/reporters)：
 
 ```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
@@ -107,11 +107,11 @@ export default defineConfig({
 });
 ```
 
-### 使用自定义报告器
+### 自定义 Reporter
 
-传入默认导出 `Reporter` 实现类的模块标识符（或 `[模块标识符, 选项]`），或直接传入已创建的 `Reporter` 实例对象（不能直接传入 Reporter 类）。关于 `Reporter` 接口、构造函数签名及 TypeScript 支持，见 [Reporter API 参考](/api/javascript-api/reporter)。
+可以传入模块路径或包名（或 `[模块路径, 选项]`），该模块需默认导出实现 `Reporter` 接口的类；也可以直接传入已实例化的 `Reporter` 对象（不能直接传入 `Reporter` 类本身）。关于 `Reporter` 接口、构造函数签名及 TypeScript 支持，见 [Reporter API 参考](/api/javascript-api/reporter)。
 
 ## 相关文档
 
-- [报告器指南](/guide/basic/reporters) —— 使用示例和内置报告器输出格式说明
-- [Reporter API 参考](/api/javascript-api/reporter) —— 自定义报告器实现
+- [Reporters 指南](/guide/basic/reporters) —— 使用示例和内置 Reporter 输出格式说明
+- [Reporter API 参考](/api/javascript-api/reporter) —— 自定义 Reporter 实现

@@ -7,7 +7,7 @@ description: 设置测试项目的名称，用于输出展示与项目过滤。
 - **类型：** `string`
 - **默认值：** `'rstest'`（单项目），在 [projects](/config/test/projects) 中默认取 `package.json` 的 `name` 或目录名
 
-设置测试项目的名称，用于 reporter 输出展示以及通过 [--project](/guide/basic/test-filter#根据项目名称过滤) 过滤项目。
+设置测试项目的名称，用于 Reporter 输出展示以及通过 [--project](/guide/basic/test-filter#根据项目名称过滤) 过滤项目。
 
 ```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';

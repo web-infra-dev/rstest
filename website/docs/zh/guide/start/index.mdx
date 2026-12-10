@@ -8,11 +8,11 @@ Rstest 是基于 [Rspack](https://rspack.rs/zh) 和 [Rsbuild](https://rsbuild.rs
 
 ## ✨ 为什么选择 Rstest
 
-Rstest 基于 Rspack 与 Rsbuild 构建，开箱支持 TypeScript、ESM、CJS 与 CSS Modules，无需迁移现有构建体系即可接入。
+Rstest 基于 Rspack 与 Rsbuild 构建，无需额外配置即可支持 TypeScript、ESM、CJS 与 CSS Modules，不必迁移现有构建体系即可直接接入。
 
 对于已经使用 Rstack 工具链（Rspack、Rsbuild、Rslib 等）的项目，Rstest 可以通过适配器复用现有的模块解析、代码转换与插件配置，避免为测试单独维护一套 transform 或 resolver 配置。
 
-在执行模型上，Rstest 采用基于依赖图的 **bundle 模型**运行测试，而不是逐文件转换执行。测试过程可以直接利用 tree-shaking、跳过无副作用 barrel file 中的未用重导出等构建优化，减少大型项目中重复的模块转换与执行开销，也让测试行为更接近生产产物。关于 `sideEffects` 声明如何影响初始化导入，详见[模块副作用](/guide/advanced/side-effects)。
+在执行模型上，Rstest 采用基于依赖图的 **bundle 模型**运行测试，而不是逐文件转换执行。测试过程可以直接利用 tree-shaking、跳过无副作用 barrel file 中未使用的重新导出等构建优化，减少大型项目中重复的模块转换与执行开销，也让测试行为更接近生产产物。关于 `sideEffects` 声明如何影响初始化导入，详见[模块副作用](/guide/advanced/side-effects)。
 
 ## 🦀 Rstack
 
@@ -46,7 +46,7 @@ Rstest 的基础能力由 [@rstest/core](https://github.com/web-infra-dev/rstest
 | [@rstest/core](https://github.com/web-infra-dev/rstest/tree/main/packages/core)                           | 测试框架核心包           | <a href="https://npmjs.com/package/@rstest/core"><img src="https://img.shields.io/npm/v/@rstest/core?style=flat-square&colorA=564341&colorB=EDED91" alt="npm version" /></a>                           |
 | [@rstest/browser](https://github.com/web-infra-dev/rstest/tree/main/packages/browser)                     | Browser Mode 支持        | <a href="https://npmjs.com/package/@rstest/browser"><img src="https://img.shields.io/npm/v/@rstest/browser?style=flat-square&colorA=564341&colorB=EDED91" alt="npm version" /></a>                     |
 | [@rstest/browser-react](https://github.com/web-infra-dev/rstest/tree/main/packages/browser-react)         | React 组件测试工具       | <a href="https://npmjs.com/package/@rstest/browser-react"><img src="https://img.shields.io/npm/v/@rstest/browser-react?style=flat-square&colorA=564341&colorB=EDED91" alt="npm version" /></a>         |
-| [@rstest/playwright](https://github.com/web-infra-dev/rstest/tree/main/packages/playwright)               | Playwright E2E 测试夹具  | <a href="https://npmjs.com/package/@rstest/playwright"><img src="https://img.shields.io/npm/v/@rstest/playwright?style=flat-square&colorA=564341&colorB=EDED91" alt="npm version" /></a>               |
+| [@rstest/playwright](https://github.com/web-infra-dev/rstest/tree/main/packages/playwright)               | Playwright E2E Fixture   | <a href="https://npmjs.com/package/@rstest/playwright"><img src="https://img.shields.io/npm/v/@rstest/playwright?style=flat-square&colorA=564341&colorB=EDED91" alt="npm version" /></a>               |
 | [@rstest/coverage-v8](https://github.com/web-infra-dev/rstest/tree/main/packages/coverage-v8)             | V8 覆盖率 Provider       | <a href="https://npmjs.com/package/@rstest/coverage-v8"><img src="https://img.shields.io/npm/v/@rstest/coverage-v8?style=flat-square&colorA=564341&colorB=EDED91" alt="npm version" /></a>             |
 | [@rstest/coverage-istanbul](https://github.com/web-infra-dev/rstest/tree/main/packages/coverage-istanbul) | Istanbul 覆盖率 Provider | <a href="https://npmjs.com/package/@rstest/coverage-istanbul"><img src="https://img.shields.io/npm/v/@rstest/coverage-istanbul?style=flat-square&colorA=564341&colorB=EDED91" alt="npm version" /></a> |
 | [@rstest/adapter-rsbuild](https://github.com/web-infra-dev/rstest/tree/main/packages/adapter-rsbuild)     | 复用 Rsbuild 配置        | <a href="https://npmjs.com/package/@rstest/adapter-rsbuild"><img src="https://img.shields.io/npm/v/@rstest/adapter-rsbuild?style=flat-square&colorA=564341&colorB=EDED91" alt="npm version" /></a>     |
@@ -55,15 +55,15 @@ Rstest 的基础能力由 [@rstest/core](https://github.com/web-infra-dev/rstest
 
 ## 🔗 链接
 
-- [awesome-rstack](https://github.com/rstackjs/awesome-rstack)：与 Rstack 相关的精彩内容列表。
+- [awesome-rstack](https://github.com/rstackjs/awesome-rstack)：Rstack 生态精选资源列表。
 - [rstack-examples](https://github.com/rstackjs/rstack-examples)：Rstack 的示例项目。
 - [storybook-rsbuild](https://github.com/rstackjs/storybook-rsbuild)：基于 Rsbuild 构建的 Storybook。
-- [rsbuild-plugin-template](https://github.com/rstackjs/rsbuild-plugin-template)：使用此模板创建你的 Rsbuild 插件。
+- [rsbuild-plugin-template](https://github.com/rstackjs/rsbuild-plugin-template)：用于创建自定义 Rsbuild 插件的项目模板。
 - [rstack-design-resources](https://github.com/rstackjs/rstack-design-resources)：Rstack 的设计资源。
 - [Rslint](/integration/rslint)：配置 Rslint 内置的 Rstest rules。
 
 ## 🧑‍💻 社区
 
-欢迎加入我们的 [Discord](https://discord.gg/XsaKEEk4mW) 交流频道！Rstack 团队和用户都在那里活跃，并且我们一直期待着各种贡献。
+欢迎加入我们的 [Discord](https://discord.gg/XsaKEEk4mW) 社区交流！Rstack 团队成员和社区用户都在这里讨论问题，也欢迎任何形式的贡献。
 
 你也可以加入 [飞书群](https://applink.feishu.cn/client/chat/chatter/add_by_link?link_token=3c3vca77-bfc0-4ef5-b62b-9c5c9c92f1b4) 与大家一起交流。

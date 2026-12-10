@@ -117,7 +117,7 @@ rstest foo.test.ts -t 'suite-foo > suite-bar > test-baz'
 
 ### 按正则表达式匹配
 
-因为模式会按正则表达式求值，可以使用起止锚点 `^` 和 `$` 精确匹配完整测试名称，避免命中包含该子串的其他测试：
+因为模式会按正则表达式解析，可以使用起止锚点 `^` 和 `$` 精确匹配完整测试名称，避免命中包含该子串的其他测试：
 
 ```bash
 rstest foo.test.ts -t '^suite-foo > suite-bar > test-baz$'
@@ -149,7 +149,7 @@ rstest --project '!@test/a'
 
 ## 失败重跑、变更检测与分片 \{#failed-tests-changes-and-shards}
 
-- **重跑失败的测试文件**：传入 `-f` 或 `--onlyFailures`（详见 [`onlyFailures`](/config/test/only-failures)），仅重新运行上一次完整运行中失败的测试文件。
+- **重跑失败的测试文件**：传入 `-f` 或 `--onlyFailures`（详见 [`onlyFailures`](/config/test/only-failures)），仅重新运行上次完整运行中失败的测试文件。
 - **运行源文件关联的测试**：传入 `--related`（或 `--findRelatedTests`）和源文件路径，仅运行依赖这些源文件的测试；详见[运行相关测试](/guide/basic/cli#运行相关测试)。
 - **运行 Git 变更相关的测试**：传入 `--changed`，运行受本地或指定提交范围内 Git 变更影响的测试；详见[运行变更相关测试](/guide/basic/cli#运行变更相关测试)。
 - **在 CI 中分片执行**：传入 `--shard <index>/<count>` 将测试文件拆分到多个并行任务中；详见[运行分片](/guide/basic/cli#sharding-tests)。

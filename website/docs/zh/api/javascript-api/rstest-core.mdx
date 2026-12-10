@@ -135,7 +135,7 @@ export default defineProject({
 });
 ```
 
-`defineProject` 用于项目配置文件的顶层导出。如果返回的 `projects` 数组中包含对象项，这些对象项仍然属于 inline project。
+`defineProject` 用于项目配置文件的顶层导出。如果返回的 `projects` 数组中包含对象项，这些对象项仍然属于内联项目。
 
 与 `defineInlineProject` 不同，`defineProject` 在顶层导出时不要求必须提供 `name`。省略时，Rstest 会按 [name](/config/test/name) 配置项的规则自动推导：优先读取项目 `package.json` 中的 `name`，否则使用目录名。
 

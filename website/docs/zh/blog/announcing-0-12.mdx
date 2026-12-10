@@ -45,7 +45,7 @@ Rstest 0.12 新增 E2E 与 Module Federation 测试支持，通过 VM pool 和 t
 
 ## 支持 E2E 测试 \{#playwright}
 
-Rstest 0.12 通过 [@rstest/playwright](https://github.com/web-infra-dev/rstest/tree/main/packages/playwright) 集成 [Playwright](https://playwright.dev/) 支持 E2E 测试，使单元测试、组件测试与 E2E 测试可以共用一份 Rstest 的配置、命令和 reporter。
+Rstest 0.12 通过 [@rstest/playwright](https://github.com/web-infra-dev/rstest/tree/main/packages/playwright) 集成 [Playwright](https://playwright.dev/) 支持 E2E 测试，使单元测试、组件测试与 E2E 测试可以共用一份 Rstest 的配置、命令和 Reporter。
 
 你可以直接在 Rstest 里写 E2E 测试：用 Playwright 打开真实页面，验证本地 dev server、preview server 或线上 URL 的完整流程。完整项目可以参考 [Rstest E2E 示例](https://github.com/rstackjs/rstack-examples/tree/main/rstest/playwright)。
 
@@ -87,7 +87,7 @@ export default defineConfig({
 
 Rstest 0.12 支持测试 [Module Federation](https://module-federation.io/) 应用。测试代码可以像消费者应用一样直接导入远程模块，Rstest 会真正加载生产者暴露的模块并解析共享依赖，消费者与生产者之间的集成问题在单元测试阶段就能发现，不必等到联调或上线。
 
-在 Rstest 的 Node、jsdom、happy-dom、browser mode 模式中，均支持 Module Federation。完整项目可以参考 [Node 示例](https://github.com/rstackjs/rstack-examples/tree/main/rstest/module-federation-node)与 [browser mode 示例](https://github.com/rstackjs/rstack-examples/tree/main/rstest/module-federation-browser)。
+在 Rstest 的 Node、jsdom、happy-dom、Browser Mode 中，均支持 Module Federation。完整项目可以参考 [Node 示例](https://github.com/rstackjs/rstack-examples/tree/main/rstest/module-federation-node)与 [Browser Mode 示例](https://github.com/rstackjs/rstack-examples/tree/main/rstest/module-federation-browser)。
 
 要在项目中接入 Module Federation 测试，使用 [@module-federation/rstest](https://github.com/module-federation/core) 插件，在配置中注册并声明远程模块与共享依赖即可：
 
@@ -188,7 +188,7 @@ export default defineConfig({
 
 除了通过 VM pool 降低 worker 开销，0.12 还支持并默认开启[预打包 test environment](/config/test/test-environment#环境预打包)，减少 jsdom / happy-dom 的重复加载成本。
 
-此前每个 worker 都要通过 Node.js 的模块系统各自加载 jsdom 或 happy-dom，把环境里的所有模块文件逐个解析并执行。开启 prebundle 后，Rstest 先把环境构建成一份 ESM bundle，所有 worker 共用这一份，重复的解析与初始化基本被省掉。100 个文件、1,000 个测试的基准：
+此前每个 worker 都要通过 Node.js 的模块系统各自加载 jsdom 或 happy-dom，把环境里的所有模块文件逐个解析并执行。开启 prebundle 后，Rstest 先把环境构建成一份 ESM bundle，所有 worker 共用这一份，重复的解析与初始化基本被省掉。以下是 100 个文件、1,000 个测试的基准测试结果：
 
 <WebOnly>
   <BenchBars
@@ -213,7 +213,7 @@ export default defineConfig({
 
 <MdOnly>
 
-| Environment       | 直接加载 | Prebundle |      提升 |
+| 测试环境          | 直接加载 | Prebundle |      提升 |
 | ----------------- | -------: | --------: | --------: |
 | jsdom 30.0.1      |   16.99s | ⚡ 10.57s | **37.8%** |
 | happy-dom 20.11.1 |    6.35s |  ⚡ 2.98s | **53.0%** |
@@ -233,7 +233,7 @@ export default defineConfig({
 });
 ```
 
-> 参考 [Environment prebundle](/config/test/test-environment#环境预打包) 了解更多。
+> 参考[环境预打包](/config/test/test-environment#环境预打包)了解更多。
 
 ## 全新的 JavaScript API \{#javascript-api}
 
@@ -272,17 +272,17 @@ pass {
 - **file 与 worker 作用域的 fixture。** `test.extend` 的 fixture 可以按文件或按 worker 共享一个实例，数据库连接、浏览器实例这类代价昂贵的准备工作不必每个测试重做一遍。参考 [test.extend](/api/runtime-api/test-api/test#testextend)。
 - **`--onlyFailures` 只重跑失败的文件。** Rstest 会记住上次失败的文件，修完只跑这些，不必重跑整个套件；同一份记录还会把失败和耗时长的文件排在前面，反馈更加及时。参考 [onlyFailures](/config/test/only-failures)。
 - **Rspack 原生 watcher。** watch 模式改用 Rspack 的 Rust 文件 watcher，增量检测变更，大量文件同时变化时也能保持稳定与响应速度。参考 [rstest watch](/guide/basic/cli#rstest-watch)。
-- **超时时的 `context.signal`。** 每次测试尝试都会拿到一个 `AbortSignal`，超时后能及时取消挂起的 `fetch` 等请求，不再拖住 worker。参考 [signal](/api/runtime-api/test-api/test#signal)。
+- **超时时的 `context.signal`。** 测试每次执行（包括重试）都会收到一个 `AbortSignal`，超时后能及时取消挂起的 `fetch` 等请求，不再拖住 worker。参考 [signal](/api/runtime-api/test-api/test#signal)。
 - **task metadata。** 测试、suite 和文件可以携带自定义元数据，方便按 owner、模块等维度分组统计。参考 [Metadata](/guide/advanced/metadata)。
 - **`expect.poll` 的默认值。** 在配置里统一设置轮询的 timeout 与 interval，不必在每个 `expect.poll()` 上重复传参。参考 [expect.poll](/config/test/expect#expectpoll)。
 - **Rsbuild 插件可以读取和修改 Rstest 配置。** 框架或工具的 Rsbuild 插件可以自动接入 Rstest，用户无需再手动改测试配置。参考 [在 Rsbuild 插件中修改 Rstest 配置](/config/build/plugins#modify-rstest-config)。
-- **project 级 `silent`。** 多 project 配置里每个 project 可以单独设置 `silent`，只静音日志多的项目，其他项目的输出照常可见。参考 [silent](/config/test/silent)。
+- **project 级 `silent`。** 多 project 配置里每个 project 可以单独设置 `silent`，只隐藏日志过多的项目，其他项目的输出照常可见。参考 [silent](/config/test/silent)。
 - **VS Code 扩展。** 右键某个测试或文件选择「Run in Terminal」，即可在集成终端里以 `rstest` 命令运行它，看到完整的命令与原始输出；调试相关的新设置可以固定 inspector 端口、给 worker 传环境变量、调试时跳过 Node 内部代码。参考 [VS Code 扩展](/guide/basic/vscode-extension)。
-- **`--merge-reports` 完整重放 reporter。** 合并 blob 报告时按原始顺序重放全部 reporter hook，分片运行合并后的报告与单机运行一致，自定义 reporter 的统计不再遗漏。参考 [rstest merge-reports](/guide/basic/cli#rstest-merge-reports)。
-- **browser mode 对齐 Node mode。** browser 项目现在也支持原生 V8 coverage、`rs.mock`、`includeSource`、`globalSetup`、Module Federation 与 watch 快捷键，用法与 Node mode 一致。参考 [浏览器模式](/guide/browser-testing)。
+- **`--merge-reports` 完整重放 Reporter。** 合并 blob 报告时按原始顺序重放全部 Reporter Hook，分片运行合并后的报告与单机运行一致，自定义 Reporter 的统计不再遗漏。参考 [rstest merge-reports](/guide/basic/cli#rstest-merge-reports)。
+- **Browser Mode 对齐 Node Mode。** Browser Mode 项目现在也支持原生 V8 coverage、`rs.mock`、`includeSource`、`globalSetup`、Module Federation 与 watch 快捷键，用法与 Node Mode 一致。参考 [浏览器模式](/guide/browser-testing)。
 
 ## 升级至 Rstest 0.12
 
-把 `@rstest/*` 系列包升级到 0.12 即可。0.12 包含 JavaScript API 与部分 reporter 类型的不兼容变更；如果项目直接使用 `@rstest/core/api` 或自定义 reporter，建议升级前重点检查相关变更，详见[全新的 JavaScript API](#javascript-api)与 [Rstest instance](/api/javascript-api/instance)。
+把 `@rstest/*` 系列包升级到 0.12 即可。0.12 包含 JavaScript API 与部分 Reporter 类型的不兼容变更；如果项目直接使用 `@rstest/core/api` 或自定义 Reporter，建议升级前重点检查相关变更，详见[全新的 JavaScript API](#javascript-api)与 [Rstest instance](/api/javascript-api/instance)。
 
 完整变更请参考 [v0.12.0 release notes](https://github.com/web-infra-dev/rstest/releases/tag/v0.12.0)。

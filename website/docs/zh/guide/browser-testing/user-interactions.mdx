@@ -81,11 +81,11 @@ test('composes locators', async () => {
 });
 ```
 
-优先使用语义查询（`getByRole`、`getByLabel`），仅在语义信息不足时再使用 `getByTestId` 或 CSS 选择器。Locator API 涵盖语义与属性查询、过滤与 DOM 包装以及集合组合与索引；完整查询方法与严格模式规则（匹配多个元素时需通过 `first()`、`last()` 或 `nth()` 指定具体元素，否则操作会报错）见 [Locator API 文档](/api/runtime-api/browser-mode/locator)。
+优先使用语义查询（`getByRole`、`getByLabel`），仅在语义信息不足时再使用 `getByTestId` 或 CSS 选择器。Locator API 涵盖语义与属性查询、过滤、DOM 元素封装以及集合组合与索引；完整查询方法与严格模式规则（匹配多个元素时需通过 `first()`、`last()` 或 `nth()` 指定具体元素，否则操作会报错）见 [Locator API 文档](/api/runtime-api/browser-mode/locator)。
 
 ### 常用交互与断言
 
-可通过 Locator 操作（如 `click`、`fill`、`check`、`hover`、`press`、`selectOption`）、[page.keyboard](/api/runtime-api/browser-mode/keyboard) 和 `page.viewport()` 驱动页面交互，并在关键操作后立即断言可观察结果。Locator 交互会自动等待元素可见、启用且稳定，而 [expect.element](/api/runtime-api/browser-mode/assertion) 断言会自动重试状态、表单、文本、属性与视觉（[toMatchScreenshot()](/api/runtime-api/browser-mode/assertion#toMatchScreenshot)）检查，直到通过或超时。你也可以链式使用 `not` 并传入可选 `timeout`：
+可通过 Locator 操作（如 `click`、`fill`、`check`、`hover`、`press`、`selectOption`）、[page.keyboard](/api/runtime-api/browser-mode/keyboard) 和 `page.viewport()` 驱动页面交互，并在关键操作后立即断言可见状态变化。Locator 交互会自动等待元素可见、可用且稳定，而 [expect.element](/api/runtime-api/browser-mode/assertion) 断言会自动重试状态、表单、文本、属性与视觉（[toMatchScreenshot()](/api/runtime-api/browser-mode/assertion#toMatchScreenshot)）检查，直到通过或超时。你也可以链式使用 `not` 并传入可选 `timeout`：
 
 ```ts
 await expect

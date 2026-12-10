@@ -25,9 +25,9 @@ export default defineConfig({
 });
 ```
 
-## 发现插件
+## 查找插件
 
-查看 Rsbuild 的 [插件列表](https://rsbuild.rs/zh/plugins/list/#%E5%AE%98%E6%96%B9%E6%8F%92%E4%BB%B6) 来发现可用的插件，这些插件也适用于 Rstest。
+查看 Rsbuild 的 [插件列表](https://rsbuild.rs/zh/plugins/list/#%E5%AE%98%E6%96%B9%E6%8F%92%E4%BB%B6) 即可查找可用插件，这些插件也适用于 Rstest。
 
 ## 判断插件是否运行在 Rstest 中 \{#detect-rstest-environment}
 
@@ -83,13 +83,13 @@ export const myPlugin = (): RsbuildPlugin => ({
 });
 ```
 
-在多 project 模式下，`getRstestConfig` 返回最终生效的全局配置与当前 Rsbuild environment 所属 project 配置合并后的结果。函数、provider 特有的类实例等 opaque value 会保留原始引用及行为。
+在多 project 模式下，`getRstestConfig` 返回最终生效的全局配置与当前 Rsbuild environment 所属 project 配置合并后的结果。函数、Provider 特有的类实例等非普通对象值会保留原始引用及行为。
 
 **类型：** `() => Readonly<ResolvedRstestConfig>`
 
 ## 在 Rsbuild 插件中修改 Rstest 配置 \{#modify-rstest-config}
 
-使用 `modifyRstestConfig` 调整当前 project 的 Rstest 配置。这个 API 适合框架集成或工具链插件使用：当插件已经了解当前 framework、Rsbuild environment 或项目约定时，可以集中补充测试入口、排除规则、setup files、alias、define 或 `testEnvironment` 等 project 配置，避免用户在 Rstest 配置中重复声明同一套信息。
+使用 `modifyRstestConfig` 调整当前 project 的 Rstest 配置。这个 API 适合框架集成或工具链插件使用：当插件已知当前框架、Rsbuild environment 或项目约定时，可以集中补充测试入口、排除规则、setup files、alias、define 或 `testEnvironment` 等 project 配置，避免用户在 Rstest 配置中重复声明同一套信息。
 
 ```ts filename="rstest-plugin.ts"
 import type { RsbuildPlugin } from '@rsbuild/core';
@@ -141,9 +141,9 @@ export type ModifyRstestConfigCallback = (
 
 `RstestConfig` 与 `defineConfig` 接收的配置类型一致。使用 `modifyRstestConfig` 时，你可以直接修改回调收到的 `config` 对象，也可以返回一个符合 `RstestConfig` 结构的配置片段。Rstest 会在回调完成后重新合并、规范化并校验这些改动。该回调也可以是异步函数。
 
-请在 Rsbuild 插件的 `setup` 阶段注册 `modifyRstestConfig`。不要在 `api.modifyRsbuildConfig` 等更晚的 Rsbuild config hook 中注册它，因为 Rstest 会在解析 Rsbuild config 时应用已经收集到的回调；在这些 hook 内注册的回调对于当前解析流程来说已经太晚。
+请在 Rsbuild 插件的 `setup` 阶段注册 `modifyRstestConfig`。不要在 `api.modifyRsbuildConfig` 等更晚的 Rsbuild config Hook 中注册它，因为 Rstest 会在解析 Rsbuild config 时应用已经收集到的回调；在这些 Hook 内注册的回调将错过当前解析时机。
 
-Rstest 会在 Rsbuild 初始化测试 environments 前解析文件级环境注释，如 `@rstest-environment jsdom`。`modifyRstestConfig` 不应新增或暴露需要形成新环境注释分组的文件；请改为在 Rsbuild 初始化前通过 `testEnvironment` 或拆分 `projects` 配置。
+Rstest 会在 Rsbuild 初始化测试环境前解析文件级环境注释，如 `@rstest-environment jsdom`。因此，不要通过 `modifyRstestConfig` 引入带有新环境注释、需要单独创建环境分组的测试文件；请改为在 Rsbuild 初始化前通过 `testEnvironment` 或拆分 `projects` 配置。
 
 ### 可修改的配置范围
 
@@ -156,10 +156,10 @@ Rstest 会在 Rsbuild 初始化测试 environments 前解析文件级环境注�
 | `testEnvironment`                                                                                                            | 支持     | 只影响当前 project 的测试环境。                                             |
 | `resolve`、`source`、`performance.buildCache`                                                                                | 支持     | 作为当前 project 的构建配置重新应用到 Rsbuild。                             |
 | `root`、`output.module`                                                                                                      | 支持     | 作为当前 project 的路径或输出模块配置重新规范化。                           |
-| `name`、`browser.enabled`                                                                                                    | 不支持   | 会改变 project 身份或运行模式，必须在 `rstest.config.*` 中声明。            |
+| `name`、`browser.enabled`                                                                                                    | 不支持   | 会改变 project 标识或运行模式，必须在 `rstest.config.*` 中声明。            |
 | `browser.provider`、`browser.instances`、`browser.headless`、`browser.port`、`browser.strictPort`、`browser.providerOptions` | 不支持   | 会影响 Browser Mode 启动或 dev server 选择，必须在 Rsbuild 插件运行前声明。 |
-| `projects`、`plugins`、`extends`                                                                                             | 不支持   | 会改变 project 拓扑或插件初始化顺序，必须在 Rstest 配置或 adapter 中声明。  |
+| `projects`、`plugins`、`extends`                                                                                             | 不支持   | 会改变 project 结构或插件初始化顺序，必须在 Rstest 配置或适配器中声明。     |
 | `coverage`、`reporters`、`pool`、`isolate`、`teardownTimeout`、`update`、`shard`、`forceRerunTriggers`                       | 不支持   | 属于全局执行策略，或在 Rsbuild 插件运行前已经参与调度。                     |
-| `output.distPath`                                                                                                            | 不支持   | 会改变 Rstest/Rsbuild 输出目录拓扑，必须在 Rstest 配置中声明。              |
+| `output.distPath`                                                                                                            | 不支持   | 会改变 Rstest/Rsbuild 输出目录结构，必须在 Rstest 配置中声明。              |
 
-如果你需要动态添加 Rsbuild 插件，请通过 Rstest 的 `extends` Adapter 方案集成。Adapter 可以在 Rsbuild 插件初始化开始之前准备好 Rstest 配置。
+如果你需要动态添加 Rsbuild 插件，请通过 Rstest 的 `extends` 适配器方案集成。适配器可以在 Rsbuild 插件初始化开始之前准备好 Rstest 配置。

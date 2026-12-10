@@ -92,7 +92,7 @@ export default defineConfig({
 });
 ```
 
-这将自动继承你的 Rsbuild 插件、别名和其他构建配置。
+这样会自动继承你的 Rsbuild 插件、别名和其他构建配置。
 
 ### 测试组件
 
@@ -114,9 +114,9 @@ test('increments counter on click', () => {
 });
 ```
 
-### 模拟模块
+### Mock 模块
 
-使用 `rs.mock()` 模拟依赖：
+使用 `rs.mock()` mock 依赖：
 
 ```tsx filename="src/UserProfile.test.tsx"
 import { expect, rs, test } from '@rstest/core';
@@ -135,7 +135,7 @@ test('renders user name', async () => {
 
 ## SSR 测试
 
-直接使用 `react-dom/server` 在 Node.js 环境（默认的 `testEnvironment: 'node'`）中测试 React 服务端渲染（SSR）函数：
+直接使用 `react-dom/server` 在 Node.js 环境（默认的 `testEnvironment: 'node'`）中测试 React SSR 函数：
 
 ```tsx filename="src/index.server.tsx"
 import { StrictMode } from 'react';
@@ -173,5 +173,5 @@ test('renders correctly on server', () => {
 ## 示例项目
 
 - [react](https://github.com/web-infra-dev/rstest/tree/main/examples/react) - 使用 happy-dom 的 React 测试（包含组件、Hook 和 SSR 测试）
-- [react-rsbuild](https://github.com/web-infra-dev/rstest/tree/main/examples/react-rsbuild) - 使用 Rsbuild adapter 的 React 测试
+- [react-rsbuild](https://github.com/web-infra-dev/rstest/tree/main/examples/react-rsbuild) - 使用 Rsbuild 适配器的 React 测试
 - [browser-react](https://github.com/web-infra-dev/rstest/tree/main/examples/browser-react) - 浏览器模式下的 React 测试

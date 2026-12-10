@@ -12,11 +12,11 @@ description: 本指南提供各前端框架在浏览器模式下的测试配置�
 - **自动初始化**：运行 `npx @rstest/core init browser` 命令
 - **手动配置**：参考 [快速开始](/guide/browser-testing/getting-started#手动配置) 指南
 
-完成后再按照本页指南进行框架特定的配置。
+完成后再按照本页指南进行对应框架的配置。
 :::
 
 :::info 框架支持
-目前浏览器模式仅对 React 提供开箱即用的支持，其他框架（如 Vue、Svelte 等）将在未来支持。
+目前浏览器模式仅提供官方 React 测试支持，其他框架（如 Vue、Svelte 等）将在后续版本中支持。
 :::
 
 import { PackageManagerTabs } from '@theme';
@@ -108,7 +108,7 @@ await render(<App />, {
 
 ### Hook 测试
 
-`renderHook` 让你无需编写包装组件就能测试自定义 Hook（返回值字段见 [RenderHookResult](/api/runtime-api/browser-mode/react#renderhookresult)）：
+使用 `renderHook` 无需编写包装组件即可测试自定义 Hook（返回值字段见 [RenderHookResult](/api/runtime-api/browser-mode/react#renderhookresult)）：
 
 ```tsx filename="src/useCounter.test.tsx"
 import { renderHook } from '@rstest/browser-react';
@@ -167,4 +167,4 @@ test('renders content in shadow DOM', () => {
 
 ## 多框架项目
 
-如果项目同时包含浏览器端和 Node 端测试，可以使用 [projects](/config/test/projects) 为不同部分配置独立的测试环境，配置示例见[与 Node 测试混合](/config/test/browser#与-node-测试混合)和 [Browser mode 中的 projects](/guide/basic/projects#browser-mode-中的-projects)。
+如果项目同时包含浏览器端和 Node 端测试，可以使用 [projects](/config/test/projects) 为不同部分配置独立的测试环境，配置示例见[与 Node 测试混合](/config/test/browser#与-node-测试混合)和 [Browser Mode 中的 projects](/guide/basic/projects#browser-mode-中的-projects)。

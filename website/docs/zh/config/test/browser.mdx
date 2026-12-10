@@ -128,7 +128,7 @@ npx playwright install chromium
 - **类型：** `'playwright'`
 - **默认值：** `'playwright'`
 
-浏览器驱动提供者。目前仅支持 [Playwright](https://playwright.dev/)。在 `BrowserModeConfig` TypeScript 类型中 `provider` 为必填字段；运行时默认值为 `'playwright'`。
+浏览器驱动 Provider。目前仅支持 [Playwright](https://playwright.dev/)。在 `BrowserModeConfig` TypeScript 类型中 `provider` 为必填字段；运行时默认值为 `'playwright'`。
 
 ```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
@@ -147,7 +147,7 @@ export default defineConfig({
 
 - **类型：** `BrowserInstanceConfig[]`
 - **默认值：** `[{ browserName: 'chromium' }]`
-- **CLI：** `--browser.instances <names>`（逗号分隔和/或可重复传入，用于过滤已配置的 instance）
+- **CLI：** `--browser.instances <names>`（支持逗号分隔或重复传入，也可组合使用，用于过滤已配置的 instance）
 
 项目运行的浏览器 instance 列表，每个 instance 对应一个浏览器。同一个项目的所有 instance 共用同一次构建和同一个 dev server，因此多浏览器运行不会成倍增加构建时间。
 
@@ -190,7 +190,7 @@ export default defineConfig({
 });
 ```
 
-`BrowserInstanceConfig` 只支持运行时覆盖字段；构建作用域的选项（`enabled`、`provider`、`port`、`strictPort`）仍留在项目级 `browser` 配置上：
+`BrowserInstanceConfig` 只支持运行时覆盖字段；构建级选项（`enabled`、`provider`、`port`、`strictPort`）仍需在项目级 `browser` 配置中指定：
 
 | 字段                 | 默认值                              |
 | -------------------- | ----------------------------------- |
@@ -201,14 +201,14 @@ export default defineConfig({
 | `expect`             | 项目级 `browser.expect`             |
 | `providerOptions`    | 项目级 `browser.providerOptions`    |
 
-每个 instance 的合并优先级：instance 字段 > 项目级 `browser.*` > 内置默认值。`providerOptions` 和 `expect` 会与项目级值按普通对象递归合并，同时将数组、函数和类实例作为叶子整体替换——与配置层的合并行为保持一致。上例中的 `chromium` 会以 `{ slowMo: 100, channel: 'chrome' }` 启动，其 `context` 仍保留项目级的 `locale: 'en-US'`。
+每个 instance 的合并优先级：instance 字段 > 项目级 `browser.*` > 内置默认值。`providerOptions` 和 `expect` 会与项目级值按普通对象递归合并，而数组、函数和类实例则会直接整体替换（不再递归合并），这与配置层的合并行为保持一致。上例中的 `chromium` 会以 `{ slowMo: 100, channel: 'chrome' }` 启动，其 `context` 仍保留项目级的 `locale: 'en-US'`。
 
-每个 instance 会独立执行项目的测试文件，并以各自的项目名称上报结果——见[多浏览器的 reporter 表现](#多浏览器的-reporter-表现)。
+每个 instance 会独立执行项目的测试文件，并以各自的项目名称上报结果，详见[多浏览器的 Reporter 表现](#多浏览器的-reporter-表现)。
 
 校验规则：
 
 - 同一个 `browserName` 在单个项目中最多配置一次。
-- `instances` 不能为空——移除该选项即可使用默认的 Chromium。
+- `instances` 不能为空，省略该选项即可使用默认的 Chromium。
 - [`coverage.provider: 'v8'`](/config/test/coverage) 要求选中的浏览器全部为 Chromium，见[启动规则](#launch-rules)。
 
 支持的 `browserName` 取值：
@@ -225,7 +225,7 @@ export default defineConfig({
 - **默认值：** CI 环境为 `true`，本地开发为 `false`
 - **CLI：** `--browser.headless`
 
-以无头模式（无 UI 窗口）运行浏览器。[`instances`](#instances) 的每一项可按浏览器覆盖它，关于 headed 与 headless 协同运行的行为详见[启动规则](#launch-rules)。
+以 headless 模式（不打开浏览器 UI 窗口）运行浏览器。[`instances`](#instances) 中的每一项均可按浏览器覆盖此配置，关于 headed 与 headless 协同运行的行为详见[启动规则](#launch-rules)。
 
 ```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
@@ -251,7 +251,7 @@ export default defineConfig({
 | ------------------------------------------------------- | -------------------------------------------------- |
 | `false`                                                 | 关闭自动失败截图。                                 |
 | `true`                                                  | 开启失败截图，重跑测试文件前清理该文件之前的截图。 |
-| `{ clean: false }` <ApiMeta sup addedVersion="1.0.0" /> | 开启失败截图，跨次运行保留该文件的截图。           |
+| `{ clean: false }` <ApiMeta sup addedVersion="1.0.0" /> | 开启失败截图，在多次运行间保留该文件的截图。       |
 
 开启截图后，每次测试失败时，Rstest 都会在项目根目录的 `.rstest/screenshots/` 下保存一张 PNG 截图。即使重试通过或跳过，仍可查看之前失败时的截图。
 
@@ -264,7 +264,7 @@ export default defineConfig({
 - **类型：** `BrowserViewport`
 - **默认值：** `undefined`
 
-Browser Mode 测试的默认 runner iframe viewport。未指定时，Browser UI 会填满预览面板。[`instances`](#instances) 的每一项可按浏览器覆盖 viewport。
+Browser Mode 测试 runner iframe 的默认 viewport。未指定时，Browser UI 会填满预览面板。[`instances`](#instances) 的每一项可按浏览器覆盖 viewport。
 
 可传入显式尺寸或内置设备 preset：
 
@@ -357,11 +357,11 @@ export default defineConfig({
 - **默认值：** `{}`
 - **CLI：** `--browser.providerOptions.*`
 
-原样转发给浏览器 provider 用于启动浏览器和创建 context 的选项。Rstest 不会校验或解析其中的字段。
+原样透传给浏览器 Provider 的选项，用于启动浏览器和创建 context。Rstest 不会校验或解析其中的字段。
 
-[`instances`](#instances) 的每个 `BrowserInstanceConfig` 都可以定义自己的 `providerOptions`：普通对象会与项目级 `providerOptions` 递归合并（例如覆盖 `launch.channel` 时保留项目级 `launch.slowMo`），数组、函数和类实例则作为叶子整体替换。
+[`instances`](#instances) 的每个 `BrowserInstanceConfig` 都可以定义自己的 `providerOptions`：普通对象会与项目级 `providerOptions` 递归合并（例如覆盖 `launch.channel` 时保留项目级 `launch.slowMo`），数组、函数和类实例则会直接整体替换。
 
-支持的字段详见下方 [Playwright provider 选项](#provider-选项)。
+支持的字段详见下方 [Playwright Provider 选项](#provider-选项)。
 
 ```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
@@ -407,7 +407,7 @@ npx rstest --browser.providerOptions.launch.channel=chrome
 
 单次断言传入的选项会覆盖这些默认值；各选项默认值及像素上限优先级详见 [`toMatchScreenshot()`](/api/runtime-api/browser-mode/assertion#toMatchScreenshot)。
 
-相对路径的 `screenshotDirectory` 从各测试文件所在目录解析（默认为 `__screenshots__`）。共用同一目录时，Rstest 会按项目名和测试文件隔离基线；若所选目录就是测试文件所在目录，基线会存入其中的 `__screenshots__` 子目录。
+相对路径的 `screenshotDirectory` 相对于各测试文件所在目录解析（默认为 `__screenshots__`）。共用同一目录时，Rstest 会按项目名和测试文件隔离基线；若所选目录就是测试文件所在目录，基线会存入其中的 `__screenshots__` 子目录。
 
 默认路径布局：
 
@@ -415,9 +415,9 @@ npx rstest --browser.providerOptions.launch.channel=chrome
 <测试文件目录>/__screenshots__/<测试文件名>/<基线名>-<浏览器>-<平台>.png
 ```
 
-基线名取自显式传入的名称或清理后的测试名（若清理后可能冲突则会追加稳定后缀）。每个未命名断言都会从 `1` 开始编号，即使测试中只有一张截图（如 `<测试名>-1`）；显式命名的断言不加序号。
+基线名取自显式传入的名称或经文件名安全处理后的测试名（若处理后可能冲突则会追加稳定后缀）。每个未命名断言都会从 `1` 开始编号，即使测试中只有一张截图（如 `<测试名>-1`）；显式命名的断言不加序号。
 
-默认路径不包含项目名，因此测试文件、截图名、浏览器和平台相同的项目会共用同一份基线。如需按项目隔离基线，请使用 `resolveScreenshotPath`。Rstest 旧哈希布局的基线不会自动迁移——请手动移动或使用 `--update` 重新生成。
+默认路径不包含项目名，因此测试文件、截图名、浏览器和平台相同的项目会共用同一份基线。如需按项目隔离基线，请使用 `resolveScreenshotPath`。Rstest 旧版基于哈希路径结构的基线不会自动迁移，请手动移动或使用 `--update` 重新生成。
 
 `resolveScreenshotPath` 接收测试文件绝对路径、项目名、测试名、浏览器、平台以及未命名断言的可选序号（首个未命名断言为 `undefined`，后续从 `2` 开始），返回绝对路径或相对于项目根目录的路径。配置此回调后，其优先级高于 `screenshotDirectory`。
 
@@ -456,18 +456,18 @@ export default defineConfig({
 
 ## 启动规则 \{#launch-rules}
 
-每次 `rstest` run 会按 `(provider, browserName, headless, providerOptions.launch)` 组合为所有 Browser Mode 项目启动浏览器：launch key 一致的项目共用同一个浏览器实例，`providerOptions.launch` 或 `headless` 不同则各自启动。同一个项目的所有浏览器共享同一次构建和同一个 dev server。
+每次运行 `rstest` 会按 `(provider, browserName, headless, providerOptions.launch)` 组合为所有 Browser Mode 项目启动浏览器：launch key 一致的项目共用同一个浏览器实例，`providerOptions.launch` 或 `headless` 不同则各自启动。同一个项目的所有浏览器共享同一次构建和同一个 dev server。
 
-浏览器按需启动：某个 launch 在第一个测试文件需要它时才启动，因此无法启动的 launch（例如可执行文件不存在）会在运行到对应文件时失败。同时打开的 headless 浏览器最多为 [`pool.maxWorkers`](/config/test/pool#poolmaxworkers) 个；有新的 launch 需要名额时，会优先关闭最久未使用的空闲浏览器。watch 模式下，空闲浏览器在两次运行之间保持打开，直到需要腾出名额。headed 浏览器不计入该上限，并在整个 run 期间保持打开。
+浏览器按需启动：只有当第一个测试文件需要某个浏览器实例时才会启动它，因此启动失败（例如找不到可执行文件）会在运行到对应文件时报错。同时打开的 headless 浏览器最多为 [`pool.maxWorkers`](/config/test/pool#poolmaxworkers) 个；当新的浏览器实例需要名额时，会优先关闭最久未使用的空闲浏览器。watch 模式下，空闲浏览器在两次运行之间保持打开，直到需要腾出名额。headed 浏览器不计入该上限，并在整个运行期间保持打开。
 
 headed 与混合模式行为：
 
-- **多个 headed 浏览器。** 每对 headed `(project, browser)` 都会打开独立的 Browser UI 窗口，并在各自窗口内串行执行测试文件；不同 headed 窗口之间并发运行（共用同一个 `pool.maxWorkers` 文件并发预算）。如果只想打开单个调试窗口，可通过 `--browser.instances <name>` 或 `--project` 缩小范围。
-- **混用 headed 与 headless 浏览器。** `run` 与 `watch` 模式均支持跨项目或同项目混用 headed 与 headless instance。在 watch 模式下，文件变更和 CLI 快捷键会重跑所有受影响的 lane；点击某个 headed Browser UI 窗口内的重跑按钮则仅重跑该窗口对应的 instance。
+- **多个 headed 浏览器**：每对 headed `(project, browser)` 都会打开独立的 Browser UI 窗口，并在各自窗口内串行执行测试文件；不同 headed 窗口之间并发运行（共用同一个 `pool.maxWorkers` 文件并发上限）。如果只想打开单个调试窗口，可通过 `--browser.instances <name>` 或 `--project` 缩小范围。
+- **混用 headed 与 headless 浏览器**：`run` 与 `watch` 模式均支持跨项目或同项目混用 headed 与 headless instance。在 watch 模式下，文件变更和 CLI 快捷键会重跑所有受影响的 instance；点击某个 headed Browser UI 窗口内的重跑按钮则仅重跑该窗口对应的 instance。
 
 以下规则在任何浏览器启动之前完成校验：
 
-- **Coverage provider `v8` 需要 Chromium。** 启用 `coverage.enabled` 且 `coverage.provider: 'v8'` 时，选中任何非 Chromium 浏览器都会校验失败。可切换为 `coverage.provider: 'istanbul'`，或仅选择 Chromium（`--browser.instances chromium`）。
+- **覆盖率 Provider `v8` 仅支持 Chromium**：启用 `coverage.enabled` 且 `coverage.provider: 'v8'` 时，选中任何非 Chromium 浏览器都会校验失败。可切换为 `coverage.provider: 'istanbul'`，或仅选择 Chromium（`--browser.instances chromium`）。
 
 如需按浏览器分别运行测试或收集覆盖率（例如在 CI matrix 中），可使用 `--browser.instances` 过滤：
 
@@ -479,23 +479,23 @@ npx rstest --browser.instances webkit
 
 ## CLI 浏览器过滤
 
-`--browser.instances <names>`（可重复和/或逗号分隔）与 `--project` 一样只做过滤，仅运行 `browserName` 在列表中的已配置 instance，不会根据名字新建 instance。未配置 `instances` 时的默认 Chromium 也计入已配置的 instance。
+`--browser.instances <names>`（支持逗号分隔或重复传入，也可组合使用）与 `--project` 一样只做过滤，仅运行 `browserName` 在列表中的已配置 instance，不会根据名字新建 instance。未配置 `instances` 时的默认 Chromium 也计入已配置的 instance。
 
-- 某个 browser 项目没有匹配到任何 instance 时，该项目在本次 run 中被跳过；Node 项目不受影响。
-- 若传入的名称未被任何选中的 browser 项目配置，会报错并列出该名称及各项目已配置的浏览器。
+- 某个 Browser 项目没有匹配到任何 instance 时，该项目在本次运行中被跳过；Node 项目不受影响。
+- 若传入的名称在已选中的 Browser 项目中均未配置，会报错并列出该名称及各项目已配置的浏览器。
 - 重复的名称以及 `chromium`、`firefox`、`webkit` 之外的名称都会报错。
 
-## 多浏览器的 reporter 表现
+## 多浏览器的 Reporter 表现
 
-Reporter 不感知浏览器。当项目配置了多个浏览器时，每个 `(project, browser)` 组合都会作为一个独立项目上报，名称为 `<project> (<browserName>)`（例如 `web (chromium)` 和 `web (firefox)`）——即使通过 `--browser.instances` 或 `RunOptions.browser.instances` 将本次运行缩小为单个浏览器也是如此。仅配置单个浏览器（包括省略 `instances` 时的默认 Chromium）的项目保留原名。
+Reporter 本身不区分浏览器。当项目配置了多个浏览器时，每个 `(project, browser)` 组合都会作为一个独立项目上报，名称为 `<project> (<browserName>)`（例如 `web (chromium)` 和 `web (firefox)`），即使通过 `--browser.instances` 或 `RunOptions.browser.instances` 将本次运行过滤为单个浏览器也是如此。仅配置单个浏览器（包括省略 `instances` 时的默认 Chromium）的项目保留原名。
 
-- Reporter payload、`rstest list` 结果和 blob 报告都以此名称作为 `project`，因此同一文件在两个浏览器下运行——或合并 CI matrix 中按浏览器分别生成的 blob 报告——都会得到两条独立结果（例如 `✓ [web (chromium)] tests/basic.test.ts` 和 `✓ [web (firefox)] tests/basic.test.ts`）。
-- 这仅用于上报视图：同一项目的所有浏览器仍共用一次构建和一个 dev server，`--project` 仍按配置中的项目名过滤。
+- Reporter payload、`rstest list` 结果和 blob 报告都以此名称作为 `project`，因此同一文件在两个浏览器下运行，或在合并 CI matrix 中按浏览器分别生成的 blob 报告时，都会得到两条独立结果（例如 `✓ [web (chromium)] tests/basic.test.ts` 和 `✓ [web (firefox)] tests/basic.test.ts`）。
+- 该命名仅用于报告展示：同一项目的所有浏览器仍共用一次构建和一个 dev server，`--project` 仍按配置中的项目名过滤。
 - 配置中的项目名不能与生成的 `<project> (<browserName>)` 名称冲突，冲突会报配置错误。
 
 ## 多项目配置隔离
 
-在 Browser Mode 下使用 `projects` 时，每个项目按自己的构建配置独立编译和执行（如 `plugins`、`include` 和框架设置）。构建作用域选项（`provider`、`port`、`strictPort`）按项目保留，浏览器列表、默认值及按浏览器覆盖（`instances`、`headless`、`viewport`、`screenshotFailures`、`expect`、`providerOptions`）归各项目自持。多项目配置示例见 [Browser mode 中的 projects](/guide/basic/projects#browser-mode-中的-projects)。
+在 Browser Mode 下使用 `projects` 时，每个项目按自己的构建配置独立编译和执行（如 `plugins`、`include` 和框架设置）。构建级选项（`provider`、`port`、`strictPort`）按项目保留，浏览器列表、默认值及按浏览器覆盖（`instances`、`headless`、`viewport`、`screenshotFailures`、`expect`、`providerOptions`）由各项目独立维护。多项目配置示例见 [Browser Mode 中的 projects](/guide/basic/projects#browser-mode-中的-projects)。
 
 ## 与 Node 测试混合
 

@@ -25,9 +25,9 @@ Rstest 内置支持 CSS 和 CSS Modules。在 Node.js 测试（包括 jsdom 和 
 - 没有匹配的 loader 或资源类型时，普通 `.less`、`.scss` 和 `.sass` 导入会导出空字符串（`''`），无需安装预处理器 plugin。
 - 启用 Less 或 Sass plugin 后，样式处理及其配置照常生效，编译错误仍会报出。
 
-兜底同样适用于 `.module.less`、`.module.scss` 和 `.module.sass`：默认导出为 `{}`，因此 `styles.button` 的值为 `undefined`。需要真实 class name 映射时，请启用预处理器 plugin；希望用属性名作为类名时，可以[替换样式导入](#在逻辑测试中替换样式)。
+上述兜底行为同样适用于 `.module.less`、`.module.scss` 和 `.module.sass`：默认导出为 `{}`，因此 `styles.button` 的值为 `undefined`。需要真实 class name 映射时，请启用预处理器 plugin；希望用属性名作为类名时，可以[替换样式导入](#在逻辑测试中替换样式)。
 
-用户配置的 loader、alias 和资源类型会保留原有行为。带 query 的导入（如 `?raw` 或 `?url`）需要对应的 plugin 或规则，不会使用兜底。样式文件仍须存在，兜底不会替换无法解析的导入。
+用户配置的 loader、alias 和资源类型会保留原有行为。带 query 的导入（如 `?raw` 或 `?url`）需要对应的 plugin 或规则，不会触发该兜底逻辑。样式文件仍须存在，这一机制不会替换无法解析的导入。
 
 例如，`.css` 和 `.module.css` 无需额外配置即可导入：
 
@@ -93,7 +93,7 @@ Node.js 测试可以检查样式导入值，但样式不会参与页面渲染。
 
 ## 在逻辑测试中替换样式
 
-如果 Node.js 测试只检查组件逻辑，可以用测试替身替换样式导入。这样无需安装 Less 或 Sass plugin，也不会执行 CSS 预处理，但测试无法再验证被替换的样式。
+如果 Node.js 测试只检查组件逻辑，可以用占位模块（或 mock 模块）替换样式导入。这样无需安装 Less 或 Sass plugin，也不会执行 CSS 预处理，但测试无法再验证被替换的样式。
 
 ### 用 alias 替换少量导入
 
@@ -116,9 +116,9 @@ export default defineConfig({
 });
 ```
 
-alias key 末尾的 `$` 表示只匹配完整的导入请求，它只是 alias 配置中的标记，不属于实际导入路径。
+alias key 末尾的 `$` 表示只匹配完整的导入路径，它只是 alias 配置中的标记，不属于实际路径本身。
 
-`resolve.alias` 按字符串前缀匹配，不支持正则表达式，因此适合替换少量且稳定的样式导入。alias 也可以指向项目内的测试替身；例如，对于 `import './reset.less'` 这类只执行副作用的导入，指向一个空模块即可。
+`resolve.alias` 按字符串前缀匹配，不支持正则表达式，因此适合替换少量且稳定的样式导入。alias 也可以指向本地 stub 模块；例如，对于 `import './reset.less'` 这类只执行副作用的导入，指向一个空模块即可。
 
 ### 按扩展名批量替换
 

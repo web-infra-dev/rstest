@@ -1,5 +1,5 @@
 ---
-description: 通过提示词、Agent Skills、llms.txt、Markdown 文档和 Markdown 报告器，让 Coding Agent 更准确地配置、运行和排查 Rstest 测试。
+description: 通过 Prompt、Agent Skills、llms.txt、Markdown 文档和 Markdown Reporter，让 Coding Agent 更准确地配置、运行和排查 Rstest 测试。
 ---
 
 import { Prompt } from '@rspress/core/theme';
@@ -7,36 +7,36 @@ import { PackageManagerTabs } from '@theme';
 
 # AI
 
-Rstest 提供面向 Coding Agent 的提示词、Agent Skills、纯文本文档和 Markdown 报告器，用于辅助日常测试配置、迁移与问题排查：
+Rstest 提供面向 Coding Agent 的 Prompt、Agent Skills、纯文本文档和 Markdown Reporter，用于辅助日常测试配置、迁移与问题排查：
 
 - [Agent prompt](#agent-prompt)
 - [Agent Skills](#agent-skills)
 - [llms.txt](#llmstxt)
 - [Markdown 文档](#markdown-文档)
-- [Markdown 报告器](#markdown-报告器)
+- [Markdown Reporter](#markdown-reporter)
 
 ## Agent prompt
 
-如果你正在使用 Coding Agent（如 Claude Code、Cursor、Copilot 等），请复制下面与你项目匹配的 prompt。Agent 会读取链接中的指令，并根据你的项目类型安装依赖、创建配置并编写测试。
+如果你正在使用 Coding Agent（如 Claude Code、Cursor、Copilot 等），请复制下面与你项目匹配的 Prompt。Agent 会读取链接中的指令，并根据你的项目类型安装依赖、创建配置并编写测试。
 
-### 设置 Rstest
+### 安装与配置 Rstest
 
-如果当前项目还没有配置测试框架，使用这个 prompt：
+如果当前项目还没有配置测试框架，使用这个 Prompt：
 
 <Prompt
-  title="设置 Rstest"
-  description="复制这个 prompt 并发送给你的 Coding Agent。"
+  title="安装与配置 Rstest"
+  description="复制这个 Prompt 并发送给你的 Coding Agent。"
   prompt={`Set up Rstest, the JavaScript testing framework, in this project by following the instructions here:
 https://rstest.rs/guide/start/agent-install.md`}
 />
 
 ### 从 Jest、Vitest 或 Playwright 迁移
 
-如果要将现有的 Jest、Vitest 或 Playwright Test 项目迁移到 Rstest，使用这个 prompt。Playwright Test 项目会迁移到 `@rstest/playwright`。为方便使用，链接中的指令内联了完整的 [migrate-to-rstest](https://github.com/rstackjs/agent-skills#migrate-to-rstest) skill，无需额外安装；你也可以[安装该 skill](#agent-skills) 后直接使用：
+如果要将现有的 Jest、Vitest 或 Playwright Test 项目迁移到 Rstest，使用这个 Prompt。Playwright Test 项目会迁移到 `@rstest/playwright`。为方便使用，链接中的指令内联了完整的 [migrate-to-rstest](https://github.com/rstackjs/agent-skills#migrate-to-rstest) Skill，无需额外安装；你也可以[安装该 Skill](#agent-skills) 后直接使用：
 
 <Prompt
   title="迁移到 Rstest"
-  description="复制这个 prompt 并发送给你的 Coding Agent。"
+  description="复制这个 Prompt 并发送给你的 Coding Agent。"
   prompt={`Migrate this project to Rstest, the JavaScript testing framework. Detect whether it uses Jest, Vitest, or Playwright Test; for Playwright Test, migrate to @rstest/playwright. Follow the instructions here:
 https://rstest.rs/guide/start/agent-migrate.md`}
 />
@@ -49,7 +49,7 @@ Agent Skills 是可安装到 Agent 中的领域知识包，用于指导 Coding A
 
 - [migrate-to-rstest](https://github.com/rstackjs/agent-skills#migrate-to-rstest)：将 Jest、Vitest 或 Playwright Test 项目迁移到 Rstest；Playwright E2E 测试使用 `@rstest/playwright`。
 - [rstest-best-practices](https://github.com/rstackjs/agent-skills#rstest-best-practices)：Rstest 配置与测试编写的最佳实践。
-- [rstest-debugging](https://github.com/rstackjs/agent-skills#rstest-debugging)：系统化排查 Rstest 问题，包括性能回归。适用于 Rstest 比预期慢、比 Jest 或 Vitest 慢，或需要在改动配置或代码前先定位瓶颈是在构建启动还是测试执行阶段的场景。
+- [rstest-debugging](https://github.com/rstackjs/agent-skills#rstest-debugging)：系统化排查 Rstest 问题与性能回归。当 Rstest 比预期慢、慢于 Jest 或 Vitest，或需要在调整配置和代码前先确认瓶颈在构建启动还是测试执行阶段时，都可以使用该 Skill。
 
 在支持 Skills 的 Coding Agent 中，可以通过 [skills](https://www.npmjs.com/package/skills) 安装指定 Skill：
 
@@ -66,7 +66,7 @@ Agent Skills 是可安装到 Agent 中的领域知识包，用于指导 Coding A
 
 ## llms.txt
 
-[llms.txt](https://llmstxt.org/) 是帮助 LLM 发现和读取项目文档的标准规范。Rstest 发布了以下两个文件：
+[llms.txt](https://llmstxt.org/) 是帮助 LLM 检索和读取项目文档的标准规范。Rstest 发布了以下两个文件：
 
 - [llms.txt](https://rstest.rs/llms.txt)：结构化索引文件，包含所有文档页面的标题、链接和简要说明。
 
@@ -80,10 +80,10 @@ https://rstest.rs/llms.txt
 https://rstest.rs/llms-full.txt
 ```
 
-可根据上下文窗口预算选择：
+可根据上下文长度与 Token 消耗选择：
 
-- `llms.txt` 体积小、消耗 token 少，适合让 Agent 按需获取具体页面。
-- `llms-full.txt` 将全部文档合并在单个文件中，无需 Agent 逐一跳转链接，但 token 消耗更高。
+- `llms.txt` 体积小、消耗 Token 少，适合让 Agent 按需获取具体页面。
+- `llms-full.txt` 将全部文档合并在单个文件中，无需 Agent 逐一跳转链接，但 Token 消耗更高。
 
 ## Markdown 文档
 
@@ -93,8 +93,8 @@ Rstest 文档的每个页面都提供对应的 `.md` 纯文本版本。在任意
 https://rstest.rs/guide/start/index.md
 ```
 
-## Markdown 报告器
+## Markdown reporter
 
-在 Agent 环境中未显式配置报告器时，Rstest 默认启用 `md` 报告器（`['md']`），向 stdout 输出精简的 Markdown 文档供 LLM 解析。设置 `RSTEST_NO_AGENT=1` 可关闭 Agent 环境检测并保留默认的控制台报告器。
+在 Agent 环境中未显式配置 Reporter 时，Rstest 默认启用 `md` Reporter（`['md']`），向 stdout 输出精简的 Markdown 文档供 LLM 解析。设置 `RSTEST_NO_AGENT=1` 可关闭 Agent 环境检测并保留默认的控制台 Reporter。
 
-预设、CLI 参数与配置项详情见 [Markdown 报告器](/guide/basic/reporters#markdown-报告器)。
+预设、CLI 参数与配置项详情见 [Markdown Reporter](/guide/basic/reporters#markdown-reporter)。

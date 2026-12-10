@@ -6,7 +6,7 @@ description: 在单个 Rstest 进程中同时运行多个具有独立配置和�
 
 Rstest 支持在单个进程中同时运行多个测试项目，每个项目可以有独立的测试配置与运行环境。
 
-在 Node.js 模式下单次全量运行时，如果没有开启覆盖率、bail 或失败筛选，先完成构建的项目可以在其他项目构建期间开始测试。配置了 `globalSetup` 或使用需要在 `onTestRunStart` 接收完整文件清单的 reporter 时，Rstest 会等所有项目构建完成再派发测试。
+在 Node.js 模式下单次全量运行时，如果没有开启覆盖率、bail 或失败筛选，先完成构建的项目可以在其他项目构建期间开始测试。配置了 `globalSetup` 或使用需要在 `onTestRunStart` 接收完整文件清单的 Reporter 时，Rstest 会等所有项目构建完成再派发测试。
 
 在 Node.js 模式下，默认同时构建的环境数最多为可用 CPU 数。`pool.maxWorkers` 控制执行测试文件的 worker 数量。
 
@@ -104,7 +104,7 @@ export default defineConfig({
 
 以下选项属于全局配置，在单个 project 中设置无效。请在根目录配置文件中设置，或通过对应的 [CLI 选项](/guide/basic/cli#cli-选项)（如 `--reporters`、`--pool`、`--isolate`、`--coverage`、`--bail`、`--onlyFailures`、`--update`、`--passWithNoTests`、`--teardownTimeout`）在命令行覆盖：
 
-- `reporters`：全局报告器配置。
+- `reporters`：全局 Reporter 配置。
 - `pool`：worker pool 配置。
 - `isolate`：环境隔离开关。
 - `coverage`：代码覆盖率配置。
@@ -156,7 +156,7 @@ export default mergeProjectConfig(sharedConfig, {
 
 ### 嵌套 projects
 
-子项目的配置文件也可以嵌套定义 `projects`，无需把所有变体都写在根目录配置里。
+子项目的配置文件也可以嵌套定义 `projects`，无需把所有子项目配置都写在根目录配置里。
 
 例如，在 `packages/pkg-a` 下拆分 Node.js 和 `jsdom` 两个测试项目：
 
@@ -184,7 +184,7 @@ export default defineProject({
 
 目前唯一支持的 `provider` 是 `'playwright'`。同一次运行中可以通过 `browser.instances` 在不同项目间使用不同浏览器，在 `run` 与 `watch` 下同时打开多个 headed 调试窗口或混用 headed 与 headless instance，也可以将 Browser Mode 项目与 `testEnvironment: 'node'` / `'jsdom'` 项目混跑，但需满足以下约束：
 
-- **汇报名称不能冲突**：运行多个浏览器的项目会以 `<project> (<browser>)` 汇报，请避免与其他项目的 `name` 重复，详见[多浏览器的 reporter 表现](/config/test/browser#多浏览器的-reporter-表现)。
+- **输出的项目名称不能冲突**：运行多个浏览器的项目会以 `<project> (<browser>)` 形式输出项目名称，请避免与其他项目的 `name` 重复，详见[多浏览器的 Reporter 表现](/config/test/browser#多浏览器的-reporter-表现)。
 - **V8 覆盖率需要 Chromium**：当 `coverage.provider` 为 `'v8'` 时，选中的浏览器必须全部为 Chromium，详见[启动规则](/config/test/browser#launch-rules)。
 
 ```ts filename="rstest.config.ts"

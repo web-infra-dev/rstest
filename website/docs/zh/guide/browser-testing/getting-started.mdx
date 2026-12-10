@@ -1,10 +1,10 @@
 ---
-description: 本指南将帮助你在项目中配置并运行浏览器模式测试。
+description: 介绍如何在项目中配置并运行浏览器模式测试。
 ---
 
 # 快速开始
 
-本指南将帮助你在项目中配置并运行浏览器模式测试。
+本指南介绍如何在项目中配置并运行浏览器模式测试。
 
 import { PackageManagerTabs } from '@theme';
 
@@ -18,7 +18,7 @@ import { PackageManagerTabs } from '@theme';
 
 运行命令后，Rstest 会自动完成以下工作：
 
-1. **生成样板代码**：Rstest 会自动嗅探项目的框架（React 或原生 DOM）、语言（通过 `tsconfig.json` 判断 TypeScript 或 JavaScript）、测试目录（按 `tests/`、`test/`、`__tests__/`、`src/__tests__/` 顺序检测，默认 `tests/`）和包管理器，并在检测到的测试目录下生成示例组件和测试文件。
+1. **生成示例代码**：Rstest 会自动检测项目的框架（React 或原生 DOM）、语言（通过 `tsconfig.json` 判断 TypeScript 或 JavaScript）、测试目录（按 `tests/`、`test/`、`__tests__/`、`src/__tests__/` 顺序检测，默认 `tests/`）和包管理器，并在检测到的测试目录下生成示例组件和测试文件。
 
 2. **创建配置文件**：在项目根目录创建 `rstest.browser.config.mts`，默认启用浏览器模式。
 
@@ -53,7 +53,7 @@ Set up Rstest browser mode
 按输出中的提示安装依赖、下载 Playwright 浏览器二进制文件，然后运行浏览器测试。
 
 :::tip 非交互式环境
-在 CI 或其他非交互式环境中，添加 `--yes` 参数跳过所有提示，直接使用嗅探到的默认配置：
+在 CI 或其他非交互式环境中，添加 `--yes` 参数跳过所有提示，直接使用自动检测到的默认配置：
 
 ```bash
 npx @rstest/core init browser --yes
@@ -65,7 +65,7 @@ npx @rstest/core init browser --yes
 
 ### 1. 安装依赖
 
-安装 `@rstest/core`（测试运行器）、`@rstest/browser`（浏览器模式运行时）和 `playwright`（浏览器驱动 peer dependency）：
+安装 `@rstest/core`（测试 runner）、`@rstest/browser`（浏览器模式运行时）和 `playwright`（浏览器驱动 peer dependency）：
 
 <PackageManagerTabs command="add @rstest/core @rstest/browser playwright -D" />
 

@@ -4,7 +4,7 @@ description: 使用 `using` 在代码块退出时自动恢复 spy、环境变量
 
 # 作用域清理
 
-Rstest 支持对测试中的临时变更做作用域清理。当运行时或工具链支持 explicit resource management 时，使用 `using` 可以在代码块退出时自动恢复资源。
+Rstest 支持对测试中的临时变更做作用域清理。当运行时或工具链支持显式资源管理（Explicit Resource Management）时，使用 `using` 可以在代码块退出时自动恢复资源。
 
 ## `using` 语法
 
@@ -33,7 +33,7 @@ test('logs a warning', () => {
 
 ## 环境变量
 
-[`rs.stubEnv()`](/api/runtime-api/rstest/utilities#rsstubenv) 会返回一个可释放资源。当它离开 `using` 作用域时，只会恢复当前作用域内的 env stub。
+[`rs.stubEnv()`](/api/runtime-api/rstest/utilities#rsstubenv) 会返回一个可释放资源。退出 `using` 作用域时，只会恢复当前作用域内的 env stub。
 
 ```ts filename="env.test.ts"
 import { expect, rs, test } from '@rstest/core';

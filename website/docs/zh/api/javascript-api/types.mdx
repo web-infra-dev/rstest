@@ -78,12 +78,12 @@ import type {
 } from '@rstest/core';
 ```
 
-- `Rstest`：完整的运行时 API 类型（包含 `test`、`it`、`describe`、`expect`、`assert`、hooks、`rs` 和 `rstest`）。
+- `Rstest`：完整的运行时 API 类型（包含 `test`、`it`、`describe`、`expect`、`assert`、Hook、`rs` 和 `rstest`）。
 - `RstestUtilities`：`rs` 与 `rstest` 工具对象的类型。
 - `FakeTimerInstallOpts` <ApiMeta sup addedVersion="1.0.0" />：[`rs.useFakeTimers`](/api/runtime-api/rstest/fake-timers#rsusefaketimers) 接受的配置对象类型。
-- `TestContext`：传给测试回调和单测 Hook 的上下文对象（自 `0.10.1` 起作为公开类型导出）。
+- `TestContext`：传给测试回调和测试级 Hook 的上下文对象（自 `0.10.1` 起作为公开类型导出）。
 - `SuiteContext` <ApiMeta sup addedVersion="1.0.0" />：传给 `beforeAll` 和 `afterAll` 套件级 Hook 的上下文对象（`{ filepath, meta }`）。
-- `TestOptions`：单测与套件级选项（`timeout`、`retry`、`repeats`、`meta`）。
+- `TestOptions`：测试级与套件级选项（`timeout`、`retry`、`repeats`、`meta`）。
 - `TestAPIs`：`test.extend(...)` 的返回值类型，包含 `test` 修饰符和链式 `.extend()`。
 - `TestForFn`：`test.for` 的调用签名类型。
 - `Describe`：`describe` API 的类型。
@@ -96,7 +96,7 @@ import type {
 
 ## Mock 类型
 
-在辅助函数中接收 mock 函数、spy 或 mocked 模块时，可以使用以下类型：
+在辅助函数中接收 mock 函数、spy 或经过 mock 的模块时，可以使用以下类型：
 
 ```ts
 import type {
@@ -155,7 +155,7 @@ mockedUserApi.loadUser.mockResolvedValue({ name: 'Jack' });
 
 ## Reporter 与结果类型
 
-编写自定义 Reporter 或消费 Rstest 测试结果时，可以使用以下类型。完整接口定义见 [Reporter](/api/javascript-api/reporter)。
+编写自定义 Reporter 或处理 Rstest 测试结果时，可以使用以下类型。完整接口定义见 [Reporter](/api/javascript-api/reporter)。
 
 ```ts
 import type {
@@ -181,10 +181,10 @@ import type {
 ```
 
 - `Reporter` / `ReporterContext`：自定义 Reporter 接口及其构造函数上下文（`{ rootPath, config }`）。
-- `TestFileInfo` / `TestSuiteInfo` / `TestCaseInfo` / `TestInfo`：传给 Reporter 开始与就绪钩子的任务信息。
+- `TestFileInfo` / `TestSuiteInfo` / `TestCaseInfo` / `TestInfo`：传给 Reporter 开始与就绪 Hook 的任务信息。
 - `TestResult` / `TestFileResult` / `TestResultStatus`：用例、套件和文件级的执行结果，以及状态联合类型（`'skipped' | 'passed' | 'failed' | 'todo'`）。
-- `TestRunStartPayload` / `TestRunEndPayload` / `TestRunStatus` / `TestRunSummary`：运行级钩子参数、运行状态（`'passed' | 'failed' | 'error'`）及统计汇总。
-- `Duration` / `SerializedError` / `UserConsoleLog`：各阶段耗时、可 JSON 序列化的错误对象和捕获的标准输出日志。
+- `TestRunStartPayload` / `TestRunEndPayload` / `TestRunStatus` / `TestRunSummary`：运行级 Hook 参数、运行状态（`'passed' | 'failed' | 'error'`）及统计汇总。
+- `Duration` / `SerializedError` / `UserConsoleLog`：各阶段耗时、可 JSON 序列化的错误对象和捕获的 stdio 日志。
 - `SnapshotSummary` / `CoverageMapData`：快照汇总与 Istanbul 覆盖率映射类型。
 
 ## Assertion 类型
