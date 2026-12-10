@@ -3,12 +3,11 @@ import type { GlobalToken } from 'antd/es/theme/interface';
 import { Moon, Sun, SunMoon } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
 import Logo from '../rstest-logo.svg?react';
+import type { ThemeMode } from '../types';
 import type { StatusCounts } from './StatusGrid';
 
 const CONNECTED_COLOR = 'var(--ds-green-700)';
 const DISCONNECTED_COLOR = 'var(--accents-4)';
-
-type ThemeMode = 'dark' | 'light' | 'system';
 
 type SidebarHeaderProps = {
   theme: ThemeMode;

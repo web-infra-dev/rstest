@@ -26,16 +26,6 @@ export type TestSuiteStartPayload = RawTestSuiteInfo;
 export type TestSuiteResultPayload = RawTestResult;
 export type TestCaseStartPayload = RawTestCaseInfo;
 
-export type DeferredPromise<T> = {
-  promise: Promise<T>;
-  resolve: (value: T | PromiseLike<T>) => void;
-  reject: (reason?: unknown) => void;
-};
-
-export const toError = (error: unknown): Error => {
-  return error instanceof Error ? error : new Error(String(error));
-};
-
 export const toFatalError = (payload: FatalPayload | undefined): Error => {
   const error = new Error(
     payload?.message ?? 'Fatal browser error',
@@ -45,19 +35,4 @@ export const toFatalError = (payload: FatalPayload | undefined): Error => {
   // reporters never print an internal `@rstest/browser` frame as user code.
   error.stack = payload?.stack || undefined;
   return error;
-};
-
-export const createDeferredPromise = <T>(): DeferredPromise<T> => {
-  let resolve!: DeferredPromise<T>['resolve'];
-  let reject!: DeferredPromise<T>['reject'];
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-
-  return {
-    promise,
-    resolve,
-    reject,
-  };
 };

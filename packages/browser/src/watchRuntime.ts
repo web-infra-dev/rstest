@@ -2,7 +2,7 @@ import { destroyBrowserRuntime, type BrowserRuntime } from './browserRsbuild';
 
 // The runtime is reused across controller re-entry. Diff/rerun state belongs
 // to BrowserRuntime.watchState; core owns process signals and teardown order.
-export type WatchContext = {
+type WatchContext = {
   runtime: BrowserRuntime | null;
   cleanupPromise: Promise<void> | null;
 };

@@ -22,6 +22,8 @@ import type {
  * @rstest/browser by importing from the shared source.
  */
 
+export type ThemeMode = 'dark' | 'light' | 'system';
+
 export type TestSelection = { file: string; caseId?: string };
 
 export type TestErrors = NonNullable<RawTestResult['errors']>;

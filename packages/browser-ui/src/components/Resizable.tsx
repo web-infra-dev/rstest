@@ -12,7 +12,6 @@ type ResizablePanelProps = {
   defaultSize?: number;
   minSize?: number;
   maxSize?: number;
-  className?: string;
   children?: React.ReactNode;
 };
 

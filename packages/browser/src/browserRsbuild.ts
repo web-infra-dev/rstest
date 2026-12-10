@@ -13,6 +13,8 @@ import {
   applyWebMockRspackConfig,
   color,
   CompileFailedError,
+  createDeferred,
+  escapeRegExp,
   excludeVirtualSetupFromCoverage,
   getSetupFiles,
   getTestEntries,
@@ -31,6 +33,7 @@ import {
   RSTEST_ENV_SYMBOL_KEY,
   rsbuild,
   serializableConfig,
+  toError,
 } from '@rstest/core/internal/browser';
 import openEditor from 'open-editor';
 import { dirname, join, normalize, relative, resolve } from 'pathe';
@@ -40,7 +43,7 @@ import { WebSocketServer } from 'ws';
 import { validateBrowserConfig } from './configValidation';
 import type { ContainerRpcHub } from './containerRpc';
 import type { HeadedRunRegistry } from './headedRunRegistry';
-import { createDeferredPromise } from './hostPayloads';
+import { toContextKey } from './pathUtils';
 import {
   assertPathWithinRoot,
   createSessionToken,
@@ -510,12 +513,8 @@ const globPatternsToRegExp = (patterns: string[]): RegExp => {
   return new RegExp(`(?:${regexParts.join('|')})$`);
 };
 
-const REGEXP_SPECIAL_CHARACTERS = /[|\\{}()[\]^$+*?.]/g;
 const PATH_SEPARATOR_SOURCE = String.raw`[\\/]`;
 const WINDOWS_ABSOLUTE_PATH_SOURCE = String.raw`[A-Za-z]:[\\/]`;
-
-const escapeRegExp = (value: string): string =>
-  value.replace(REGEXP_SPECIAL_CHARACTERS, '\\$&');
 
 const normalizePathForRegExp = (value: string): string =>
   normalize(value).replaceAll('\\', '/');
@@ -892,30 +891,6 @@ const toSafeVarName = (name: string): string => {
   return name.replace(/[^a-zA-Z0-9_]/g, '_');
 };
 
-// Host-side mirror of the browser runtime's `toContextKey` (client/runner.ts):
-// `./<path-relative-to-project-root>` with forward slashes. The runtime derives
-// the same key from the target test file, so the non-watch import map below must
-// key by the identical form for `loadTest(key)` to resolve.
-export const toContextKey = (
-  filePath: string,
-  projectRootPosix: string,
-): string => {
-  const posixPath = normalize(filePath);
-  // Only strip the root at a path boundary: a bare `startsWith` would mangle a
-  // sibling like `/repo/pkg-extra/a.test.ts` under root `/repo/pkg`.
-  const withinRoot =
-    posixPath === projectRootPosix ||
-    posixPath.startsWith(`${projectRootPosix}/`);
-  if (!withinRoot) {
-    // Test file outside the project root: use the absolute path as the key so
-    // the runtime `toAbsolutePath` can round-trip it. A `./`-prefixed relative
-    // key would be re-rooted under projectRoot and point at a nonexistent file.
-    return posixPath;
-  }
-  const rel = posixPath.slice(projectRootPosix.length);
-  return rel.startsWith('/') ? `.${rel}` : `./${rel}`;
-};
-
 const generateManifestModule = ({
   manifestPath,
   entries,
@@ -1072,21 +1047,6 @@ const generateManifestModule = ({
     lines.push('  },');
   }
   lines.push('};');
-  lines.push('');
-
-  // 5. Backward compatibility exports (use first project as default)
-  lines.push('// Backward compatibility: export first project as default');
-  lines.push('export const projectConfig = projects[0];');
-  lines.push(
-    'export const setupLoaders = projectSetupLoaders[projects[0].name] || [];',
-  );
-  lines.push('const _defaultCtx = projectTestContexts[projects[0].name];');
-  lines.push(
-    'export const getTestKeys = () => _defaultCtx ? _defaultCtx.getTestKeys() : [];',
-  );
-  lines.push(
-    'export const loadTest = (key) => _defaultCtx ? _defaultCtx.loadTest(key) : Promise.reject(new Error("No project found"));',
-  );
 
   return `${lines.join('\n')}\n`;
 };
@@ -1868,17 +1828,13 @@ export const createBrowserRuntime = async ({
                       if (!configOnly) {
                         rspackConfig.plugins.push({
                           apply(compiler: Rspack.Compiler) {
-                            let build = createDeferredPromise<
-                              Error | undefined
-                            >();
+                            let build = createDeferred<Error | undefined>();
                             compiler.hooks.watchRun.tap(
                               'rstest:browser-ready',
                               () => {
                                 buildGeneration++;
                                 const previous = build;
-                                build = createDeferredPromise<
-                                  Error | undefined
-                                >();
+                                build = createDeferred<Error | undefined>();
                                 previous.resolve(undefined);
                               },
                             );
@@ -2097,9 +2053,7 @@ export const createBrowserRuntime = async ({
               // active cycle to interrupt, so hand it off without holding the
               // hook open.
               void watchState.triggerRerun?.().catch((error: unknown) => {
-                watchState.signalFatalCompile?.(
-                  error instanceof Error ? error : new Error(String(error)),
-                );
+                watchState.signalFatalCompile?.(toError(error));
               });
             });
           },

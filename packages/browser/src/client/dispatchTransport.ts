@@ -1,3 +1,4 @@
+import { toError } from '@rstest/core/internal/browser-runtime';
 import type {
   BrowserDispatchRequest,
   BrowserDispatchResponse,
@@ -278,10 +279,7 @@ export const dispatchRpc = <T>({
           takePendingRequest(requestId)?.resolve(result);
         })
         .catch((error) => {
-          rejectPendingRequest(
-            requestId,
-            error instanceof Error ? error : new Error(String(error)),
-          );
+          rejectPendingRequest(requestId, toError(error));
         });
     });
   }
@@ -308,10 +306,7 @@ export const dispatchRpc = <T>({
     try {
       window.parent.postMessage(toEnvelopeMessage(stamped), '*');
     } catch (error) {
-      rejectPendingRequest(
-        requestId,
-        error instanceof Error ? error : new Error(String(error)),
-      );
+      rejectPendingRequest(requestId, toError(error));
     }
   });
 };

@@ -9,6 +9,9 @@ export const isError = (value: unknown): value is Error => {
   );
 };
 
+export const toError = (err: unknown): Error =>
+  isError(err) ? err : new Error(String(err));
+
 const isAggregateError = (error: object): boolean => {
   if (
     error instanceof AggregateError ||

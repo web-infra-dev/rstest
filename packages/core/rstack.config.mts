@@ -17,13 +17,12 @@ import packageJson from './package.json' with { type: 'json' };
 const { peerDependencies, version: browserVersion } = browserPackage;
 const { version } = packageJson;
 
-// `RSTEST_VERSION` is build-injected into both @rstest/core and @rstest/browser
-// from each package's own package.json, and the browser-mode runtime gate
-// (core/src/core/browser/loader.ts) refuses to load a browser build whose version
-// differs from core's. Those two reads can only drift if the packages are
-// versioned independently — which a single build cannot otherwise detect — so
-// assert the peer pair is in lockstep here, surfacing a mismatch at build time
-// instead of as a runtime version-gate false negative for the user.
+// The browser-mode runtime gate (core/src/core/browser/loader.ts) refuses to
+// load a `@rstest/browser` package whose `package.json` version differs from
+// core's build-injected `RSTEST_VERSION`. Those two reads can only drift if the
+// packages are versioned independently — which a single build cannot otherwise
+// detect — so assert the peer pair is in lockstep here, surfacing a mismatch at
+// build time instead of as a runtime version-gate false negative for the user.
 if (version !== browserVersion) {
   throw new Error(
     `@rstest/core (${version}) and @rstest/browser (${browserVersion}) versions ` +

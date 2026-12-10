@@ -80,3 +80,4 @@ export { SNAPSHOT_HEADER } from './utils/snapshotPath';
 // Browser-safe regexp wire-format decoder (mirrors the host-side encoder used
 // by `serializableConfig`). Kept here so the client never re-declares it.
 export { unwrapRegex } from './utils/regexpWireFormat';
+export { toError } from './utils/isError';

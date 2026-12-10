@@ -101,14 +101,14 @@ export type BrowserProviderRuntime = {
 };
 
 /** Input contract for browser launch. */
-export type LaunchBrowserInput = {
+type LaunchBrowserInput = {
   browserName: 'chromium' | 'firefox' | 'webkit';
   headless: boolean | undefined;
   providerOptions: Record<string, unknown>;
 };
 
 /** Input contract for provider-side browser RPC dispatch. */
-export type DispatchBrowserRpcInput = {
+type DispatchBrowserRpcInput = {
   containerPage?: BrowserProviderPage;
   runnerPage?: BrowserProviderPage;
   request: BrowserRpcRequest;

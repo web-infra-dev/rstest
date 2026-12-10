@@ -1,7 +1,6 @@
 import type { RawTestInfo } from '@rstest/core/internal/browser-runtime';
+import type { TestCaseStartPayload } from '../types';
 import type { CaseInfo } from '../utils/constants';
-
-type CollectedCaseInfo = Extract<RawTestInfo, { type: 'case' }>;
 
 /**
  * Single owner of the inbound case → {@link CaseInfo} projection used by every
@@ -91,7 +90,7 @@ export const upsertRunningCase = ({
   previousCases,
 }: {
   filePath: string;
-  test: CollectedCaseInfo;
+  test: TestCaseStartPayload;
   previousCases: Record<string, CaseInfo>;
 }): Record<string, CaseInfo> => {
   const previous = previousCases[test.testId];

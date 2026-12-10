@@ -1,6 +1,7 @@
 import { Button, Tooltip } from 'antd';
 import { RotateCw } from 'lucide-react';
-import React, { useEffect, useRef, useState } from 'react';
+import React from 'react';
+import { useStatusFlash } from '../hooks/useStatusFlash';
 import type { CaseStatus } from '../utils/constants';
 
 type TestSuiteTitleProps = {
@@ -25,22 +26,7 @@ export const TestSuiteTitle: React.FC<TestSuiteTitleProps> = ({
   onRerun,
   buttonTextColor,
 }) => {
-  const prevStatusRef = useRef<CaseStatus | null>(null);
-  const [flashKey, setFlashKey] = useState(0);
-
-  const shouldFlash = FLASH_STATUSES.includes(status);
-
-  useEffect(() => {
-    // Only trigger flash when status actually changes to a flash-worthy status
-    if (
-      shouldFlash &&
-      prevStatusRef.current !== null &&
-      prevStatusRef.current !== status
-    ) {
-      setFlashKey((k) => k + 1);
-    }
-    prevStatusRef.current = status;
-  }, [status, shouldFlash]);
+  const flashKey = useStatusFlash(status, FLASH_STATUSES);
 
   return (
     <div

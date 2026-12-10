@@ -1,4 +1,4 @@
-import type { BrowserInstanceConfig } from '@rstest/core';
+import type { BrowserExpectConfig, BrowserInstanceConfig } from '@rstest/core';
 import type {
   BrowserViewport,
   BrowserName,
@@ -9,7 +9,6 @@ export type {
   BrowserViewport,
 } from '@rstest/core/internal/browser';
 import type {
-  BrowserExpectConfig,
   BrowserRuntimeConfig,
   RawTestFileResult,
   RawTestInfo,
@@ -49,7 +48,7 @@ export const DISPATCH_NAMESPACE_FILE_CLEANUP = 'file-cleanup';
 export const DISPATCH_NAMESPACE_SNAPSHOT = 'snapshot';
 export const DISPATCH_METHOD_RPC = 'rpc';
 
-export type SerializedRuntimeConfig = BrowserRuntimeConfig;
+type SerializedRuntimeConfig = BrowserRuntimeConfig;
 
 /**
  * The `file:` task id core's runner assigns a file. Kept as a dependency-free
@@ -160,7 +159,7 @@ export type VersionedTestFileSet = {
  * - 'run': Execute tests and report results (default)
  * - 'collect': Only collect test metadata without running
  */
-export type BrowserExecutionMode = 'run' | 'collect';
+type BrowserExecutionMode = 'run' | 'collect';
 
 /**
  * Wire shape of a `log` client message payload. The host receives this and maps
@@ -372,6 +371,18 @@ export type BrowserDispatchRequest = {
     projectName?: string;
   };
 };
+
+export type BrowserScreenshotConfig = NonNullable<
+  BrowserExpectConfig['toMatchScreenshot']
+>;
+
+export type ScreenshotMatchOptions = NonNullable<
+  BrowserScreenshotConfig['comparatorOptions']
+> &
+  Omit<
+    BrowserScreenshotConfig,
+    'comparatorOptions' | 'screenshotDirectory' | 'resolveScreenshotPath'
+  >;
 
 /** Base64-encoded PNGs captured by one headed screenshot assertion. */
 export type ScreenshotComparison = {

@@ -58,10 +58,6 @@ export class RunSessionLifecycle<T extends RunSession> {
     return this.active;
   }
 
-  get activeToken(): number {
-    return this.currentToken;
-  }
-
   createSession(factory: (token: number) => T): T {
     const session = factory(++this.currentToken);
     this.active = session;
@@ -99,12 +95,5 @@ export class RunSessionLifecycle<T extends RunSession> {
     if (waitForDone) {
       await session.done?.catch(() => {});
     }
-  }
-
-  async cancelActive(options?: CancelOptions<T>): Promise<void> {
-    if (!this.active) {
-      return;
-    }
-    await this.cancel(this.active, options);
   }
 }

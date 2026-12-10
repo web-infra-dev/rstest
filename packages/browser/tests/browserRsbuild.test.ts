@@ -4,8 +4,8 @@ import {
   createBrowserContextExcludeRegExp,
   resolveViewport,
   shouldEnableBrowserHmr,
-  toContextKey,
 } from '../src/browserRsbuild';
+import { toContextKey } from '../src/pathUtils';
 
 const makeProject = (
   headless: boolean,

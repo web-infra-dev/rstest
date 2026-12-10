@@ -7,6 +7,7 @@ import {
   createFileCleanupTimeoutResult,
   FIXTURE_CLEANUP_TIMEOUT_MS,
   logger,
+  toError,
 } from '@rstest/core/internal/browser';
 import { normalize, relative } from 'pathe';
 import type { SnapshotUpdateState } from '@vitest/snapshot';
@@ -17,7 +18,7 @@ import { ContainerRpcHub, type HostRpcMethods } from './containerRpc';
 import type { HostDispatchRouter } from './dispatchRouter';
 import { createHeadedRunRegistry } from './headedRunRegistry';
 import { createSerialTaskQueue } from './serialTaskQueue';
-import { type FatalPayload, toError, toFatalError } from './hostPayloads';
+import { type FatalPayload, toFatalError } from './hostPayloads';
 import type {
   BrowserDispatchRequest,
   BrowserHostConfig,

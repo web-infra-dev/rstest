@@ -14,6 +14,9 @@ export type ViewportSelection =
       orientation: 'portrait' | 'landscape';
     };
 
+export const clamp = (n: number, min: number, max: number): number =>
+  Math.min(max, Math.max(min, n));
+
 export const viewportSizeOf = (
   selection: ViewportSelection,
 ): { width: number; height: number } | null => {

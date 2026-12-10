@@ -8,7 +8,6 @@ import {
 } from '../../scripts/licensePlugin.ts';
 import { rsdoctorCIPlugin } from '../../scripts/rsdoctorPlugin.ts';
 import { nodeLibConfig } from '../../scripts/rslibConfig.ts';
-import packageJson from './package.json' with { type: 'json' };
 
 const browserUiRoot = dirname(
   fileURLToPath(import.meta.resolve('@rstest/browser-ui/package.json')),
@@ -96,9 +95,4 @@ define.lib({
       },
     },
   ],
-  source: {
-    define: {
-      RSTEST_VERSION: JSON.stringify(packageJson.version),
-    },
-  },
 });

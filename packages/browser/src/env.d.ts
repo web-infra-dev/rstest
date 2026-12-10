@@ -6,7 +6,6 @@ import type {
 } from './protocol';
 
 declare global {
-  const RSTEST_VERSION: string;
   // eslint-disable-next-line no-var
   var __coverage__: Record<string, unknown> | undefined;
 
@@ -19,6 +18,5 @@ declare global {
     [DISPATCH_RPC_BRIDGE_NAME]?: (
       request: BrowserDispatchRequest,
     ) => Promise<unknown>;
-    __RSTEST_DONE__?: boolean;
   }
 }
