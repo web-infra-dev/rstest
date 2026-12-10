@@ -16,7 +16,11 @@ import type {
   NormalizedProjectConfig,
 } from '../../types';
 import { isDebug } from '../../utils';
-import { parseInlineSourceMapStr } from '../../utils/assetFiles';
+import {
+  compressSourceMap,
+  decompressSourceMap,
+  parseInlineSourceMapStr,
+} from '../../utils/assetFiles';
 import { pluginBasic } from '../plugins/basic';
 import { pluginEntryWatch } from '../plugins/entry';
 import { pluginExternal } from '../plugins/external';
@@ -350,14 +354,8 @@ const createOutputFsReader = (
   outputFileSystem: Rspack.OutputFileSystem,
   isWatchMode: boolean,
 ) => {
-  // The memory file system returns a fresh copy per read. Share in-flight reads
-  // across tasks, and keep successful reads until the run ends in non-watch mode.
-  const cachedReadFilePromises = new Map<string, Promise<Buffer>>();
-  return (fileName: string) => {
-    const cached = cachedReadFilePromises.get(fileName);
-    if (cached) return cached;
-
-    const promise = new Promise<Buffer>((resolve, reject) => {
+  const readRawFile = (fileName: string) =>
+    new Promise<Buffer>((resolve, reject) => {
       outputFileSystem.readFile(fileName, (err, data) => {
         if (err) {
           reject(err);
@@ -366,6 +364,15 @@ const createOutputFsReader = (
         resolve(typeof data === 'string' ? Buffer.from(data) : data!);
       });
     });
+
+  // The memory file system returns a fresh copy per read. Share in-flight reads
+  // across tasks, and keep successful reads until the run ends in non-watch mode.
+  const cachedReadFilePromises = new Map<string, Promise<Buffer>>();
+  const readFile = (fileName: string) => {
+    const cached = cachedReadFilePromises.get(fileName);
+    if (cached) return cached;
+
+    const promise = readRawFile(fileName);
     cachedReadFilePromises.set(fileName, promise);
     promise.then(
       () => {
@@ -375,18 +382,71 @@ const createOutputFsReader = (
     );
     return promise;
   };
+
+  return { readFile, readRawFile };
 };
 
 const createProjectAssetLoaders = (
   readFile: (fileName: string) => Promise<Buffer>,
+  readRawFile: (fileName: string) => Promise<Buffer>,
   sourceMapPaths: Record<string, string>,
   inlineSourceMap: boolean,
 ) => {
-  const getSourceMap = async (name: string) => {
+  // Scoped to one compile round so watch rebuilds start fresh; retains only
+  // deflated bytes so uncompressed `.js.map` buffers are not kept on the host.
+  const cachedCompressedSourceMaps = new Map<string, Promise<Buffer | null>>();
+
+  const getCompressedSourceMap = (name: string): Promise<Buffer | null> => {
+    const cached = cachedCompressedSourceMaps.get(name);
+    if (cached) return cached;
+
+    const sourceMapPath = sourceMapPaths[name];
+    if (!sourceMapPath) return Promise.resolve(null);
+
+    const promise = (async () => {
+      if (inlineSourceMap) {
+        const inlineMap = parseInlineSourceMapStr(
+          (await readFile(sourceMapPath)).toString('utf8'),
+        );
+        return inlineMap === null ? null : compressSourceMap(inlineMap);
+      }
+      return compressSourceMap(await readRawFile(sourceMapPath));
+    })();
+
+    cachedCompressedSourceMaps.set(name, promise);
+    void promise.catch(() => {
+      cachedCompressedSourceMaps.delete(name);
+    });
+    return promise;
+  };
+
+  const getSourceMap = async (name: string): Promise<string | null> => {
+    const cached = cachedCompressedSourceMaps.get(name);
+    if (cached) {
+      const compressed = await cached;
+      return compressed === null ? null : decompressSourceMap(compressed);
+    }
+
     const sourceMapPath = sourceMapPaths[name];
     if (!sourceMapPath) return null;
-    const file = (await readFile(sourceMapPath)).toString('utf8');
+    const raw = inlineSourceMap
+      ? await readFile(sourceMapPath)
+      : await readRawFile(sourceMapPath);
+    const file = raw.toString('utf8');
     return inlineSourceMap ? parseInlineSourceMapStr(file) : file;
+  };
+
+  const loadSourceMaps = async <T>(
+    names: string[],
+    loadOne: (name: string) => Promise<T | null>,
+  ): Promise<Record<string, T>> => {
+    const entries = await Promise.all(
+      names.map(async (name) => {
+        const content = await loadOne(name);
+        return content === null ? undefined : ([name, content] as const);
+      }),
+    );
+    return Object.fromEntries(entries.filter((entry) => entry !== undefined));
   };
 
   return {
@@ -396,15 +456,9 @@ const createProjectAssetLoaders = (
           names.map(async (name) => [name, await readFile(name)] as const),
         ),
       ),
-    getSourceMaps: async (names: string[]) => {
-      const entries = await Promise.all(
-        names.map(async (name) => {
-          const content = await getSourceMap(name);
-          return content === null ? undefined : ([name, content] as const);
-        }),
-      );
-      return Object.fromEntries(entries.filter((entry) => entry !== undefined));
-    },
+    getSourceMaps: (names: string[]) => loadSourceMaps(names, getSourceMap),
+    getCompressedSourceMaps: (names: string[]) =>
+      loadSourceMaps(names, getCompressedSourceMap),
   };
 };
 
@@ -446,6 +500,9 @@ export const createRsbuildServer = async ({
     assetNames: string[];
     getAssetFiles: (names: string[]) => Promise<Record<string, Buffer>>;
     getSourceMaps: (names: string[]) => Promise<Record<string, string>>;
+    getCompressedSourceMaps: (
+      names: string[],
+    ) => Promise<Record<string, Buffer>>;
     diskSourceMapPaths?: Record<string, string>;
     /** affected test entries only available in watch mode */
     affectedEntries: EntryInfo[];
@@ -522,7 +579,10 @@ export const createRsbuildServer = async ({
       );
     }
 
-    const readFile = createOutputFsReader(outputFileSystem, isWatchMode);
+    const { readFile, readRawFile } = createOutputFsReader(
+      outputFileSystem,
+      isWatchMode,
+    );
 
     // Watch diff baselines, keyed per environment: sibling projects must never
     // share (or clobber) each other's invalidation state.
@@ -677,7 +737,12 @@ export const createRsbuildServer = async ({
           environment.context.config.dev.writeToDisk === true
             ? sourceMapPaths
             : undefined,
-        ...createProjectAssetLoaders(readFile, sourceMapPaths, inlineSourceMap),
+        ...createProjectAssetLoaders(
+          readFile,
+          readRawFile,
+          sourceMapPaths,
+          inlineSourceMap,
+        ),
       };
     };
 

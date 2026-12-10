@@ -7,6 +7,10 @@ import {
   loadTaskAssets,
 } from '../../../../src/runtime/worker/vm/assetCache';
 import { WorkerCache } from '../../../../src/runtime/worker/vm/cache';
+import {
+  compressSourceMap,
+  decompressSourceMap,
+} from '../../../../src/utils/assetFiles';
 
 describe('WorkerCache', () => {
   it('evicts the least recently used assets by byte size', () => {
@@ -87,6 +91,52 @@ describe('WorkerCache', () => {
 
     expect(assets.sourceMaps).toEqual({});
     expect(cache.sourceMaps.get('manifest.json')).toBe('');
+  });
+
+  it('caches compressed Uint8Array source maps by compressed byteLength and reuses hits without refetching', async () => {
+    const rawMap = JSON.stringify({
+      version: 3,
+      sources: ['src/heavy.ts'],
+      mappings: 'AAAA;'.repeat(160),
+    });
+    const compressed = compressSourceMap(rawMap);
+    const backing = new Uint8Array(compressed.byteLength + 4);
+    backing.set(compressed, 2);
+    const threadSlice = backing.subarray(2, 2 + compressed.byteLength);
+
+    // Budget fits metadata + compressed bytes + empty sentinel, while remaining
+    // smaller than the uncompressed source map string.
+    const budget = 300;
+    expect(budget).toBeLessThan(Buffer.byteLength(rawMap));
+
+    const cache = createWorkerAssetCache(new WorkerCache(budget));
+    cache.sourceMaps.set('uncompressed.js', rawMap);
+    expect(cache.sourceMaps.get('uncompressed.js')).toBeUndefined();
+
+    const loadAssets = rs.fn(async () => ({
+      assetFiles: {},
+      sourceMaps: { 'entry.js': threadSlice, 'empty.js': new Uint8Array(0) },
+    }));
+
+    const first = await loadCachedAssets(
+      ['entry.js', 'empty.js'],
+      cache,
+      loadAssets,
+    );
+    expect(first.sourceMaps['entry.js']).toBe(threadSlice);
+    expect(decompressSourceMap(first.sourceMaps['entry.js']!)).toBe(rawMap);
+    expect('empty.js' in first.sourceMaps).toBe(false);
+    expect(cache.sourceMaps.get('entry.js')).toBe(threadSlice);
+    expect(cache.sourceMaps.get('empty.js')).toBe('');
+
+    const second = await loadCachedAssets(
+      ['entry.js', 'empty.js'],
+      cache,
+      loadAssets,
+    );
+    expect(loadAssets).toHaveBeenCalledTimes(2);
+    expect(loadAssets).toHaveBeenNthCalledWith(2, ['entry.js', 'empty.js'], []);
+    expect(second.sourceMaps).toEqual({ 'entry.js': threadSlice });
   });
 
   it('shares one byte budget across cache namespaces', () => {

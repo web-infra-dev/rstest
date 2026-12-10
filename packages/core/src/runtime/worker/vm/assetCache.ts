@@ -4,7 +4,9 @@ import type {
   AssetFiles,
   RunWorkerOptions,
   RuntimeRPC,
+  SourceMapContent,
   WorkerContext,
+  WorkerSourceMaps,
 } from '../../../types/worker';
 import { parseInlineSourceMapStr } from '../../../utils/assetFiles';
 import { isVmPoolType } from '../../../utils/workers';
@@ -26,12 +28,16 @@ const getContentSize = (content: AssetFileContent): number => {
   return content.byteLength;
 };
 
-const getSourceMapSize = (content: string): number =>
-  Buffer.byteLength(content);
+const getSourceMapSize = (content: SourceMapContent): number =>
+  typeof content === 'string' ? Buffer.byteLength(content) : content.byteLength;
+
+const isNonEmptySourceMap = (content: unknown): content is SourceMapContent =>
+  (typeof content === 'string' && content.length > 0) ||
+  (content instanceof Uint8Array && content.byteLength > 0);
 
 export type WorkerAssetCache = {
   assetFiles: WorkerCacheNamespace<AssetFileContent>;
-  sourceMaps: WorkerCacheNamespace<string>;
+  sourceMaps: WorkerCacheNamespace<SourceMapContent>;
 };
 
 export const createWorkerAssetCache = (
@@ -90,10 +96,10 @@ export const loadCachedAssets = async (
   loadAssets: LoadAssets,
 ): Promise<{
   assetFiles: AssetFiles;
-  sourceMaps: Record<string, string>;
+  sourceMaps: WorkerSourceMaps;
 }> => {
   const assetFiles: AssetFiles = {};
-  const sourceMaps: Record<string, string> = {};
+  const sourceMaps: WorkerSourceMaps = {};
   const missingAssetNames: string[] = [];
   const missingSourceMapNames: string[] = [];
 
@@ -108,7 +114,7 @@ export const loadCachedAssets = async (
     const sourceMap = cache.sourceMaps.get(name);
     if (sourceMap === undefined) {
       missingSourceMapNames.push(name);
-    } else if (typeof sourceMap === 'string' && sourceMap) {
+    } else if (isNonEmptySourceMap(sourceMap)) {
       sourceMaps[name] = sourceMap;
     }
   }
@@ -120,7 +126,7 @@ export const loadCachedAssets = async (
 
   Object.assign(assetFiles, fetched.assetFiles);
   for (const [name, content] of Object.entries(fetched.sourceMaps)) {
-    if (typeof content === 'string' && content) {
+    if (isNonEmptySourceMap(content)) {
       sourceMaps[name] = content;
     }
   }
@@ -132,7 +138,7 @@ export const loadCachedAssets = async (
     cache.assetFiles.set(name, content);
   }
   for (const [name, content] of Object.entries(fetched.sourceMaps)) {
-    cache.sourceMaps.set(name, typeof content === 'string' ? content : '');
+    cache.sourceMaps.set(name, isNonEmptySourceMap(content) ? content : '');
   }
   for (const name of missingSourceMapNames) {
     if (!(name in fetched.sourceMaps)) {

@@ -228,4 +228,39 @@ describe('node pool e2e', () => {
       'Node worker pools require `testEnvironment.options` to be structured-cloneable',
     );
   });
+
+  it.for(
+    (['forks', 'threads', 'vmForks', 'vmThreads'] as const).flatMap((pool) =>
+      (['external', 'inline'] as const).map((sourceMap) => ({
+        pool,
+        sourceMap,
+      })),
+    ),
+  )(
+    'maps failing stack traces to original TypeScript lines: %j',
+    async ({ pool, sourceMap }, { onTestFinished }) => {
+      const { expectExecFailed, expectStderrLog } = await runRstestCli({
+        command: 'rstest',
+        args: [
+          'run',
+          './fixtures/errorCause.test.ts',
+          '--pool',
+          pool,
+          ...(sourceMap === 'inline'
+            ? ['-c', 'rstest.inlineSourceMap.config.mts']
+            : []),
+        ],
+        onTestFinished,
+        options: {
+          nodeOptions: {
+            cwd: join(__dirname, '../test-api'),
+          },
+        },
+      });
+
+      await expectExecFailed();
+      expectStderrLog(/at request \(.*errorCause\.test\.ts:5:\d+\)/);
+      expectStderrLog(/at loadUser \(.*errorCause\.test\.ts:13:\d+\)/);
+    },
+  );
 });

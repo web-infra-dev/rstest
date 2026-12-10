@@ -1,6 +1,11 @@
 import { isUtf8 } from 'node:buffer';
+import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import type { PoolWorkerKind } from '../pool/types';
-import type { AssetFileContent, AssetFiles } from '../types/worker';
+import type {
+  AssetFileContent,
+  AssetFiles,
+  SourceMapContent,
+} from '../types/worker';
 
 type BinaryAssetFileContent = Exclude<AssetFileContent, string>;
 
@@ -17,15 +22,16 @@ const toBuffer = (content: BinaryAssetFileContent): Buffer => {
   return Buffer.from(content.buffer, content.byteOffset, content.byteLength);
 };
 
+export const supportsBinaryWorkerIPC = (workerKind: PoolWorkerKind): boolean =>
+  workerKind === 'threads' ||
+  workerKind === 'vmThreads' ||
+  process.versions.bun === undefined;
+
 export const prepareAssetFilesForIPC = (
   assetFiles: Record<string, Buffer>,
   workerKind: PoolWorkerKind,
 ): AssetFiles => {
-  if (
-    workerKind === 'threads' ||
-    workerKind === 'vmThreads' ||
-    process.versions.bun === undefined
-  ) {
+  if (supportsBinaryWorkerIPC(workerKind)) {
     return assetFiles;
   }
 
@@ -77,6 +83,16 @@ export const getAssetText = (assetFiles: AssetFiles, name: string): string => {
   textCache.set(content, text);
   return text;
 };
+
+export const compressSourceMap = (source: Buffer | string): Buffer =>
+  deflateRawSync(source, { level: 1 });
+
+// Do not memoize inflated strings: VM workers cache compressed bytes against
+// `workerCacheLimit`, and retaining inflated strings would bypass that budget.
+export const decompressSourceMap = (content: SourceMapContent): string =>
+  typeof content === 'string'
+    ? content
+    : inflateRawSync(content).toString('utf8');
 
 export function parseInlineSourceMapStr(code: string): string | null {
   // match the inline source map comment (format may be `//# sourceMappingURL=data:...`)
