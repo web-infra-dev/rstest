@@ -368,6 +368,104 @@ describe('prepareRsbuild', () => {
     },
   );
 
+  it('keeps initial and async JS chunks in entry files while excluding static assets', async () => {
+    const { rsbuildInstance } = createFakeRsbuild({
+      compiler: {
+        outputFileSystem: {},
+      } as unknown as Rspack.Compiler,
+      environments: {
+        node: {
+          getStats: async () => ({
+            compilation: { options: {} },
+            toJson: () => ({
+              outputPath: '/out',
+              chunks: [],
+              assets: [],
+              entrypoints: {
+                testEntry: { assets: [{ name: 'testEntry.mjs' }] },
+                setupEntry: { assets: [{ name: 'setupEntry.mjs' }] },
+                globalSetupEntry: {
+                  assets: [{ name: 'globalSetupEntry.mjs' }],
+                },
+              },
+            }),
+          }),
+          context: {
+            config: { dev: { writeToDisk: false } },
+            manifest: {
+              entries: {
+                testEntry: {
+                  initial: {
+                    js: ['rstest-runtime-node.mjs', '/out/testEntry.mjs'],
+                    css: ['testEntry.css'],
+                  },
+                  async: {
+                    js: ['async-chunk.mjs'],
+                    css: ['async-chunk.css'],
+                  },
+                  assets: [
+                    'static/image/icon.png',
+                    'static/font/app.woff2',
+                    'static/asset/message.txt',
+                    'static/asset/worker.js',
+                    'testEntry.mjs.map',
+                  ],
+                },
+                setupEntry: {
+                  initial: {
+                    js: ['rstest-runtime-node.mjs', 'setupEntry.mjs'],
+                  },
+                  assets: ['static/image/setup.png'],
+                },
+                globalSetupEntry: {
+                  initial: {
+                    js: ['globalSetupEntry.mjs'],
+                  },
+                  assets: ['static/asset/global.txt'],
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    const { getRsbuildStats } = await createRsbuildServer({
+      globTestSourceEntries: async () => ({
+        testEntry: '/project/src/example.test.ts',
+      }),
+      setupFiles: {
+        node: { setupEntry: '/project/src/setup.ts' },
+      },
+      globalSetupFiles: {
+        node: { globalSetupEntry: '/project/src/globalSetup.ts' },
+      },
+      rsbuildInstance,
+      isWatchMode: false,
+      rootPath,
+    });
+
+    const { entries, setupEntries, globalSetupEntries } = await getRsbuildStats(
+      {
+        environmentName: 'node',
+      },
+    );
+
+    expect(entries.map((entry) => entry.files)).toEqual([
+      [
+        '/out/rstest-runtime-node.mjs',
+        '/out/testEntry.mjs',
+        '/out/async-chunk.mjs',
+      ],
+    ]);
+    expect(setupEntries.map((entry) => entry.files)).toEqual([
+      ['/out/rstest-runtime-node.mjs', '/out/setupEntry.mjs'],
+    ]);
+    expect(globalSetupEntries.map((entry) => entry.files)).toEqual([
+      ['/out/globalSetupEntry.mjs'],
+    ]);
+  });
+
   it('closes the dev server when config inspection fails', async () => {
     const debug = process.env.DEBUG;
     const { close, rsbuildInstance } = createFakeRsbuild({

@@ -528,20 +528,16 @@ export const createRsbuildServer = async ({
     // share (or clobber) each other's invalidation state.
     const buildData: Record<string, WatchBuildData> = {};
 
+    // Only executable JS chunks belong in entry files; worker loaders never
+    // read emitted static assets (`data.assets`) from in-memory `assetFiles`.
     const getEntryFiles = (manifest: ManifestData, outputPath: string) => {
       const entryFiles: Record<string, string[]> = {};
 
-      const entries = Object.keys(manifest.entries);
-
-      for (const entry of entries) {
-        const data = manifest.entries[entry];
-        entryFiles[entry] = (
-          (data?.initial?.js || [])
-            .concat(data?.async?.js || [])
-            .concat(
-              data?.assets?.filter((asset) => !asset.endsWith('.map')) || [],
-            ) || []
-        ).map((file: string) =>
+      for (const [entry, data] of Object.entries(manifest.entries)) {
+        entryFiles[entry] = [
+          ...(data.initial?.js || []),
+          ...(data.async?.js || []),
+        ].map((file) =>
           file.startsWith(outputPath) ? file : path.join(outputPath, file),
         );
       }

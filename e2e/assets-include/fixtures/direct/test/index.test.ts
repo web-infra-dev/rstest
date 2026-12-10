@@ -2,7 +2,10 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from '@rstest/core';
+import iconUrl from '../../../../assets/icon.png?url';
+import largeAssetUrl from './large.txt';
 import assetPath from './message.txt';
+import assetUrl from './message.txt?url';
 
 const testDir = dirname(fileURLToPath(import.meta.url));
 
@@ -35,4 +38,13 @@ function readImportedAsset() {
 it('should treat txt files as static assets', () => {
   expect(assetPath).toContain('text/plain');
   expect(readImportedAsset()).toBe('hello from rstest assetsInclude');
+});
+
+it('should resolve emitted asset/resource and ?url imports as URL strings', () => {
+  expect(assetUrl).toMatch(/message(?:\.[^./]+)?\.txt$/);
+  expect(assetUrl).not.toMatch(/^data:/);
+  expect(largeAssetUrl).toMatch(/large(?:\.[^./]+)?\.txt$/);
+  expect(largeAssetUrl).not.toMatch(/^data:/);
+  expect(iconUrl).toMatch(/icon(?:\.[^./]+)?\.png$/);
+  expect(iconUrl).not.toMatch(/^data:/);
 });
