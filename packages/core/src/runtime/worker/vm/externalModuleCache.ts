@@ -10,12 +10,7 @@ type ExternalModuleLoadMode = 'import' | 'require';
 
 type PackageType = 'ambiguous' | 'commonjs' | 'module';
 
-type CommonJsCompilationCacheEntry = {
-  cachedData: Buffer;
-  code: string;
-};
-
-type EsmCompilationCacheEntry = {
+type CompilationCacheEntry = {
   cachedData: Buffer;
   code: string;
 };
@@ -81,14 +76,13 @@ const resolutionCache = workerCache.namespace<string>(
 const getCompilationCacheSize = ({
   code,
   cachedData,
-}: EsmCompilationCacheEntry): number =>
+}: CompilationCacheEntry): number =>
   Buffer.byteLength(code) + cachedData.byteLength;
-const commonJsCompilationCache =
-  workerCache.namespace<CommonJsCompilationCacheEntry>(
-    'external-commonjs-compilation',
-    getCompilationCacheSize,
-  );
-const esmCompilationCache = workerCache.namespace<EsmCompilationCacheEntry>(
+const commonJsCompilationCache = workerCache.namespace<CompilationCacheEntry>(
+  'external-commonjs-compilation',
+  getCompilationCacheSize,
+);
+const esmCompilationCache = workerCache.namespace<CompilationCacheEntry>(
   'external-esm-compilation',
   getCompilationCacheSize,
 );
@@ -294,21 +288,20 @@ export const resolveExternalSpecifier = (
 
 export const getCommonJsCompilationCache = (
   filePath: string,
-): CommonJsCompilationCacheEntry | undefined =>
-  commonJsCompilationCache.get(filePath);
+): CompilationCacheEntry | undefined => commonJsCompilationCache.get(filePath);
 
 export const setCommonJsCompilationCache = (
   filePath: string,
-  entry: CommonJsCompilationCacheEntry,
+  entry: CompilationCacheEntry,
 ): void => commonJsCompilationCache.set(filePath, entry);
 
 export const getEsmCompilationCache = (
   identifier: string,
-): EsmCompilationCacheEntry | undefined => esmCompilationCache.get(identifier);
+): CompilationCacheEntry | undefined => esmCompilationCache.get(identifier);
 
 export const setEsmCompilationCache = (
   identifier: string,
-  entry: EsmCompilationCacheEntry,
+  entry: CompilationCacheEntry,
 ): void => esmCompilationCache.set(identifier, entry);
 
 export const clearExternalModuleCache = (): void => {

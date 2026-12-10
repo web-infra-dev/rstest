@@ -58,7 +58,7 @@ export type BlobData = {
   files: Record<string, BlobFileData>;
 };
 
-const DEFAULT_OUTPUT_DIR = '.rstest-reports';
+export const DEFAULT_BLOB_DIR = '.rstest-reports';
 const BLOB_FORMAT_VERSION = `${RSTEST_VERSION}:2`;
 
 /**
@@ -139,7 +139,7 @@ export class BlobReporter implements Reporter {
     this.config = config;
     this.outputDir = options?.outputDir
       ? join(rootPath, options.outputDir)
-      : join(rootPath, DEFAULT_OUTPUT_DIR);
+      : join(rootPath, DEFAULT_BLOB_DIR);
   }
 
   onTestRunStart(payload: TestRunStartPayload): void {

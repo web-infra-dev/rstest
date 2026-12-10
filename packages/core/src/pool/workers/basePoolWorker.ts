@@ -28,18 +28,32 @@ import { StderrCapture } from './stderrCapture';
  * No transport interface is introduced on purpose: each subclass keeps its
  * native `fork(...)` / `new Worker(...)` call visible and top-down readable.
  */
+export type PoolWorkerOptions = {
+  name: string;
+  filename: string;
+  env?: NodeJS.ProcessEnv;
+  execArgv?: string[];
+  forwardStdio?: boolean;
+};
+
 export abstract class BasePoolWorker implements PoolWorker {
   readonly name: string;
 
+  protected readonly filename: string;
+  protected readonly env?: NodeJS.ProcessEnv;
+  protected readonly execArgv?: string[];
   protected readonly emitter: EventEmitter = new EventEmitter();
   protected readonly stderrCapture: StderrCapture = new StderrCapture();
   protected readonly forwardStdio: boolean;
   protected exited = false;
   protected startPromise?: Promise<void>;
 
-  constructor(opts: { name: string; forwardStdio?: boolean }) {
-    this.name = opts.name;
-    this.forwardStdio = opts.forwardStdio ?? true;
+  constructor(options: PoolWorkerOptions) {
+    this.name = options.name;
+    this.filename = options.filename;
+    this.env = options.env;
+    this.execArgv = options.execArgv;
+    this.forwardStdio = options.forwardStdio ?? true;
   }
 
   abstract hasLiveChild(): boolean;

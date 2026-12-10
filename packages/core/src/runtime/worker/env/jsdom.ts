@@ -11,10 +11,11 @@ import type {
 import { checkPkgInstalled } from '../../util';
 import {
   addDefaultErrorHandler,
+  getNodeTimerPrimitives,
   installGlobal,
   installObjectURLTracker,
   installTimerTracking,
-  type NodeTimerPrimitives,
+  type JSDOMModule,
 } from './utils';
 
 type JSDOMOptions = ConstructorOptions & {
@@ -172,8 +173,6 @@ function patchAddEventListener(
     eventTargetPrototype.addEventListener = originalAddEventListener;
   };
 }
-
-type JSDOMModule = typeof import('jsdom');
 
 const loadJSDOM = async (
   dependency?: JSDOMDependency,
@@ -356,14 +355,7 @@ export const setupEnvironment = async (
   dependency?: JSDOMDependency,
 ): Promise<TestEnvironmentReturn> => {
   const jsdom = await loadJSDOM(dependency);
-  const nodeTimers: NodeTimerPrimitives = {
-    clearImmediate: global.clearImmediate ?? globalThis.clearImmediate,
-    clearInterval: global.clearInterval ?? globalThis.clearInterval,
-    clearTimeout: global.clearTimeout ?? globalThis.clearTimeout,
-    setImmediate: global.setImmediate ?? globalThis.setImmediate,
-    setInterval: global.setInterval ?? globalThis.setInterval,
-    setTimeout: global.setTimeout ?? globalThis.setTimeout,
-  };
+  const nodeTimers = getNodeTimerPrimitives(global);
 
   const { cleanupObjectURLs, dom } = createJSDOM(
     jsdom,
@@ -409,14 +401,7 @@ export const setupVM = async (
   const { cleanupObjectURLs, dom, setVirtualConsoleTarget, virtualConsole } =
     createJSDOM(jsdom, options, context, true);
   const vmContext = dom.getInternalVMContext();
-  const nodeTimers: NodeTimerPrimitives = {
-    clearImmediate: globalThis.clearImmediate,
-    clearInterval: globalThis.clearInterval,
-    clearTimeout: globalThis.clearTimeout,
-    setImmediate: globalThis.setImmediate,
-    setInterval: globalThis.setInterval,
-    setTimeout: globalThis.setTimeout,
-  };
+  const nodeTimers = getNodeTimerPrimitives();
   const vmGlobal = runInContext('globalThis', vmContext) as typeof globalThis;
   // After tracking stops, retained native-module callbacks still need Node
   // timers: jsdom's timers stop scheduling once its window has been closed.

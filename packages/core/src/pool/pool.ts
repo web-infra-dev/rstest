@@ -6,7 +6,7 @@ import type {
 } from './protocol';
 import type { PoolOptions, PoolTask } from './types';
 import { createPoolWorker } from './workers';
-import { isError } from '../utils/isError';
+import { toError } from '../utils/helper';
 
 /** Attempts per file when fork workers are killed by SIGKILL; the last runs alone. */
 export const MAX_OOM_ATTEMPTS = 3;
@@ -100,7 +100,7 @@ export class Pool {
           await runner.cleanupWorkerFixtures();
           return undefined;
         } catch (error) {
-          return isError(error) ? error : new Error(String(error));
+          return toError(error);
         }
       }),
     );
@@ -378,9 +378,7 @@ export class Pool {
     const stopPromise: Promise<void> = runner
       .stop(options)
       .catch((error: unknown) => {
-        this.workerStopErrors.push(
-          isError(error) ? error : new Error(String(error)),
-        );
+        this.workerStopErrors.push(toError(error));
       })
       .finally(() => {
         this.stoppingRunners.delete(runner);
@@ -437,9 +435,7 @@ export class Pool {
         await Promise.all(
           runners.map((runner) =>
             runner.stop().catch((error: unknown) => {
-              this.workerStopErrors.push(
-                isError(error) ? error : new Error(String(error)),
-              );
+              this.workerStopErrors.push(toError(error));
             }),
           ),
         );

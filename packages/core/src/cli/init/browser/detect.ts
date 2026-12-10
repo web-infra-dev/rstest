@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Agent } from 'package-manager-detector';
-import { detect as detectPM } from 'package-manager-detector/detect';
+import { detectPackageManagerAgent } from '../../../utils/packageInstaller';
 import { readPackageJson } from './utils';
 
 interface ProjectInfo {
@@ -15,14 +15,6 @@ interface ProjectInfo {
   agent: Agent;
   /** React version if detected */
   reactVersion: string | null;
-}
-
-/**
- * Detect package manager using package-manager-detector.
- */
-async function detectPackageManagerAgent(cwd: string): Promise<Agent> {
-  const result = await detectPM({ cwd });
-  return result?.agent ?? 'npm';
 }
 
 /**

@@ -1,9 +1,8 @@
 import fs from 'node:fs';
 import type { TestEnvironmentModuleReference } from '../../../types';
 import { logger } from '../../../utils';
+import type { HappyDOMModule, JSDOMModule } from './utils';
 
-type JSDOMModule = typeof import('jsdom');
-type HappyDOMModule = typeof import('happy-dom');
 type JSDOMBlobConvert = (globalObject: unknown, wrapper: unknown) => unknown;
 
 export type LoadedTestEnvironmentModule =

@@ -1,6 +1,15 @@
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
+import type { Agent } from 'package-manager-detector';
+import { detect as detectPackageManager } from 'package-manager-detector/detect';
 import { color, logger } from './logger';
+
+export const detectPackageManagerAgent = async (
+  cwd: string,
+): Promise<Agent> => {
+  const result = await detectPackageManager({ cwd });
+  return result?.agent ?? 'npm';
+};
 
 type PackageInstaller = (
   packageName: string,

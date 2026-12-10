@@ -6,6 +6,7 @@ import type {
   AssetFiles,
   SourceMapContent,
 } from '../types/worker';
+import { isBun } from './helper';
 
 type BinaryAssetFileContent = Exclude<AssetFileContent, string>;
 
@@ -22,9 +23,7 @@ const toBuffer = (content: BinaryAssetFileContent): Buffer => {
 };
 
 export const supportsBinaryWorkerIPC = (workerKind: PoolWorkerKind): boolean =>
-  workerKind === 'threads' ||
-  workerKind === 'vmThreads' ||
-  process.versions.bun === undefined;
+  workerKind === 'threads' || workerKind === 'vmThreads' || !isBun();
 
 export const prepareAssetFilesForIPC = (
   assetFiles: Record<string, Buffer>,

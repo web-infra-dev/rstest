@@ -26,6 +26,7 @@ rs.mock('../../src/core/build/rsbuild', () => ({
 rs.mock('../../src/reporter/blob', () => ({
   blobFileKey: rs.fn(),
   blobFileKeyProject: rs.fn(),
+  DEFAULT_BLOB_DIR: '.rstest-reports',
   isBlobFile: () => true,
   parseBlobFile: () => ({
     runStart: { files: [] },

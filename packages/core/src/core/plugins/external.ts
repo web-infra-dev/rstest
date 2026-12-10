@@ -2,7 +2,7 @@ import { isBuiltin } from 'node:module';
 import type { RsbuildPlugin, Rspack } from '@rsbuild/core';
 import type { InternalContext } from '../../types';
 import type { BundleDependencyPattern } from '../../types/config';
-import { ADDITIONAL_NODE_BUILTINS, castArray } from '../../utils';
+import { ADDITIONAL_NODE_BUILTINS, castArray, escapeRegExp } from '../../utils';
 import { isVmPoolType } from '../../utils/workers';
 import { rstestCoreGlobalExternal } from './mockBuild';
 
@@ -76,7 +76,7 @@ function patternMatchesSpecifier(
   }
 
   if (pattern.includes('*')) {
-    const escapedPattern = pattern.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const escapedPattern = escapeRegExp(pattern);
     const regex = new RegExp(`^${escapedPattern.replaceAll('\\*', '.*')}$`);
 
     return regex.test(specifier) || regex.test(stripScriptExtension(specifier));

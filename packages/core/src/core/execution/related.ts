@@ -7,6 +7,7 @@ import type {
   NormalizedProjectConfig,
 } from '../../types';
 import { getTestEntries, logger, normalizeExactPathMatch } from '../../utils';
+import { clonePlainConfig } from '../../config';
 import { createSetupFileState } from '../config/setupFileState';
 import {
   getUserRstestConfigPluginProjects,
@@ -26,24 +27,6 @@ type ProjectConfigSnapshot = {
   normalizedConfig: NormalizedProjectConfig;
   rootPath: string;
   outputModule: boolean;
-};
-
-const clonePlainConfig = <T>(value: T): T => {
-  if (Array.isArray(value)) {
-    return value.map((item) => clonePlainConfig(item)) as T;
-  }
-
-  if (
-    value &&
-    typeof value === 'object' &&
-    Object.getPrototypeOf(value) === Object.prototype
-  ) {
-    return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [key, clonePlainConfig(item)]),
-    ) as T;
-  }
-
-  return value;
 };
 
 const snapshotProjectConfigs = (

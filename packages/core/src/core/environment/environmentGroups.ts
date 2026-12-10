@@ -25,11 +25,27 @@ const stableJson = (value: unknown): string => {
   return JSON.stringify(value);
 };
 
-const formatEnvironmentName = (name: string): string =>
+export const formatEnvironmentName = (name: string): string =>
   name.replace(/[^a-zA-Z0-9\-_$]/g, '_');
 
-const formatGroupName = (projectName: string, groupIndex: number): string =>
-  `${projectName}-environment-${groupIndex}`;
+export const formatGroupName = (
+  projectName: string,
+  groupIndex: number,
+): string => `${projectName}-environment-${groupIndex}`;
+
+export const getSourceEnvironmentName = (
+  project: InternalProjectContext,
+): string =>
+  project._environmentGroup?.sourceEnvironmentName ?? project.environmentName;
+
+export const getSourceProjectName = (project: InternalProjectContext): string =>
+  project._environmentGroup?.sourceProjectName ?? project.name;
+
+export const hasEntries = (
+  entriesCache: Map<string, ProjectEntries>,
+  environmentName: string,
+): boolean =>
+  Object.keys(entriesCache.get(environmentName)?.entries || {}).length > 0;
 
 const getProjectEnvironmentKey = (project: InternalProjectContext): string =>
   stableJson(project.normalizedConfig.testEnvironment);
@@ -145,11 +161,8 @@ export const groupProjectEntriesByEnvironment = async ({
 
     changed = true;
     let groupIndex = 0;
-    const sourceEnvironmentName =
-      project._environmentGroup?.sourceEnvironmentName ??
-      project.environmentName;
-    const sourceProjectName =
-      project._environmentGroup?.sourceProjectName ?? project.name;
+    const sourceEnvironmentName = getSourceEnvironmentName(project);
+    const sourceProjectName = getSourceProjectName(project);
     const baseTestEnvironment =
       project._environmentGroup?.baseTestEnvironment ??
       project.normalizedConfig.testEnvironment;

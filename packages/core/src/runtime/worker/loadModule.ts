@@ -7,7 +7,12 @@ import path from 'pathe';
 import type { AssetFiles } from '../../types/worker';
 import { getAssetText } from '../../utils/assetFiles';
 import { logger } from '../../utils/logger';
-import { clearCacheCleaners, clearSyntheticModuleCache } from './interop';
+import { createVmContextCache } from './interop';
+import {
+  clearLoaderCache,
+  defineRstestRequireResolve,
+  isRelativePath,
+} from './moduleLoaderUtils';
 import {
   createImportMetaResolve,
   dynamicMockLookups,
@@ -31,8 +36,6 @@ import { isError } from '../../utils/isError';
 const CJS_WRAPPER_PREFIX = "'use strict';return function(){\n";
 export const wrapperLength: number = CJS_WRAPPER_PREFIX.length;
 
-const isRelativePath = (p: string) => /^\.\.?\//.test(p);
-
 const getAssetName = (
   assetFiles: AssetFiles,
   filePath: unknown,
@@ -47,52 +50,6 @@ const getAssetName = (
   }
   return undefined;
 };
-
-const defineRstestRequireResolve =
-  ({
-    testPath,
-    distPath,
-    assetFiles,
-    vmContext,
-  }: {
-    testPath: string;
-    distPath: string;
-    assetFiles: AssetFiles;
-    vmContext?: vm.Context;
-  }) =>
-  (
-    specifier: string,
-    optionsOrOrigin?: string | { paths?: string[] },
-    maybeOrigin?: string,
-  ): string => {
-    const options =
-      typeof optionsOrOrigin === 'string' ? undefined : optionsOrOrigin;
-    // `origin` is the absolute path of the source module that produced the
-    // `require.resolve()` call, injected by rspack's `RstestPlugin` when
-    // `injectRequireResolveOrigin` is enabled. Falling back keeps native
-    // `require.resolve` semantics for un-rewritten calls.
-    const origin =
-      typeof optionsOrOrigin === 'string' ? optionsOrOrigin : maybeOrigin;
-    const resolveBase = origin ?? testPath;
-
-    const currentDirectory = path.dirname(origin ?? distPath);
-    const joinedPath = isRelativePath(specifier)
-      ? path.join(currentDirectory, specifier)
-      : specifier;
-    const normalizedPath = path.normalize(joinedPath);
-
-    if (assetFiles[normalizedPath] !== undefined) {
-      return normalizedPath;
-    }
-
-    return vmContext
-      ? getVmExternalModules(vmContext).resolveRequire(
-          specifier,
-          resolveBase,
-          options,
-        )
-      : createNativeRequire(resolveBase).resolve(specifier, options);
-  };
 
 const createRequire = (
   filename: string,
@@ -396,21 +353,9 @@ export const loadModule = ({
   return localModule.exports;
 };
 
-const moduleCache = new Map<string, any>();
-const vmModuleCaches = new WeakMap<vm.Context, Map<string, any>>();
-
-const getModuleCache = (vmContext?: vm.Context): Map<string, any> => {
-  if (!vmContext) {
-    return moduleCache;
-  }
-
-  let cache = vmModuleCaches.get(vmContext);
-  if (!cache) {
-    cache = new Map();
-    vmModuleCaches.set(vmContext, cache);
-  }
-  return cache;
-};
+const moduleCaches = createVmContextCache<any>();
+const moduleCache = moduleCaches.defaultCache;
+const getModuleCache = moduleCaches.get;
 
 // V8 cached data is safe to instantiate in multiple realms; module exports are
 // deliberately not stored here, so setup dependencies keep file isolation.
@@ -481,30 +426,13 @@ export const clearModuleCache = (
   keep?: string,
   evictAssetPaths?: readonly string[],
 ): void => {
-  if (keep) {
-    keptRuntimeChunks.add(keep);
-    for (const key of moduleCache.keys()) {
-      if (!keptRuntimeChunks.has(key)) {
-        moduleCache.delete(key);
-      }
-    }
-    if (evictAssetPaths) {
-      for (const assetPath of evictAssetPaths) {
-        if (!keptRuntimeChunks.has(assetPath)) {
-          delete accumulatedAssetFiles[assetPath];
-        }
-      }
-    }
-  } else {
-    moduleCache.clear();
-    keptRuntimeChunks.clear();
-    // Nothing is kept, so no hook holds a reference to the accumulated assets.
-    for (const key of Object.keys(accumulatedAssetFiles)) {
-      delete accumulatedAssetFiles[key];
-    }
-    clearCacheCleaners();
-  }
-  clearSyntheticModuleCache();
+  clearLoaderCache({
+    cache: moduleCache,
+    keptRuntimeChunks,
+    accumulatedAssetFiles,
+    keep,
+    evictAssetPaths,
+  });
 };
 
 export const clearCompilationCache = (): void => {

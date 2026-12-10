@@ -7,14 +7,14 @@ import type {
 import { checkPkgInstalled } from '../../util';
 import {
   addDefaultErrorHandler,
+  getNodeTimerPrimitives,
+  type HappyDOMModule,
   installGlobal,
   installObjectURLTracker,
   installTimerTracking,
-  type NodeTimerPrimitives,
 } from './utils';
 
 type HappyDOMOptions = ConstructorParameters<typeof HappyDOMWindow>[0];
-type HappyDOMModule = typeof import('happy-dom');
 
 const loadHappyDOM = async (
   dependency?: HappyDOMModule,
@@ -64,14 +64,7 @@ export const setupEnvironment = async (
   dependency?: HappyDOMModule,
 ): Promise<TestEnvironmentReturn> => {
   const happyDOM = await loadHappyDOM(dependency);
-  const nodeTimers: NodeTimerPrimitives = {
-    clearImmediate: global.clearImmediate ?? globalThis.clearImmediate,
-    clearInterval: global.clearInterval ?? globalThis.clearInterval,
-    clearTimeout: global.clearTimeout ?? globalThis.clearTimeout,
-    setImmediate: global.setImmediate ?? globalThis.setImmediate,
-    setInterval: global.setInterval ?? globalThis.setInterval,
-    setTimeout: global.setTimeout ?? globalThis.setTimeout,
-  };
+  const nodeTimers = getNodeTimerPrimitives(global);
   const win = createHappyDOMWindow(
     happyDOM,
     options,
@@ -111,14 +104,7 @@ export const setupVM = async (
 }> => {
   const happyDOM = await loadHappyDOM(dependency);
   const win = createHappyDOMWindow(happyDOM, options, undefined);
-  const nodeTimers: NodeTimerPrimitives = {
-    clearImmediate: globalThis.clearImmediate,
-    clearInterval: globalThis.clearInterval,
-    clearTimeout: globalThis.clearTimeout,
-    setImmediate: globalThis.setImmediate,
-    setInterval: globalThis.setInterval,
-    setTimeout: globalThis.setTimeout,
-  };
+  const nodeTimers = getNodeTimerPrimitives();
   // Native modules can retain VM callbacks after the DOM is disposed (for
   // example graceful-fs patches fs.close). Keep their Node timer primitives
   // outside the DOM globals that cleanupGlobal removes.

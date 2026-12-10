@@ -17,9 +17,11 @@ import { mockDate, resetDate } from './mockDate';
 
 export type { FakeTimerInstallOpts };
 
-type FakeTimerTickTime = Parameters<InstalledClock['tick']>[0];
-type FakeTimerSystemTime = Parameters<InstalledClock['setSystemTime']>[0];
-type FakeTimerTickMode = Parameters<InstalledClock['setTickMode']>[0];
+export type FakeTimerTickTime = Parameters<InstalledClock['tick']>[0];
+export type FakeTimerSystemTime = Parameters<
+  InstalledClock['setSystemTime']
+>[0];
+export type FakeTimerTickMode = Parameters<InstalledClock['setTickMode']>[0];
 
 type FakeMethod = NonNullable<FakeTimerInstallOpts['toFake']>[number];
 
