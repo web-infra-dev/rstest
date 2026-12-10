@@ -39,6 +39,7 @@ type CoverageGlobal = typeof globalThis & {
 
 export class CoverageProvider implements RstestCoverageProvider {
   readonly supportsDeferredCoverageFinalization = true;
+  readonly needsCollectAssets = false;
 
   private coverageMap: CoverageMap | null = null;
   private coverageGlobal: CoverageGlobal = globalThis;
