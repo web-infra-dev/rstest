@@ -131,7 +131,7 @@ export default defineConfig({
 });
 ```
 
-You can also specify the default external type for all dependencies through the [`externalsType` configuration option](https://rspack.rs/config/externals#externalstype).
+Set [`tools.rspack.externalsType`](https://rspack.rs/config/externals#externalstype) to choose the default type for externals. This also applies to Node builtins and packages that Rstest externalizes automatically. An explicit type on an individual external takes precedence.
 
 ```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
@@ -144,6 +144,8 @@ export default defineConfig({
   },
 });
 ```
+
+Rstest resolves automatically externalized packages before applying the external type. If a package resolves to an ES module, `commonjs` loads that resolved file with `require()`. The Node.js version and test pool must support loading that file synchronously.
 
 ## output.bundleDependencies
 

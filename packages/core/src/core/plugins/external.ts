@@ -284,25 +284,33 @@ export const pluginExternal: (context: InternalContext) => RsbuildPlugin = (
             ? true
             : !bundleDependencies;
 
+      const nodeBuiltinRule = autoExternalNodeBuiltin.bind(null, outputModule);
+      const nodeModulesRule = autoExternalNodeModules(
+        outputModule,
+        Array.isArray(bundleDependencies) ? bundleDependencies : undefined,
+      );
+
       return mergeEnvironmentConfig(config, {
         output: {
-          externals: shouldExternalize
-            ? [
-                autoExternalNodeModules(
-                  outputModule,
-                  Array.isArray(bundleDependencies)
-                    ? bundleDependencies
-                    : undefined,
-                ),
-              ]
-            : undefined,
+          externals: shouldExternalize ? [nodeModulesRule] : undefined,
         },
         tools: {
           rspack: (config) => {
+            const externals = [...castArray(config.externals), nodeBuiltinRule];
             config.externals = [
               rstestCoreGlobalExternal,
-              ...castArray(config.externals),
-              autoExternalNodeBuiltin.bind(null, outputModule),
+              ...externals.map<Rspack.ExternalItem>((rule) => {
+                if (
+                  config.externalsType !== undefined &&
+                  typeof rule === 'function' &&
+                  (rule === nodeModulesRule || rule === nodeBuiltinRule)
+                ) {
+                  // Omit our per-request type so Rspack uses the configured one.
+                  return (data, callback) =>
+                    rule(data, (err, result) => callback(err, result));
+                }
+                return rule;
+              }),
             ];
 
             // A CommonJS bundle loads plain string externals with synchronous

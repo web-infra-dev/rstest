@@ -215,16 +215,16 @@ export default defineConfig({
 
 这些选项不与 Rstest 的测试构建结构冲突，适配器会通过 Rsbuild 的 `mergeConfig` 将它们合并到基础 Rspack 配置中：
 
-| Rspack 选项             | 行为                                                                                |
-| ----------------------- | ----------------------------------------------------------------------------------- |
-| `externals`             | 将用户 externals 与 Rstest 生成的 externals 合并                                    |
-| `externalsType`         | 为未声明类型的用户 externals 设置默认类型；Rstest 生成的 externals 会按请求指定类型 |
-| `infrastructureLogging` | 合并编译器和插件的 infrastructure logging 选项                                      |
-| `loader`                | 合并通过 loader context 暴露的自定义值                                              |
-| `ignoreWarnings`        | 将用户的警告过滤规则追加到 Rstest 生成的规则中                                      |
-| `resolveLoader`         | 合并 loader 解析选项                                                                |
-| `amd`                   | 应用配置的 `require.amd` 和 `define.amd` 值                                         |
-| `incremental`           | 应用配置的 Rspack 增量构建策略（Rspack 可能会将 `'safe'` 等预设展开为具体选项）     |
+| Rspack 选项             | 行为                                                                            |
+| ----------------------- | ------------------------------------------------------------------------------- |
+| `externals`             | 将用户 externals 与 Rstest 生成的 externals 合并                                |
+| `externalsType`         | 指定未声明类型的用户 externals、Node 内置模块和自动 external 的第三方包的类型   |
+| `infrastructureLogging` | 合并编译器和插件的 infrastructure logging 选项                                  |
+| `loader`                | 合并通过 loader context 暴露的自定义值                                          |
+| `ignoreWarnings`        | 将用户的警告过滤规则追加到 Rstest 生成的规则中                                  |
+| `resolveLoader`         | 合并 loader 解析选项                                                            |
+| `amd`                   | 应用配置的 `require.amd` 和 `define.amd` 值                                     |
+| `incremental`           | 应用配置的 Rspack 增量构建策略（Rspack 可能会将 `'safe'` 等预设展开为具体选项） |
 
 ### 由 Rstest 控制或忽略
 

@@ -215,16 +215,16 @@ Because the adapter removes Rsbuild's built-in CSS plugins (`rsbuild:css`, `rsbu
 
 These options do not conflict with Rstest's test build structure and are merged onto the base Rspack config via Rsbuild's `mergeConfig`:
 
-| Rspack option           | Behavior                                                                                                          |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `externals`             | Merges user externals with Rstest's generated externals                                                           |
-| `externalsType`         | Sets the default type for user externals that omit one; Rstest-generated externals specify their type per request |
-| `infrastructureLogging` | Merges compiler and plugin infrastructure logging options                                                         |
-| `loader`                | Merges custom values exposed on the loader context                                                                |
-| `ignoreWarnings`        | Appends user warning filters to Rstest's generated filters                                                        |
-| `resolveLoader`         | Merges loader resolution options                                                                                  |
-| `amd`                   | Applies `require.amd` and `define.amd` values                                                                     |
-| `incremental`           | Applies Rspack incremental build settings (Rspack may normalize presets such as `'safe'` into concrete options)   |
+| Rspack option           | Behavior                                                                                                        |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `externals`             | Merges user externals with Rstest's generated externals                                                         |
+| `externalsType`         | Sets the type for untyped user externals, Node builtins, and automatically externalized packages                |
+| `infrastructureLogging` | Merges compiler and plugin infrastructure logging options                                                       |
+| `loader`                | Merges custom values exposed on the loader context                                                              |
+| `ignoreWarnings`        | Appends user warning filters to Rstest's generated filters                                                      |
+| `resolveLoader`         | Merges loader resolution options                                                                                |
+| `amd`                   | Applies `require.amd` and `define.amd` values                                                                   |
+| `incremental`           | Applies Rspack incremental build settings (Rspack may normalize presets such as `'safe'` into concrete options) |
 
 ### Ignored or controlled by Rstest
 
