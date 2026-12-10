@@ -66,12 +66,12 @@ runs:
           fi
           sudo rm -f /etc/apt/apt.conf.d/docker-clean
           echo 'APT::Keep-Downloaded-Packages "true";' | sudo tee /etc/apt/apt.conf.d/99-keep-debs > /dev/null
-          npx playwright install --with-deps "${browsers[@]}"
+          pnpm exec playwright install --with-deps "${browsers[@]}"
           if [ "$APT_CACHE_HIT" != "true" ]; then
             mkdir -p "$HOME/.cache/playwright-apt-debs"
             find /var/cache/apt/archives -maxdepth 1 -name '*.deb' \
               -exec cp -n -t "$HOME/.cache/playwright-apt-debs/" {} +
           fi
         else
-          npx playwright install "${browsers[@]}"
+          pnpm exec playwright install "${browsers[@]}"
         fi
