@@ -1,6 +1,6 @@
 {
   "name": "@rstest/browser-react",
-  "version": "1.0.0-beta.2",
+  "version": "1.0.0-rc.0",
   "description": "React component testing support for Rstest browser mode",
   "keywords": [
     "rstest",
