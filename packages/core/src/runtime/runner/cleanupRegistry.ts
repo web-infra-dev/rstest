@@ -2,7 +2,7 @@ import type { MaybePromise } from '../../types';
 
 export type CleanupFn = () => MaybePromise<void>;
 
-export type CleanupRegistry = {
+type CleanupRegistry = {
   register: (cleanup: CleanupFn) => () => boolean;
   take: () => CleanupFn[];
 };

@@ -1,10 +1,9 @@
-import { type CleanupRegistry, createCleanupRegistry } from './cleanupRegistry';
+import { type CleanupFn, createCleanupRegistry } from './cleanupRegistry';
 
 const workerCleanupRegistry = createCleanupRegistry(
   Symbol.for('rstest.worker.cleanup.registry'),
 );
 
-export const registerWorkerCleanup: CleanupRegistry['register'] =
+export const registerWorkerCleanup: (cleanup: CleanupFn) => () => boolean =
   workerCleanupRegistry.register;
-export const takeWorkerCleanups: CleanupRegistry['take'] =
-  workerCleanupRegistry.take;
+export const takeWorkerCleanups: () => CleanupFn[] = workerCleanupRegistry.take;

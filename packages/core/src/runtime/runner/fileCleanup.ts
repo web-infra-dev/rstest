@@ -1,14 +1,13 @@
 import type { RawTestFileResult } from '../../types';
-import { type CleanupRegistry, createCleanupRegistry } from './cleanupRegistry';
+import { type CleanupFn, createCleanupRegistry } from './cleanupRegistry';
 
 const fileCleanupRegistry = createCleanupRegistry(
   Symbol.for('rstest.file.cleanup.registry'),
 );
 
-export const registerFileCleanup: CleanupRegistry['register'] =
+export const registerFileCleanup: (cleanup: CleanupFn) => () => boolean =
   fileCleanupRegistry.register;
-export const takeFileCleanups: CleanupRegistry['take'] =
-  fileCleanupRegistry.take;
+export const takeFileCleanups: () => CleanupFn[] = fileCleanupRegistry.take;
 
 export const createFileCleanupTimeoutResult = ({
   message,

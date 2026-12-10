@@ -9,6 +9,14 @@ import type { Envelope, WorkerRequest } from '../protocol';
 import { wrapWorkerRequest } from '../protocol';
 import { StderrCapture } from './stderrCapture';
 
+export type PoolWorkerOptions = {
+  name: string;
+  filename: string;
+  env?: NodeJS.ProcessEnv;
+  execArgv?: string[];
+  forwardStdio?: boolean;
+};
+
 /**
  * Shared scaffolding for `PoolWorker` implementations. Owns emitter, stderr
  * capture, exit state, and the trivially-shared parts of the public contract.
@@ -28,14 +36,6 @@ import { StderrCapture } from './stderrCapture';
  * No transport interface is introduced on purpose: each subclass keeps its
  * native `fork(...)` / `new Worker(...)` call visible and top-down readable.
  */
-export type PoolWorkerOptions = {
-  name: string;
-  filename: string;
-  env?: NodeJS.ProcessEnv;
-  execArgv?: string[];
-  forwardStdio?: boolean;
-};
-
 export abstract class BasePoolWorker implements PoolWorker {
   readonly name: string;
 
