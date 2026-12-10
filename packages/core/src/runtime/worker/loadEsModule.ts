@@ -438,12 +438,22 @@ export const loadModule = async ({
  * `keptRuntimeChunks`.
  * See https://github.com/web-infra-dev/rstest/issues/1373.
  */
-export const clearModuleCache = (keep?: string): void => {
+export const clearModuleCache = (
+  keep?: string,
+  evictAssetPaths?: readonly string[],
+): void => {
   if (keep) {
     keptRuntimeChunks.add(keep);
     for (const key of esmCache.keys()) {
       if (!keptRuntimeChunks.has(key)) {
         esmCache.delete(key);
+      }
+    }
+    if (evictAssetPaths) {
+      for (const assetPath of evictAssetPaths) {
+        if (!keptRuntimeChunks.has(assetPath)) {
+          delete accumulatedAssetFiles[assetPath];
+        }
       }
     }
   } else {

@@ -6,6 +6,7 @@ import type { FileCoverageData } from 'istanbul-lib-coverage';
 import { normalize } from 'pathe';
 import type {
   AssetFiles,
+  CoverageCollectOptions,
   MaybePromise,
   RunnerHooks,
   RuntimeConfig,
@@ -908,8 +909,13 @@ export async function runInPool(
         const { clearModuleCache } = await importLoader();
         // Keep the shared runtime chunk so imported module state survives across
         // files. Its cache-control runtime invalidates setup and the next current
-        // entry immediately before that file loads.
-        clearModuleCache(runtimeDistPath);
+        // entry immediately before that file loads. Evict the finished test entry
+        // asset once coverage no longer needs loaded source buffers.
+        const evictAssetPaths =
+          !coverageProvider || coverageProvider.needsCollectAssets === false
+            ? [distPath]
+            : undefined;
+        clearModuleCache(runtimeDistPath, evictAssetPaths);
       }
     } catch (error) {
       errors.push(error);
@@ -999,6 +1005,7 @@ export async function runInPool(
         }
       } finally {
         await teardown();
+        sourceMaps = {};
       }
     }
     return collectResult!;
@@ -1147,21 +1154,23 @@ export async function runInPool(
       }
       const provider = coverageProvider;
       tracker.transition('coverage');
-      // Under `isolate: false` this file can run module instances that earlier
-      // files in this worker loaded, so coverage sees their assets too.
-      const { getLoadedAssetFiles, wrapperLength } = await importLoader();
-      const loadedAssetFiles = getLoadedAssetFiles();
-      const collectOptions = {
-        assetFiles: Object.fromEntries(
-          Object.keys(loadedAssetFiles)
-            .filter((name) => /\.[cm]?js$/.test(name))
-            .map((name) => [name, getAssetText(loadedAssetFiles, name)]),
-        ),
-        sourceMaps,
-        wrapperLength,
+      const collectOptions: CoverageCollectOptions = {
         outputModule: options.context.outputModule,
         knownCoverageStructures: options.knownCoverageStructures,
       };
+      if (provider.needsCollectAssets !== false) {
+        // Under `isolate: false` this file can run module instances that earlier
+        // files in this worker loaded, so coverage sees their assets too.
+        const { getLoadedAssetFiles, wrapperLength } = await importLoader();
+        const loadedAssetFiles = getLoadedAssetFiles();
+        collectOptions.assetFiles = Object.fromEntries(
+          Object.keys(loadedAssetFiles)
+            .filter((name) => /\.[cm]?js$/.test(name))
+            .map((name) => [name, getAssetText(loadedAssetFiles, name)]),
+        );
+        collectOptions.sourceMaps = sourceMaps;
+        collectOptions.wrapperLength = wrapperLength;
+      }
 
       const collect = async () => {
         const coverageMap = await provider.collect(collectOptions);
@@ -1346,5 +1355,6 @@ export async function runInPool(
     if (traceEvents) {
       runResult.traceEvents = traceEvents;
     }
+    sourceMaps = {};
   }
 }
