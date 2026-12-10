@@ -238,8 +238,6 @@ catalogs:
       specifier: ^0.10.0
       version: 0.10.1
 
-packageExtensionsChecksum: sha256-/oXUNlAVRCvDfhpsbH+E7MlrA1cfGnTrmqgmHjY2sMM=
-
 patchedDependencies:
   '@vitest/snapshot@4.1.12': 20de7145b5c9117e508a72d66edf4d9077e833d40929bcb73a13e9c46a6f0e1f
   chai@6.3.0: e786784dff4ca22e7f2e06d6867c27d38f48ddf883277741ddd777b873132600
@@ -789,9 +787,6 @@ importers:
       '@rsbuild/plugin-react':
         specifier: 'catalog:'
         version: 2.1.1(@rsbuild/core@2.3.9(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.3.7(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))
-      '@rspack/core':
-        specifier: 'catalog:'
-        version: 2.3.7(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24)
       '@types/react':
         specifier: ^19.3.3
         version: 19.3.3
@@ -1792,9 +1787,6 @@ importers:
       '@types/react':
         specifier: ^19.3.3
         version: 19.3.3
-      '@types/react-dom':
-        specifier: ^19.3.0
-        version: 19.3.0(@types/react@19.3.3)
       react:
         specifier: ^19.3.1
         version: 19.3.1

@@ -35,7 +35,6 @@
       ],
     },
     "benchmarks": {
-      "entry": ["createCpuFixtures.mjs", "createFrontendMemoryFixture.mjs"],
       "ignoreDependencies": [
         // Used by the generated synthetic benchmark workload source files.
         "antd",
@@ -74,9 +73,6 @@
         "src/core/plugins/importActualLoader.mjs",
         "src/core/plugins/wasmLoader.mjs",
         "src/core/plugins/styleFallbackLoader.mjs",
-        // coverage/checkThresholds.ts uses picomatch but is only reachable via
-        // nested dynamic imports that knip cannot fully trace
-        "src/coverage/checkThresholds.ts",
         // Fixtures loaded by path at runtime, not imported by tests.
         "tests/**/fixtures/**",
       ],
