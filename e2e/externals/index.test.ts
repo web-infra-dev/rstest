@@ -20,6 +20,15 @@ describe('test externals', () => {
 
     await expectExecSuccess();
   });
+
+  it('uses an explicit CommonJS external for a statically imported Node builtin', async () => {
+    const { expectExecSuccess } = await runRstestCli({
+      command: 'rstest',
+      args: ['run', '-c', './fixtures/rstest.builtin.config.mts'],
+      options: { nodeOptions: { cwd: __dirname } },
+    });
+    await expectExecSuccess();
+  });
 });
 
 describe.for(['mutable', 'frozen'])('shared %s externals arrays', (mode) => {
