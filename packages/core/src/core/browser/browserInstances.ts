@@ -14,6 +14,11 @@ import { BROWSER_NAMES, isBrowserName } from '../../utils/browserNames';
  * schedules and launches against.
  */
 export type ResolvedBrowserInstance = {
+  /**
+   * Effective per-project instance name: `instance.name` when configured, else
+   * `browserName`. Unique within a project.
+   */
+  instanceName: string;
   browserName: BrowserName;
   headless: boolean;
   viewport?: BrowserViewport;
@@ -27,6 +32,45 @@ type ProjectBrowserConfig =
 
 const browserNameList = (): string =>
   BROWSER_NAMES.map((name) => `'${name}'`).join(', ');
+
+const effectiveInstanceName = (instance: BrowserInstanceConfig): string =>
+  instance.name ?? instance.browserName;
+
+const resolveConfiguredInstanceName = (
+  name: unknown,
+  browserName: BrowserName,
+): string => {
+  if (name === undefined) {
+    return browserName;
+  }
+  if (typeof name !== 'string') {
+    throw new Error(
+      `Browser instance \`name\` must be a non-empty string. Received: ${JSON.stringify(name)}.`,
+    );
+  }
+  const trimmed = name.trim();
+  if (trimmed.length === 0) {
+    throw new Error(
+      `Browser instance \`name\` must be a non-empty string. Received: ${JSON.stringify(name)}.`,
+    );
+  }
+  if (trimmed !== name) {
+    throw new Error(
+      `Browser instance \`name\` must not have leading or trailing whitespace. Received: ${JSON.stringify(name)}.`,
+    );
+  }
+  if (name.includes(',')) {
+    throw new Error(
+      `Browser instance \`name\` must not contain commas (','). Received: ${JSON.stringify(name)}.`,
+    );
+  }
+  if (isBrowserName(name) && name !== browserName) {
+    throw new Error(
+      `Browser instance \`name\` ${JSON.stringify(name)} conflicts with another browser name. Omit \`name\` to use '${browserName}', or choose a custom name that is not another browser (${browserNameList()}).`,
+    );
+  }
+  return name;
+};
 
 /**
  * The project's configured instances, shape-checked: raw `browser.instances`,
@@ -58,7 +102,11 @@ const configuredInstancesOf = (
     }
     const entry =
       typeof item === 'object' && item !== null
-        ? (item as { browserName?: unknown; providerOptions?: unknown })
+        ? (item as {
+            name?: unknown;
+            browserName?: unknown;
+            providerOptions?: unknown;
+          })
         : undefined;
     if (
       !entry ||
@@ -70,33 +118,43 @@ const configuredInstancesOf = (
       );
     }
     const { browserName, providerOptions } = entry;
-    if (seen.has(browserName)) {
+    const instanceName = resolveConfiguredInstanceName(entry.name, browserName);
+    if (seen.has(instanceName)) {
+      const hint =
+        instanceName === browserName
+          ? ` Set a distinct \`name\` on instances that share \`browserName: '${browserName}'\`.`
+          : '';
       throw new Error(
-        `Browser '${browserName}' appears twice in \`browser.instances\`: each browser may be configured at most once per project.`,
+        `Browser instance name '${instanceName}' appears twice in \`browser.instances\`: each instance in a project must have a unique name.${hint}`,
       );
     }
     if (providerOptions !== undefined && !isPlainObject(providerOptions)) {
       throw new Error(
-        `Browser instance '${browserName}' \`providerOptions\` must be a plain object.`,
+        `Browser instance '${instanceName}' \`providerOptions\` must be a plain object.`,
       );
     }
-    seen.add(browserName);
+    seen.add(instanceName);
   }
   return instances;
 };
 
-const assertCliBrowserName = (name: string): BrowserName => {
-  if (!isBrowserName(name)) {
-    throw new Error(
-      `Unknown browser value ${JSON.stringify(name)} for \`--browser.instances\`. Accepted values: ${browserNameList()}.`,
-    );
+const dedupeCliInstances = (cliInstances: readonly string[]): Set<string> => {
+  const seen = new Set<string>();
+  for (const name of cliInstances) {
+    if (seen.has(name)) {
+      throw new Error(
+        `Browser instance '${name}' appears twice in \`--browser.instances\`: list each name at most once.`,
+      );
+    }
+    seen.add(name);
   }
-  return name;
+  return seen;
 };
 
 /**
  * CLI selection against the configured instances. `--browser.instances` only
- * filters (an instance is never created from a name).
+ * filters (an instance is never created from a name), matching either the
+ * effective instance name (`name ?? browserName`) or `browserName`.
  */
 const selectCliInstances = (
   browser: ProjectBrowserConfig,
@@ -106,17 +164,11 @@ const selectCliInstances = (
   if (cliInstances === undefined) {
     return configured;
   }
-  const seen = new Set<string>();
-  for (const name of cliInstances) {
-    assertCliBrowserName(name);
-    if (seen.has(name)) {
-      throw new Error(
-        `Browser '${name}' appears twice in \`--browser.instances\`: list each browser at most once.`,
-      );
-    }
-    seen.add(name);
-  }
-  return configured.filter((item) => seen.has(item.browserName));
+  const filters = dedupeCliInstances(cliInstances);
+  return configured.filter(
+    (item) =>
+      filters.has(effectiveInstanceName(item)) || filters.has(item.browserName),
+  );
 };
 
 /**
@@ -130,6 +182,7 @@ const resolveInstance = (
   instance: BrowserInstanceConfig,
   defaults: ProjectBrowserConfig,
 ): ResolvedBrowserInstance => ({
+  instanceName: effectiveInstanceName(instance),
   browserName: instance.browserName,
   headless: instance.headless ?? defaults.headless,
   screenshotFailures:
@@ -146,15 +199,16 @@ const resolveInstance = (
 });
 
 /**
- * One `(project, browser)` pair of a browser project. Everything outside
+ * One `(project, instance)` pair of a browser project. Everything outside
  * `@rstest/browser` sees an instance as a plain project named {@link name}:
  * reporters, the event sink, task ids and blob keys never carry a browser.
  */
 export type BrowserInstance = ResolvedBrowserInstance & {
   /**
    * The project name the instance reports under: the project's own name when
-   * it configures one browser, `<project> (<browser>)` when it configures
-   * several — even if `--browser.instances` narrows the run to one.
+   * it configures one unnamed instance, `<project> (<instanceName>)` when it
+   * configures several instances or sets a custom `name` — even if
+   * `--browser.instances` narrows the run to one.
    */
   name: string;
 };
@@ -162,7 +216,7 @@ export type BrowserInstance = ResolvedBrowserInstance & {
 /**
  * The only place a project's browser instances are resolved: raw
  * `browser.instances` / CLI selection (stored untouched by config
- * normalization) → one instance per browser with the project-level defaults
+ * normalization) → one instance per entry with the project-level defaults
  * merged. A CLI selection that matches none of the project's instances yields
  * an empty list: see {@link selectCliInstanceProjects}. Shape errors throw
  * here; browser validation calls it for every browser project, so they surface
@@ -173,15 +227,16 @@ export const resolveBrowserInstances = (
 ): BrowserInstance[] => {
   const { browser } = project.normalizedConfig;
   const configured = configuredInstancesOf(browser);
+  const qualifyName =
+    configured.length > 1 || configured[0]?.name !== undefined;
   const resolved = selectCliInstances(browser, configured).map((instance) =>
     resolveInstance(instance, browser),
   );
   return resolved.map((instance) => ({
     ...instance,
-    name:
-      configured.length > 1
-        ? `${project.name} (${instance.browserName})`
-        : project.name,
+    name: qualifyName
+      ? `${project.name} (${instance.instanceName})`
+      : project.name,
   }));
 };
 
@@ -202,8 +257,8 @@ export const getReportedProjects = (
 /**
  * Applies `--browser.instances` at the project level, like `--project`: a
  * browser project with no matching instance is dropped from the run, node
- * projects are untouched. A name that no selected browser project configures
- * is an error naming the configured browsers per project.
+ * projects are untouched. A filter that matches no instance in any selected
+ * browser project is an error naming the configured instances per project.
  */
 export const selectCliInstanceProjects = <
   P extends Pick<InternalProjectContext, 'name' | 'normalizedConfig'>,
@@ -220,22 +275,33 @@ export const selectCliInstanceProjects = <
     return projects;
   }
 
+  dedupeCliInstances(cliInstances);
   const configured = browserProjects.map((project) => ({
     project,
-    names: configuredInstancesOf(project.normalizedConfig.browser).map(
-      ({ browserName }): string => browserName,
-    ),
+    instances: configuredInstancesOf(project.normalizedConfig.browser),
   }));
-  for (const name of cliInstances) {
-    if (!configured.some(({ names }) => names.includes(name))) {
+  for (const filter of cliInstances) {
+    if (
+      !configured.some(({ instances }) =>
+        instances.some(
+          (instance) =>
+            effectiveInstanceName(instance) === filter ||
+            instance.browserName === filter,
+        ),
+      )
+    ) {
       const perProject = configured
-        .map(
-          ({ project, names }) =>
-            `${JSON.stringify(project.name)}: ${names.join(', ')}`,
-        )
+        .map(({ project, instances }) => {
+          const labels = instances.map((instance) =>
+            instance.name && instance.name !== instance.browserName
+              ? `${instance.name} (${instance.browserName})`
+              : instance.browserName,
+          );
+          return `${JSON.stringify(project.name)}: ${labels.join(', ')}`;
+        })
         .join('; ');
       throw new Error(
-        `Browser ${JSON.stringify(name)} from \`--browser.instances\` is not configured by any selected browser project. Configured browsers per project: ${perProject}.`,
+        `Browser instance ${JSON.stringify(filter)} from \`--browser.instances\` is not configured by any selected browser project. Configured instances per project: ${perProject}.`,
       );
     }
   }

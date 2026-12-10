@@ -306,4 +306,61 @@ describe('browser config validation errors', () => {
       /Project name "web \(chromium\)" is used twice/,
     );
   });
+
+  it('accepts v8 coverage across multiple named chromium instances and rejects named non-chromium instances', () => {
+    const v8Coverage = { enabled: true, provider: 'v8' };
+    const multiChromium = makeContext(
+      [
+        makeProject('web', {
+          enabled: true,
+          instances: [
+            { browserName: 'chromium', name: 'desktop' },
+            { browserName: 'chromium', name: 'mobile' },
+          ],
+        }),
+      ],
+      v8Coverage,
+    );
+    expect(() => validateBrowserConfig(multiChromium)).not.toThrow();
+
+    const namedFirefox = makeContext(
+      [
+        makeProject('web', {
+          enabled: true,
+          instances: [{ browserName: 'firefox', name: 'ff-mobile' }],
+        }),
+      ],
+      v8Coverage,
+    );
+    expect(() => validateBrowserConfig(namedFirefox)).toThrow(
+      /Project "web" selects "ff-mobile" \(firefox\)/,
+    );
+  });
+
+  it('rejects reported name collisions involving custom instance names', () => {
+    const singleNamedCollision = makeContext([
+      makeProject('web', {
+        enabled: true,
+        instances: [{ browserName: 'chromium', name: 'mobile' }],
+      }),
+      makeProject('web (mobile)', { enabled: false }),
+    ]);
+    expect(() => validateBrowserConfig(singleNamedCollision)).toThrow(
+      /Project name "web \(mobile\)" is used twice/,
+    );
+
+    const crossProjectInstanceCollision = makeContext([
+      makeProject('web', {
+        enabled: true,
+        instances: [{ browserName: 'chromium', name: 'a) (b' }],
+      }),
+      makeProject('web (a)', {
+        enabled: true,
+        instances: [{ browserName: 'chromium', name: 'b' }],
+      }),
+    ]);
+    expect(() => validateBrowserConfig(crossProjectInstanceCollision)).toThrow(
+      /Project name "web \(a\) \(b\)" is used twice/,
+    );
+  });
 });

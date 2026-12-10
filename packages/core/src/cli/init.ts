@@ -109,7 +109,9 @@ const toCliBrowserNames = (values: string | string[] | undefined): string[] => {
     .map((name) => name.trim())
     .filter(Boolean);
   if (names.length === 0) {
-    throw new Error('`--browser.instances` needs at least one browser name.');
+    throw new Error(
+      '`--browser.instances` needs at least one instance or browser name.',
+    );
   }
   return names;
 };

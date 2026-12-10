@@ -133,7 +133,7 @@ When a reference exists, a regular assertion passes as soon as the first capture
 | `scale`             | `'device'`  | Screenshot scale (`'css'` or `'device'`).                                                                                     |
 | `omitBackground`    | `false`     | Omit the default white page background so transparent areas stay transparent.                                                 |
 
-With neither `maxDiffPixels` nor `maxDiffPixelRatio` set, no pixels may differ after applying `threshold`. Rstest disables CSS animations during capture. Reference PNGs are stored under `__screenshots__` grouped by test file, with the sanitized reference name, browser, and OS in the filename (plus a stable hash suffix if sanitization could collide). On mismatch, Rstest writes the actual screenshot and diff image to a sibling `__failures__` directory. Capture uses the remaining active test timeout; with `testTimeout: 0`, `stabilityTimeout` still applies.
+With neither `maxDiffPixels` nor `maxDiffPixelRatio` set, no pixels may differ after applying `threshold`. Rstest disables CSS animations during capture. Reference PNGs are stored under `__screenshots__` grouped by test file, with the sanitized reference name, instance name (defaulting to `browserName`), and OS in the filename (plus a stable hash suffix if sanitization could collide). On mismatch, Rstest writes the actual screenshot and diff image to a sibling `__failures__` directory. Capture uses the remaining active test timeout; with `testTimeout: 0`, `stabilityTimeout` still applies.
 
 Set project-wide matcher defaults and reference paths with [`browser.expect.toMatchScreenshot`](/config/test/browser#expecttomatchscreenshot).
 

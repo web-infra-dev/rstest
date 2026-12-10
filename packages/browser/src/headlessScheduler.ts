@@ -346,7 +346,7 @@ export const createHeadlessScheduler = async ({
           await discardContext(run, context);
         }
         logger.debug(
-          `[Headless] Pre-warm for project "${row.name}" (${row.browserName}) failed: ${toError(error).message}`,
+          `[Headless] Pre-warm for project "${row.name}" (${row.instanceName}) failed: ${toError(error).message}`,
         );
         return null;
       }
@@ -687,7 +687,7 @@ export const createHeadlessScheduler = async ({
                 await handleTestFileComplete(
                   createFileCleanupTimeoutResult({
                     message,
-                    projectName: file.row.instanceName,
+                    projectName: file.row.reportedName,
                     result: state.result,
                     testPath: payload.testPath,
                   }),
@@ -700,7 +700,7 @@ export const createHeadlessScheduler = async ({
                   await handleTestFileComplete(
                     createFileCleanupTimeoutResult({
                       message: `${message}; file was not run because the previous file cleanup timed out`,
-                      projectName: pendingFile.row.instanceName,
+                      projectName: pendingFile.row.reportedName,
                       testPath: pendingFile.testPath,
                     }),
                   );
@@ -797,9 +797,9 @@ export const createHeadlessScheduler = async ({
         testFile: file.testPath,
         testFiles: files.map((item) => item.testPath),
         runId: `${run.token}:${session.id}`,
-        // The runner resolves its `(project, browser)` runtime row through this
-        // identity; results and screenshot RPCs attribute through it too.
-        browserName: file.row.browserName,
+        // The runner resolves its `(project, instance)` runtime row through
+        // this identity; results and screenshot RPCs attribute through it too.
+        instanceName: file.row.instanceName,
       };
 
       if (claimed) {
@@ -918,7 +918,7 @@ export const createHeadlessScheduler = async ({
     status: 'skipped',
     name: '',
     testPath: file.testPath,
-    project: file.row.instanceName,
+    project: file.row.reportedName,
     results: [],
   });
 

@@ -235,6 +235,11 @@ export type BrowserScreenshotPathOptions = {
   /** Absolute path to the test file. */
   testFilePath: string;
   projectName: string;
+  /**
+   * Effective name of the browser instance (`browser.instances[].name`, or
+   * `browserName` when `name` is omitted).
+   */
+  instanceName: string;
   testName: string;
   browserName: BrowserName;
   platform: string;

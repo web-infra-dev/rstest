@@ -35,7 +35,6 @@ import {
 import { normalize } from 'pathe';
 import type {
   BrowserClientMessage,
-  BrowserName,
   BrowserProjectWireRow,
   FileCleanupDispatchMethod,
   FileCleanupDispatchPayload,
@@ -237,7 +236,7 @@ const ensureRuntimeEnv = (env: RuntimeConfig['env'] | undefined): void => {
  */
 const interceptConsole = (
   projectName: string,
-  browserName: BrowserName | undefined,
+  instanceName: string | undefined,
   getCurrentTask: () => CurrentTaskInfo | undefined,
   printConsoleTrace: boolean,
 ): (() => void) => {
@@ -273,7 +272,7 @@ const interceptConsole = (
           level,
           content,
           projectName,
-          browserName,
+          instanceName,
           taskId: currentTask?.taskId,
           taskName: currentTask?.taskName,
           taskParentNames: currentTask?.taskParentNames,
@@ -549,20 +548,21 @@ const run = async () => {
     return;
   }
 
-  // Find the runtime config for this project. Rows are `(project, browser)`
-  // pairs, and every running document names its browser — headless pages at
+  // Find the runtime config for this project. Rows are `(project, instance)`
+  // pairs, and every running document names its instance — headless pages at
   // page level, headed frames per file through the window options, collect
   // pages at page level — so the page resolves its row by requiring the
-  // browser it declares. `const` narrows below; TS drops it for `let`.
-  const pageBrowserName = options.browserName;
+  // instance it declares. `const` narrows below; TS drops it for `let`.
+  const pageInstanceName = options.instanceName;
   const projectRuntime = options.projects.find(
-    (p) => p.name === currentProject.name && p.browserName === pageBrowserName,
+    (p) =>
+      p.name === currentProject.name && p.instanceName === pageInstanceName,
   );
   if (!projectRuntime) {
     send({
       type: 'fatal',
       payload: {
-        message: `Project ${currentProject.name} has no runtime row for browser ${pageBrowserName}`,
+        message: `Project ${currentProject.name} has no runtime row for instance ${pageInstanceName}`,
       },
     });
     window.__RSTEST_DONE__ = true;
@@ -572,14 +572,14 @@ const run = async () => {
   options = {
     ...options,
     projectName: currentProject.name,
-    browserName: projectRuntime.browserName,
+    instanceName: projectRuntime.instanceName,
   };
   window.__RSTEST_BROWSER_OPTIONS__ = options;
 
   // The page's own messages (file start, logs, cleanup) name the RESOLVED
-  // row by `(project, browserName)`; the host translates them to the row's
-  // instance name, which core's runner payloads already carry.
-  const { browserName } = projectRuntime;
+  // row by `(project, instanceName)`; the host translates them to the row's
+  // reported project name, which core's runner payloads already carry.
+  const { instanceName } = projectRuntime;
 
   const runtimeConfig = restoreRuntimeConfig(projectRuntime.runtimeConfig);
   ensureRuntimeEnv(runtimeConfig.env);
@@ -632,7 +632,7 @@ const run = async () => {
       const testPath = toAbsolutePath(key, currentProject.projectRoot);
 
       const workerState: WorkerState = {
-        project: projectRuntime.instanceName,
+        project: projectRuntime.reportedName,
         projectRoot: projectRuntime.projectRoot,
         rootPath: options.rootPath,
         runtimeConfig,
@@ -678,7 +678,7 @@ const run = async () => {
           type: 'collect-result',
           payload: {
             testPath,
-            project: projectRuntime.instanceName,
+            project: projectRuntime.reportedName,
             tests,
           },
         });
@@ -774,7 +774,7 @@ const run = async () => {
       const restoreConsole = shouldInterceptConsole
         ? interceptConsole(
             projectRuntime.name,
-            browserName,
+            instanceName,
             () => taskContext.getCurrent() ?? taskStack[taskStack.length - 1],
             runtimeConfig.disableConsoleIntercept
               ? false
@@ -791,8 +791,8 @@ const run = async () => {
 
       const workerState: WorkerState = {
         // Core sees the row as its own project: every id and payload the
-        // runtime derives carries the instance name, never a browser.
-        project: projectRuntime.instanceName,
+        // runtime derives carries the reported name, never a browser.
+        project: projectRuntime.reportedName,
         projectRoot: projectRuntime.projectRoot,
         rootPath: options.rootPath,
         runtimeConfig,
@@ -853,7 +853,7 @@ const run = async () => {
           method,
           args: {
             projectName: projectRuntime.name,
-            browserName,
+            instanceName,
             result,
             runId: getRunIdentity(),
             testPath,
@@ -992,7 +992,7 @@ const run = async () => {
         payload: {
           testPath,
           projectName: projectRuntime.name,
-          browserName,
+          instanceName,
         },
       });
 
@@ -1033,7 +1033,7 @@ const run = async () => {
           if (viewportRestoreFailed) throw error;
           result = {
             testId: getFileTaskId(testPath),
-            project: projectRuntime.instanceName,
+            project: projectRuntime.reportedName,
             testPath,
             status: 'failed',
             name: '',

@@ -21,6 +21,13 @@ import type { TraceEvent } from '../utils/trace';
  * `browser` config and are inherited untouched by each instance.
  */
 export type BrowserInstanceConfig = {
+  /**
+   * Optional custom name for this instance within the project. Required when
+   * configuring multiple instances of the same `browserName` (for example,
+   * desktop and mobile Chromium).
+   * @default `browserName`.
+   */
+  name?: string;
   /** Required: the browser this instance runs on. */
   browserName: BrowserName;
   /** @default project `browser.headless` (which defaults to `true` in CI). */

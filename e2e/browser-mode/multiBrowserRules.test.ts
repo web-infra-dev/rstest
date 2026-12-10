@@ -1,4 +1,4 @@
-import { existsSync, renameSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,6 +13,10 @@ import {
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const fixtureDir = join(__dirname, 'fixtures/multi-browser');
 const blobDir = join(fixtureDir, '.rstest-reports');
+const namedScreenshotsDir = join(
+  fixtureDir,
+  'tests/__screenshots__/namedInstances.test.ts',
+);
 
 describe('browser mode - multi-browser launch rules', () => {
   it.runIf(shouldRunFirefoxBrowserTests)(
@@ -104,7 +108,7 @@ describe('browser mode - multi-browser launch rules', () => {
     });
     await expectExecFailed();
     expect(`${cli.stdout}\n${cli.stderr}`).toContain(
-      'Browser "webkit" from `--browser.instances` is not configured by any selected browser project. Configured browsers per project: "rstest": chromium, firefox.',
+      'Browser instance "webkit" from `--browser.instances` is not configured by any selected browser project. Configured instances per project: "rstest": chromium, firefox.',
     );
   });
 
@@ -233,5 +237,157 @@ describe('browser mode - multi-browser launch rules', () => {
       expect(merge.cli.stdout).toMatch(/Tests 6 passed/);
     },
     120_000,
+  );
+
+  it('runs multiple same-browser instances with custom names, shares one launch, and isolates screenshot baselines', async () => {
+    onTestFinished(() =>
+      rmSync(namedScreenshotsDir, { recursive: true, force: true }),
+    );
+    rmSync(namedScreenshotsDir, { recursive: true, force: true });
+
+    const createBaselines = await runBrowserCli('multi-browser', {
+      args: ['-c', 'rstest.named-instances.config.mts', '--update'],
+      env: { DEBUG: 'rstest' },
+    });
+    await createBaselines.expectExecSuccess();
+    expect(createBaselines.cli.stdout).toMatch(
+      /\[rstest \(desktop\)\].*namedInstances\.test\.ts/,
+    );
+    expect(createBaselines.cli.stdout).toMatch(
+      /\[rstest \(mobile\)\].*namedInstances\.test\.ts/,
+    );
+    expect(createBaselines.cli.stdout).toMatch(/Test Files 2 passed/);
+    expect(createBaselines.cli.stdout).toMatch(/Tests 4 passed/);
+    expect(
+      createBaselines.cli.log.match(/\[Browser\] launching \S+ \(headless\)/g),
+    ).toHaveLength(1);
+    expect(
+      existsSync(
+        join(namedScreenshotsDir, `swatch-desktop-${process.platform}.png`),
+      ),
+    ).toBe(true);
+    expect(
+      existsSync(
+        join(namedScreenshotsDir, `swatch-mobile-${process.platform}.png`),
+      ),
+    ).toBe(true);
+
+    // Re-running read-only verifies desktop and mobile baselines do not collide.
+    const verifyBaselines = await runBrowserCli('multi-browser', {
+      args: ['-c', 'rstest.named-instances.config.mts'],
+    });
+    await verifyBaselines.expectExecSuccess();
+    expect(verifyBaselines.cli.stdout).toMatch(/Test Files 2 passed/);
+    expect(verifyBaselines.cli.stdout).toMatch(/Tests 4 passed/);
+  }, 120_000);
+
+  it('filters named instances by custom name or browserName', async () => {
+    const listAll = await runBrowserCli('multi-browser', {
+      command: 'list',
+      args: [
+        '-c',
+        'rstest.named-instances.config.mts',
+        '--filesOnly',
+        '--json',
+      ],
+      env: { PLAYWRIGHT_BROWSERS_PATH: fixtureDir },
+    });
+    await listAll.expectExecSuccess();
+    expect(JSON.parse(listAll.cli.stdout)).toEqual([
+      expect.objectContaining({
+        file: expect.stringMatching(/namedInstances\.test\.ts$/),
+        project: 'rstest (desktop)',
+      }),
+      expect.objectContaining({
+        file: expect.stringMatching(/namedInstances\.test\.ts$/),
+        project: 'rstest (mobile)',
+      }),
+    ]);
+
+    // Selecting by browserName matches every configured Chromium instance.
+    const listChromium = await runBrowserCli('multi-browser', {
+      command: 'list',
+      args: [
+        '-c',
+        'rstest.named-instances.config.mts',
+        '--browser.instances=chromium',
+        '--filesOnly',
+        '--json',
+      ],
+      env: { PLAYWRIGHT_BROWSERS_PATH: fixtureDir },
+    });
+    await listChromium.expectExecSuccess();
+    expect(JSON.parse(listChromium.cli.stdout)).toEqual([
+      expect.objectContaining({ project: 'rstest (desktop)' }),
+      expect.objectContaining({ project: 'rstest (mobile)' }),
+    ]);
+
+    // Selecting by custom name runs only that instance and keeps its project name in blobs.
+    onTestFinished(() => {
+      rmSync(blobDir, { recursive: true, force: true });
+      rmSync(namedScreenshotsDir, { recursive: true, force: true });
+    });
+    rmSync(blobDir, { recursive: true, force: true });
+    rmSync(namedScreenshotsDir, { recursive: true, force: true });
+
+    const mobileOnly = await runBrowserCli('multi-browser', {
+      args: [
+        '-c',
+        'rstest.named-instances.config.mts',
+        '--browser.instances=mobile',
+        '--update',
+        '--reporters=blob',
+      ],
+    });
+    await mobileOnly.expectExecSuccess();
+    expect(
+      existsSync(
+        join(namedScreenshotsDir, `swatch-mobile-${process.platform}.png`),
+      ),
+    ).toBe(true);
+    expect(
+      existsSync(
+        join(namedScreenshotsDir, `swatch-desktop-${process.platform}.png`),
+      ),
+    ).toBe(false);
+
+    const blob = JSON.parse(readFileSync(join(blobDir, 'blob.json'), 'utf8'));
+    expect(blob.results).toEqual([
+      expect.objectContaining({
+        project: 'rstest (mobile)',
+        status: 'passed',
+      }),
+    ]);
+  }, 120_000);
+
+  it.runIf(shouldRunHeadedBrowserTests)(
+    'runs multiple named Chromium instances in separate headed container windows',
+    async () => {
+      onTestFinished(() =>
+        rmSync(namedScreenshotsDir, { recursive: true, force: true }),
+      );
+      rmSync(namedScreenshotsDir, { recursive: true, force: true });
+
+      const { expectExecSuccess, cli } = await runBrowserCli('multi-browser', {
+        args: [
+          '-c',
+          'rstest.named-instances.config.mts',
+          '--browser.headless=false',
+          '--update',
+        ],
+      });
+      await expectExecSuccess();
+      expect(cli.stdout).toMatch(
+        /\[rstest \(desktop\)\].*namedInstances\.test\.ts/,
+      );
+      expect(cli.stdout).toMatch(
+        /\[rstest \(mobile\)\].*namedInstances\.test\.ts/,
+      );
+      expect(cli.stdout).toContain('(rstest (desktop))');
+      expect(cli.stdout).toContain('(rstest (mobile))');
+      expect(cli.stdout).toMatch(/Test Files 2 passed/);
+      expect(cli.stdout).toMatch(/Tests 4 passed/);
+    },
+    90_000,
   );
 });

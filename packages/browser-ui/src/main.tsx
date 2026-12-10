@@ -109,7 +109,7 @@ const BrowserRunner: React.FC<{
     (projectName: string) => {
       const storageId =
         options.projects?.find((project) => project.name === projectName)
-          ?.instanceName || projectName;
+          ?.reportedName || projectName;
       // Keep key stable but reasonably unique per workspace and browser instance.
       let hash = 5381;
       for (let i = 0; i < options.rootPath.length; i++) {
@@ -682,7 +682,7 @@ const BrowserRunner: React.FC<{
 
   // Generate instance-specific storage key for split position
   const projectKey =
-    options.projects?.[0]?.instanceName ||
+    options.projects?.[0]?.reportedName ||
     options.projects?.[0]?.name ||
     options.rootPath.split('/').filter(Boolean).pop() ||
     'default';
@@ -777,7 +777,7 @@ const BrowserRunner: React.FC<{
               isConnected={connected}
               token={token}
               counts={caseCounts}
-              instanceLabel={options.projects?.[0]?.instanceName}
+              instanceLabel={options.projects?.[0]?.reportedName}
             />
 
             <TestFilesHeader
@@ -940,11 +940,11 @@ const BrowserRunner: React.FC<{
                         payload: {
                           ...runnerOptions,
                           testFile: fileInfo.testPath,
-                          // Frames resolve their `(project, browser)` runtime
+                          // Frames resolve their `(project, instance)` runtime
                           // row through both ids.
-                          ...(fileInfo.browserName === undefined
+                          ...(fileInfo.instanceName === undefined
                             ? {}
-                            : { browserName: fileInfo.browserName }),
+                            : { instanceName: fileInfo.instanceName }),
                           runId: currentLease.runId,
                         },
                       },
@@ -1063,15 +1063,15 @@ const App: React.FC = () => {
   }
 
   const isDark = theme === 'dark';
-  const instanceName =
-    options.projects?.[0]?.instanceName ||
+  const instanceLabel =
+    options.projects?.[0]?.reportedName ||
     options.projects?.[0]?.name ||
     options.rootPath.split('/').filter(Boolean).pop() ||
     'rstest';
 
   useEffect(() => {
-    document.title = `${instanceName} [RSTEST BROWSER]`;
-  }, [instanceName]);
+    document.title = `${instanceLabel} [RSTEST BROWSER]`;
+  }, [instanceLabel]);
 
   return (
     <ConfigProvider

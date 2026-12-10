@@ -59,11 +59,11 @@ export type SerializedRuntimeConfig = BrowserRuntimeConfig;
 export const getFileTaskId = (testPath: string): string => `file:${testPath}`;
 
 /**
- * One `(project, browser)` runtime row. `BrowserHostConfig.projects` and the
- * scheduler's task list are keyed by this pair: every browser of a project
+ * One `(project, instance)` runtime row. `BrowserHostConfig.projects` and the
+ * scheduler's task list are keyed by this pair: every instance of a project
  * shares the project's build, dev server and runtime config (it is
  * browser-agnostic), while `screenshotFailures` / `viewport` come from the
- * per-browser entry and `launchKey` names which Playwright launch the row
+ * per-instance entry and `launchKey` names which Playwright launch the row
  * runs on.
  */
 export type BrowserProjectRuntime = {
@@ -71,11 +71,17 @@ export type BrowserProjectRuntime = {
   name: string;
   browserName: BrowserName;
   /**
-   * The project name the row reports to core under (core's browser instance
-   * name): every payload core receives from this row carries it as `project`
-   * and no browser, so core and reporters see each row as its own project.
+   * Effective per-project instance name (`browser.instances[].name`, or
+   * `browserName` when `name` is omitted). Unique within a project.
    */
   instanceName: string;
+  /**
+   * The project name the row reports to core under (core's resolved instance
+   * project name): every payload core receives from this row carries it as
+   * `project` and no browser, so core and reporters see each row as its own
+   * project.
+   */
+  reportedName: string;
   /**
    * The resolved launch's headless value (entry config, with the list
    * collect's `forceHeadless` applied), so run/list partitioning and the
@@ -117,14 +123,14 @@ export const toWireRow = ({
 });
 
 /**
- * Test file info with associated project name, and (once scheduled) the browser
- * it runs on. Host planning stays keyed by `(project, testPath)`; the browser
- * dimension is added when the work list is expanded for scheduling.
+ * Test file info with associated project name, and (once scheduled) the
+ * instance it runs on. Host planning stays keyed by `(project, testPath)`; the
+ * instance dimension is added when the work list is expanded for scheduling.
  */
 export type TestFileInfo = {
   testPath: string;
   projectName: string;
-  browserName?: BrowserName;
+  instanceName?: string;
 };
 
 export type FileCleanupDispatchMethod =
@@ -132,8 +138,8 @@ export type FileCleanupDispatchMethod =
 
 export type FileCleanupDispatchPayload = {
   projectName: string;
-  /** Owning browser of the running file; absent only on collect paths. */
-  browserName?: BrowserName;
+  /** Owning instance of the running file; absent only on collect paths. */
+  instanceName?: string;
   result?: RawTestFileResult;
   runId?: string;
   testPath: string;
@@ -173,10 +179,10 @@ export type BrowserLogPayload = {
    */
   projectName: string;
   /**
-   * Owning browser, stamped by the client from the page options. The host must
-   * not re-derive it — several browsers of one project run the same file.
+   * Owning instance, stamped by the client from the page options. The host must
+   * not re-derive it — several instances of one project run the same file.
    */
-  browserName?: BrowserName;
+  instanceName?: string;
   taskId?: string;
   taskName?: string;
   taskParentNames?: string[];
@@ -196,12 +202,12 @@ export type BrowserHostConfig = {
   /** Project identity for the currently loaded runner page. */
   projectName?: string;
   /**
-   * Browser identity for the currently loaded runner page. Runner documents
-   * resolve their `(project, browser)` runtime row through this plus
+   * Instance identity for the currently loaded runner page. Runner documents
+   * resolve their `(project, instance)` runtime row through this plus
    * `projectName`; absent only on documents that never got per-page options
    * (collect pages), where name-only lookup is unambiguous enough.
    */
-  browserName?: BrowserName;
+  instanceName?: string;
   /** Test files assigned to one browser worker session. */
   testFiles?: string[];
   /**
@@ -277,9 +283,9 @@ export type BrowserClientMessage =
         testPath: string;
         projectName: string;
         /**
-         * Owning browser, from the page options; absent only on collect pages.
+         * Owning instance, from the page options; absent only on collect pages.
          */
-        browserName?: BrowserName;
+        instanceName?: string;
       };
     }
   | { type: 'case-result'; payload: RawTestResult }

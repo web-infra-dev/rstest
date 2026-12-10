@@ -529,6 +529,7 @@ describe('public types and built-in reporter options', () => {
       const dts = await emitDeclarations(
         `
         import type {
+          BrowserExpectConfig as CoreBrowserExpectConfig,
           BrowserInstanceConfig as CoreBrowserInstanceConfig,
           BrowserName as CoreBrowserName,
           BrowserViewport as CoreBrowserViewport,
@@ -554,6 +555,7 @@ describe('public types and built-in reporter options', () => {
           NormalizedConfig as ApiNormalizedConfig,
           RstestConfig as ApiRstestConfig,
           RstestContext,
+          RunOptions,
           SnapshotSummary as ApiSnapshotSummary,
           TaskMeta as ApiTaskMeta,
           TestResultStatus as ApiTestResultStatus,
@@ -608,7 +610,26 @@ describe('public types and built-in reporter options', () => {
               Omit<TestRunResult, 'trace'>
             >
           >,
+          AssertTrue<
+            ExactSame<CoreBrowserInstanceConfig['name'], string | undefined>
+          >,
+          AssertTrue<
+            ExactSame<
+              Parameters<
+                NonNullable<
+                  NonNullable<
+                    CoreBrowserExpectConfig['toMatchScreenshot']
+                  >['resolveScreenshotPath']
+                >
+              >[0]['instanceName'],
+              string
+            >
+          >,
         ];
+
+        export const namedBrowserRunOptions: RunOptions = {
+          browser: { instances: ['chromium', 'mobile'] },
+        };
 
         export const readAugmented = (
           config: ApiRstestConfig,
