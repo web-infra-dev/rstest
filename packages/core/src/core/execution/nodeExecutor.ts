@@ -417,6 +417,14 @@ export function createNodeExecutor(
       );
 
     const projectFailures = new Set<unknown>();
+    const enqueuedProjects = new Set<string>();
+    const markProjectEnqueued = (environmentName: string) => {
+      if (isWatchMode || enqueuedProjects.has(environmentName)) return;
+      enqueuedProjects.add(environmentName);
+      if (enqueuedProjects.size === projects.length) {
+        pool.drainIdle();
+      }
+    };
     const runProjects = async () => {
       const pendingPlans = projects.map(async (p) => {
         const {
@@ -482,90 +490,98 @@ export function createNodeExecutor(
         }
 
         const execute = async (selectedEntries: EntryInfo[]) => {
-          if (
-            shouldRunGlobalSetup(
-              p,
-              selectedEntries.length,
-              globalSetupEntries.length,
-            )
-          ) {
-            const files = globalSetupEntries.flatMap((e) => e.files!);
-            const globalSetupTraceArgs = {
-              project: p.name,
-              testPath: '<globalSetup>',
-            };
-            const [assetFiles, sourceMaps] = await span(
-              'host:global-setup-assets',
-              'host',
-              () => Promise.all([getAssetFiles(files), getSourceMaps(files)]),
-              globalSetupTraceArgs,
-            );
-
-            const { success, errors } = await span(
-              'host:global-setup',
-              'host',
-              () =>
-                runGlobalSetup(context, p, {
-                  globalSetupEntries,
-                  assetFiles,
-                  sourceMaps,
-                  interopDefault: true,
-                  outputModule: p.outputModule,
-                  federation: p.normalizedConfig.federation,
-                }),
-              globalSetupTraceArgs,
-            );
-            if (!success) {
-              return {
-                ...cycleFailureOutcome((errors ?? []).map(fromSerializedError)),
-                bundleCoverage: [],
-                assetNames,
-                getAssetFiles,
-                getSourceMaps,
+          try {
+            if (
+              shouldRunGlobalSetup(
+                p,
+                selectedEntries.length,
+                globalSetupEntries.length,
+              )
+            ) {
+              const files = globalSetupEntries.flatMap((e) => e.files!);
+              const globalSetupTraceArgs = {
+                project: p.name,
+                testPath: '<globalSetup>',
               };
+              const [assetFiles, sourceMaps] = await span(
+                'host:global-setup-assets',
+                'host',
+                () => Promise.all([getAssetFiles(files), getSourceMaps(files)]),
+                globalSetupTraceArgs,
+              );
+
+              const { success, errors } = await span(
+                'host:global-setup',
+                'host',
+                () =>
+                  runGlobalSetup(context, p, {
+                    globalSetupEntries,
+                    assetFiles,
+                    sourceMaps,
+                    interopDefault: true,
+                    outputModule: p.outputModule,
+                    federation: p.normalizedConfig.federation,
+                  }),
+                globalSetupTraceArgs,
+              );
+              if (!success) {
+                return {
+                  ...cycleFailureOutcome(
+                    (errors ?? []).map(fromSerializedError),
+                  ),
+                  bundleCoverage: [],
+                  assetNames,
+                  getAssetFiles,
+                  getSourceMaps,
+                };
+              }
             }
+
+            const sortedEntries = sortTestEntries(
+              selectedEntries,
+              sequenceHints,
+              (testPath) => sequenceKey(p.name, rootPath, testPath),
+            );
+
+            currentEntries.push(...sortedEntries);
+            const { results, testResults, bundleCoverage } =
+              await pool.runTests({
+                entries: sortedEntries,
+                assetNames,
+                getSourceMaps,
+                getCompressedSourceMaps,
+                setupEntries,
+                getAssetFiles,
+                diskSourceMapPaths,
+                project: p,
+                buildId,
+                updateSnapshot,
+                onCoverageResult: (coverage) =>
+                  foldCoverage(() => mergedCoverageMap?.merge(coverage)),
+                onRawCoverageResult,
+                getKnownCoverageStructures: () =>
+                  mergedCoverageMap
+                    ? coverageProvider?.getKnownCoverageStructures?.(
+                        mergedCoverageMap,
+                      )
+                    : undefined,
+                onTraceEvents: traceRun.onEvents,
+                traceSpan: span,
+                onEnqueued: () => markProjectEnqueued(p.environmentName),
+              });
+
+            return {
+              results,
+              testResults,
+              errors: [],
+              bundleCoverage,
+              assetNames,
+              getAssetFiles,
+              getSourceMaps,
+            };
+          } finally {
+            markProjectEnqueued(p.environmentName);
           }
-
-          const sortedEntries = sortTestEntries(
-            selectedEntries,
-            sequenceHints,
-            (testPath) => sequenceKey(p.name, rootPath, testPath),
-          );
-
-          currentEntries.push(...sortedEntries);
-          const { results, testResults, bundleCoverage } = await pool.runTests({
-            entries: sortedEntries,
-            assetNames,
-            getSourceMaps,
-            getCompressedSourceMaps,
-            setupEntries,
-            getAssetFiles,
-            diskSourceMapPaths,
-            project: p,
-            buildId,
-            updateSnapshot,
-            onCoverageResult: (coverage) =>
-              foldCoverage(() => mergedCoverageMap?.merge(coverage)),
-            onRawCoverageResult,
-            getKnownCoverageStructures: () =>
-              mergedCoverageMap
-                ? coverageProvider?.getKnownCoverageStructures?.(
-                    mergedCoverageMap,
-                  )
-                : undefined,
-            onTraceEvents: traceRun.onEvents,
-            traceSpan: span,
-          });
-
-          return {
-            results,
-            testResults,
-            errors: [],
-            bundleCoverage,
-            assetNames,
-            getAssetFiles,
-            getSourceMaps,
-          };
         };
 
         return { p, finalEntries, execute };
@@ -581,20 +597,26 @@ export function createNodeExecutor(
           if (interrupted || didClose) cancelPendingBuilds();
         });
         const settled = await Promise.allSettled(
-          pendingPlans.map(async (pending) => {
-            const plan = await Promise.race([pending, cancelledBuild]).finally(
-              () => {
-                if (--buildsRemaining === 0) runTimer?.finishBuild();
-              },
-            );
-            if (!plan || interrupted || didClose) return undefined;
-            const finishGroup = plan.finalEntries.length
-              ? runTimer?.startTestGroup()
-              : undefined;
+          pendingPlans.map(async (pending, index) => {
+            const environmentName = projects[index]!.environmentName;
             try {
-              return await plan.execute(plan.finalEntries);
+              const plan = await Promise.race([
+                pending,
+                cancelledBuild,
+              ]).finally(() => {
+                if (--buildsRemaining === 0) runTimer?.finishBuild();
+              });
+              if (!plan || interrupted || didClose) return undefined;
+              const finishGroup = plan.finalEntries.length
+                ? runTimer?.startTestGroup()
+                : undefined;
+              try {
+                return await plan.execute(plan.finalEntries);
+              } finally {
+                finishGroup?.();
+              }
             } finally {
-              finishGroup?.();
+              markProjectEnqueued(environmentName);
             }
           }),
         );
@@ -667,6 +689,20 @@ export function createNodeExecutor(
       : context.normalizedConfig.isolate === false
         ? await pool.drainWorkerStopErrors()
         : [];
+    const poolCloseErrors: Error[] = [];
+    if (!isWatchMode) {
+      // Release idle workers before finalize so their heaps do not overlap with
+      // host coverage resolution, report generation, or sibling executors.
+      try {
+        await pool.close();
+      } catch (error) {
+        if (error instanceof AggregateError) {
+          poolCloseErrors.push(...error.errors.map(toError));
+        } else {
+          poolCloseErrors.push(toError(error));
+        }
+      }
+    }
 
     await writeBundleCoverageResults(
       rootPath,
@@ -711,6 +747,7 @@ export function createNodeExecutor(
       errors: [
         ...returns.flatMap((r) => r.errors),
         ...workerCleanupErrors,
+        ...poolCloseErrors,
         ...failures.map((error) =>
           error instanceof CompileFailedError ? error.error : toError(error),
         ),
