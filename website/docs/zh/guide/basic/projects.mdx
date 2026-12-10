@@ -20,7 +20,7 @@ Rstest 支持在单个进程中同时运行多个测试项目，每个项目可�
 
 在根配置中通过 [projects](/config/test/projects) 指定工作区目录。Rstest 会把匹配的每个子目录识别为独立测试项目，并加载子目录中的 [rstest.config.ts](/guide/basic/configure-rstest#配置文件)（如果存在）：
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -49,7 +49,7 @@ export default defineConfig({
 - **内联配置对象**：通过 `defineInlineProject` 直接在 `projects` 中声明项目配置，无需单独新建配置文件。
 - **嵌套 projects**：在子项目的配置文件中继续定义 `projects`。
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig, defineInlineProject } from '@rstest/core';
 
 export default defineConfig({
@@ -86,7 +86,7 @@ export default defineConfig({
 
 如果需要同时运行根目录下的测试，可以在 `projects` 中为根目录添加一个内联项目：
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig, defineInlineProject } from '@rstest/core';
 
 export default defineConfig({
@@ -128,7 +128,7 @@ Project 配置支持除[全局配置](#全局配置)之外的大部分 Rstest �
 - `defineProject` 接受配置对象或同步/异步工厂函数（`() => ...` / `async () => ...`），且可省略 `name`（Rstest 会按 [name](/config/test/name) 规则自动推导）。
 - `defineInlineProject` 要求每个内联项目都显式提供 `name`。
 
-```ts title="packages/pkg-a/rstest.config.ts"
+```ts filename="packages/pkg-a/rstest.config.ts"
 import { defineProject } from '@rstest/core';
 
 export default defineProject({
@@ -143,7 +143,7 @@ Project 配置不会继承根目录的配置，根配置中只有 `projects` 和
 
 如需在多个子项目间复用配置，可以抽离共享配置并通过 [mergeProjectConfig](/api/javascript-api/rstest-core#mergeprojectconfig) 或 [mergeRstestConfig](/api/javascript-api/rstest-core#mergerstestconfig) 合并：
 
-```ts title="packages/pkg-a/rstest.config.ts"
+```ts filename="packages/pkg-a/rstest.config.ts"
 import { mergeProjectConfig } from '@rstest/core';
 import sharedConfig from '../shared/rstest.config';
 
@@ -160,7 +160,7 @@ export default mergeProjectConfig(sharedConfig, {
 
 例如，在 `packages/pkg-a` 下拆分 Node.js 和 `jsdom` 两个测试项目：
 
-```ts title="packages/pkg-a/rstest.config.ts"
+```ts filename="packages/pkg-a/rstest.config.ts"
 import { defineProject, defineInlineProject } from '@rstest/core';
 
 export default defineProject({
@@ -187,7 +187,7 @@ export default defineProject({
 - **汇报名称不能冲突**：运行多个浏览器的项目会以 `<project> (<browser>)` 汇报，请避免与其他项目的 `name` 重复，详见[多浏览器的 reporter 表现](/config/test/browser#多浏览器的-reporter-表现)。
 - **V8 覆盖率需要 Chromium**：当 `coverage.provider` 为 `'v8'` 时，选中的浏览器必须全部为 Chromium，详见[启动规则](/config/test/browser#launch-rules)。
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -195,7 +195,7 @@ export default defineConfig({
 });
 ```
 
-```ts title="project-a/rstest.config.ts"
+```ts filename="project-a/rstest.config.ts"
 import { pluginReact } from '@rsbuild/plugin-react';
 import { defineProject } from '@rstest/core';
 
@@ -211,7 +211,7 @@ export default defineProject({
 });
 ```
 
-```ts title="project-b/rstest.config.ts"
+```ts filename="project-b/rstest.config.ts"
 import { defineProject } from '@rstest/core';
 
 export default defineProject({

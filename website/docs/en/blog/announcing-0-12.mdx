@@ -51,7 +51,7 @@ You can write E2E tests directly in Rstest: open a real page with Playwright and
 
 To start writing E2E tests, import `test` and `expect` from `@rstest/playwright`:
 
-```ts title="e2e.test.ts"
+```ts filename="e2e.test.ts"
 import { expect, test } from '@rstest/playwright';
 
 test('page title', async ({ page }) => {
@@ -64,7 +64,7 @@ test('page title', async ({ page }) => {
 
 With `definePlaywrightConfig`, you get the same defaults as Playwright and can customize Playwright options as needed. For example, set a default viewport and record a trace on retries in CI:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 import { definePlaywrightConfig } from '@rstest/playwright/config';
 
@@ -91,7 +91,7 @@ Module Federation is supported in Rstest's Node, jsdom, happy-dom, and browser m
 
 To add Module Federation testing to a project, use the [@module-federation/rstest](https://github.com/module-federation/core) plugin: register it in the config and declare the remotes and shared dependencies:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { federation } from '@module-federation/rstest';
 import { defineConfig } from '@rstest/core';
 
@@ -114,7 +114,7 @@ export default defineConfig({
 
 Then import the exposed modules just as application code does:
 
-```ts title="remote.test.ts"
+```ts filename="remote.test.ts"
 import { expect, it } from '@rstest/core';
 
 it('loads a federated remote', async () => {
@@ -169,7 +169,7 @@ Rstest now offers four pools. Choose by scenario:
 
 Before switching, confirm that the bottleneck is worker startup or module loading. Costs such as database initialization or network requests in setup files do not shrink with a different pool. Enable a pool through `pool.type`:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -222,7 +222,7 @@ Previously every worker loaded jsdom or happy-dom through Node.js's own module s
 
 Starting from 0.12, `testEnvironment.prebundle` defaults to `'auto'`, and Rstest applies prebundle to `jsdom` 15–26 and 29–30, and `happy-dom` 20. Other versions keep native loading, and a prebundle that fails to build, load, or validate falls back to the native entry as well. If your environment behaves differently after bundling, turn it off explicitly:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({

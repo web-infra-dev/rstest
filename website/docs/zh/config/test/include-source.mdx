@@ -9,7 +9,7 @@ description: 匹配包含源码内联测试（in-source testing）的源文件�
 
 配置用于匹配源码内联测试（in-source testing）文件的 glob 模式，测试代码与实现代码写在同一个文件中，类似于 [Rust 的模块测试](https://doc.rust-lang.org/book/ch11-03-test-organization.html#the-tests-module-and-cfgtest)。模式会相对于 [root](/config/test/root) 解析，并受 [exclude](/config/test/exclude) 规则约束。
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -25,7 +25,7 @@ export default defineConfig({
 
 Rstest 会扫描匹配 `includeSource` 的文件，仅运行其中包含 `import.meta.rstest` 的文件。通过 `import.meta.rstest` 可以获取 Rstest 的测试 API（`it`、`test`、`describe`、`expect` 和 Hook）：
 
-```ts title="src/helper.ts"
+```ts filename="src/helper.ts"
 export const sayHi = () => 'hi';
 
 if (import.meta.rstest) {
@@ -42,7 +42,7 @@ if (import.meta.rstest) {
 
 - 使用 Rspack 的 [DefinePlugin](https://rspack.rs/zh/plugins/webpack/define-plugin)：
 
-```diff title="rspack.config.ts"
+```diff filename="rspack.config.ts"
 import { defineConfig } from '@rspack/cli';
 +import { rspack } from '@rspack/core';
 
@@ -57,7 +57,7 @@ export default defineConfig({
 
 - 使用 Rsbuild 的 [source.define](https://rsbuild.rs/zh/config/source/define) 选项：
 
-```diff title="rsbuild.config.ts"
+```diff filename="rsbuild.config.ts"
 import { defineConfig } from '@rsbuild/core';
 
 export default defineConfig({
@@ -73,7 +73,7 @@ export default defineConfig({
 
 如需为 `import.meta.rstest` 提供 TypeScript 类型支持，在 `tsconfig.json` 的 `compilerOptions.types` 中添加 `@rstest/core/importMeta`：
 
-```json title="tsconfig.json"
+```json filename="tsconfig.json"
 {
   "compilerOptions": {
     "types": ["@rstest/core/importMeta"]
@@ -85,6 +85,6 @@ export default defineConfig({
 
 也可以在声明文件中引用该类型：
 
-```ts title="src/rstestEnv.d.ts"
+```ts filename="src/rstestEnv.d.ts"
 /// <reference types="@rstest/core/importMeta" />
 ```

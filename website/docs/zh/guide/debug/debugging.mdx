@@ -31,7 +31,7 @@ DEBUG=rstest pnpm test
 
 默认配置下，`dist/.rstest-temp/.rsbuild/rstest.config.mjs` 的内容大致如下：
 
-```js title="dist/.rstest-temp/.rsbuild/rstest.config.mjs"
+```js filename="dist/.rstest-temp/.rsbuild/rstest.config.mjs"
 export default {
   root: '/path/to/project',
   name: 'rstest',
@@ -103,7 +103,7 @@ npx rstest run --browser.headless=false
 
 也可以在 `.vscode/launch.json` 中添加启动配置，通过 `F5` 或 `Run and Debug` 面板调试当前打开的测试文件：
 
-```json title=".vscode/launch.json"
+```json filename=".vscode/launch.json"
 {
   "version": "0.2.0",
   "configurations": [

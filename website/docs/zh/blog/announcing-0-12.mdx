@@ -51,7 +51,7 @@ Rstest 0.12 通过 [@rstest/playwright](https://github.com/web-infra-dev/rstest/
 
 要开始编写 E2E 测试，从 `@rstest/playwright` 导入 `test` 与 `expect` 即可：
 
-```ts title="e2e.test.ts"
+```ts filename="e2e.test.ts"
 import { expect, test } from '@rstest/playwright';
 
 test('page title', async ({ page }) => {
@@ -64,7 +64,7 @@ test('page title', async ({ page }) => {
 
 通过 `definePlaywrightConfig`，可以复用与 Playwright 一致的默认配置，同时按需自定义 Playwright 相关选项。例如，可以设置默认 viewport，并在 CI 重试时记录 trace：
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 import { definePlaywrightConfig } from '@rstest/playwright/config';
 
@@ -91,7 +91,7 @@ Rstest 0.12 支持测试 [Module Federation](https://module-federation.io/) 应�
 
 要在项目中接入 Module Federation 测试，使用 [@module-federation/rstest](https://github.com/module-federation/core) 插件，在配置中注册并声明远程模块与共享依赖即可：
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { federation } from '@module-federation/rstest';
 import { defineConfig } from '@rstest/core';
 
@@ -114,7 +114,7 @@ export default defineConfig({
 
 之后像应用代码一样导入暴露的模块：
 
-```ts title="remote.test.ts"
+```ts filename="remote.test.ts"
 import { expect, it } from '@rstest/core';
 
 it('loads a federated remote', async () => {
@@ -169,7 +169,7 @@ Rstest 目前提供四种 pool，可根据测试场景选择：
 
 切换前建议先确认瓶颈确实在 worker 启动或模块加载，setup 中的数据库初始化、网络请求等开销不会因更换 pool 而减少。通过 `pool.type` 启用：
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -222,7 +222,7 @@ export default defineConfig({
 
 从 0.12 版本开始，`testEnvironment.prebundle` 默认为 `'auto'`，Rstest 会对 `jsdom` 15–26、29–30 和 `happy-dom` 20 进行预打包。其他版本继续直接加载；prebundle 构建、加载或校验失败时也会回退到直接加载。如果你的环境在打包后行为不一致，可以显式关闭：
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({

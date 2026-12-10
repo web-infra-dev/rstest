@@ -82,7 +82,7 @@ import { PackageManagerTabs } from '@theme';
 
 2. Add `RSDOCTOR=true` env variable before the CLI command:
 
-```json title="package.json"
+```json filename="package.json"
 {
   "scripts": {
     "test:rsdoctor": "RSDOCTOR=true rstest run"
@@ -92,7 +92,7 @@ import { PackageManagerTabs } from '@theme';
 
 As Windows does not support the above usage, you can also use [cross-env](https://npmjs.com/package/cross-env) to set environment variables. This ensures compatibility across different systems:
 
-```json title="package.json"
+```json filename="package.json"
 {
   "scripts": {
     "test:rsdoctor": "cross-env RSDOCTOR=true rstest run"

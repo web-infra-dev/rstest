@@ -49,7 +49,7 @@ The new `threads` pool is backed by `node:worker_threads`. Workers share the par
 
 To opt in, set `pool` to `threads`:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -105,7 +105,7 @@ In an antd + three.js example project, enabling build cache approximately halves
 
 Rspack's persistent cache is still experimental, so the cache is disabled by default. You can enable it explicitly:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -135,7 +135,7 @@ Rstest 0.10 adds an opt-in `silent` option for intercepted test console output. 
 
 Use `silent: 'passed-only'` to buffer `console.*` output while a task is running. If the file, suite, or test case passes, Rstest discards its buffered logs; if it fails, Rstest replays the matching logs with the failure output:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -151,7 +151,7 @@ npx rstest --silent=passed-only
 
 For example, with this test file:
 
-```ts title="example.test.ts"
+```ts filename="example.test.ts"
 import { describe, expect, it } from '@rstest/core';
 
 describe('math', () => {

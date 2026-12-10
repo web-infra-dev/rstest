@@ -16,7 +16,7 @@ import { RsbuildDocBadge } from '@components/RsbuildDocBadge';
 
 Rstest 默认以 ES 模块格式输出并执行测试代码。启用 `federation: true` 时会强制关闭该选项。若需直接以 CommonJS 格式输出测试代码，可将 `output.module` 设为 `false`：
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -47,7 +47,7 @@ exports.default = () => {
 };
 ```
 
-```ts title="test/index.test.ts"
+```ts filename="test/index.test.ts"
 import defaultExport, { a } from 'cjs-module'; // ✅
 ```
 
@@ -67,7 +67,7 @@ import { VERSION } from 'lodash'; // ❌
 
 遇到此类情况时，可以通过[指定 external 类型](#指定-external-类型)将该依赖显式声明为 CommonJS：
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -91,7 +91,7 @@ export default defineConfig({
 
 如果需要将某个依赖设为 external，可以在 `output.externals` 中配置：
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -103,7 +103,7 @@ export default defineConfig({
 
 如果希望打包所有第三方依赖，请将 [`output.bundleDependencies`](#outputbundledependencies) 设为 `true`：
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -117,7 +117,7 @@ export default defineConfig({
 
 你可以通过 `${externalsType} ${libraryName}` 语法来指定某个依赖的 external 类型。
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -131,7 +131,7 @@ export default defineConfig({
 
 你也可以通过 [`externalsType` 配置项](https://rspack.rs/config/externals#externalstype) 来指定所有依赖的默认 external 类型。
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -165,7 +165,7 @@ export default defineConfig({
 
 此选项提供了一种简单的方式来覆盖与 `testEnvironment` 绑定的默认打包策略。例如，如果你使用 `jsdom` 但希望与 `node` 环境相同的外部化行为：
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -178,7 +178,7 @@ export default defineConfig({
 
 或者如果你希望在 `node` 环境中打包所有依赖以获得 [lazy barrel](https://rspack.rs/guide/optimization/lazy-barrel) 等优化：
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -191,7 +191,7 @@ export default defineConfig({
 
 如果你只想打包少量依赖包，而把其他依赖继续外部化，可以直接传入包名列表：
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -203,7 +203,7 @@ export default defineConfig({
 
 你也可以直接匹配子路径或模式：
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -238,7 +238,7 @@ export default defineConfig({
 
 `output.externals` 是 Rspack 原生能力，会先于 Rstest 的整体策略生效。因此你可以用 `bundleDependencies` 定一个宽泛的基调，再用 `externals` 精确覆盖个别包：
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -283,7 +283,7 @@ export default defineConfig({
 
 如需修改输出目录，可以配置 `output.distPath.root`：
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({

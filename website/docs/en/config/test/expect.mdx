@@ -9,7 +9,7 @@ description: Configure retry intervals for expect.poll and default timeouts for 
 
 Configure the defaults used by [`expect.poll()`](/api/runtime-api/test-api/expect#expectpoll) and the default timeout for Browser Mode [`expect.element()`](/api/runtime-api/browser-mode/assertion). Browser Mode uses a `5000ms` default poll timeout, while Node Mode uses `1000ms`. When omitted at the call site, the configured timeout is capped by the remaining time in the current test phase; options passed directly to `expect.poll()` take precedence and are not capped. `expect.poll()` can use the active timeout of per-test hooks and fixtures, but is not available in `beforeAll` or `afterAll`.
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({

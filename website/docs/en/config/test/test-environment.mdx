@@ -59,7 +59,7 @@ test('DOM test', () => {
 
 Pass `options` to configure the environment constructor directly (for example, `url` for `jsdom`):
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -94,7 +94,7 @@ The `prebundle` option accepts:
 
 The current automatic compatibility matrix covers jsdom 15–26 and 29–30, and happy-dom 20–21. Other major versions stay on the native path unless `prebundle: true` is set explicitly.
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -122,7 +122,7 @@ The environment package is resolved from the project's dependencies first, then 
 
 You can override the environment for a single test file by adding an environment comment near the top of the file:
 
-```ts title="example.test.ts"
+```ts filename="example.test.ts"
 // @rstest-environment jsdom
 
 test('DOM test', () => {
@@ -133,7 +133,7 @@ test('DOM test', () => {
 
 Use `@rstest-environment-options` to pass environment options for the annotated file. The options must be a single-line JSON object:
 
-```ts title="example.test.ts"
+```ts filename="example.test.ts"
 // @rstest-environment jsdom
 // @rstest-environment-options { "url": "https://example.com/" }
 

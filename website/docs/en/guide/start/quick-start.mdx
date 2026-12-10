@@ -61,7 +61,7 @@ Install `@rstest/core` as a dev dependency:
 
 Add a `test` script in `package.json`:
 
-```json title="package.json"
+```json filename="package.json"
 {
   "scripts": {
     "test": "rstest"
@@ -77,11 +77,11 @@ Rstest provides `watch`, `run`, and `list` commands; see [CLI Tools](/guide/basi
 
 Create a source file and a matching test file (or use [in-source tests](/config/test/include-source), similar to [Rust tests](https://doc.rust-lang.org/book/ch11-03-test-organization.html#the-tests-module-and-cfgtest)):
 
-```ts title="src/index.ts"
+```ts filename="src/index.ts"
 export const sayHi = () => 'hi';
 ```
 
-```ts title="test/index.test.ts"
+```ts filename="test/index.test.ts"
 import { expect, test } from '@rstest/core';
 import { sayHi } from '../src/index';
 
@@ -106,7 +106,7 @@ Rstest transforms TypeScript so tests can run, but does not check types. A passi
 
 Run your project's type check separately. For a project with TypeScript and a `tsconfig.json`, you can add a script:
 
-```json title="package.json"
+```json filename="package.json"
 {
   "scripts": {
     "test": "rstest",

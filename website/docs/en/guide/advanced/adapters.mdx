@@ -28,7 +28,7 @@ For example, to reuse an Rsbuild configuration, first [set up Rstest](/guide/sta
 
 `@rstest/core` runs your tests; `@rstest/adapter-rsbuild` loads and converts your existing Rsbuild configuration.
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { withRsbuildConfig } from '@rstest/adapter-rsbuild';
 import { defineConfig } from '@rstest/core';
 
@@ -47,7 +47,7 @@ This example runs tests in Node.js. For tests that need a DOM, install and confi
 
 If your build configuration is in a different location, pass `configPath`. For an Rsbuild project with multiple environments, use `environmentName` to select the environment to merge with the shared configuration:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { withRsbuildConfig } from '@rstest/adapter-rsbuild';
 import { defineConfig } from '@rstest/core';
 
@@ -82,7 +82,7 @@ An adapter implements `ExtendConfigFn`: it receives the user's Rstest configurat
 
 For example, a tool might store aliases and compile-time constants in this format:
 
-```ts title="my.config.ts"
+```ts filename="my.config.ts"
 export default {
   aliases: {
     '@': './src',
@@ -95,7 +95,7 @@ export default {
 
 Map these fields to Rstest's `resolve.alias` and `source.define`:
 
-```ts title="my-adapter.ts"
+```ts filename="my-adapter.ts"
 import type { ExtendConfigFn } from '@rstest/core';
 import myConfig from './my.config';
 
@@ -113,7 +113,7 @@ export const withMyConfig: ExtendConfigFn = () => ({
 
 Pass the adapter to `extends` and keep test-specific settings in the local configuration:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 import { withMyConfig } from './my-adapter';
 
@@ -127,7 +127,7 @@ export default defineConfig({
 
 To let callers customize an adapter, expose a function that accepts options and returns an `ExtendConfigFn`. For example, this version lets callers choose a test environment while reusing the same aliases and constants:
 
-```ts title="my-adapter.ts"
+```ts filename="my-adapter.ts"
 import type { ExtendConfigFn } from '@rstest/core';
 import myConfig from './my.config';
 

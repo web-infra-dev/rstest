@@ -34,19 +34,19 @@ Rstest 采用基于 bundle 的执行模型来运行测试。进入 bundle graph 
 
 项目通过 `"type": "module"` 配置为 ESM，但某些运行时加载的 `.ts` 文件仍然包含 CommonJS 代码：
 
-```json title="package.json"
+```json filename="package.json"
 {
   "type": "module"
 }
 ```
 
-```ts title="plugin.ts"
+```ts filename="plugin.ts"
 module.exports = {
   name: 'plugin',
 };
 ```
 
-```ts title="loader.ts"
+```ts filename="loader.ts"
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
@@ -76,12 +76,12 @@ npm add -D @swc-node/register
 # 或：npm add -D ts-node
 ```
 
-```ts title="test/rstest.setup.ts"
+```ts filename="test/rstest.setup.ts"
 import '@swc-node/register';
 // 或：import 'ts-node/register';
 ```
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -91,7 +91,7 @@ export default defineConfig({
 
 如果这个 hook 必须在 worker runtime 代码启动前生效，可以通过 [`pool.execArgv`](/config/test/pool#向-worker-传递-nodejs-flags) 传递 Node.js register flags：
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({

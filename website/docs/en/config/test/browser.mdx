@@ -102,7 +102,7 @@ Configures Browser Mode so tests run in a real browser instead of Node.js.
 
 Enable Browser Mode.
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -130,7 +130,7 @@ npx playwright install chromium
 
 Browser driver provider. Currently only [Playwright](https://playwright.dev/) is supported. `provider` is required in `BrowserModeConfig` TypeScript types; at runtime it defaults to `'playwright'`.
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -151,7 +151,7 @@ export default defineConfig({
 
 Browser instances this project runs on, one per browser. Every instance in a project shares one build and one dev server, so multi-browser runs do not multiply build time.
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -165,7 +165,7 @@ export default defineConfig({
 
 Each entry is a `BrowserInstanceConfig` object: `browserName` is required, and all other fields override the project-level value for that browser. A bare string such as `instances: ['chromium']` is a config error; write `{ browserName: 'chromium' }`:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -227,7 +227,7 @@ Install the matching Playwright browser (for example, `npx playwright install fi
 
 Run browsers in headless mode (without a UI window). Items in [`instances`](#instances) can override this per browser; see [Launch rules](#launch-rules) for how headed and headless instances run together.
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -268,7 +268,7 @@ Default runner iframe viewport for Browser Mode tests. When unset, the Browser U
 
 Pass explicit dimensions or a built-in device preset:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -316,7 +316,7 @@ Supported presets:
 
 Port number for the Browser Mode dev server.
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -338,7 +338,7 @@ When `port` is already in use, [`strictPort`](#strictport) determines whether Rs
 
 When `port` is specified, fail if the port is already in use (`true`), or fall back to another available port (`false`).
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -363,7 +363,7 @@ Each `BrowserInstanceConfig` in [`instances`](#instances) can define its own `pr
 
 See [Playwright provider options](#provider-options) for the supported fields.
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -421,7 +421,7 @@ Because project names are not included in the default layout, projects sharing a
 
 `resolveScreenshotPath` receives the absolute test file path, project and test names, browser, platform, and an optional ordinal for unnamed assertions (`undefined` for the first unnamed assertion, starting at `2` afterward). Return an absolute path or a path relative to the project root. When set, it takes precedence over `screenshotDirectory`.
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import path from 'node:path';
 import { defineConfig } from '@rstest/core';
 
@@ -501,7 +501,7 @@ With `projects` in Browser Mode, each project compiles and runs with its own bui
 
 Browser tests and Node.js tests can run together in one config:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -534,7 +534,7 @@ With `provider: 'playwright'`, `providerOptions` recognizes:
 
 Because `providerOptions` is typed as `Record<string, unknown>`, import Playwright's types and use `satisfies` for IntelliSense and type checking:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import type { LaunchOptions, BrowserContextOptions } from 'playwright';
 import { defineConfig } from '@rstest/core';
 

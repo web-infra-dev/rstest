@@ -18,7 +18,7 @@ For dependencies loaded through `import`, use [rs.mock()](/api/runtime-api/rstes
 
 `rs.mock()` is hoisted to the top of the file so static `import` statements receive the mocked module before the module under test runs. Factory functions must be synchronous; returning a `Promise` throws an error.
 
-```ts title="user-service.test.ts"
+```ts filename="user-service.test.ts"
 import { expect, rs, test } from '@rstest/core';
 import { loadUserName } from './user-service';
 import { fetchUser } from './api';
@@ -47,7 +47,7 @@ If you share mock registration through a separate module and your project declar
 
 `rs.doMock()` is not hoisted and only affects `import()` calls that run after it. Use it when earlier `import` statements should keep the real implementation and later ones should use the mock:
 
-```ts title="feature.test.ts"
+```ts filename="feature.test.ts"
 import { expect, rs, test } from '@rstest/core';
 import { readFeatureFlag } from './feature';
 
@@ -67,7 +67,7 @@ test('only mocks later imports', async () => {
 
 Because `rs.mock()` is hoisted, its factory cannot read variables initialized later during normal module execution. Use [rs.hoisted()](/api/runtime-api/rstest/mock-modules#rshoisted) when the factory and test assertions share the same mock function or value:
 
-```ts title="api.test.ts"
+```ts filename="api.test.ts"
 import { expect, rs, test } from '@rstest/core';
 import { fetchUser } from './api';
 
@@ -93,7 +93,7 @@ These APIs also work in browser tests, though ESM APIs (`rs.mock` / `rs.doMock`)
 
 `rs.mockRequire()` is hoisted to the top of the file for file-level mocking of CommonJS modules:
 
-```js title="math.test.cjs"
+```js filename="math.test.cjs"
 const { expect, rs, test } = require('@rstest/core');
 const { sum } = require('./math.cjs');
 
@@ -114,7 +114,7 @@ test('mocks a CommonJS module loaded with require', () => {
 
 To replace a module's exported functions with mock functions and configure selected exports inside each test, call `rs.mock()` with only the module path. Rstest checks for a matching manual mock in `__mocks__` first and falls back to auto-mocking when none exists. Pass `{ mock: true }` to skip the `__mocks__` lookup and request auto-mocking directly:
 
-```ts title="math.test.ts"
+```ts filename="math.test.ts"
 import { expect, rs, test } from '@rstest/core';
 import { add } from './math';
 
@@ -132,7 +132,7 @@ When Rstest auto-mocks a class, each instance records its own method calls. Use 
 
 When a test needs to load an already-registered mock (`rs.mock` / `rs.doMock` / `rs.mockRequire` / `rs.doMockRequire`, or a `__mocks__` file) imperatively instead of via `import` or `require()`, use [rs.importMock()](/api/runtime-api/rstest/mock-modules#rsimportmock) (ESM) or [rs.requireMock()](/api/runtime-api/rstest/mock-modules#rsrequiremock) (CommonJS):
 
-```ts title="math.test.ts"
+```ts filename="math.test.ts"
 import { expect, rs, test } from '@rstest/core';
 
 test('loads an auto-mocked module', async () => {
@@ -150,7 +150,7 @@ See [rs.importMock()](/api/runtime-api/rstest/mock-modules#rsimportmock) and [rs
 
 Pass `{ spy: true }` to keep the original implementations while tracking calls to exported functions:
 
-```ts title="calculator.test.ts"
+```ts filename="calculator.test.ts"
 import { expect, rs, test } from '@rstest/core';
 import { calculate } from './calculator';
 
@@ -174,7 +174,7 @@ Use the matching API when a mocked module needs some or all of its real exports:
 
 When the module graph does not use top-level `await`, the static ESM form lets you override specific exports while keeping the rest. The example below dynamically imports the mocked module inside the test, which also works when the real module graph uses top-level `await`:
 
-```ts title="date-utils.test.ts"
+```ts filename="date-utils.test.ts"
 import { expect, rs, test } from '@rstest/core';
 import * as actualDateUtils from './date-utils' with { rstest: 'importActual' };
 
@@ -209,7 +209,7 @@ tests/
   user-service.test.ts
 ```
 
-```ts title="user-service.test.ts"
+```ts filename="user-service.test.ts"
 import { rs } from '@rstest/core';
 
 rs.mock('../src/api');
@@ -231,7 +231,7 @@ For the full API and more examples, see [Mock modules](/api/runtime-api/rstest/m
 
 Use [rs.fn()](/api/runtime-api/rstest/mock-functions#rsfn) to create a mock function for callbacks or injected dependencies:
 
-```ts title="user.test.ts"
+```ts filename="user.test.ts"
 import { expect, rs, test } from '@rstest/core';
 
 test('passes the selected id to the callback', () => {
@@ -258,7 +258,7 @@ See [Mock functions](/api/runtime-api/rstest/mock-functions) and [MockInstance](
 
 Use [rs.spyOn()](/api/runtime-api/rstest/mock-functions#rsspyon) to keep the real object while tracking calls or temporarily overriding a method or accessor:
 
-```ts title="logger.test.ts"
+```ts filename="logger.test.ts"
 import { expect, rs, test } from '@rstest/core';
 
 test('logs a warning when validation fails', () => {
@@ -281,7 +281,7 @@ Rstest supports `using` to restore spies, env/global stubs, and fake timers auto
 
 Use [rs.mockObject()](/api/runtime-api/rstest/mock-functions#rsmockobject) to recursively convert methods on an existing object into mocks (or pass `{ spy: true }` to keep implementations while recording calls):
 
-```ts title="service.test.ts"
+```ts filename="service.test.ts"
 import { expect, rs, test } from '@rstest/core';
 
 test('mocks nested methods', async () => {
@@ -308,7 +308,7 @@ See [rs.mockObject()](/api/runtime-api/rstest/mock-functions#rsmockobject) for a
 
 Use [rs.stubEnv()](/api/runtime-api/rstest/utilities#rsstubenv) and [rs.stubGlobal()](/api/runtime-api/rstest/utilities#rsstubglobal) to override `process.env` / `import.meta.env` or `globalThis` properties during a test:
 
-```ts title="env.test.ts"
+```ts filename="env.test.ts"
 import { expect, rs, test } from '@rstest/core';
 
 test('stubs env and global values', () => {
@@ -330,7 +330,7 @@ See [Utilities](/api/runtime-api/rstest/utilities) for manual restoration and [`
 
 Use [Fake timers](/api/runtime-api/rstest/fake-timers) to replace global timer functions and `Date` so tests can advance time deterministically:
 
-```ts title="timer.test.ts"
+```ts filename="timer.test.ts"
 import { expect, rs, test } from '@rstest/core';
 
 test('advances timers without waiting', () => {

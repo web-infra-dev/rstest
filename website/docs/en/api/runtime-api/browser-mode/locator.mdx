@@ -14,7 +14,7 @@ import { ApiMeta } from '@components/ApiMeta';
 With the Playwright provider, `Locator` action methods (`click`, `fill`, `check`, etc.) wait for the target element to become actionable (visible, enabled, and stable) before running. This differs from the [auto-retry](/api/runtime-api/browser-mode/assertion#auto-retry-and-timeout) behavior of `expect.element` assertions.
 :::
 
-```ts title="src/locator.test.ts"
+```ts filename="src/locator.test.ts"
 import { page } from '@rstest/browser';
 import { expect, test } from '@rstest/core';
 
@@ -203,13 +203,13 @@ Set the attribute name used by `getByTestId()`. Defaults to `'data-testid'`. Thi
 
 Because this is a global setting, call it once in a [setup file](/config/test/setup-files) rather than changing it mid-test:
 
-```ts title="rstest.setup.ts"
+```ts filename="rstest.setup.ts"
 import { setTestIdAttribute } from '@rstest/browser';
 
 await setTestIdAttribute('data-qa');
 ```
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({

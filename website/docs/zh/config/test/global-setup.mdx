@@ -9,7 +9,7 @@ description: Rstest 中的 globalSetup 选项允许你运行 setup 和 teardown 
 
 在项目的所有测试开始前和结束后各执行一次 setup 与 teardown 代码，常用于启动数据库或测试服务，并在测试结束后清理资源。
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -137,7 +137,7 @@ export async function teardown() {
 }
 ```
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({

@@ -24,7 +24,7 @@ import { RsbuildDocBadge } from '@components/RsbuildDocBadge';
 
 指定额外按静态资源处理的文件类型（在 Rsbuild 默认资源规则之外，例如 `.txt` 或 `.md`）。
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -93,7 +93,7 @@ type TransformImportConfig =
 
 配置按需导入转换规则（例如将组件库的聚合导入改写为子路径导入）。
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({

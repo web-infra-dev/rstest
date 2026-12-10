@@ -31,7 +31,7 @@ Rstest 内置支持 CSS 和 CSS Modules。在 Node.js 测试（包括 jsdom 和 
 
 例如，`.css` 和 `.module.css` 无需额外配置即可导入：
 
-```tsx title="Button.tsx"
+```tsx filename="Button.tsx"
 import styles from './Button.module.css';
 import './reset.css';
 
@@ -40,7 +40,7 @@ export function Button() {
 }
 ```
 
-```ts title="Button.test.tsx"
+```ts filename="Button.test.tsx"
 import { expect, test } from '@rstest/core';
 import styles from './Button.module.css';
 
@@ -59,7 +59,7 @@ CSS Modules 常用 `.module.css`、`.module.less` 或 `.module.scss` 作为文�
 
 <PackageManagerTabs command="add @rsbuild/plugin-less -D" />
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { pluginLess } from '@rsbuild/plugin-less';
 import { defineConfig } from '@rstest/core';
 
@@ -72,7 +72,7 @@ export default defineConfig({
 
 <PackageManagerTabs command="add @rsbuild/plugin-sass -D" />
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { pluginSass } from '@rsbuild/plugin-sass';
 import { defineConfig } from '@rstest/core';
 
@@ -101,7 +101,7 @@ Node.js 测试可以检查样式导入值，但样式不会参与页面渲染。
 
 <PackageManagerTabs command="add identity-obj-proxy -D" />
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { createRequire } from 'node:module';
 import { defineConfig } from '@rstest/core';
 
@@ -124,7 +124,7 @@ alias key 末尾的 `$` 表示只匹配完整的导入请求，它只是 alias �
 
 样式导入较多时，可以通过 `NormalModuleReplacementPlugin` 按扩展名批量替换。下面的 Node.js 配置会把 CSS Modules 和只执行副作用的样式导入全部替换为 `identity-obj-proxy`：
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({

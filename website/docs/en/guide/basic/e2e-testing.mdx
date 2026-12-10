@@ -82,7 +82,7 @@ describe('checkout', () => {
 
 If your test modules do not rely on side effects that need isolation, set `isolate: false` in `rstest.config.ts` to reuse the worker module cache across test files and avoid repeated Playwright startup cost:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -95,7 +95,7 @@ export default defineConfig({
 
 Set Playwright defaults in `rstest.config.ts` with `definePlaywrightConfig`:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 import { definePlaywrightConfig } from '@rstest/playwright/config';
 
@@ -110,7 +110,7 @@ export default defineConfig({
 
 `definePlaywrightConfig` configures the default `playwright` fixture for the current project. In a multi-project config, add it to each Node.js project's `extends` that uses `@rstest/playwright`. Values must be JSON-serializable. Functions such as `launchOptions.logger`, class instances, direct `Buffer` values in client certificates, and values that depend on the current test or retry context are not supported. Use `certPath`/`keyPath`/`pfxPath` or `test.extend` instead. If multiple test files need a different shared set of options, define a shared module that overrides the fixture with `test.extend`, then import `test` and `expect` from that module in every test file:
 
-```ts title="tests/e2e.ts"
+```ts filename="tests/e2e.ts"
 import { expect, test as base } from '@rstest/playwright';
 import type { PlaywrightOptions } from '@rstest/playwright';
 
@@ -126,7 +126,7 @@ export const test = base.extend({
 
 The `export { expect }` line only re-exports the Playwright-aware `expect` from the shared module, so test files can import it alongside the shared `test`. `test.extend` does not require re-exporting `expect`.
 
-```ts title="tests/home.test.ts"
+```ts filename="tests/home.test.ts"
 import { expect, test } from './e2e';
 
 test('mobile page', async ({ page }) => {
@@ -333,7 +333,7 @@ await expect.soft(page).toHaveTitle(/Dashboard/);
 
 Playwright locator and page assertions read Rstest's [`expect.poll.timeout`](/config/test/expect#expectpolltimeout). Configure it once to control both these assertions and `expect.poll()`:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 import { definePlaywrightConfig } from '@rstest/playwright/config';
 

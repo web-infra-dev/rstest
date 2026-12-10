@@ -20,7 +20,7 @@ In Node.js mode, Rstest limits concurrent environment builds to the number of CP
 
 Point [projects](/config/test/projects) at your workspace directories in the root config. Rstest treats each matching subdirectory as an independent project and loads its own [rstest.config.ts](/guide/basic/configure-rstest#configuration-file) if present:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -49,7 +49,7 @@ Each entry in `projects` can be:
 - **Inline configuration object**: Defines a project directly inside `projects` via `defineInlineProject` without creating a separate file.
 - **Nested projects**: Sub-project configs can declare their own `projects` array.
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig, defineInlineProject } from '@rstest/core';
 
 export default defineConfig({
@@ -86,7 +86,7 @@ When the root config defines `projects`, the root directory itself is no longer 
 
 To also run tests in the root directory, add an inline project for it inside `projects`:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig, defineInlineProject } from '@rstest/core';
 
 export default defineConfig({
@@ -128,7 +128,7 @@ Use [defineInlineProject](/api/javascript-api/rstest-core#defineinlineproject) f
 - `defineProject` accepts an object or a sync/async factory function (`() => ...` / `async () => ...`), and can omit `name` (Rstest infers it following the [name](/config/test/name) rules).
 - `defineInlineProject` requires `name` on every inline project item.
 
-```ts title="packages/pkg-a/rstest.config.ts"
+```ts filename="packages/pkg-a/rstest.config.ts"
 import { defineProject } from '@rstest/core';
 
 export default defineProject({
@@ -143,7 +143,7 @@ Project configs do not inherit options from the root config—only `projects` an
 
 To share common settings across sub-projects, extract a shared config and combine it with [mergeProjectConfig](/api/javascript-api/rstest-core#mergeprojectconfig) or [mergeRstestConfig](/api/javascript-api/rstest-core#mergerstestconfig):
 
-```ts title="packages/pkg-a/rstest.config.ts"
+```ts filename="packages/pkg-a/rstest.config.ts"
 import { mergeProjectConfig } from '@rstest/core';
 import sharedConfig from '../shared/rstest.config';
 
@@ -160,7 +160,7 @@ Sub-project config files can define their own `projects` array instead of declar
 
 For example, split `packages/pkg-a` into separate Node.js and `jsdom` projects:
 
-```ts title="packages/pkg-a/rstest.config.ts"
+```ts filename="packages/pkg-a/rstest.config.ts"
 import { defineProject, defineInlineProject } from '@rstest/core';
 
 export default defineProject({
@@ -187,7 +187,7 @@ Currently `'playwright'` is the only supported `provider`. Within a run, you can
 - **Unique reported project names**: Multi-browser projects report as `<project> (<browser>)`, which must not collide with another project's `name`; see [Multi-browser reporting](/config/test/browser#multi-browser-reporting).
 - **V8 coverage requires Chromium**: When `coverage.provider` is `'v8'`, every selected browser must be Chromium; see [Launch rules](/config/test/browser#launch-rules).
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -195,7 +195,7 @@ export default defineConfig({
 });
 ```
 
-```ts title="project-a/rstest.config.ts"
+```ts filename="project-a/rstest.config.ts"
 import { pluginReact } from '@rsbuild/plugin-react';
 import { defineProject } from '@rstest/core';
 
@@ -211,7 +211,7 @@ export default defineProject({
 });
 ```
 
-```ts title="project-b/rstest.config.ts"
+```ts filename="project-b/rstest.config.ts"
 import { defineProject } from '@rstest/core';
 
 export default defineProject({

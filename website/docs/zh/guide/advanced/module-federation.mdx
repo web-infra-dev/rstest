@@ -22,7 +22,7 @@ import { PackageManagerTabs } from '@theme';
 
 注册 `federation` 插件，并使用与应用代码导入一致的生产者名称。最简单的形式是消费一个构建到本地 CommonJS 入口的 Node 生产者，不需要启动任何服务：
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import path from 'node:path';
 import { federation } from '@module-federation/rstest';
 import { defineConfig } from '@rstest/core';
@@ -42,7 +42,7 @@ export default defineConfig({
 
 然后像应用代码一样，通过远程模块的标识符导入暴露模块。使用动态 `import()` 加载，可以让生产者容器先完成初始化：
 
-```ts title="tests/federated-modules.test.ts"
+```ts filename="tests/federated-modules.test.ts"
 import { expect, test } from '@rstest/core';
 
 test('calls the federated formatPrice module', async () => {
@@ -54,7 +54,7 @@ test('calls the federated formatPrice module', async () => {
 
 这种方式会实际经过远程模块加载和模块联邦运行时，而不是用 mock 替换联邦边界。为了通过类型检查，在 `remotes.d.ts` 里声明这些远程模块：
 
-```ts title="remotes.d.ts"
+```ts filename="remotes.d.ts"
 declare module 'remote/formatPrice' {
   const formatPrice: (cents: number, currency?: string) => string;
   export default formatPrice;
@@ -78,7 +78,7 @@ declare module 'remote/formatPrice' {
 
 通过 HTTP 提供的生产者，必须在测试 worker 导入消费者应用之前就能访问。使用 [`globalSetup`](/config/test/global-setup) 统一启动服务，并在 `teardown` 里停止，不要在每个测试文件里各起一次：
 
-```ts title="global-setup.ts"
+```ts filename="global-setup.ts"
 import { createServer, type Server } from 'node:http';
 
 let server: Server;
@@ -93,7 +93,7 @@ export async function teardown() {
 }
 ```
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 export default defineConfig({
   globalSetup: './global-setup.ts',
   // ...
@@ -104,7 +104,7 @@ export default defineConfig({
 
 当生产者必须在真实浏览器中运行时，先配置 [Browser Mode](/guide/browser-testing/getting-started)，然后在该项目的 Rstest 配置中保留同一个 `federation` 插件。插件会从解析后的配置中检测 `browser.enabled`，改用 Web 端的模块联邦运行时，而不是 Node 专用默认值。远程入口要指向浏览器构建产物中的 `remoteEntry.js`：
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { federation } from '@module-federation/rstest';
 import { pluginReact } from '@rsbuild/plugin-react';
 import { defineConfig } from '@rstest/core';

@@ -22,7 +22,7 @@ import { PackageManagerTabs } from '@theme';
 
 创建 `rstest.config.ts`：
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { pluginReact } from '@rsbuild/plugin-react';
 import { defineConfig } from '@rstest/core';
 
@@ -36,7 +36,7 @@ export default defineConfig({
 
 如需使用 `jest-dom` 提供的 DOM 断言，创建 setup 文件：
 
-```ts title="rstest.setup.ts"
+```ts filename="rstest.setup.ts"
 import { afterEach, expect } from '@rstest/core';
 import { cleanup } from '@testing-library/react';
 import * as jestDomMatchers from '@testing-library/jest-dom/matchers';
@@ -51,7 +51,7 @@ afterEach(() => {
 
 然后添加到配置中：
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { pluginReact } from '@rsbuild/plugin-react';
 import { defineConfig } from '@rstest/core';
 
@@ -64,7 +64,7 @@ export default defineConfig({
 
 #### 4. 编写第一个测试
 
-```tsx title="src/App.test.tsx"
+```tsx filename="src/App.test.tsx"
 import { expect, test } from '@rstest/core';
 import { render, screen } from '@testing-library/react';
 import App from './App';
@@ -81,7 +81,7 @@ test('renders greeting', () => {
 
 <PackageManagerTabs command="add @rstest/adapter-rsbuild -D" />
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { withRsbuildConfig } from '@rstest/adapter-rsbuild';
 import { defineConfig } from '@rstest/core';
 
@@ -98,7 +98,7 @@ export default defineConfig({
 
 使用 [@testing-library/react](https://testing-library.com/docs/react-testing-library/intro/) 渲染和查询组件：
 
-```tsx title="src/Counter.test.tsx"
+```tsx filename="src/Counter.test.tsx"
 import { expect, test } from '@rstest/core';
 import { render, screen, fireEvent } from '@testing-library/react';
 import Counter from './Counter';
@@ -118,7 +118,7 @@ test('increments counter on click', () => {
 
 使用 `rs.mock()` 模拟依赖：
 
-```tsx title="src/UserProfile.test.tsx"
+```tsx filename="src/UserProfile.test.tsx"
 import { expect, rs, test } from '@rstest/core';
 import { render, screen } from '@testing-library/react';
 import UserProfile from './UserProfile';
@@ -137,7 +137,7 @@ test('renders user name', async () => {
 
 直接使用 `react-dom/server` 在 Node.js 环境（默认的 `testEnvironment: 'node'`）中测试 React 服务端渲染（SSR）函数：
 
-```tsx title="src/index.server.tsx"
+```tsx filename="src/index.server.tsx"
 import { StrictMode } from 'react';
 import { renderToString } from 'react-dom/server';
 import App from './App';
@@ -153,7 +153,7 @@ export function render() {
 
 然后测试渲染输出的 HTML：
 
-```ts title="test/ssr.test.ts"
+```ts filename="test/ssr.test.ts"
 import { expect, test } from '@rstest/core';
 import { render } from '../src/index.server';
 

@@ -39,7 +39,7 @@ import { PackageManagerTabs } from '@theme';
 
 在 Rstest 配置中添加 React JSX 转换插件或等价配置：
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { pluginReact } from '@rsbuild/plugin-react';
 import { defineConfig } from '@rstest/core';
 
@@ -56,7 +56,7 @@ export default defineConfig({
 
 `render` 将 React 组件挂载到真实浏览器 DOM 中。使用 [Locator API](/guide/browser-testing/user-interactions#locator-api)（`page` + `expect.element`）查询元素、触发交互并断言渲染结果：
 
-```tsx title="src/Counter.test.tsx"
+```tsx filename="src/Counter.test.tsx"
 import { page } from '@rstest/browser';
 import { render } from '@rstest/browser-react';
 import { expect, test } from '@rstest/core';
@@ -110,7 +110,7 @@ await render(<App />, {
 
 `renderHook` 让你无需编写包装组件就能测试自定义 Hook（返回值字段见 [RenderHookResult](/api/runtime-api/browser-mode/react#renderhookresult)）：
 
-```tsx title="src/useCounter.test.tsx"
+```tsx filename="src/useCounter.test.tsx"
 import { renderHook } from '@rstest/browser-react';
 import { expect, test } from '@rstest/core';
 import { useCounter } from './useCounter';
@@ -151,7 +151,7 @@ test('hook reacts to prop changes', async () => {
 
 ### 测试 Web components
 
-```ts title="src/my-element.test.ts"
+```ts filename="src/my-element.test.ts"
 import { expect, test } from '@rstest/core';
 import './my-element'; // Register custom element
 

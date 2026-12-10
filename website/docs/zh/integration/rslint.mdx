@@ -25,7 +25,7 @@ import { PackageManagerTabs } from '@theme';
 
 如果在 Rstest 中开启了 [`globals: true`](/config/test/globals)，可以同时引入 `rstestPlugin.configs.env`，让 Rslint 识别无需显式导入的全局测试 API：
 
-```ts title="rslint.config.ts"
+```ts filename="rslint.config.ts"
 import { defineConfig, rstestPlugin } from '@rslint/core';
 
 export default defineConfig([
@@ -41,7 +41,7 @@ export default defineConfig([
 
 如果测试代码位于独立的 `*.test.*` 或 `*.spec.*` 文件中，可以通过 `files` 将预设配置限定到测试文件：
 
-```ts title="rslint.config.ts"
+```ts filename="rslint.config.ts"
 import { defineConfig, rstestPlugin } from '@rslint/core';
 
 export default defineConfig([
@@ -58,7 +58,7 @@ export default defineConfig([
 
 使用 [in-source testing](/config/test/include-source) 时，测试代码与生产代码写在同一个文件中，并通过 `import.meta.rstest` 访问测试 API。此时不要限制 `files`，将预设应用到所有待检查文件：
 
-```ts title="rslint.config.ts"
+```ts filename="rslint.config.ts"
 import { defineConfig, rstestPlugin } from '@rslint/core';
 
 export default defineConfig([rstestPlugin.configs.recommended]);

@@ -85,7 +85,7 @@ npx rstest --reporters=verbose
 ```
   </Tab>
   <Tab label="rstest.config.ts">
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -125,7 +125,7 @@ npx rstest --reporters=dot
 ```
   </Tab>
   <Tab label="rstest.config.ts">
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -173,7 +173,7 @@ npx rstest --reporters=github-actions
 ```
   </Tab>
   <Tab label="rstest.config.ts">
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -192,7 +192,7 @@ export default defineConfig({
 
 `summary.maxCharsPerField` 默认为 `400`，用于限制每条失败消息、diff 以及每个未处理错误消息和堆栈的最大字符数。GitHub 限制单个 step 的 Summary 总大小为 [1 MiB](https://docs.github.com/zh/actions/writing-workflows/choosing-what-your-workflow-does/workflow-commands-for-github-actions#步骤隔离和限制)，请合理控制上限；设为 `summary: false` 可关闭 Markdown 摘要。
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -221,7 +221,7 @@ npx rstest --reporters=junit
 ```
   </Tab>
   <Tab label="rstest.config.ts">
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -272,7 +272,7 @@ npx rstest --reporters=json
 ```
   </Tab>
   <Tab label="rstest.config.ts">
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -329,7 +329,7 @@ npx rstest --reporters=md
 ```
   </Tab>
   <Tab label="rstest.config.ts">
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -400,7 +400,7 @@ diff:
 
 可通过覆盖 preset 字段进一步控制输出大小：
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -428,7 +428,7 @@ npx rstest run --shard 1/3 --reporters=blob
 ```
   </Tab>
   <Tab label="rstest.config.ts">
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -442,7 +442,7 @@ export default defineConfig({
 
 - `outputDir`：`string` — blob 报告文件的输出目录（默认：`.rstest-reports`）。
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({

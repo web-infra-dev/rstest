@@ -102,7 +102,7 @@ const defaultBrowser = {
 
 启用浏览器模式。
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -130,7 +130,7 @@ npx playwright install chromium
 
 浏览器驱动提供者。目前仅支持 [Playwright](https://playwright.dev/)。在 `BrowserModeConfig` TypeScript 类型中 `provider` 为必填字段；运行时默认值为 `'playwright'`。
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -151,7 +151,7 @@ export default defineConfig({
 
 项目运行的浏览器 instance 列表，每个 instance 对应一个浏览器。同一个项目的所有 instance 共用同一次构建和同一个 dev server，因此多浏览器运行不会成倍增加构建时间。
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -165,7 +165,7 @@ export default defineConfig({
 
 每一项都是 `BrowserInstanceConfig` 对象：`browserName` 必填，其余字段按浏览器覆盖项目级的值。只写浏览器名（如 `instances: ['chromium']`）属于配置错误，请写成 `{ browserName: 'chromium' }`：
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -227,7 +227,7 @@ export default defineConfig({
 
 以无头模式（无 UI 窗口）运行浏览器。[`instances`](#instances) 的每一项可按浏览器覆盖它，关于 headed 与 headless 协同运行的行为详见[启动规则](#launch-rules)。
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -268,7 +268,7 @@ Browser Mode 测试的默认 runner iframe viewport。未指定时，Browser UI 
 
 可传入显式尺寸或内置设备 preset：
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -316,7 +316,7 @@ export default defineConfig({
 
 浏览器模式 dev server 的端口号。
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -338,7 +338,7 @@ export default defineConfig({
 
 指定 `port` 时，控制端口被占用时的行为：设为 `true` 时直接报错退出，设为 `false` 时自动回退到其他可用端口。
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -363,7 +363,7 @@ export default defineConfig({
 
 支持的字段详见下方 [Playwright provider 选项](#provider-选项)。
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -421,7 +421,7 @@ npx rstest --browser.providerOptions.launch.channel=chrome
 
 `resolveScreenshotPath` 接收测试文件绝对路径、项目名、测试名、浏览器、平台以及未命名断言的可选序号（首个未命名断言为 `undefined`，后续从 `2` 开始），返回绝对路径或相对于项目根目录的路径。配置此回调后，其优先级高于 `screenshotDirectory`。
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import path from 'node:path';
 import { defineConfig } from '@rstest/core';
 
@@ -501,7 +501,7 @@ Reporter 不感知浏览器。当项目配置了多个浏览器时，每个 `(pr
 
 可以在同一配置中同时运行浏览器测试和 Node.js 测试：
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -534,7 +534,7 @@ export default defineConfig({
 
 由于 `providerOptions` 的类型为 `Record<string, unknown>`，可从 `playwright` 导入类型并配合 `satisfies` 获取类型检查和自动补全：
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import type { LaunchOptions, BrowserContextOptions } from 'playwright';
 import { defineConfig } from '@rstest/core';
 

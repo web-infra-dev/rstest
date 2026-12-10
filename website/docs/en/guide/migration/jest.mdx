@@ -54,7 +54,7 @@ Some Jest CLI flags map directly to Rstest, while others move into config. Use t
 
 Update your Jest config file (e.g., `jest.config.js` or `jest.config.ts`) to a `rstest.config.ts` file:
 
-```ts title='rstest.config.ts'
+```ts filename='rstest.config.ts'
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -116,7 +116,7 @@ Rstest does not mount the test APIs (e.g., `describe`, `expect`, `it`, `test`) t
 
 If you want to continue using the global test APIs, you can enable the `globals` option in your `rstest.config.ts` file:
 
-```ts title='rstest.config.ts'
+```ts filename='rstest.config.ts'
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -126,7 +126,7 @@ export default defineConfig({
 
 To enable TypeScript to properly recognize the global APIs, add the `@rstest/core/globals` type declaration in your `tsconfig.json`:
 
-```ts title='tsconfig.json'
+```ts filename='tsconfig.json'
 {
   "compilerOptions": {
     "types": ["@rstest/core/globals"]
@@ -155,7 +155,7 @@ For example, [Emotion](https://github.com/emotion-js/emotion) disables its speed
 
 If this difference causes a regression in your jsdom tests, use [resolve.byDependency](https://rspack.rs/config/resolve#resolvebydependency) through [tools.rspack](/config/build/tools#toolsrspack) to omit `development` for ESM and CommonJS dependencies:
 
-```ts title='rstest.config.ts'
+```ts filename='rstest.config.ts'
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -204,7 +204,7 @@ export default {
 
 If you use custom Babel plugins or presets, add [Rsbuild's Babel plugin](https://rsbuild.rs/plugins/list/plugin-babel):
 
-```ts title='rstest.config.ts'
+```ts filename='rstest.config.ts'
 import { pluginBabel } from '@rsbuild/plugin-babel';
 import { defineConfig } from '@rstest/core';
 
@@ -278,7 +278,7 @@ For a single test, if Rstest exposes the export as a configurable getter on the 
 
 Jest automatically uses a manual mock such as `__mocks__/zustand.ts` in the project root when a test imports `zustand`. To use the same file in Rstest, call `rs.mock('zustand')` in the test file. To apply the mock to every test file, register it once in a file listed in [`setupFiles`](/config/test/setup-files).
 
-```ts title="rstest.setup.ts"
+```ts filename="rstest.setup.ts"
 import { rs } from '@rstest/core';
 
 rs.mock('zustand');

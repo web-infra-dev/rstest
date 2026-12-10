@@ -54,7 +54,7 @@ Jest 的一部分 CLI 参数可以直接映射到 Rstest，另一部分则需要
 
 将你的 Jest 配置文件（例如 `jest.config.js` 或 `jest.config.ts`）更新为 `rstest.config.ts` 文件：
 
-```ts title='rstest.config.ts'
+```ts filename='rstest.config.ts'
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -116,7 +116,7 @@ export default defineConfig({
 
 如果你希望继续使用全局测试 API，可以在 `rstest.config.ts` 文件中启用 `globals` 选项：
 
-```ts title='rstest.config.ts'
+```ts filename='rstest.config.ts'
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -126,7 +126,7 @@ export default defineConfig({
 
 为了让 TypeScript 正确识别这些全局 API，请在 `tsconfig.json` 中添加 `@rstest/core/globals` 类型声明：
 
-```ts title='tsconfig.json'
+```ts filename='tsconfig.json'
 {
   "compilerOptions": {
     "types": ["@rstest/core/globals"]
@@ -155,7 +155,7 @@ export default defineConfig({
 
 如果这一差异导致 jsdom 测试出现回归，可以通过 [tools.rspack](/config/build/tools#toolsrspack) 设置 [resolve.byDependency](https://rspack.rs/zh/config/resolve#resolvebydependency)，为 ESM 和 CommonJS 依赖排除 `development`：
 
-```ts title='rstest.config.ts'
+```ts filename='rstest.config.ts'
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -204,7 +204,7 @@ export default {
 
 如果你依赖自定义的 Babel 插件或预设，可以添加 [Rsbuild Babel 插件](https://rsbuild.rs/zh/plugins/list/plugin-babel)：
 
-```ts title='rstest.config.ts'
+```ts filename='rstest.config.ts'
 import { pluginBabel } from '@rsbuild/plugin-babel';
 import { defineConfig } from '@rstest/core';
 
@@ -278,7 +278,7 @@ rs.mock('./limits', () => ({ maxItems: 2 }));
 
 如果项目根目录下有 `__mocks__/zustand.ts`，Jest 会在测试导入 `zustand` 时自动使用这个 mock。在 Rstest 中，要使用同一个 mock 文件，需要在测试文件里调用 `rs.mock('zustand')`。如果所有测试文件都要使用它，在 [`setupFiles`](/config/test/setup-files) 指定的文件里声明一次即可。
 
-```ts title="rstest.setup.ts"
+```ts filename="rstest.setup.ts"
 import { rs } from '@rstest/core';
 
 rs.mock('zustand');

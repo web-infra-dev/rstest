@@ -12,7 +12,7 @@ Rstest 使用 Rspack 打包测试代码，可以在构建阶段跳过未使用�
 
 模块加载时，除了提供导出值，还会改变外部状态的行为，就是这里所说的副作用。例如：
 
-```ts title="test/register-mocks.ts"
+```ts filename="test/register-mocks.ts"
 import { rs } from '@rstest/core';
 
 rs.mock('../src/api', () => ({
@@ -24,7 +24,7 @@ rs.mock('../src/api', () => ({
 
 下面的 bare import 用来执行模块的初始化代码：
 
-```ts title="test/user.test.ts"
+```ts filename="test/user.test.ts"
 import './register-mocks';
 ```
 
@@ -32,7 +32,7 @@ import './register-mocks';
 
 `package.json` 中的 `sideEffects: false` 告诉 bundler：这个包中的文件可以在不使用其导出值时跳过执行。
 
-```json title="package.json"
+```json filename="package.json"
 {
   "name": "my-project",
   "sideEffects": false
@@ -47,12 +47,12 @@ import './register-mocks';
 
 Rstest 使用 Rspack 构建测试代码，默认启用 `lazyBarrel` 优化，无需切换到生产模式。当 barrel 文件（`index.ts`）重导出多个模块且声明为无副作用时，Rspack 只构建测试实际用到的重导出分支，跳过未使用的分支。
 
-```ts title="src/utils/index.ts"
+```ts filename="src/utils/index.ts"
 export { sum } from './sum';
 export { formatDate } from './format-date';
 ```
 
-```ts title="test/sum.test.ts"
+```ts filename="test/sum.test.ts"
 import { expect, test } from '@rstest/core';
 import { sum } from '../src/utils';
 
@@ -73,7 +73,7 @@ test('sum', () => {
 
 如果项目原来声明了 `sideEffects: false`，但部分文件需要执行初始化，可以改用数组列出这些文件：
 
-```json title="package.json"
+```json filename="package.json"
 {
   "name": "my-project",
   "sideEffects": ["./src/polyfills.ts", "./test/support/**"]
@@ -88,7 +88,7 @@ test('sum', () => {
 
 如果只想在测试构建中覆盖无副作用声明，可以通过 [tools.rspack](/config/build/tools) 为指定目录设置 `sideEffects: true`：
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({

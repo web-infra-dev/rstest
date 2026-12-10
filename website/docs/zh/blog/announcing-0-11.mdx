@@ -102,7 +102,7 @@ Rstest 0.11 将 `@sinonjs/fake-timers` 升级至 `15.4.0`，并让 fake timers �
 - `rstest.jumpTimersByTime(ms)` 将时钟向前跳过 `ms`，期间不逐个运行 timer，落在这段区间内的 timer 最多只会在跳转终点触发一次。
 - `rstest.setTickMode({ mode })` 在手动与自动推进两种时钟模式之间切换。
 
-```ts title="example.test.ts"
+```ts filename="example.test.ts"
 import { expect, rstest, test } from '@rstest/core';
 
 test('jump without running intermediate timers', () => {

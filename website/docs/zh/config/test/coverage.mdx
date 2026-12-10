@@ -113,7 +113,7 @@ export default defineConfig({
 - `'istanbul'`：在 transform 阶段通过 SWC 插桩收集覆盖率，Istanbul 语义稳定；但已执行模块会保留覆盖率计数器，运行时内存占用相对较高。
 - `'v8'`：通过 Node.js inspector 或 Chromium 原生 coverage API 收集数据并重映射为 Istanbul 格式；运行时内存占用更低，适合受内存压力影响的大型测试套件。
 
-```ts title='rstest.config.ts'
+```ts filename='rstest.config.ts'
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -136,7 +136,7 @@ export default defineConfig({
 
 如需跳过整个文件、一组生成文件或注入脚本，请使用 `coverage.exclude`（或在 CLI 中重复传入 `--coverage.exclude`）：
 
-```ts title='rstest.config.ts'
+```ts filename='rstest.config.ts'
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -218,7 +218,7 @@ headed 和 watch 模式下的 Browser Mode V8 覆盖率为实验性能力：报�
 
 请使用标准 glob 语法，匹配单个扩展名时写 `src/**/*.ts`，不要写 `src/**/*.{ts}`（底层 glob 库会把单元素花括号按字面量处理）。
 
-```ts title='rstest.config.ts'
+```ts filename='rstest.config.ts'
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -242,7 +242,7 @@ export default defineConfig({
 - `--changed` 仅运行与变更文件相关的测试。
 - `--coverage.changed` 运行正常的测试集，但覆盖率报告仅包含变更的源文件。
 
-```ts title='rstest.config.ts'
+```ts filename='rstest.config.ts'
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -291,7 +291,7 @@ npx rstest run --coverage.changed=HEAD~1
 
 Rstest 默认不排除名为 `test` 的目录，以免误排除路径中含 `test` 片段的包或工作区源码（例如 `packages/test/src/index.ts`）。如需排除这类目录，请显式添加 `test/**` 或 `**/test/**`。
 
-```ts title='rstest.config.ts'
+```ts filename='rstest.config.ts'
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -318,7 +318,7 @@ npx rstest run --coverage.reporters text --coverage.reporters=json
 
 可用的内置 reporter 名称详见 [Istanbul Reporters](https://istanbul.js.org/docs/advanced/alternative-reporters/)，各 reporter 的选项详见 [@types/istanbul-reports](https://github.com/DefinitelyTyped/DefinitelyTyped/blob/master/types/istanbul-reports/index.d.ts)。
 
-```ts title='rstest.config.ts'
+```ts filename='rstest.config.ts'
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -333,7 +333,7 @@ export default defineConfig({
 
 自定义 coverage reporter 遵循 Istanbul reporter 约定：coverage provider 会加载对应的包或文件路径，用元组中的选项实例化，并传入 `istanbul-lib-report` 的 `Context` 调用：
 
-```js title='custom-coverage-reporter.mjs'
+```js filename='custom-coverage-reporter.mjs'
 export default class CustomCoverageReporter {
   constructor(options = {}) {
     this.options = options;
@@ -349,7 +349,7 @@ export default class CustomCoverageReporter {
 
 可以在 `rstest.config.ts` 中通过包名或文件路径引用，也可以直接传入带有 `execute(context)` 方法的内联 reporter 对象：
 
-```ts title='rstest.config.ts'
+```ts filename='rstest.config.ts'
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -371,7 +371,7 @@ export default defineConfig({
 
 覆盖率报告的输出目录。
 
-```ts title='rstest.config.ts'
+```ts filename='rstest.config.ts'
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -390,7 +390,7 @@ export default defineConfig({
 
 测试失败时是否仍然生成覆盖率报告并检查阈值。
 
-```ts title='rstest.config.ts'
+```ts filename='rstest.config.ts'
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -409,7 +409,7 @@ export default defineConfig({
 
 是否收集项目根目录之外源文件的覆盖率（例如 monorepo 中测试导入了同级工作区包的源码）。默认情况下，Rstest 会排除项目根目录之外的文件。
 
-```ts title='rstest.config.ts'
+```ts filename='rstest.config.ts'
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -428,7 +428,7 @@ export default defineConfig({
 
 运行测试前是否清空覆盖率输出目录。
 
-```ts title='rstest.config.ts'
+```ts filename='rstest.config.ts'
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -470,7 +470,7 @@ type CoverageThresholds =
 - **正数**：所需的最低覆盖率百分比。
 - **负数**：允许未覆盖项的最大数量。
 
-```ts title='rstest.config.ts'
+```ts filename='rstest.config.ts'
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -499,7 +499,7 @@ Error: uncovered lines 20 exceeds maximum global threshold allowed 10
 
 在全局阈值之外按 glob 模式设置阈值。如果指定的路径不存在，则会返回错误。
 
-```ts title='rstest.config.ts'
+```ts filename='rstest.config.ts'
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -524,7 +524,7 @@ export default defineConfig({
 
 在 glob 条目中设置 `perFile: true`，对每个匹配文件单独检查阈值：
 
-```ts title='rstest.config.ts'
+```ts filename='rstest.config.ts'
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({

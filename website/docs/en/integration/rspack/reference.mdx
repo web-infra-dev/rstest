@@ -21,7 +21,7 @@ Working directory used to resolve the Rspack config file and relative persistent
 
 Use `cwd` when your Rspack config lives in another directory, such as a package in a monorepo:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 export default defineConfig({
   extends: withRspackConfig({
     cwd: './packages/my-app',
@@ -49,7 +49,7 @@ Selects a configuration by its `name` field when your Rspack config exports an a
 
 Given an array config:
 
-```ts title="rspack.config.ts"
+```ts filename="rspack.config.ts"
 export default [
   {
     name: 'client',
@@ -68,7 +68,7 @@ export default [
 
 Select a single entry with `configName`:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 export default defineConfig({
   extends: withRspackConfig({
     configName: 'client',
@@ -78,7 +78,7 @@ export default defineConfig({
 
 To test multiple targets independently, define separate Rstest `projects`:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 export default defineConfig({
   projects: [
     {
@@ -100,7 +100,7 @@ export default defineConfig({
 
 Environment values passed to Rspack when loading a function-style config:
 
-```ts title="rspack.config.ts"
+```ts filename="rspack.config.ts"
 export default (env) => {
   console.log(env); // receives the value passed to `env`
   return {/* ... */};
@@ -121,7 +121,7 @@ export default (env) => {
 
 Modifies the selected Rspack config before conversion. You can mutate the config object in place or return a new `RspackOptions` object:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 export default defineConfig({
   extends: withRspackConfig({
     modifyRspackConfig: (rspackConfig) => {
@@ -135,7 +135,7 @@ export default defineConfig({
 
 Converts an in-memory `RspackOptions` object directly to Rstest configuration without loading a config file from disk.
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import type { RspackOptions } from '@rspack/core';
 import { defineConfig } from '@rstest/core';
 import { toRstestConfig } from '@rstest/adapter-rspack';

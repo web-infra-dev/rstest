@@ -30,7 +30,7 @@ type ChaiConfig = {
 
 断言失败时对象或数组的最大显示字符数。超出该阈值的内容会被截断。
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -61,7 +61,7 @@ AssertionError: expected [ 1, 2, [ 3, [ 4 ], { a: 1, length: 1 } ] ] to strictly
 
 是否在断言失败时显示期望值与实际值的差异。
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({

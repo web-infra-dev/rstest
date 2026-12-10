@@ -14,7 +14,7 @@ import { ApiMeta } from '@components/ApiMeta';
 使用 Playwright provider 时，`Locator` 交互方法（如 `click`、`fill`、`check`）会在执行前自动等待元素进入可操作状态（可见、启用、稳定）。这与 `expect.element` 断言的[自动重试](/api/runtime-api/browser-mode/assertion#自动重试与超时)机制不同。
 :::
 
-```ts title="src/locator.test.ts"
+```ts filename="src/locator.test.ts"
 import { page } from '@rstest/browser';
 import { expect, test } from '@rstest/core';
 
@@ -203,13 +203,13 @@ await expect.element(button).toBeEnabled();
 
 由于这是全局配置，建议在 [setup 文件](/config/test/setup-files)中统一设置一次，避免在测试执行中途修改：
 
-```ts title="rstest.setup.ts"
+```ts filename="rstest.setup.ts"
 import { setTestIdAttribute } from '@rstest/browser';
 
 await setTestIdAttribute('data-qa');
 ```
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({

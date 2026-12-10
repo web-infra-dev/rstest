@@ -49,7 +49,7 @@ Rstest 0.10 现已支持在 worker 线程中运行测试，对以小文件为主
 
 要启用，将 `pool` 设置为 `threads`：
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -105,7 +105,7 @@ Rstest 0.10 现已支持测试构建的持久化构建缓存，让同一项目�
 
 由于 Rspack 的持久化 cache 仍处于实验阶段，build cache 默认关闭，需要显式开启：
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -135,7 +135,7 @@ Rstest 0.10 新增了可选的 `silent` 配置，用于控制测试运行时的 
 
 使用 `silent: 'passed-only'` 后，Rstest 会先缓存 `console.*` 输出。如果文件、suite 或测试用例最终通过，对应日志会被丢弃；如果任务失败，相关日志会随失败信息一并输出：
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -151,7 +151,7 @@ npx rstest --silent=passed-only
 
 例如下列测试文件：
 
-```ts title="example.test.ts"
+```ts filename="example.test.ts"
 import { describe, expect, it } from '@rstest/core';
 
 describe('math', () => {

@@ -113,7 +113,7 @@ Coverage provider to use:
 - `'istanbul'`: SWC-based transform instrumentation with stable Istanbul semantics. Higher runtime memory usage because executed modules hold coverage counters.
 - `'v8'`: Native V8 coverage via Node.js inspector or Chromium, remapped to Istanbul format. Lower runtime memory usage—prefer this for large suites hitting memory pressure.
 
-```ts title='rstest.config.ts'
+```ts filename='rstest.config.ts'
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -136,7 +136,7 @@ Install [@rstest/coverage-istanbul](https://github.com/web-infra-dev/rstest/tree
 
 Use `coverage.exclude` (or repeat `--coverage.exclude` on CLI) to skip whole files, generated files, or injected scripts:
 
-```ts title='rstest.config.ts'
+```ts filename='rstest.config.ts'
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -216,7 +216,7 @@ By default, Rstest collects coverage only for files executed by tests. Set `incl
 
 Use standard glob syntax without single-value braces—write `src/**/*.ts`, not `src/**/*.{ts}` (glob libraries treat single-value braces literally).
 
-```ts title='rstest.config.ts'
+```ts filename='rstest.config.ts'
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -240,7 +240,7 @@ Collect coverage only for files changed in the current Git repository, or since 
 - `--changed` selects and runs only tests related to changed files.
 - `--coverage.changed` runs the normal test suite and limits coverage reporting to changed source files.
 
-```ts title='rstest.config.ts'
+```ts filename='rstest.config.ts'
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -289,7 +289,7 @@ Glob patterns to exclude from coverage collection. Custom patterns merge with th
 
 Rstest does not exclude directories named `test` by default so packages with `test` in their path (such as `packages/test/src/index.ts`) are not dropped accidentally. Add `test/**` or `**/test/**` explicitly if needed.
 
-```ts title='rstest.config.ts'
+```ts filename='rstest.config.ts'
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -316,7 +316,7 @@ npx rstest run --coverage.reporters text --coverage.reporters=json
 
 See [Istanbul Reporters](https://istanbul.js.org/docs/advanced/alternative-reporters/) for built-in reporter names and [@types/istanbul-reports](https://github.com/DefinitelyTyped/DefinitelyTyped/blob/master/types/istanbul-reports/index.d.ts) for reporter options.
 
-```ts title='rstest.config.ts'
+```ts filename='rstest.config.ts'
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -331,7 +331,7 @@ export default defineConfig({
 
 Custom coverage reporters follow the Istanbul reporter contract. A package or file path is loaded by the coverage provider, constructed with the tuple options, and called with an `istanbul-lib-report` `Context`:
 
-```js title='custom-coverage-reporter.mjs'
+```js filename='custom-coverage-reporter.mjs'
 export default class CustomCoverageReporter {
   constructor(options = {}) {
     this.options = options;
@@ -347,7 +347,7 @@ export default class CustomCoverageReporter {
 
 Reference it by package name or path, or pass an inline reporter object with an `execute(context)` method directly in `rstest.config.ts`:
 
-```ts title='rstest.config.ts'
+```ts filename='rstest.config.ts'
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -369,7 +369,7 @@ export default defineConfig({
 
 Directory where coverage reports are written.
 
-```ts title='rstest.config.ts'
+```ts filename='rstest.config.ts'
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -388,7 +388,7 @@ export default defineConfig({
 
 Generate coverage reports and check thresholds even when tests fail.
 
-```ts title='rstest.config.ts'
+```ts filename='rstest.config.ts'
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -407,7 +407,7 @@ export default defineConfig({
 
 Collect coverage for source files outside the project root directory (for example, sibling workspace packages in a monorepo). By default, Rstest excludes files outside the project root.
 
-```ts title='rstest.config.ts'
+```ts filename='rstest.config.ts'
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -426,7 +426,7 @@ export default defineConfig({
 
 Clean the coverage output directory before running tests.
 
-```ts title='rstest.config.ts'
+```ts filename='rstest.config.ts'
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -468,7 +468,7 @@ Minimum coverage requirements for statements, functions, branches, and lines:
 - **Positive number**: minimum required coverage percentage.
 - **Negative number**: maximum allowed number of uncovered items.
 
-```ts title='rstest.config.ts'
+```ts filename='rstest.config.ts'
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -497,7 +497,7 @@ Error: uncovered lines 20 exceeds maximum global threshold allowed 10
 
 Specify per-glob thresholds alongside global thresholds. If a specified file path does not exist, an error is returned.
 
-```ts title='rstest.config.ts'
+```ts filename='rstest.config.ts'
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -522,7 +522,7 @@ With the config above, Rstest fails if total statement coverage is below 100% fo
 
 Set `perFile: true` inside a glob entry to enforce thresholds on each matched file individually:
 
-```ts title='rstest.config.ts'
+```ts filename='rstest.config.ts'
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({

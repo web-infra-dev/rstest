@@ -59,7 +59,7 @@ test('DOM test', () => {
 
 通过 `options` 可向环境构造函数传入配置，例如为 `jsdom` 设置 `url`：
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -94,7 +94,7 @@ Rstest 可以在 worker 加载测试环境前对其进行预打包。当大量�
 
 当前自动兼容矩阵覆盖 jsdom 15–26、29–30 和 happy-dom 20–21。其他大版本默认保留原生加载路径，除非显式设置 `prebundle: true`。
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -122,7 +122,7 @@ export default defineConfig({
 
 你可以在测试文件顶部附近添加环境注释，为单个测试文件覆盖测试环境：
 
-```ts title="example.test.ts"
+```ts filename="example.test.ts"
 // @rstest-environment jsdom
 
 test('DOM test', () => {
@@ -133,7 +133,7 @@ test('DOM test', () => {
 
 使用 `@rstest-environment-options` 可以为当前文件传递环境选项。选项必须是单行 JSON 对象：
 
-```ts title="example.test.ts"
+```ts filename="example.test.ts"
 // @rstest-environment jsdom
 // @rstest-environment-options { "url": "https://example.com/" }
 

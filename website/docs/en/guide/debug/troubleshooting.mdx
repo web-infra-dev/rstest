@@ -34,19 +34,19 @@ A useful rule of thumb is:
 
 A package is configured as ESM with `"type": "module"`, but some runtime-loaded `.ts` files still contain CommonJS code:
 
-```json title="package.json"
+```json filename="package.json"
 {
   "type": "module"
 }
 ```
 
-```ts title="plugin.ts"
+```ts filename="plugin.ts"
 module.exports = {
   name: 'plugin',
 };
 ```
 
-```ts title="loader.ts"
+```ts filename="loader.ts"
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
@@ -76,12 +76,12 @@ npm add -D @swc-node/register
 # or: npm add -D ts-node
 ```
 
-```ts title="test/rstest.setup.ts"
+```ts filename="test/rstest.setup.ts"
 import '@swc-node/register';
 // or: import 'ts-node/register';
 ```
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -91,7 +91,7 @@ export default defineConfig({
 
 If the hook must be active before worker runtime code starts, pass Node.js register flags through [`pool.execArgv`](/config/test/pool#pass-nodejs-flags-to-workers):
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
