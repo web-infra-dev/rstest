@@ -20,6 +20,7 @@ export const MAX_OOM_ATTEMPTS = 3;
  */
 export class Pool {
   private readonly options: PoolOptions;
+  private minWorkers: number;
   private readonly idleRunners: PoolRunner[] = [];
   private readonly activeRunners = new Set<PoolRunner>();
   /**
@@ -56,6 +57,7 @@ export class Pool {
   private readonly reportedEnvironmentFallbacks = new Set<string>();
   private isClosing = false;
   private isClosed = false;
+  private closePromise: Promise<void> | undefined;
 
   get closing(): boolean {
     return this.isClosing;
@@ -63,6 +65,7 @@ export class Pool {
 
   constructor(options: PoolOptions) {
     this.options = options;
+    this.minWorkers = Math.max(options.minWorkers, 0);
     this.ceiling = options.maxWorkers;
   }
 
@@ -345,12 +348,11 @@ export class Pool {
     // Otherwise the idle pool is already at the floor, so shed this runner.
     //
     // Only workers that can serve the same tasks count toward the idle floor.
-    const minWorkers = Math.max(this.options.minWorkers, 0);
     const hasWaiter = this.slotWaiters.length > 0;
     if (
       hasWaiter ||
       this.idleRunners.filter((idle) => idle.reuseKey === runner.reuseKey)
-        .length < minWorkers
+        .length < this.minWorkers
     ) {
       this.idleRunners.push(runner);
       if (hasWaiter) {
@@ -394,6 +396,25 @@ export class Pool {
   }
 
   /**
+   * Drop the idle-runner retention floor once all tasks for a one-shot run
+   * have entered the queue, so workers exit as soon as demand drains.
+   */
+  drainIdle(): void {
+    this.minWorkers = 0;
+    if (
+      this.isClosing ||
+      this.isClosed ||
+      this.slotWaiters.length > 0 ||
+      this.idleRunners.length === 0
+    ) {
+      return;
+    }
+    for (const idle of this.idleRunners.splice(0)) {
+      this.disposeRunnerInBackground(idle);
+    }
+  }
+
+  /**
    * Terminal, one-way latch: closing never resets. Parked acquireRunner
    * callers are rejected instead of waiting through teardown.
    */
@@ -407,24 +428,32 @@ export class Pool {
   }
 
   async close(): Promise<void> {
-    if (this.isClosed) return;
-    this.interrupt();
-    const runners = [...this.activeRunners, ...this.idleRunners];
-    await Promise.all(
-      runners.map((runner) =>
-        runner.stop().catch((error: unknown) => {
-          this.workerStopErrors.push(
-            isError(error) ? error : new Error(String(error)),
-          );
-        }),
-      ),
-    );
-    // Drain background-stopping runners — `isolate: true` releases hand
-    // children off here, and `close()` must not return until they are gone.
-    await Promise.all([...this.stoppingPromises]);
-    this.idleRunners.length = 0;
-    this.activeRunners.clear();
-    this.isClosed = true;
+    // Memoize the stop work (not error throwing) so concurrent or repeated
+    // callers share one teardown and only the first caller consumes stop errors.
+    if (!this.closePromise) {
+      this.closePromise = (async () => {
+        this.interrupt();
+        const runners = [...this.activeRunners, ...this.idleRunners];
+        await Promise.all(
+          runners.map((runner) =>
+            runner.stop().catch((error: unknown) => {
+              this.workerStopErrors.push(
+                isError(error) ? error : new Error(String(error)),
+              );
+            }),
+          ),
+        );
+        // Drain background-stopping runners — `isolate: true` releases hand
+        // children off here, and `close()` must not return until they are gone.
+        while (this.stoppingPromises.size > 0) {
+          await Promise.all([...this.stoppingPromises]);
+        }
+        this.idleRunners.length = 0;
+        this.activeRunners.clear();
+        this.isClosed = true;
+      })();
+    }
+    await this.closePromise;
     const errors = this.workerStopErrors.splice(0);
     if (errors.length === 1) throw errors[0];
     if (errors.length > 1) {

@@ -546,6 +546,80 @@ describe('Pool - close()', () => {
     // headroom but require it to be well below the 60s graceful budget.
     expect(elapsed).toBeLessThan(5000);
   });
+
+  it('shares one teardown across concurrent close() calls and reports stop errors once', async () => {
+    const pool = new Pool(
+      createPoolOptions({ isolate: false, minWorkers: 1, maxWorkers: 1 }),
+    );
+    await pool.runTest(createTask('run', { __testMode: 'cleanup-error' }));
+
+    const [first, second] = await Promise.allSettled([
+      pool.close(),
+      pool.close(),
+    ]);
+    expect(first.status).toBe('rejected');
+    if (first.status === 'rejected') {
+      expect(first.reason).toEqual(
+        expect.objectContaining({
+          message: 'intentional worker cleanup failure',
+        }),
+      );
+    }
+    expect(second.status).toBe('fulfilled');
+    await expect(pool.close()).resolves.toBeUndefined();
+  });
+});
+
+// ── drainIdle() behavior ──────────────────────────────────────────────────
+
+describe('Pool - drainIdle()', () => {
+  it('reuses a worker for queued waiters and disposes it once the queue drains', async () => {
+    const pool = new Pool(
+      createPoolOptions({ isolate: false, minWorkers: 1, maxWorkers: 1 }),
+    );
+    const gate = gatedLoadAssets({ assetFiles: {}, sourceMaps: {} });
+    try {
+      const firstTask = createTask();
+      firstTask.loadAssets = gate.loadAssets;
+      const first = pool.runTest(firstTask);
+      const second = pool.runTest(createTask());
+
+      pool.drainIdle();
+      gate.release();
+
+      const [firstResult, secondResult] = await Promise.all([first, second]);
+      expect(Reflect.get(secondResult, '_workerIdentity')).toBe(
+        Reflect.get(firstResult, '_workerIdentity'),
+      );
+
+      await pool.drainWorkerStopErrors();
+      const thirdResult = await pool.runTest(createTask());
+      expect(Reflect.get(thirdResult, '_workerIdentity')).not.toBe(
+        Reflect.get(firstResult, '_workerIdentity'),
+      );
+    } finally {
+      gate.release();
+      await pool.close();
+    }
+  });
+
+  it('immediately disposes already-idle workers when no waiters are queued', async () => {
+    const pool = new Pool(
+      createPoolOptions({ isolate: false, minWorkers: 1, maxWorkers: 1 }),
+    );
+    try {
+      const firstResult = await pool.runTest(createTask());
+      pool.drainIdle();
+      await pool.drainWorkerStopErrors();
+
+      const secondResult = await pool.runTest(createTask());
+      expect(Reflect.get(secondResult, '_workerIdentity')).not.toBe(
+        Reflect.get(firstResult, '_workerIdentity'),
+      );
+    } finally {
+      await pool.close();
+    }
+  });
 });
 
 // ── maxWorkers capacity ─────────────────────────────────────────────────────
