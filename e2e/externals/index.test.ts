@@ -29,6 +29,15 @@ describe('test externals', () => {
     });
     await expectExecSuccess();
   });
+
+  it('honors externalsType for Node builtins and automatically externalized packages', async () => {
+    const { expectExecSuccess } = await runRstestCli({
+      command: 'rstest',
+      args: ['run', '-c', './fixtures/rstest.externalsType.config.mts'],
+      options: { nodeOptions: { cwd: __dirname } },
+    });
+    await expectExecSuccess();
+  });
 });
 
 describe.for(['mutable', 'frozen'])('shared %s externals arrays', (mode) => {
