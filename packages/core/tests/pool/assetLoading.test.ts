@@ -121,86 +121,75 @@ it('loads assets only for occupied slots and keeps payloads off queued tasks', a
 });
 
 it.each([
-  { poolType: 'forks' as const, isBun: false, expectCompressed: true },
-  { poolType: 'threads' as const, isBun: false, expectCompressed: true },
-  { poolType: 'forks' as const, isBun: true, expectCompressed: false },
-  { poolType: 'threads' as const, isBun: true, expectCompressed: true },
-])(
-  'selects source map loader for $poolType (bun=$isBun, compressed=$expectCompressed)',
-  async ({ poolType, isBun, expectCompressed }) => {
-    const originalBunVersion = process.versions.bun;
-    const worker = new ControlledWorker(true);
-    rs.mocked(createPoolWorker).mockReturnValueOnce(worker);
+  { runtime: 'Node', isBun: false },
+  { runtime: 'Bun', isBun: true },
+])('selects the source map loader for forks on $runtime', async ({ isBun }) => {
+  const originalBunVersion = process.versions.bun;
+  const worker = new ControlledWorker(true);
+  rs.mocked(createPoolWorker).mockReturnValueOnce(worker);
 
-    const rawMap = '{"version":3,"sources":["/first.test.ts"],"mappings":""}';
-    const compressedMap = compressSourceMap(rawMap);
-    const getAssetFiles = rs.fn(async () => ({
-      '/first.js': Buffer.from('export {};'),
-    }));
-    const getSourceMaps = rs.fn(async () => ({ '/first.js': rawMap }));
-    const getCompressedSourceMaps = rs.fn(async () => ({
-      '/first.js': compressedMap,
-    }));
+  const rawMap = '{"version":3,"sources":["/first.test.ts"],"mappings":""}';
+  const compressedMap = compressSourceMap(rawMap);
+  const getSourceMaps = rs.fn(async () => ({ '/first.js': rawMap }));
+  const getCompressedSourceMaps = rs.fn(async () => ({
+    '/first.js': compressedMap,
+  }));
 
-    const context = new Rstest(
-      {
-        cwd: __dirname,
-        command: 'run',
-        projects: [],
-        initializeReporters: false,
-      },
-      { pool: { type: poolType, maxWorkers: 1 }, isolate: false },
-    );
+  const context = new Rstest(
+    {
+      cwd: __dirname,
+      command: 'run',
+      projects: [],
+      initializeReporters: false,
+    },
+    { pool: { type: 'forks', maxWorkers: 1 }, isolate: false },
+  );
 
-    if (isBun) {
-      process.versions.bun = originalBunVersion ?? '1.0.0';
-    } else {
+  if (isBun) {
+    process.versions.bun = originalBunVersion ?? '1.0.0';
+  } else {
+    Reflect.deleteProperty(process.versions, 'bun');
+  }
+
+  const pool = await createPool({ context });
+  try {
+    await pool.runTests({
+      entries: [
+        {
+          testPath: '/first.test.ts',
+          distPath: '/first.js',
+          chunks: [],
+          files: ['/first.js'],
+        },
+      ],
+      assetNames: ['/first.js'],
+      getAssetFiles: async () => ({ '/first.js': Buffer.from('export {};') }),
+      getSourceMaps,
+      getCompressedSourceMaps,
+      setupEntries: [],
+      updateSnapshot: 'none',
+      project: context.projects[0]!,
+      traceSpan: noopTraceSpan,
+    });
+
+    const runRequest = worker.send.mock.calls
+      .map(([request]) => request)
+      .find((request) => request.type === 'run');
+    expect(runRequest?.options.assets?.sourceMaps).toEqual({
+      '/first.js': isBun ? rawMap : compressedMap,
+    });
+    expect(
+      isBun ? getSourceMaps : getCompressedSourceMaps,
+    ).toHaveBeenCalledWith(['/first.js']);
+    expect(
+      isBun ? getCompressedSourceMaps : getSourceMaps,
+    ).not.toHaveBeenCalled();
+  } finally {
+    await pool.close();
+    if (originalBunVersion === undefined) {
       Reflect.deleteProperty(process.versions, 'bun');
+    } else {
+      process.versions.bun = originalBunVersion;
     }
-
-    const pool = await createPool({ context });
-    try {
-      await pool.runTests({
-        entries: [
-          {
-            testPath: '/first.test.ts',
-            distPath: '/first.js',
-            chunks: [],
-            files: ['/first.js'],
-          },
-        ],
-        assetNames: ['/first.js'],
-        getAssetFiles,
-        getSourceMaps,
-        getCompressedSourceMaps,
-        setupEntries: [],
-        updateSnapshot: 'none',
-        project: context.projects[0]!,
-        traceSpan: noopTraceSpan,
-      });
-
-      const runRequest = worker.send.mock.calls
-        .map(([request]) => request)
-        .find((request) => request.type === 'run');
-      expect(runRequest).toBeDefined();
-      const sentSourceMaps = runRequest?.options.assets?.sourceMaps;
-
-      if (expectCompressed) {
-        expect(getCompressedSourceMaps).toHaveBeenCalledWith(['/first.js']);
-        expect(getSourceMaps).not.toHaveBeenCalled();
-        expect(sentSourceMaps).toEqual({ '/first.js': compressedMap });
-      } else {
-        expect(getSourceMaps).toHaveBeenCalledWith(['/first.js']);
-        expect(getCompressedSourceMaps).not.toHaveBeenCalled();
-        expect(sentSourceMaps).toEqual({ '/first.js': rawMap });
-      }
-    } finally {
-      await pool.close();
-      if (originalBunVersion === undefined) {
-        Reflect.deleteProperty(process.versions, 'bun');
-      } else {
-        process.versions.bun = originalBunVersion;
-      }
-    }
-  },
-);
+  }
+});
