@@ -239,8 +239,9 @@ for (const provider of coverageProviders) {
 
         // 1. Execute tsc in the test case to generate JS files with sourcemaps
         const tsc = x(
-          'npx',
+          'pnpm',
           [
+            'exec',
             'tsc',
             '--ignoreConfig',
             '--sourceMap',
