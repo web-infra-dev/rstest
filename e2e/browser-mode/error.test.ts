@@ -234,6 +234,15 @@ describe('browser mode - error handling', () => {
     expect(output).not.toContain('Unknown Error');
   });
 
+  it('completes a file that leaves fake timers on', async () => {
+    const { cli, expectExecSuccess } = await runBrowserCli('error', {
+      args: ['tests/fakeTimersLeftOn.test.ts'],
+    });
+
+    await expectExecSuccess();
+    expect(cli.stdout).toContain('Test Files 1 passed');
+  });
+
   it('logs browser error events without an error object without failing the file', async () => {
     const { cli, expectExecSuccess } = await runBrowserCli('error', {
       args: ['tests/errorEventWithoutError.test.ts'],

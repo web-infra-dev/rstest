@@ -1047,10 +1047,11 @@ const run = async () => {
         // synchronous test is not observable yet when `runTests()` resolves.
         // Yield two macrotasks: the first reaches the checkpoint that queues
         // the event task, the second runs after that task regardless of how
-        // the browser orders the timer and event task sources.
+        // the browser orders the timer and event task sources. On the real
+        // timers: a file that left fake ones on would never complete.
         for (let i = 0; i < 2; i++) {
           await new Promise<void>((resolve) => {
-            setTimeout(resolve, 0);
+            getRealTimers().setTimeout!(resolve, 0);
           });
         }
 
