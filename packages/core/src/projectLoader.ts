@@ -10,6 +10,8 @@ import type { RstestConfig } from '@rstest/core';
  * Only the key on the root config is read. Nested `projects` are loaded with
  * the root loader too, and the loader may be called concurrently.
  *
+ * @experimental Host-facing hook for custom project config loaders.
+ *
  * @example
  * ```ts
  * import { type LoadProjectConfig, PROJECT_LOADER } from '@rstest/core/api';
@@ -36,6 +38,8 @@ export const PROJECT_LOADER: unique symbol = Symbol.for(
  * for a file entry. The result is handled like a loaded `rstest.config.*`;
  * `null` creates the project from an empty config without falling back to
  * `rstest.config.*`.
+ *
+ * @experimental Host-facing hook type for `PROJECT_LOADER`.
  */
 export type LoadProjectConfig = (ctx: {
   /** Absolute, normalized directory of the project being loaded. */

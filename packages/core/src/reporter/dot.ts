@@ -8,7 +8,11 @@ import type {
 } from '../types';
 import { color, flushOutputStreams } from '../utils';
 import { printSummaryErrorLogs, printSummaryLog } from './summary';
-import { logUserConsoleLog } from './utils';
+import {
+  logUserConsoleLog,
+  markReporterSkipsStreamFlush,
+  shouldFlushOutputStreams,
+} from './utils';
 
 const DOT_BY_STATUS = {
   failed: 'x',
@@ -25,8 +29,6 @@ const COLOR_BY_STATUS: Record<TestResultStatus, (message: string) => string> = {
 };
 
 export class DotReporter implements Reporter {
-  readonly flushOutputStreams: boolean;
-
   private readonly rootPath: string;
   private readonly options: DotReporterOptions;
   private readonly outputStream: NonNullable<
@@ -46,7 +48,9 @@ export class DotReporter implements Reporter {
   }) {
     this.rootPath = rootPath;
     this.options = options;
-    this.flushOutputStreams = !options.logger;
+    if (options.logger) {
+      markReporterSkipsStreamFlush(this);
+    }
     this.outputStream = options.logger?.outputStream ?? process.stdout;
     this.getColumns =
       options.logger?.getColumns ??
@@ -99,7 +103,7 @@ export class DotReporter implements Reporter {
       rerunTestPaths,
     });
 
-    if (hasErrorLogs && this.flushOutputStreams) {
+    if (hasErrorLogs && shouldFlushOutputStreams(this)) {
       await flushOutputStreams();
     }
 

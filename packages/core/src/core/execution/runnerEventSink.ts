@@ -199,7 +199,7 @@ export function createRunnerEventSink(
 
   type FileScopedReporterHook = Exclude<
     keyof Reporter,
-    'flushOutputStreams' | 'onTestRunStart' | 'onTestRunEnd' | 'onExit'
+    'onTestRunStart' | 'onTestRunEnd' | 'onExit'
   >;
   type HookPayload<K extends FileScopedReporterHook> = Parameters<
     NonNullable<Reporter[K]>

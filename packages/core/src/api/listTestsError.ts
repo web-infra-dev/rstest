@@ -2,7 +2,6 @@ import type { SerializedError } from '@rstest/core';
 import type { ListCommandCollectionResult } from '../types';
 import { parseErrorStacktrace } from '../utils/error';
 
-/** @experimental Subject to change until 1.0.0. */
 export class ListTestsError extends Error {
   override readonly name = 'ListTestsError';
 

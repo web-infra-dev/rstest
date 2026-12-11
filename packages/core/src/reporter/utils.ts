@@ -122,6 +122,18 @@ export const needsCoveragePayload = (reporters: readonly Reporter[]): boolean =>
       !reportersSkippingCoveragePayload.has(reporter),
   );
 
+const reportersSkippingStreamFlush = new WeakSet<Reporter>();
+
+export const markReporterSkipsStreamFlush = <T extends Reporter>(
+  reporter: T,
+): T => {
+  reportersSkippingStreamFlush.add(reporter);
+  return reporter;
+};
+
+export const shouldFlushOutputStreams = (reporter: Reporter): boolean =>
+  !reportersSkippingStreamFlush.has(reporter);
+
 type FileIdentity = { project: string; testPath: string };
 
 export class PerFileEventBuffer<T> {

@@ -443,6 +443,11 @@ describe('public types and built-in reporter options', () => {
           onExit: reporter.onExit,
         });
 
+        export const invalidReporterInternalOption: CustomReporter = {
+          // @ts-expect-error flushOutputStreams is internal, not part of public Reporter
+          flushOutputStreams: false,
+        };
+
         export const resolveSourcemap = (
           payload: Parameters<NonNullable<CustomReporter['onTestRunEnd']>>[0],
         ) => payload.getSourcemap('foo.ts');
