@@ -54,12 +54,11 @@ Licensed under MIT license.
 > OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 > WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-### @ant-design/cssinjs, @rc-component/motion, @rc-component/overflow, @rc-component/resize-observer
+### @ant-design/cssinjs, @rc-component/overflow, @rc-component/resize-observer
 
 Licensed under MIT license.
 
 - `@ant-design/cssinjs`: git@github.com:ant-design/cssinjs.git
-- `@rc-component/motion`: git@github.com:react-component/motion.git
 - `@rc-component/overflow`: git@github.com:react-component/overflow.git
 - `@rc-component/resize-observer`: git@github.com:react-component/resize-observer.git
 
@@ -193,7 +192,7 @@ Licensed under MIT license in the repository at git@github.com:react-component/c
 >
 > THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-### @rc-component/form, @rc-component/input, @rc-component/input-number, @rc-component/mini-decimal, @rc-component/notification, @rc-component/pagination, @rc-component/picker, @rc-component/portal, @rc-component/select, @rc-component/tree
+### @rc-component/form, @rc-component/input, @rc-component/input-number, @rc-component/mini-decimal, @rc-component/motion, @rc-component/notification, @rc-component/pagination, @rc-component/picker, @rc-component/portal, @rc-component/select, @rc-component/tree
 
 Licensed under MIT license.
 
@@ -201,6 +200,7 @@ Licensed under MIT license.
 - `@rc-component/input`: https://github.com/react-component/input.git
 - `@rc-component/input-number`: https://github.com/react-component/input-number.git
 - `@rc-component/mini-decimal`: https://github.com/react-component/mini-decimal.git
+- `@rc-component/motion`: https://github.com/react-component/motion.git
 - `@rc-component/notification`: https://github.com/react-component/notification.git
 - `@rc-component/pagination`: https://github.com/react-component/pagination.git
 - `@rc-component/picker`: https://github.com/react-component/picker.git

@@ -326,8 +326,6 @@ export async function createRstestInstance(
  *
  * The configuration is resolved during creation and reused as the instance's
  * base configuration. Operation options are applied without mutating it.
- *
- * @experimental Subject to change until 1.0.0.
  */
 export const createRstest = (
   options: CreateRstestOptions = {},

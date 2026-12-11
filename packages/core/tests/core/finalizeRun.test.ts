@@ -1,3 +1,5 @@
+import { Writable } from 'node:stream';
+import { createResultReporter } from '../../src/api/result';
 import { withDefaultConfig } from '../../src/config';
 import { createExitCode } from '../../src/core/execution/exitCode';
 import {
@@ -13,7 +15,10 @@ import {
 import { TestStateManager } from '../../src/core/execution/stateManager';
 import { Rstest } from '../../src/core/rstest';
 import { BlobReporter } from '../../src/reporter/blob';
-import { needsCoveragePayload } from '../../src/reporter/utils';
+import {
+  needsCoveragePayload,
+  shouldFlushOutputStreams,
+} from '../../src/reporter/utils';
 import type {
   InternalContext,
   Reporter,
@@ -352,6 +357,98 @@ describe('finalizeRunCycle', () => {
     );
     await blobContext.initializeReporters();
     expect(needsCoveragePayload(blobContext.reporters)).toBe(true);
+  });
+
+  it('tracks stream flushing internally per reporter without exposing it on Reporter', async () => {
+    const createWritable = () =>
+      new Writable({
+        write(_chunk, _encoding, callback) {
+          callback();
+        },
+      });
+    const customLogger = {
+      outputStream: createWritable(),
+      errorStream: createWritable(),
+      getColumns: () => 80,
+    };
+
+    const context = new Rstest(
+      { cwd: process.cwd(), command: 'run', projects: [] },
+      {
+        reporters: [
+          ['default', { summary: false }],
+          ['default', { summary: false, logger: customLogger }],
+          ['dot', { summary: false }],
+          ['dot', { summary: false, logger: customLogger }],
+          'github-actions',
+          'blob',
+          { onTestRunEnd() {} },
+        ],
+      },
+    );
+    await context.initializeReporters();
+    const capture = createResultReporter(context);
+    onTestFinished(async () => {
+      for (const reporter of context.reporters) {
+        await reporter.onExit?.();
+      }
+      await capture.reporter.onExit?.();
+    });
+
+    expect(context.reporters.map(shouldFlushOutputStreams)).toEqual([
+      true,
+      false,
+      true,
+      false,
+      true,
+      false,
+      true,
+    ]);
+    expect(shouldFlushOutputStreams(capture.reporter)).toBe(false);
+
+    const flushWrite = ((
+      _chunk: string | Uint8Array,
+      encodingOrCb?: BufferEncoding | ((err?: Error | null) => void),
+      cb?: (err?: Error | null) => void,
+    ) => {
+      const done = typeof encodingOrCb === 'function' ? encodingOrCb : cb;
+      done?.();
+      return true;
+    }) as typeof process.stdout.write; // Overloaded Writable.write signature.
+    const stdoutWrite = rs
+      .spyOn(process.stdout, 'write')
+      .mockImplementation(flushWrite);
+    const stderrWrite = rs
+      .spyOn(process.stderr, 'write')
+      .mockImplementation(flushWrite);
+    onTestFinished(() => {
+      stdoutWrite.mockRestore();
+      stderrWrite.mockRestore();
+    });
+
+    const skippedContext = new Rstest(
+      { cwd: process.cwd(), command: 'run', projects: [] },
+      {},
+    );
+    skippedContext.reporters = [capture.reporter];
+    await notifyReportersOnTestRunEnd({
+      context: skippedContext,
+      payload: { ...emptyRunEndPayload },
+    });
+    expect(stdoutWrite).not.toHaveBeenCalled();
+    expect(stderrWrite).not.toHaveBeenCalled();
+
+    const flushingContext = new Rstest(
+      { cwd: process.cwd(), command: 'run', projects: [] },
+      {},
+    );
+    flushingContext.reporters = [{ onTestRunEnd() {} }];
+    await notifyReportersOnTestRunEnd({
+      context: flushingContext,
+      payload: { ...emptyRunEndPayload },
+    });
+    expect(stdoutWrite).toHaveBeenCalledTimes(1);
+    expect(stderrWrite).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -12,10 +12,6 @@ All APIs on this page are exported from the `@rstest/core/api` entry of [@rstest
 import { createRstest } from '@rstest/core/api';
 ```
 
-:::warning
-All exports from `@rstest/core/api` are experimental and may change before Rstest 1.0.0. Pin `@rstest/core` to an exact version if you depend on this surface.
-:::
-
 ## createRstest
 
 Creates and returns an `RstestInstance`. It resolves `config` once during creation and reuses it as the instance's base configuration. Options passed to instance methods apply only to that operation without mutating the base configuration.

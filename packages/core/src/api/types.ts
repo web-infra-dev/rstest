@@ -15,32 +15,26 @@ import type { Location as TestLocation } from '../types';
 import type { LoadProjectConfig } from '../projectLoader';
 
 export type {
+  BrowserInstanceConfig,
+  BrowserName,
+  BrowserViewport,
   CoverageMapData,
+  LoadProjectConfig,
+  NormalizedConfig,
+  RstestConfig,
   SnapshotSummary,
   TaskMeta,
+  TestLocation,
   TestResultStatus,
   TestRunStatus,
 };
 
-/** @experimental Subject to change until 1.0.0. */
-export type {
-  BrowserInstanceConfig,
-  BrowserName,
-  BrowserViewport,
-  NormalizedConfig,
-  RstestConfig,
-  TestLocation,
-  LoadProjectConfig,
-};
-
-/** @experimental Subject to change until 1.0.0. */
 export interface LoadedRstestConfig {
   content: RstestConfig;
   filePath: string | null;
   dependencies?: string[];
 }
 
-/** @experimental Subject to change until 1.0.0. */
 export interface CreateRstestOptions {
   /** Working directory. Defaults to `process.cwd()`. */
   cwd?: string;
@@ -50,7 +44,6 @@ export interface CreateRstestOptions {
   configLoader?: 'auto' | 'jiti' | 'native';
 }
 
-/** @experimental Subject to change until 1.0.0. */
 export interface ProjectContext {
   name: string;
   rootPath: string;
@@ -58,7 +51,6 @@ export interface ProjectContext {
   configFileDependencies?: string[];
 }
 
-/** @experimental Subject to change until 1.0.0. */
 export interface RstestContext {
   readonly version: string;
   readonly rootPath: string;
@@ -71,7 +63,6 @@ type ConfigBrowser = NonNullable<RstestConfig['browser']>;
 type ConfigCoverage = NonNullable<RstestConfig['coverage']>;
 type ConfigReporterName = Extract<RstestConfig['reporters'], string>;
 
-/** @experimental Subject to change until 1.0.0. */
 export interface RunOptions {
   filters?: string[];
   related?: boolean;
@@ -171,12 +162,10 @@ export interface RunOptions {
       >;
 }
 
-/** @experimental Subject to change until 1.0.0. */
 export interface WatchOptions {
   onResult?: (result: TestRunResult & { rerunTestPaths: string[] }) => void;
 }
 
-/** @experimental Subject to change until 1.0.0. */
 export interface RstestWatcher {
   /**
    * Closes the watch session. Idempotent: repeated calls observe the same
@@ -185,13 +174,11 @@ export interface RstestWatcher {
   close(): Promise<void>;
 }
 
-/** @experimental Subject to change until 1.0.0. */
 export interface ListOptions {
   filesOnly?: boolean;
   includeSuites?: boolean;
 }
 
-/** @experimental Subject to change until 1.0.0. */
 export interface ListedTest {
   testPath: string;
   name?: string;
@@ -203,19 +190,16 @@ export interface ListedTest {
   type: 'file' | 'suite' | 'case';
 }
 
-/** @experimental Subject to change until 1.0.0. */
 export interface MergeReportsOptions {
   path?: string;
   cleanup?: boolean;
 }
 
-/** @experimental Subject to change until 1.0.0. */
 export interface TestRunResult extends Omit<TestRunEndPayload, 'getSourcemap'> {
   /** Present only when the run was started with `trace`. */
   trace?: { tracePath: string; summaryPath: string };
 }
 
-/** @experimental Subject to change until 1.0.0. */
 export interface RstestInstance {
   readonly context: RstestContext;
   run(options?: RunOptions): Promise<TestRunResult>;

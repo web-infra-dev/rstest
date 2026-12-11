@@ -20,7 +20,7 @@ import type {
 } from '../types';
 import type { BlobReporterOptions } from '../types/reporter';
 import { color } from '../utils';
-import { PerFileEventBuffer } from './utils';
+import { markReporterSkipsStreamFlush, PerFileEventBuffer } from './utils';
 
 /**
  * One recorded lifecycle event: the hook that fired, with the payload the
@@ -116,9 +116,6 @@ export const blobFileKeyProject = (key: string): string =>
   (JSON.parse(key) as [string, string])[0];
 
 export class BlobReporter implements Reporter {
-  // Blob output goes to a file, never process stdout/stderr.
-  readonly flushOutputStreams = false;
-
   private readonly config: NormalizedConfig;
   private readonly outputDir: string;
   private cancelled = false;
@@ -140,6 +137,8 @@ export class BlobReporter implements Reporter {
     this.outputDir = options?.outputDir
       ? join(rootPath, options.outputDir)
       : join(rootPath, DEFAULT_BLOB_DIR);
+    // Blob output goes to a file, never process stdout/stderr.
+    markReporterSkipsStreamFlush(this);
   }
 
   onTestRunStart(payload: TestRunStartPayload): void {

@@ -3,7 +3,11 @@ import {
   resolveAndMergeRawCoverage,
 } from '../../coverage';
 import { BlobReporter } from '../../reporter/blob';
-import { computeSummary, needsCoveragePayload } from '../../reporter/utils';
+import {
+  computeSummary,
+  needsCoveragePayload,
+  shouldFlushOutputStreams,
+} from '../../reporter/utils';
 import type {
   Duration,
   ExecutorCycleOutcome,
@@ -173,7 +177,7 @@ export const notifyReportersOnTestRunEnd = async ({
         formatReporterError(reporter, index, 'onTestRunEnd', error),
       );
     } finally {
-      if (reporter.flushOutputStreams !== false) {
+      if (shouldFlushOutputStreams(reporter)) {
         await flushOutputStreams();
       }
     }

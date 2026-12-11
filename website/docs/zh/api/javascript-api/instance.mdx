@@ -12,10 +12,6 @@ import { ApiMeta } from '@components/ApiMeta';
 import { createRstest } from '@rstest/core/api';
 ```
 
-:::warning
-`@rstest/core/api` 的所有导出目前均为实验性 API，在 Rstest 1.0.0 之前可能调整。依赖该入口时建议锁定 `@rstest/core` 的精确版本。
-:::
-
 ## createRstest
 
 创建并返回一个 `RstestInstance`。`config` 会在创建实例时解析一次，并作为实例的基础配置持续复用；传给实例方法的选项只作用于当前操作，不会修改基础配置。
