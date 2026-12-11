@@ -723,7 +723,7 @@ const runWatch = async ({
     );
     process.exit(1);
   }
-  if (options.shard) {
+  if (options.shard !== undefined) {
     logger.error('Test sharding is not supported in watch mode.');
     process.exit(1);
   }

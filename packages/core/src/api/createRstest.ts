@@ -313,10 +313,10 @@ export async function createRstestInstance(
     async mergeReports(
       mergeOptions: MergeReportsOptions = {},
     ): Promise<TestRunResult> {
-      const { path, cleanup, ...runOverrides } = mergeOptions;
+      const { path, cleanup, reporters, coverage } = mergeOptions;
       return withCapturedResult(
         'merge-reports',
-        runOverrides,
+        { reporters, coverage },
         undefined,
         async (engine) => {
           await engine.mergeReports({ path, cleanup });

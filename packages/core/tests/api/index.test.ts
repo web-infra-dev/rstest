@@ -475,11 +475,16 @@ describe('createRstest', () => {
       });
 
       // Base config enables v8 coverage (which is absent in the temp dir),
-      // so succeeding here proves `coverage: false` took effect.
-      const disabledResult = await rstest.mergeReports({
+      // so succeeding here proves `coverage: false` took effect and extra
+      // run-only keys on the options object are not forwarded.
+      const optionsWithExtraRunFields = {
         reporters: [{ onTestRunEnd: overrideEnd }],
-        coverage: false,
-      });
+        coverage: false as const,
+        shard: 'invalid',
+      };
+      const disabledResult = await rstest.mergeReports(
+        optionsWithExtraRunFields,
+      );
       expect(disabledResult.status).toBe('passed');
       expect(disabledResult.coverage).toBeUndefined();
       expect(overrideEnd).toHaveBeenCalledTimes(1);
