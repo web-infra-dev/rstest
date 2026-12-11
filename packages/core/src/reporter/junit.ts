@@ -150,10 +150,11 @@ export class JUnitReporter implements Reporter {
     };
   }
 
-  private async createJUnitTestCase(
+  private createJUnitTestCase(
     test: TestResult,
     getSourcemap: GetSourcemap,
-  ): Promise<JUnitTestCase> {
+    pendingErrors: Promise<void>[],
+  ): JUnitTestCase {
     const testCase: JUnitTestCase = {
       name: test.fullName,
       classname: test.relativeTestPath,
@@ -161,9 +162,14 @@ export class JUnitReporter implements Reporter {
       status: test.status,
     };
 
-    if (test.errors && test.errors.length > 0) {
-      testCase.errors = await Promise.all(
+    if (test.errors?.length) {
+      const errors = Promise.all(
         test.errors.map((error) => this.formatError(error, getSourcemap)),
+      );
+      pendingErrors.push(
+        errors.then((formatted) => {
+          testCase.errors = formatted;
+        }),
       );
     }
 
@@ -174,11 +180,11 @@ export class JUnitReporter implements Reporter {
     fileResult: JUnitFile,
     getSourcemap: GetSourcemap,
   ): Promise<JUnitTestSuite> {
-    const testCases = await Promise.all(
-      fileResult.results.map((test) =>
-        this.createJUnitTestCase(test, getSourcemap),
-      ),
+    const pendingErrors: Promise<void>[] = [];
+    const testCases = fileResult.results.map((test) =>
+      this.createJUnitTestCase(test, getSourcemap, pendingErrors),
     );
+    if (pendingErrors.length) await Promise.all(pendingErrors);
 
     // A file that fails outside of its tests (it throws while loading, or a
     // `beforeAll` / `afterAll` hook fails) has no failed test case to carry the
