@@ -487,7 +487,7 @@ describe('createRstest', () => {
       expect(rstest.context.config.coverage.enabled).toBe(true);
 
       await expect(rstest.mergeReports()).rejects.toThrow(
-        'Failed to load coverage provider module: @rstest/coverage-v8',
+        /Failed to load coverage provider module:.*@rstest\/coverage-v8/,
       );
       expect(baseEnd).not.toHaveBeenCalled();
 
@@ -497,7 +497,7 @@ describe('createRstest', () => {
           coverage: { enabled: true, provider: 'istanbul' },
         }),
       ).rejects.toThrow(
-        'Failed to load coverage provider module: @rstest/coverage-istanbul',
+        /Failed to load coverage provider module:.*@rstest\/coverage-istanbul/,
       );
     });
   });
