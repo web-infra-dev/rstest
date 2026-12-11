@@ -7,8 +7,53 @@
 // like `@rstest/browser` does with `internal/browser`). If that shipped copy is
 // ever deemed unwanted, relocate this module to a private (unpublished)
 // workspace package the adapters depend on, instead of core.
-import { dirname, isAbsolute, normalize, resolve } from 'node:path';
+import { dirname, isAbsolute, join, normalize, resolve } from 'node:path';
 import type { RstestPerformanceConfig } from './types';
+
+/**
+ * Resolve an adapter's config from an inline object or via the bundler's
+ * `loadConfig`. Returns synchronously for inline configs and returns a Promise
+ * (resolving to `null` when `loadConfig` finds no config file) otherwise.
+ */
+export const resolveAdapterConfig = <TConfig>({
+  inlineConfig,
+  configPath,
+  cwd,
+  loadConfig,
+}: {
+  inlineConfig?: TConfig;
+  configPath?: string;
+  cwd: string;
+  loadConfig: (options: {
+    cwd: string;
+    path?: string;
+  }) => Promise<{ content: TConfig; filePath?: string | null }>;
+}):
+  | { config: TConfig; filePath?: string }
+  | Promise<{ config: TConfig; filePath?: string } | null> => {
+  if (inlineConfig) {
+    const filePath = configPath
+      ? isAbsolute(configPath)
+        ? configPath
+        : join(cwd, configPath)
+      : undefined;
+    return { config: inlineConfig, filePath };
+  }
+
+  return loadConfig({
+    cwd,
+    path: configPath,
+  }).then((loadedConfig) => {
+    if (!loadedConfig.filePath) {
+      return null;
+    }
+
+    return {
+      config: loadedConfig.content,
+      filePath: loadedConfig.filePath,
+    };
+  });
+};
 
 /**
  * Build target shape(s) accepted across adapters: a single target string

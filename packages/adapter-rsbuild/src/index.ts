@@ -1,6 +1,6 @@
-import { isAbsolute, join } from 'node:path';
 import { loadConfig, type RsbuildConfig } from '@rsbuild/core';
 import type { ExtendConfigFn } from '@rstest/core';
+import { resolveAdapterConfig } from '@rstest/core/internal/adapter';
 import { toRstestConfig } from './toRstestConfig';
 
 export interface WithRsbuildConfigOptions {
@@ -44,36 +44,24 @@ export function withRsbuildConfig(
       cwd = process.cwd(),
     } = options;
 
-    let rsbuildConfig: RsbuildConfig;
-    let filePath: string | undefined;
-
-    if (inlineConfig) {
-      rsbuildConfig = inlineConfig;
-      if (configPath) {
-        filePath = configPath;
-        if (!isAbsolute(configPath)) {
-          filePath = join(cwd, configPath);
-        }
-      }
-    } else {
-      const loadedConfig = await loadConfig({
-        cwd,
-        path: configPath,
-      });
-      rsbuildConfig = loadedConfig.content;
-      if (loadedConfig.filePath) {
-        filePath = loadedConfig.filePath;
-      }
-    }
-
-    if (!filePath && !inlineConfig) {
+    const resolvedOrPromise = resolveAdapterConfig({
+      inlineConfig,
+      configPath,
+      cwd,
+      loadConfig,
+    });
+    const resolved =
+      resolvedOrPromise instanceof Promise
+        ? await resolvedOrPromise
+        : resolvedOrPromise;
+    if (!resolved) {
       return {};
     }
 
     const rstestConfig = toRstestConfig({
       environmentName,
-      rsbuildConfig,
-      configPath: filePath,
+      rsbuildConfig: resolved.config,
+      configPath: resolved.filePath,
       modifyRsbuildConfig,
     });
 

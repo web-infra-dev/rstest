@@ -221,6 +221,33 @@ export default defineConfig({
     });
   });
 
+  it('runs modifyLibConfig synchronously for inline config before sibling extends factories', async () => {
+    let sharedState = 'before';
+    let observedState: string | undefined;
+
+    await Promise.all([
+      withRslibConfig({
+        config: {
+          source: {
+            decorators: {
+              version: '2022-03',
+            },
+          },
+        },
+        modifyLibConfig: (libConfig) => {
+          observedState = sharedState;
+          return libConfig;
+        },
+      })({}),
+      (async () => {
+        sharedState = 'after';
+        return {};
+      })(),
+    ]);
+
+    expect(observedState).toBe('before');
+  });
+
   it('should throw error when config file not found', async () => {
     await expect(() =>
       withRslibConfig({
