@@ -38,7 +38,6 @@ import type {
   RstestInstance,
   RunOptions,
   TestRunResult,
-  WatchOptions,
 } from './types';
 
 type HostRuntime = {
@@ -243,7 +242,7 @@ export async function createRstestInstance(
       );
     },
 
-    async watch(watchOptions: WatchOptions & RunOptions = {}) {
+    async watch(watchOptions = {}) {
       const commonOptions = toCommonOptions(watchOptions);
       if (isRelatedRun(commonOptions)) {
         throw new Error(
@@ -314,9 +313,15 @@ export async function createRstestInstance(
     async mergeReports(
       mergeOptions: MergeReportsOptions = {},
     ): Promise<TestRunResult> {
-      return withCapturedResult('merge-reports', {}, {}, async (engine) => {
-        await engine.mergeReports(mergeOptions);
-      });
+      const { path, cleanup, ...runOverrides } = mergeOptions;
+      return withCapturedResult(
+        'merge-reports',
+        runOverrides,
+        undefined,
+        async (engine) => {
+          await engine.mergeReports({ path, cleanup });
+        },
+      );
     },
   };
 }

@@ -723,6 +723,10 @@ const runWatch = async ({
     );
     process.exit(1);
   }
+  if (options.shard) {
+    logger.error('Test sharding is not supported in watch mode.');
+    process.exit(1);
+  }
 
   try {
     const [{ rstest, loaded }, { watchFilesForRestart }] = await Promise.all([
@@ -763,9 +767,15 @@ const runWatch = async ({
         await runWatch({ options, filters });
       },
     });
+    const {
+      related: _related,
+      changed: _changed,
+      shard: _shard,
+      ...watchRunOptions
+    } = toRunOptions(options);
     startup = rstest.watch({
       filters: filters.length ? filters : undefined,
-      ...toRunOptions(options),
+      ...watchRunOptions,
     });
     await startup;
   } catch (err) {

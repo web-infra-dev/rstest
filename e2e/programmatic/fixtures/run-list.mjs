@@ -92,6 +92,7 @@ it.todo('todo case');
       message: error.message,
       files: error.files.map((file) => ({
         testPath: file.testPath.split('/').pop(),
+        project: file.project,
         errors: file.errors,
       })),
       unhandledErrors: error.unhandledErrors,

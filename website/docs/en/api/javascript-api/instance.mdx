@@ -166,7 +166,7 @@ console.log(result.summary.tests);
 
 ### RunOptions
 
-`RunOptions` accepts run-cycle options and the CLI-overridable subset of config options (not full `RstestConfig`; for example, `reporters` takes `string | string[]`). Creation-time options (`config`, `configLoader`, and `root`) and the CLI-only `teardownTimeout` are not accepted. See [CLI options](/guide/basic/cli#cli-options) for corresponding CLI flags.
+`RunOptions` accepts run-cycle options and the CLI-overridable subset of config options (not full `RstestConfig`; for example, `testEnvironment` takes a string name and `coverage` omits `thresholds`). `reporters` accepts the same forms as [`reporters`](/config/test/reporters) (`RstestConfig['reporters']`), including custom `Reporter` instances and `[name, options]` tuples. Creation-time options (`config`, `configLoader`, and `root`) and the CLI-only `teardownTimeout` are not accepted. See [CLI options](/guide/basic/cli#cli-options) for corresponding CLI flags.
 
 For fields that override configuration options, precedence is: **value passed to `run()` > instance configuration > option default**. Omitted or `undefined` fields retain the instance configuration value. Nested objects and arrays follow the merge rules of the corresponding configuration option.
 
@@ -197,6 +197,7 @@ interface RunOptions {
   trace?: boolean;
   allowOnly?: boolean;
   repeats?: number;
+  reporters?: RstestConfig['reporters'];
   // `true` is shorthand for `{ enabled: true }`.
   browser?:
     | boolean
@@ -279,7 +280,7 @@ Failures fall into three categories:
 
 Errors thrown by `onResult` are isolated and do not stop the watch session. Calling `watcher.close()` releases the compiler, workers, file watchers, and pending `globalSetup` teardown hooks. It is idempotent and rejects if teardown fails.
 
-`rstest.watch()` rejects `related` and `changed` because they select a fixed file set, whereas a watch session must pick up newly related tests. Use `rstest.run()` for those options (`related: false` and `changed: false` are ignored).
+`rstest.watch()` does not accept `related`, `changed`, or `shard` because they apply to one-shot runs rather than an ongoing watch session. Use `rstest.run()` for those options.
 
 ### WatchOptions
 
@@ -295,7 +296,9 @@ interface RstestWatcher {
 }
 
 interface RstestInstance {
-  watch(options?: WatchOptions & RunOptions): Promise<RstestWatcher>;
+  watch(
+    options?: WatchOptions & Omit<RunOptions, 'related' | 'changed' | 'shard'>,
+  ): Promise<RstestWatcher>;
 }
 ```
 
@@ -344,16 +347,27 @@ interface ListOptions {
   includeSuites?: boolean;
 }
 
-interface ListedTest {
-  testPath: string; // Path of the test file.
-  name?: string; // Declaration's own name; absent for file entries.
-  fullName?: string; // Suite-prefixed display name; absent for file entries.
-  parentNames?: string[]; // Names of the enclosing suites.
-  project: string; // Project name.
-  location?: TestLocation; // Source location when requested.
-  runMode?: 'skip' | 'todo'; // Skip or todo mode for non-runnable declarations.
-  type: 'file' | 'suite' | 'case'; // Entry kind.
-}
+type ListedTest =
+  | {
+      type: 'file';
+      testPath: string; // Path of the test file.
+      project: string; // Project name.
+      name?: undefined;
+      fullName?: undefined;
+      parentNames?: undefined;
+      location?: undefined;
+      runMode?: undefined;
+    }
+  | {
+      type: 'suite' | 'case';
+      testPath: string; // Path of the test file.
+      project: string; // Project name.
+      name: string; // Declaration's own name.
+      fullName: string; // Suite-prefixed display name.
+      parentNames: string[]; // Names of the enclosing suites.
+      location?: TestLocation; // Source location when requested.
+      runMode?: 'skip' | 'todo'; // Skip or todo mode for non-runnable declarations.
+    };
 
 interface RstestInstance {
   listTests(options?: ListOptions & RunOptions): Promise<ListedTest[]>;
@@ -369,10 +383,10 @@ Error class thrown by `rstest.listTests()` when one or more files fail during co
 ```ts
 class ListTestsError extends Error {
   readonly name: 'ListTestsError';
-  files: { testPath: string; errors: SerializedError[] }[];
+  files: { testPath: string; project: string; errors: SerializedError[] }[];
   unhandledErrors: SerializedError[];
   constructor(
-    files: { testPath: string; errors: SerializedError[] }[],
+    files: { testPath: string; project: string; errors: SerializedError[] }[],
     unhandledErrors: SerializedError[],
   );
 }
@@ -401,7 +415,7 @@ const result = await rstest.mergeReports({
 console.log(result.status);
 ```
 
-`path` selects the blob-report directory. `cleanup` removes consumed reports after a successful merge.
+`path` selects the blob-report directory. `cleanup` removes consumed reports after a successful merge. `reporters` and `coverage` override the instance's base configuration for that merge without mutating it.
 
 ### MergeReportsOptions
 
@@ -411,6 +425,8 @@ console.log(result.status);
 interface MergeReportsOptions {
   path?: string;
   cleanup?: boolean;
+  reporters?: RunOptions['reporters'];
+  coverage?: RunOptions['coverage'];
 }
 
 interface RstestInstance {
