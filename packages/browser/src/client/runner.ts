@@ -1051,7 +1051,7 @@ const run = async () => {
         // timers: a file that left fake ones on would never complete.
         for (let i = 0; i < 2; i++) {
           await new Promise<void>((resolve) => {
-            getRealTimers().setTimeout!(resolve, 0);
+            (getRealTimers().setTimeout ?? setTimeout)(resolve, 0);
           });
         }
 
