@@ -9,28 +9,31 @@ import {
 } from '../src/adapter';
 
 describe('resolveAdapterConfig', () => {
-  it('returns inlineConfig with undefined filePath and skips loadConfig when configPath is omitted', async () => {
+  it('returns inlineConfig synchronously with undefined filePath and skips loadConfig when configPath is omitted', () => {
     const inlineConfig = { source: { define: { FOO: '"bar"' } } };
     const loadConfig = rs.fn(async () => ({
       content: { source: { define: { FOO: '"loaded"' } } },
       filePath: resolve('/repo/project/rsbuild.config.ts'),
     }));
 
-    const result = await resolveAdapterConfig({
+    const result = resolveAdapterConfig({
       inlineConfig,
       cwd: resolve('/repo/project'),
       loadConfig,
     });
 
+    expect(result instanceof Promise).toBe(false);
     expect(result).toEqual({
       config: inlineConfig,
       filePath: undefined,
     });
-    expect(result?.config).toBe(inlineConfig);
+    if (!(result instanceof Promise)) {
+      expect(result.config).toBe(inlineConfig);
+    }
     expect(loadConfig).not.toHaveBeenCalled();
   });
 
-  it('resolves relative and absolute configPath metadata for inlineConfig without invoking loadConfig', async () => {
+  it('resolves relative and absolute configPath metadata synchronously for inlineConfig without invoking loadConfig', () => {
     const inlineConfig = { root: '/app' };
     const cwd = resolve('/repo/project');
     const loadConfig = rs.fn(async () => ({
@@ -38,24 +41,26 @@ describe('resolveAdapterConfig', () => {
       filePath: resolve('/repo/project/rsbuild.config.ts'),
     }));
 
-    const relativeResult = await resolveAdapterConfig({
+    const relativeResult = resolveAdapterConfig({
       inlineConfig,
       configPath: './configs/rsbuild.config.ts',
       cwd,
       loadConfig,
     });
+    expect(relativeResult instanceof Promise).toBe(false);
     expect(relativeResult).toEqual({
       config: inlineConfig,
       filePath: join(cwd, './configs/rsbuild.config.ts'),
     });
 
     const absoluteConfigPath = resolve('/repo/shared/rsbuild.config.ts');
-    const absoluteResult = await resolveAdapterConfig({
+    const absoluteResult = resolveAdapterConfig({
       inlineConfig,
       configPath: absoluteConfigPath,
       cwd,
       loadConfig,
     });
+    expect(absoluteResult instanceof Promise).toBe(false);
     expect(absoluteResult).toEqual({
       config: inlineConfig,
       filePath: absoluteConfigPath,
@@ -63,7 +68,7 @@ describe('resolveAdapterConfig', () => {
     expect(loadConfig).not.toHaveBeenCalled();
   });
 
-  it('loads config from disk via loadConfig when inlineConfig is omitted', async () => {
+  it('returns a Promise and loads config from disk via loadConfig when inlineConfig is omitted', async () => {
     const cwd = resolve('/repo/project');
     const loadedFilePath = resolve('/repo/project/rslib.config.ts');
     const loadedContent = { lib: [{ format: 'esm' }] };
@@ -72,42 +77,45 @@ describe('resolveAdapterConfig', () => {
       filePath: loadedFilePath,
     }));
 
-    const result = await resolveAdapterConfig({
+    const resultPromise = resolveAdapterConfig({
       configPath: './rslib.config.ts',
       cwd,
       loadConfig,
     });
 
+    expect(resultPromise instanceof Promise).toBe(true);
     expect(loadConfig).toHaveBeenCalledWith({
       cwd,
       path: './rslib.config.ts',
     });
-    expect(result).toEqual({
+    expect(await resultPromise).toEqual({
       config: loadedContent,
       filePath: loadedFilePath,
     });
   });
 
-  it('returns null when loadConfig reports a missing or null filePath', async () => {
+  it('returns a Promise resolving to null when loadConfig reports a missing or null filePath', async () => {
     const cwd = resolve('/repo/project');
 
-    const nullPathResult = await resolveAdapterConfig({
+    const nullPathPromise = resolveAdapterConfig({
       cwd,
       loadConfig: async () => ({
         content: {},
         filePath: null,
       }),
     });
-    expect(nullPathResult).toBeNull();
+    expect(nullPathPromise instanceof Promise).toBe(true);
+    expect(await nullPathPromise).toBeNull();
 
-    const missingPathResult = await resolveAdapterConfig({
+    const missingPathPromise = resolveAdapterConfig({
       cwd,
       loadConfig: async () => ({
         content: {},
         filePath: undefined,
       }),
     });
-    expect(missingPathResult).toBeNull();
+    expect(missingPathPromise instanceof Promise).toBe(true);
+    expect(await missingPathPromise).toBeNull();
   });
 });
 

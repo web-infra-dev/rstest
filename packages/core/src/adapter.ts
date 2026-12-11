@@ -12,23 +12,25 @@ import type { RstestPerformanceConfig } from './types';
 
 /**
  * Resolve an adapter's config from an inline object or via the bundler's
- * `loadConfig`. Returns `null` when no inline config is passed and `loadConfig`
- * finds no config file.
+ * `loadConfig`. Returns synchronously for inline configs and returns a Promise
+ * (resolving to `null` when `loadConfig` finds no config file) otherwise.
  */
-export const resolveAdapterConfig = async <TConfig>({
+export const resolveAdapterConfig = <TConfig>({
   inlineConfig,
   configPath,
-  cwd = process.cwd(),
+  cwd,
   loadConfig,
 }: {
   inlineConfig?: TConfig;
   configPath?: string;
-  cwd?: string;
+  cwd: string;
   loadConfig: (options: {
     cwd: string;
     path?: string;
   }) => Promise<{ content: TConfig; filePath?: string | null }>;
-}): Promise<{ config: TConfig; filePath?: string } | null> => {
+}):
+  | { config: TConfig; filePath?: string }
+  | Promise<{ config: TConfig; filePath?: string } | null> => {
   if (inlineConfig) {
     const filePath = configPath
       ? isAbsolute(configPath)
@@ -38,18 +40,19 @@ export const resolveAdapterConfig = async <TConfig>({
     return { config: inlineConfig, filePath };
   }
 
-  const loadedConfig = await loadConfig({
+  return loadConfig({
     cwd,
     path: configPath,
-  });
-  if (!loadedConfig.filePath) {
-    return null;
-  }
+  }).then((loadedConfig) => {
+    if (!loadedConfig.filePath) {
+      return null;
+    }
 
-  return {
-    config: loadedConfig.content,
-    filePath: loadedConfig.filePath,
-  };
+    return {
+      config: loadedConfig.content,
+      filePath: loadedConfig.filePath,
+    };
+  });
 };
 
 /**

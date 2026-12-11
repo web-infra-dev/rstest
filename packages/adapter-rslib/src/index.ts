@@ -48,12 +48,16 @@ export function withRslibConfig(
       cwd = process.cwd(),
     } = options;
 
-    const resolved = await resolveAdapterConfig({
+    const resolvedOrPromise = resolveAdapterConfig({
       inlineConfig,
       configPath,
       cwd,
       loadConfig,
     });
+    const resolved =
+      resolvedOrPromise instanceof Promise
+        ? await resolvedOrPromise
+        : resolvedOrPromise;
     if (!resolved) {
       return {};
     }

@@ -1568,14 +1568,12 @@ type RstestBeforeAll = typeof rstestBeforeAll;
 type RstestBeforeEach = typeof rstestBeforeEach;
 type RstestDescribe = typeof rstestDescribe;
 
-const wrapHook = <
-  THook extends (fn: (...args: unknown[]) => never, timeout?: number) => void,
->(
-  hook: THook,
-): THook =>
-  // TypeScript cannot prove a concrete wrapper satisfies a generic hook signature.
-  ((fn: (...args: unknown[]) => never, timeout?: number) =>
-    hook(wrapTestContextCallback(fn), timeout)) as THook;
+const wrapHook =
+  <Fn extends (...args: never[]) => unknown>(
+    hook: (fn: Fn, timeout?: number) => void,
+  ): ((fn: Fn, timeout?: number) => void) =>
+  (fn, timeout) =>
+    hook(wrapTestContextCallback(fn), timeout);
 
 type MergeContext<ExtraContext, FixturesContext> = {
   [
