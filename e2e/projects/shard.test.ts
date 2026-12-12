@@ -107,4 +107,23 @@ describe('test projects sharding', () => {
     expectLog('Running shard 7 of 7 (0 of 6 test files)');
     expectStderrLog('No test files found, exiting with code 1.');
   });
+
+  it.each(['1/2', '0'])(
+    'should reject `watch --shard=%s` before loading config',
+    async (shard) => {
+      const { expectExecFailed, expectStderrLog } = await runRstestCli({
+        command: 'rstest',
+        args: [
+          'watch',
+          `--shard=${shard}`,
+          '--config',
+          './nonexistent.config.ts',
+        ],
+        options: { nodeOptions: { cwd: fixturesPath } },
+      });
+
+      await expectExecFailed();
+      expectStderrLog('Test sharding is not supported in watch mode.');
+    },
+  );
 });

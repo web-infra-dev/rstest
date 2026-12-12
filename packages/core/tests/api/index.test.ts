@@ -42,6 +42,24 @@ const withProcessOutputState = async (
   }
 };
 
+const writeEmptyBlobReport = (root: string): void => {
+  mkdirSync(join(root, '.rstest-reports'));
+  writeFileSync(
+    join(root, '.rstest-reports/blob.json'),
+    JSON.stringify({
+      version: `${RSTEST_VERSION}:2`,
+      runStart: { files: [] },
+      results: [],
+      testResults: [],
+      summary: emptyRunSummary,
+      duration: emptyDuration,
+      snapshotSummary: emptySnapshotSummary,
+      unhandledErrors: [],
+      files: {},
+    }),
+  );
+};
+
 describe('createRstest', () => {
   it('uses config file provenance for build cache dependencies', async () => {
     await withTempDir('rstest-api-config-', async (root) => {
@@ -337,21 +355,7 @@ describe('createRstest', () => {
   it('runs custom reporter onExit after run, merge, and watch close, but not list', async () => {
     await withTempDir('rstest-api-custom-reporter-', async (root) => {
       writeFileSync(join(root, 'index.test.js'), "test('works', () => {});\n");
-      mkdirSync(join(root, '.rstest-reports'));
-      writeFileSync(
-        join(root, '.rstest-reports/blob.json'),
-        JSON.stringify({
-          version: `${RSTEST_VERSION}:2`,
-          runStart: { files: [] },
-          results: [],
-          testResults: [],
-          summary: emptyRunSummary,
-          duration: emptyDuration,
-          snapshotSummary: emptySnapshotSummary,
-          unhandledErrors: [],
-          files: {},
-        }),
-      );
+      writeEmptyBlobReport(root);
       const onExit = rs.fn(async () => {});
       const rstest = await createBuiltRstest({
         cwd: root,
@@ -420,6 +424,86 @@ describe('createRstest', () => {
         expect(process.stderr.write).toBe(state.stderrWrite);
         expect(process.listenerCount('exit')).toBe(state.exitListenerCount);
       });
+    });
+  });
+
+  it('accepts custom reporter instances and tuples in RunOptions.reporters without mutating base config', async () => {
+    await withTempDir('rstest-api-run-reporters-', async (root) => {
+      writeFileSync(join(root, 'index.test.js'), "test('works', () => {});\n");
+      const baseEnd = rs.fn();
+      const overrideEnd = rs.fn();
+      const rstest = await createBuiltRstest({
+        cwd: root,
+        config: {
+          globals: true,
+          include: ['index.test.js'],
+          reporters: [{ onTestRunEnd: baseEnd }],
+        },
+      });
+
+      await expect(
+        rstest.run({
+          reporters: [
+            { onTestRunEnd: overrideEnd },
+            ['default', { summary: false }],
+          ],
+        }),
+      ).resolves.toMatchObject({ status: 'passed' });
+      expect(overrideEnd).toHaveBeenCalledTimes(1);
+      expect(baseEnd).not.toHaveBeenCalled();
+
+      await expect(rstest.run()).resolves.toMatchObject({ status: 'passed' });
+      expect(overrideEnd).toHaveBeenCalledTimes(1);
+      expect(baseEnd).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('applies reporters and coverage overrides in mergeReports without mutating base config', async () => {
+    await withTempDir('rstest-api-merge-overrides-', async (root) => {
+      writeEmptyBlobReport(root);
+      const baseEnd = rs.fn();
+      const overrideEnd = rs.fn();
+      const rstest = await createBuiltRstest({
+        cwd: root,
+        config: {
+          reporters: [{ onTestRunEnd: baseEnd }],
+          coverage: {
+            enabled: true,
+            provider: 'v8',
+          },
+        },
+      });
+
+      // Base config enables v8 coverage (which is absent in the temp dir),
+      // so succeeding here proves `coverage: false` took effect and extra
+      // run-only keys on the options object are not forwarded.
+      const optionsWithExtraRunFields = {
+        reporters: [{ onTestRunEnd: overrideEnd }],
+        coverage: false as const,
+        shard: 'invalid',
+      };
+      const disabledResult = await rstest.mergeReports(
+        optionsWithExtraRunFields,
+      );
+      expect(disabledResult.status).toBe('passed');
+      expect(disabledResult.coverage).toBeUndefined();
+      expect(overrideEnd).toHaveBeenCalledTimes(1);
+      expect(baseEnd).not.toHaveBeenCalled();
+      expect(rstest.context.config.coverage.enabled).toBe(true);
+
+      await expect(rstest.mergeReports()).rejects.toThrow(
+        /Failed to load coverage provider module:.*@rstest\/coverage-v8/,
+      );
+      expect(baseEnd).not.toHaveBeenCalled();
+
+      await expect(
+        rstest.mergeReports({
+          reporters: [{ onTestRunEnd: overrideEnd }],
+          coverage: { enabled: true, provider: 'istanbul' },
+        }),
+      ).rejects.toThrow(
+        /Failed to load coverage provider module:.*@rstest\/coverage-istanbul/,
+      );
     });
   });
 });

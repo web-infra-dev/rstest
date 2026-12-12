@@ -166,7 +166,7 @@ console.log(result.summary.tests);
 
 ### RunOptions
 
-`RunOptions` 支持运行期选项以及可通过 CLI 覆盖的配置子集（并非完整的 `RstestConfig`；例如 `reporters` 仅接受 `string | string[]`）。不接受创建阶段的选项（`config`、`configLoader`、`root`）和仅用于 CLI 的 `teardownTimeout`。对应的 CLI 参数见 [CLI 选项](/guide/basic/cli#cli-选项)。
+`RunOptions` 支持运行期选项以及可通过 CLI 覆盖的配置子集（并非完整的 `RstestConfig`；例如 `testEnvironment` 仅接受字符串名称、`coverage` 不包含 `thresholds`）。`reporters` 支持与 [`reporters`](/config/test/reporters) 相同的形式（`RstestConfig['reporters']`），包括自定义 `Reporter` 实例与 `[name, options]` 元组。不接受创建阶段的选项（`config`、`configLoader`、`root`）和仅用于 CLI 的 `teardownTimeout`。对应的 CLI 参数见 [CLI 选项](/guide/basic/cli#cli-选项)。
 
 对于覆盖配置项的字段，优先级为：**本次 `run()` 显式传入的值 > 实例配置值 > 配置项默认值**。未传入或值为 `undefined` 的字段保留实例配置；嵌套对象和数组遵循对应配置项的合并规则。
 
@@ -197,6 +197,7 @@ interface RunOptions {
   trace?: boolean;
   allowOnly?: boolean;
   repeats?: number;
+  reporters?: RstestConfig['reporters'];
   // `true` 为 `{ enabled: true }` 的简写。
   browser?:
     | boolean
@@ -279,7 +280,7 @@ await watcher.close();
 
 `onResult` 抛出的错误会被隔离，不会中断 watch 会话。调用 `watcher.close()` 会释放编译器、worker、文件监听器及待执行的 `globalSetup` 清理回调。该方法幂等，若清理阶段失败，返回的 Promise 会 reject。
 
-`rstest.watch()` 不接受 `related` 和 `changed`，因为它们会固定文件集合，而 watch 会话需要动态发现新的关联测试；需要这两个选项时请改用 `rstest.run()`（传入 `related: false` 和 `changed: false` 会被忽略）。
+`rstest.watch()` 不接受 `related`、`changed` 和 `shard`，因为它们仅适用于单次运行而非持续监听的 watch 会话；需要这些选项时请改用 `rstest.run()`。
 
 ### WatchOptions
 
@@ -295,7 +296,9 @@ interface RstestWatcher {
 }
 
 interface RstestInstance {
-  watch(options?: WatchOptions & RunOptions): Promise<RstestWatcher>;
+  watch(
+    options?: WatchOptions & Omit<RunOptions, 'related' | 'changed' | 'shard'>,
+  ): Promise<RstestWatcher>;
 }
 ```
 
@@ -344,16 +347,27 @@ interface ListOptions {
   includeSuites?: boolean;
 }
 
-interface ListedTest {
-  testPath: string; // 测试文件路径。
-  name?: string; // 声明自身名称；文件条目省略此字段。
-  fullName?: string; // 带套件前缀的显示名称；文件条目省略此字段。
-  parentNames?: string[]; // 外层测试套件名称。
-  project: string; // 项目名称。
-  location?: TestLocation; // 按需附带的源码位置。
-  runMode?: 'skip' | 'todo'; // 不可运行声明的 skip 或 todo 模式。
-  type: 'file' | 'suite' | 'case'; // 条目类型。
-}
+type ListedTest =
+  | {
+      type: 'file';
+      testPath: string; // 测试文件路径。
+      project: string; // 项目名称。
+      name?: undefined;
+      fullName?: undefined;
+      parentNames?: undefined;
+      location?: undefined;
+      runMode?: undefined;
+    }
+  | {
+      type: 'suite' | 'case';
+      testPath: string; // 测试文件路径。
+      project: string; // 项目名称。
+      name: string; // 声明自身名称。
+      fullName: string; // 带套件前缀的显示名称。
+      parentNames: string[]; // 外层测试套件名称。
+      location?: TestLocation; // 按需附带的源码位置。
+      runMode?: 'skip' | 'todo'; // 不可运行声明的 skip 或 todo 模式。
+    };
 
 interface RstestInstance {
   listTests(options?: ListOptions & RunOptions): Promise<ListedTest[]>;
@@ -369,10 +383,10 @@ interface RstestInstance {
 ```ts
 class ListTestsError extends Error {
   readonly name: 'ListTestsError';
-  files: { testPath: string; errors: SerializedError[] }[];
+  files: { testPath: string; project: string; errors: SerializedError[] }[];
   unhandledErrors: SerializedError[];
   constructor(
-    files: { testPath: string; errors: SerializedError[] }[],
+    files: { testPath: string; project: string; errors: SerializedError[] }[],
     unhandledErrors: SerializedError[],
   );
 }
@@ -401,7 +415,7 @@ const result = await rstest.mergeReports({
 console.log(result.status);
 ```
 
-`path` 指定 blob 报告目录，`cleanup` 在合并成功后删除已合并的报告。
+`path` 指定 blob 报告目录，`cleanup` 在合并成功后删除已合并的报告，`reporters` 和 `coverage` <ApiMeta sup addedVersion="1.0.0" /> 用于仅覆盖本次合并的对应配置，不会修改实例基础配置。
 
 ### MergeReportsOptions
 
@@ -411,6 +425,8 @@ console.log(result.status);
 interface MergeReportsOptions {
   path?: string;
   cleanup?: boolean;
+  reporters?: RunOptions['reporters'];
+  coverage?: RunOptions['coverage'];
 }
 
 interface RstestInstance {
