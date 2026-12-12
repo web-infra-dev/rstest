@@ -591,14 +591,24 @@ export const createRsbuildServer = async ({
     // read emitted static assets (`data.assets`) from in-memory `assetFiles`.
     const getEntryFiles = (manifest: ManifestData, outputPath: string) => {
       const entryFiles: Record<string, string[]> = {};
+      // Shared chunks can appear in many entries of the same build.
+      const filePaths = new Map<string, string>();
+      const getFilePath = (file: string) => {
+        let filePath = filePaths.get(file);
+        if (filePath === undefined) {
+          filePath = file.startsWith(outputPath)
+            ? file
+            : path.join(outputPath, file);
+          filePaths.set(file, filePath);
+        }
+        return filePath;
+      };
 
       for (const [entry, data] of Object.entries(manifest.entries)) {
         entryFiles[entry] = [
           ...(data.initial?.js || []),
           ...(data.async?.js || []),
-        ].map((file) =>
-          file.startsWith(outputPath) ? file : path.join(outputPath, file),
-        );
+        ].map(getFilePath);
       }
       return entryFiles;
     };
