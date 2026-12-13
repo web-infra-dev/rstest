@@ -436,29 +436,25 @@ const createProjectAssetLoaders = (
     return inlineSourceMap ? parseInlineSourceMapStr(file) : file;
   };
 
-  const loadSourceMaps = async <T>(
+  const loadFiles = async <T>(
     names: string[],
     loadOne: (name: string) => Promise<T | null>,
   ): Promise<Record<string, T>> => {
-    const entries = await Promise.all(
-      names.map(async (name) => {
-        const content = await loadOne(name);
-        return content === null ? undefined : ([name, content] as const);
-      }),
-    );
-    return Object.fromEntries(entries.filter((entry) => entry !== undefined));
+    const contents = await Promise.all(names.map(loadOne));
+    const entries: [string, T][] = [];
+    contents.forEach((content, index) => {
+      if (content !== null) {
+        entries.push([names[index]!, content]);
+      }
+    });
+    return Object.fromEntries(entries);
   };
 
   return {
-    getAssetFiles: async (names: string[]) =>
-      Object.fromEntries(
-        await Promise.all(
-          names.map(async (name) => [name, await readFile(name)] as const),
-        ),
-      ),
-    getSourceMaps: (names: string[]) => loadSourceMaps(names, getSourceMap),
+    getAssetFiles: (names: string[]) => loadFiles(names, readFile),
+    getSourceMaps: (names: string[]) => loadFiles(names, getSourceMap),
     getCompressedSourceMaps: (names: string[]) =>
-      loadSourceMaps(names, getCompressedSourceMap),
+      loadFiles(names, getCompressedSourceMap),
   };
 };
 
