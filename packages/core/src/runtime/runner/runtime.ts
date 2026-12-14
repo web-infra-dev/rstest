@@ -409,7 +409,7 @@ export class RunnerRuntime {
       await this.collectCurrentTest();
     }
 
-    const duplicateTitles = new Map<string, TestCase[]>();
+    const duplicateTitles = new Map<string, TestCase | TestCase[]>();
     const collectDuplicateTitles = (tests: Test[], parentNames: string[]) => {
       for (const test of tests) {
         if (test.type === 'suite') {
@@ -421,15 +421,20 @@ export class RunnerRuntime {
           name: test.name,
           parentNames,
         });
-        const duplicates = duplicateTitles.get(title) ?? [];
-        duplicates.push(test);
-        duplicateTitles.set(title, duplicates);
+        const previous = duplicateTitles.get(title);
+        if (!previous) {
+          duplicateTitles.set(title, test);
+        } else if (Array.isArray(previous)) {
+          previous.push(test);
+        } else {
+          duplicateTitles.set(title, [previous, test]);
+        }
       }
     };
     collectDuplicateTitles(this.tests, []);
 
     for (const duplicates of duplicateTitles.values()) {
-      if (duplicates.length < 2) {
+      if (!Array.isArray(duplicates)) {
         continue;
       }
 
