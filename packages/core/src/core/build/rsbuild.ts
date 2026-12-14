@@ -440,13 +440,14 @@ const createProjectAssetLoaders = (
     loadOne: (name: string) => Promise<T | null>,
   ): Promise<Record<string, T>> => {
     const contents = await Promise.all(names.map(loadOne));
-    const entries: [string, T][] = [];
-    contents.forEach((content, index) => {
+    const files: Record<string, T> = Object.create(null);
+    for (let i = 0; i < contents.length; i++) {
+      const content = contents[i]!;
       if (content !== null) {
-        entries.push([names[index]!, content]);
+        files[names[i]!] = content;
       }
-    });
-    return Object.fromEntries(entries);
+    }
+    return files;
   };
 
   return {

@@ -513,6 +513,18 @@ describe('prepareRsbuild', () => {
     };
   };
 
+  it('returns each asset once in input order when names repeat', async () => {
+    const { getStats } = await createSourceMapStatsServer(
+      'nosources-source-map',
+      [],
+      (name) => name,
+    );
+    const { getAssetFiles } = await getStats();
+    const files = await getAssetFiles(['/out/b.js', '/out/a.js', '/out/b.js']);
+    expect(Object.keys(files)).toEqual(['/out/b.js', '/out/a.js']);
+    expect(files['/out/b.js']!.toString()).toBe('/out/b.js');
+  });
+
   it('caches compressed external source maps per compile round and reuses them for getSourceMaps', async () => {
     let mapJson = `{"version":3,"sources":["a.ts"],"mappings":"${'AAAA;'.repeat(40)}"}`;
     let failOnce = true;
