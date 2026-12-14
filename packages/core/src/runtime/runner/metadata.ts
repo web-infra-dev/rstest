@@ -30,13 +30,8 @@ export const mergeTaskMeta = (
   inherited: TaskMeta | undefined,
   local: TaskMeta | undefined,
 ): TaskMeta => {
-  // Registration deep-cloned local metadata. Keep the spread for nonstandard
-  // prototypes so only own properties reach the merged task.
-  if (
-    local &&
-    (!inherited || Object.keys(inherited).length === 0) &&
-    Object.getPrototypeOf(local) === Object.prototype
-  ) {
+  // Registration already deep-cloned the local metadata for this task.
+  if (local && (!inherited || Object.keys(inherited).length === 0)) {
     return local;
   }
   return { ...cloneTaskMeta(inherited), ...local };
