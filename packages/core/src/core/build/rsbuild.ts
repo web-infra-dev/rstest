@@ -441,13 +441,23 @@ const createProjectAssetLoaders = (
     loadOne: (name: string) => Promise<T | null>,
   ): Promise<Record<string, T>> => {
     const contents = await Promise.all(names.map(loadOne));
-    const entries: [string, T][] = [];
-    contents.forEach((content, index) => {
-      if (content !== null) {
-        entries.push([names[index]!, content]);
+    const files: Record<string, T> = {};
+    for (let i = 0; i < contents.length; i++) {
+      const content = contents[i]!;
+      if (content === null) continue;
+      const name = names[i]!;
+      if (name === '__proto__') {
+        Object.defineProperty(files, name, {
+          value: content,
+          enumerable: true,
+          configurable: true,
+          writable: true,
+        });
+      } else {
+        files[name] = content;
       }
-    });
-    return Object.fromEntries(entries);
+    }
+    return files;
   };
 
   return {
