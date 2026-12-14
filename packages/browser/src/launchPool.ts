@@ -9,6 +9,8 @@ export type LaunchLease = {
 
 export type LaunchPool = {
   acquire: (key: string) => Promise<LaunchLease>;
+  /** Start launching a headless browser ahead of the first acquire, within `cap`. */
+  prewarm: (key: string) => void;
   /** Whether a browser for `key` is launching or open (not closing). */
   isOpen: (key: string) => boolean;
   closeAll: () => Promise<void>;
@@ -16,7 +18,7 @@ export type LaunchPool = {
 
 type Entry = {
   spec: BrowserLaunchSpec;
-  /** A launching entry always holds the lease of the acquirer that started it. */
+  /** Live lease count; zero for an idle or speculatively prewarmed entry. */
   refs: number;
   ready: Promise<BrowserProviderBrowser>;
   /** Set once the entry is closing; settles when `browser.close()` finished. */
@@ -32,16 +34,18 @@ const describe = (spec: BrowserLaunchSpec): string =>
 /**
  * Host-side owner of every Playwright browser process of a run.
  *
- * Browsers launch on demand, one per launch key, and never more than `cap`
- * headless ones are open at once (launching, open and closing all count, so the
- * bound holds while an evicted browser is still shutting down). A headed launch
- * does not count toward `cap`, because the user is watching its window; its
- * lease is never released, which is also what keeps it from being evicted.
+ * Browsers launch on demand (or speculatively via `prewarm` for headless
+ * specs), one per launch key, and never more than `cap` headless ones are open
+ * at once (launching, open and closing all count, so the bound holds while an
+ * evicted browser is still shutting down). A headed launch does not count
+ * toward `cap`, because the user is watching its window; its lease is never
+ * released, which is also what keeps it from being evicted.
  *
  * Callers hold a lease for as long as they use the browser. Only a browser with
  * no lease is evicted, least recently released first, so eviction never kills a
- * running file. Idle browsers stay open until a new launch needs the slot (or
- * until `closeAll`), which is what lets a watch session reuse them.
+ * running file. Idle browsers (including unused prewarms) stay open until a new
+ * launch needs the slot (or until `closeAll`), which is what lets a watch
+ * session reuse them.
  */
 export const createLaunchPool = ({
   specs,
@@ -75,7 +79,9 @@ export const createLaunchPool = ({
       } catch {
         // A browser that failed to launch or close has nothing left to release.
       } finally {
-        entries.delete(entry.spec.key);
+        if (entries.get(entry.spec.key) === entry) {
+          entries.delete(entry.spec.key);
+        }
         logger.debug(`[Browser] closed ${describe(entry.spec)}`);
         wake();
       }
@@ -105,18 +111,21 @@ export const createLaunchPool = ({
     },
   });
 
-  const start = async (spec: BrowserLaunchSpec): Promise<LaunchLease> => {
+  const startEntry = (spec: BrowserLaunchSpec, initialRefs: number): Entry => {
     logger.debug(`[Browser] launching ${describe(spec)}`);
-    const entry: Entry = { spec, refs: 1, ready: launch(spec) };
+    const entry: Entry = { spec, refs: initialRefs, ready: launch(spec) };
     entries.set(spec.key, entry);
-    try {
-      return makeLease(entry, await entry.ready);
-    } catch (error) {
-      // The failed launch gives its slot back; waiters retry or give up.
-      entries.delete(spec.key);
-      wake();
-      throw error;
-    }
+    // Single failure cleanup for both `acquire` and `prewarm`: frees the slot
+    // and prevents an unhandledRejection when a speculative prewarm fails
+    // before any caller awaits `entry.ready`. When `closeEntry` already owns
+    // teardown, leave removal and `wake()` to its `finally`.
+    void entry.ready.catch(() => {
+      if (!entry.closed && entries.get(spec.key) === entry) {
+        entries.delete(spec.key);
+        wake();
+      }
+    });
+    return entry;
   };
 
   const countOpen = (): number => {
@@ -127,6 +136,17 @@ export const createLaunchPool = ({
       }
     }
     return count;
+  };
+
+  const prewarm = (key: string): void => {
+    if (disposed) {
+      return;
+    }
+    const spec = specsByKey.get(key);
+    if (!spec || isPinned(spec) || entries.has(key) || countOpen() >= cap) {
+      return;
+    }
+    startEntry(spec, 0);
   };
 
   const acquire = async (key: string): Promise<LaunchLease> => {
@@ -142,11 +162,13 @@ export const createLaunchPool = ({
       }
       if (existing) {
         existing.refs++;
-        // A failed shared launch rejects every holder; its entry is already gone.
+        // A failed shared launch rejects every holder; `startEntry`'s catch
+        // already cleared the entry.
         return makeLease(existing, await existing.ready);
       }
       if (isPinned(spec) || countOpen() < cap) {
-        return start(spec);
+        const entry = startEntry(spec, 1);
+        return makeLease(entry, await entry.ready);
       }
       // Evict only when no browser is already closing: that one frees a slot
       // for the first acquirer, and acquirers of one key then share its launch.
@@ -159,6 +181,7 @@ export const createLaunchPool = ({
 
   return {
     acquire,
+    prewarm,
     isOpen: (key) => {
       const entry = entries.get(key);
       return entry !== undefined && !entry.closed;

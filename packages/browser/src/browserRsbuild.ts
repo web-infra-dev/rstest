@@ -309,9 +309,9 @@ export type BrowserRuntime = {
    */
   launchSpecs: BrowserLaunchSpec[];
   /**
-   * Owner of every browser process. Browsers launch on demand through the pool
-   * (rows lease theirs by `launchKey`) and at most `pool.maxWorkers` headless
-   * ones are open at once.
+   * Owner of every browser process. Rows lease theirs by `launchKey` (headless
+   * launches may also be speculatively prewarmed during runtime startup) and at
+   * most `pool.maxWorkers` headless ones are open at once.
    */
   launchPool: LaunchPool;
   wsPort?: number;
@@ -1262,6 +1262,7 @@ export const createBrowserRuntime = async ({
   containerDistPath,
   containerDevServer,
   configOnly,
+  prewarmLaunchKeys,
   appliedModifyRstestConfigEnvironments,
 }: {
   context: InternalContext;
@@ -1284,6 +1285,13 @@ export const createBrowserRuntime = async ({
   containerDistPath?: string;
   containerDevServer?: string;
   configOnly?: boolean;
+  /**
+   * Ordered unique headless launch keys to prewarm once `buildProjectServer`
+   * has started Rspack's async compilation, so Playwright import and browser
+   * process startup overlap `waitForBuilds` without delaying Rsbuild setup.
+   * Ignored when `configOnly` is true.
+   */
+  prewarmLaunchKeys?: readonly string[];
   appliedModifyRstestConfigEnvironments?: Set<string>;
 }): Promise<BrowserRuntime> => {
   // ---- Shared singletons (created once, wired into every project server) ----
@@ -2230,9 +2238,20 @@ export const createBrowserRuntime = async ({
 
   let wss: WebSocketServer | undefined;
   let wsPort: number | undefined;
-  // No browser launches here: the pool starts each one the first time a row
-  // leases it, so a launch failure surfaces from the lane that needed it.
+  // Launch failures are never awaited here: a speculative prewarm failure is
+  // silently cleared from the pool so the error still surfaces from the lane
+  // that actually acquires the browser.
   try {
+    // Prewarm headless browsers only after `buildProjectServer` has started
+    // Rspack's native compilation threads, so `import('playwright')` on Node's
+    // main thread and Chromium process startup overlap `waitForBuilds` rather
+    // than blocking Rsbuild init. The catch below awaits `launchPool.closeAll()`
+    // so compile or WSS failures never leak prewarmed processes.
+    if (prewarmLaunchKeys) {
+      for (const key of prewarmLaunchKeys) {
+        launchPool.prewarm(key);
+      }
+    }
     if (hasHeadedLaunch && wsToken) {
       const containerServerHost =
         containerServer.rsbuildInstance.getNormalizedConfig().server.host;
@@ -2283,10 +2302,11 @@ export const createBrowserRuntime = async ({
       watchState,
     };
   } catch (error) {
-    await closeAllProjectServers(projectServers.values());
-    if (wss) {
-      await closeWebSocketServer(wss);
-    }
+    await Promise.allSettled([
+      launchPool.closeAll(),
+      closeAllProjectServers(projectServers.values()),
+      ...(wss ? [closeWebSocketServer(wss)] : []),
+    ]);
     throw error;
   }
 };

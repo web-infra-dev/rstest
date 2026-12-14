@@ -1,5 +1,9 @@
 import { describe, expect, it } from '@rstest/core';
-import { runBrowserCli, shouldRunHeadedBrowserTests } from './utils';
+import {
+  replayLaunchLog,
+  runBrowserCli,
+  shouldRunHeadedBrowserTests,
+} from './utils';
 
 describe('browser mode - error handling', () => {
   it('reports a test entry load failure as a failed file', async () => {
@@ -206,6 +210,7 @@ describe('browser mode - error handling', () => {
   it('fails startup when the browser config phase throws', async () => {
     const { cli } = await runBrowserCli('error', {
       args: ['-c', 'rstest.startupError.config.mts'],
+      env: { DEBUG: 'rstest' },
     });
 
     await cli.exec;
@@ -216,6 +221,26 @@ describe('browser mode - error handling', () => {
     expect(output).not.toContain('Failed to run Rstest.');
     expect(output).toContain('Unhandled Error');
     expect(output).not.toMatch(/Test Files.*passed/);
+    // Config-phase failure happens before prewarm runs, so no browser is launched.
+    const { launched, closed } = replayLaunchLog(cli.log);
+    expect(launched).toBe(0);
+    expect(closed).toBe(0);
+  });
+
+  it('closes prewarmed browsers when the initial compile fails', async () => {
+    const { cli } = await runBrowserCli('error', {
+      args: ['-c', 'rstest.compileError.config.mts'],
+      env: { DEBUG: 'rstest' },
+    });
+
+    await cli.exec;
+
+    const output = `${cli.stdout}\n${cli.stderr}`;
+    expect(cli.exec.exitCode).toBe(1);
+    expect(output).toContain('Browser compile failed intentionally');
+    const { launched, closed } = replayLaunchLog(cli.log);
+    expect(launched).toBe(1);
+    expect(closed).toBe(1);
   });
 
   it('should fail the file when an unhandled rejection escapes a test', async () => {
