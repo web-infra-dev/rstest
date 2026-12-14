@@ -1,6 +1,7 @@
 import { stripVTControlCharacters } from 'node:util';
 import { describe, expect, it, onTestFinished, rs } from '@rstest/core';
 import { DefaultReporter } from '../../src/reporter/index';
+import { StatusRenderer } from '../../src/reporter/statusRenderer';
 import { computeSummary } from '../../src/reporter/utils';
 import { emptyRunEndPayload, emptySnapshotSummary } from './helpers';
 import type {
@@ -65,6 +66,26 @@ const createFailureResults = () => {
 
   return { fileResult, testResult };
 };
+
+it('counts results from both running and finished files in the status window', () => {
+  const { fileResult, testResult } = createFailureResults();
+  const renderer = new StatusRenderer({
+    ...createTestState([fileResult]),
+    getRunningModules: () =>
+      new Map([
+        [
+          'running',
+          {
+            relativeTestPath: 'running.test.ts',
+            runningTests: [],
+            results: [{ ...testResult, status: 'passed', retryCount: 1 }],
+          },
+        ],
+      ]),
+  });
+  const output = stripVTControlCharacters(renderer.getContent().join('\n'));
+  expect(output).toMatch(/Tests\s+1 failed \| 1 passed/);
+});
 
 const spyOnConsole = () => {
   const stdout: string[] = [];
