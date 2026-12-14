@@ -1171,19 +1171,9 @@ export async function runInPool(
             assets[name] = getAssetText(loadedAssetFiles, name);
           }
         }
-        const maps: Record<string, string> = {};
+        const maps: Record<string, string> = Object.create(null);
         for (const name of Object.keys(sourceMaps)) {
-          const content = decompressSourceMap(sourceMaps[name]!);
-          if (name === '__proto__') {
-            Object.defineProperty(maps, name, {
-              value: content,
-              enumerable: true,
-              configurable: true,
-              writable: true,
-            });
-          } else {
-            maps[name] = content;
-          }
+          maps[name] = decompressSourceMap(sourceMaps[name]!);
         }
         collectOptions.assetFiles = assets;
         collectOptions.sourceMaps = maps;
