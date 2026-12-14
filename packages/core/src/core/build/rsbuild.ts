@@ -300,14 +300,13 @@ const calcEntriesToRerun = (
     const snapshot: EntryHashSnapshot = new Map();
 
     for (const entry of snapshotEntries) {
-      snapshot.set(
-        entry.testPath,
-        Object.fromEntries(
-          (entry.files || [])
-            .filter((file) => !runtimeChunkFiles.has(file))
-            .map((file) => [file, chunkHashesByFile.get(file) ?? '']),
-        ),
-      );
+      const hashes: Record<string, string> = Object.create(null);
+      for (const file of entry.files || []) {
+        if (!runtimeChunkFiles.has(file)) {
+          hashes[file] = chunkHashesByFile.get(file) ?? '';
+        }
+      }
+      snapshot.set(entry.testPath, hashes);
     }
 
     return snapshot;
