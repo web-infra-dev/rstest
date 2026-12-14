@@ -346,6 +346,7 @@ describe('programmatic createRstest', () => {
       files: [
         {
           testPath: 'collection-error.test.ts',
+          project: 'rstest',
           errors: [{ message: 'collection failed from helper' }],
         },
       ],
@@ -403,6 +404,38 @@ describe('programmatic createRstest', () => {
         type: 'case',
       },
     ]);
+  });
+
+  it('applies custom reporter and coverage overrides in run() and mergeReports()', async ({
+    onTestFinished,
+  }) => {
+    const { cli } = await runRstestCli({
+      command: 'node',
+      args: ['run-merge.mjs'],
+      onTestFinished,
+      options: { nodeOptions: { cwd: fixturesDir } },
+    });
+
+    const execution = await cli.exec;
+    const result = parsePayload(cli.stdout);
+
+    expect(execution.exitCode).toBe(0);
+    expect(result).toEqual({
+      runStatus: 'passed',
+      baseEvents: ['passed'],
+      runOverrideEvents: ['passed'],
+      mergeOverrideEvents: [
+        { status: 'passed', hasCoverage: false },
+        { status: 'passed', hasCoverage: true },
+      ],
+      mergeNoCovHasCoverage: false,
+      mergeOverrideCovHasCoverage: true,
+      mergeBaseHasCoverage: true,
+      baseCovAfterDisabled: false,
+      overrideCovExists: true,
+      baseCovAfterOverride: false,
+      baseCovAfterBase: true,
+    });
   });
 
   it('writes performance traces without printing or blocking', async ({

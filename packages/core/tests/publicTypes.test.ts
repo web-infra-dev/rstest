@@ -400,8 +400,17 @@ describe('public types and built-in reporter options', () => {
         ) => instance.run(options);
         export const watchTests = (
           instance: RstestInstance,
-          options?: WatchOptions & RunOptions,
+          options?: WatchOptions &
+            Omit<RunOptions, 'related' | 'changed' | 'shard'>,
         ) => instance.watch(options);
+        export const invalidWatchOptions = (instance: RstestInstance) => {
+          // @ts-expect-error related is not supported by watch()
+          void instance.watch({ related: true });
+          // @ts-expect-error changed is not supported by watch()
+          void instance.watch({ changed: true });
+          // @ts-expect-error shard is not supported by watch()
+          void instance.watch({ shard: '1/2' });
+        };
         export const listTests = (
           instance: RstestInstance,
           options?: ListOptions & RunOptions,
@@ -484,17 +493,27 @@ describe('public types and built-in reporter options', () => {
             ? true
             : false;
         type Assert<T extends true> = T;
+        export const runWithCustomReporters = (
+          instance: RstestInstance,
+          customReporter: CustomReporter,
+        ) =>
+          instance.run({
+            reporters: [customReporter, ['default', { summary: false }]],
+          });
+        export const mergeWithOverrides = (
+          instance: RstestInstance,
+          customReporter: CustomReporter,
+        ) =>
+          instance.mergeReports({
+            reporters: [customReporter, ['json', { outputPath: 'out.json' }]],
+            coverage: { enabled: true, reporters: ['text'] },
+          });
         export type RunOptionsLiteralChecks = [
+          Assert<ExactSame<RunOptions['reporters'], RstestConfig['reporters']>>,
           Assert<
             ExactSame<Extract<RunOptions['reporters'], string>, string> extends false
               ? true
               : false
-          >,
-          Assert<
-            ExactSame<
-              Extract<RunOptions['reporters'], string>,
-              Extract<RstestConfig['reporters'], string>
-            >
           >,
           Assert<
             ExactSame<
@@ -509,10 +528,67 @@ describe('public types and built-in reporter options', () => {
               Omit<NonNullable<RstestConfig['coverage']>, 'thresholds'>
             >
           >,
+          Assert<
+            ExactSame<ListTestsError['files'][number]['project'], string>
+          >,
+          Assert<
+            ExactSame<MergeReportsOptions['reporters'], RunOptions['reporters']>
+          >,
+          Assert<
+            ExactSame<MergeReportsOptions['coverage'], RunOptions['coverage']>
+          >,
         ];
         export const getListedLocation = (
           item: ListedTest,
         ): TestLocation | undefined => item.location;
+        export const narrowListedByType = (
+          item: ListedTest,
+        ):
+          | { type: 'file'; testPath: string; project: string; name: undefined }
+          | { name: string; fullName: string; parentNames: string[] } => {
+          if (item.type === 'file') {
+            return {
+              type: item.type,
+              testPath: item.testPath,
+              project: item.project,
+              name: item.name,
+            };
+          }
+          return {
+            name: item.name,
+            fullName: item.fullName,
+            parentNames: item.parentNames,
+          };
+        };
+        export const narrowListedByName = (
+          item: ListedTest,
+        ):
+          | { type: 'file'; parentNames: string[] }
+          | {
+              type: 'suite' | 'case';
+              parentNames: string[];
+              name: string;
+              runMode?: 'skip' | 'todo';
+            } => {
+          // Matches rstack-editor's direct read before narrowing.
+          const parentNames = item.parentNames ?? [];
+          if (item.name === undefined) {
+            return { type: item.type, parentNames };
+          }
+          return {
+            type: item.type,
+            parentNames,
+            name: item.name,
+            runMode: item.runMode,
+          };
+        };
+        // @ts-expect-error file entries cannot carry a declaration name
+        export const invalidListedFile: ListedTest = {
+          type: 'file',
+          testPath: '/tmp/a.test.ts',
+          project: 'rstest',
+          name: 'unexpected',
+        };
         export const getLoadedConfig = (loaded: LoadedRstestConfig) =>
           loaded.content;
         export const callProjectLoader = (loader: LoadProjectConfig) =>

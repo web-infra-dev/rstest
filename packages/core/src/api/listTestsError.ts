@@ -6,7 +6,11 @@ export class ListTestsError extends Error {
   override readonly name = 'ListTestsError';
 
   constructor(
-    public files: { testPath: string; errors: SerializedError[] }[],
+    public files: {
+      testPath: string;
+      project: string;
+      errors: SerializedError[];
+    }[],
     public unhandledErrors: SerializedError[],
   ) {
     super('Failed to list tests.');
@@ -59,6 +63,7 @@ export const createListTestsError = async (
         .filter((file) => file.errors?.length)
         .map(async (file) => ({
           testPath: file.testPath,
+          project: file.project,
           errors: await Promise.all(file.errors!.map(serialize)),
         })),
     ),

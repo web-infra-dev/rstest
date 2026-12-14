@@ -316,7 +316,19 @@ describe('error helpers', () => {
 
   it('source-maps causes and aggregate members of a list error', async () => {
     const error = await createListTestsError({
-      list: [],
+      list: [
+        {
+          testPath: '/project/a.test.ts',
+          project: 'alpha',
+          tests: [],
+          errors: [
+            {
+              name: 'Error',
+              message: 'file error',
+            },
+          ],
+        },
+      ],
       errors: [
         {
           name: 'Error',
@@ -349,6 +361,13 @@ describe('error helpers', () => {
     });
 
     const [wrapper] = error.unhandledErrors;
+    expect(error.files).toEqual([
+      {
+        testPath: '/project/a.test.ts',
+        project: 'alpha',
+        errors: [{ name: 'Error', message: 'file error' }],
+      },
+    ]);
     expect(wrapper!.stack).toContain('source.ts:1:');
     expect(wrapper!.cause!.stack).toContain('AggregateError: root');
     expect(wrapper!.cause!.stack).toContain('source.ts:1:');

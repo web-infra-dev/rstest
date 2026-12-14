@@ -61,7 +61,6 @@ export interface RstestContext {
 
 type ConfigBrowser = NonNullable<RstestConfig['browser']>;
 type ConfigCoverage = NonNullable<RstestConfig['coverage']>;
-type ConfigReporterName = Extract<RstestConfig['reporters'], string>;
 
 export interface RunOptions {
   filters?: string[];
@@ -133,7 +132,7 @@ export interface RunOptions {
   hideSkippedTests?: RstestConfig['hideSkippedTests'];
   hideSkippedTestFiles?: RstestConfig['hideSkippedTestFiles'];
   includeTaskLocation?: RstestConfig['includeTaskLocation'];
-  reporters?: ConfigReporterName | ConfigReporterName[];
+  reporters?: RstestConfig['reporters'];
   onlyFailures?: RstestConfig['onlyFailures'];
   // build
   source?: Pick<NonNullable<RstestConfig['source']>, 'tsconfigPath'>;
@@ -179,20 +178,33 @@ export interface ListOptions {
   includeSuites?: boolean;
 }
 
-export interface ListedTest {
-  testPath: string;
-  name?: string;
-  fullName?: string;
-  parentNames?: string[];
-  project: string;
-  location?: TestLocation;
-  runMode?: 'skip' | 'todo';
-  type: 'file' | 'suite' | 'case';
-}
+export type ListedTest =
+  | {
+      type: 'file';
+      testPath: string;
+      project: string;
+      name?: undefined;
+      fullName?: undefined;
+      parentNames?: undefined;
+      location?: undefined;
+      runMode?: undefined;
+    }
+  | {
+      type: 'suite' | 'case';
+      testPath: string;
+      project: string;
+      name: string;
+      fullName: string;
+      parentNames: string[];
+      location?: TestLocation;
+      runMode?: 'skip' | 'todo';
+    };
 
 export interface MergeReportsOptions {
   path?: string;
   cleanup?: boolean;
+  reporters?: RunOptions['reporters'];
+  coverage?: RunOptions['coverage'];
 }
 
 export interface TestRunResult extends Omit<TestRunEndPayload, 'getSourcemap'> {
@@ -203,7 +215,9 @@ export interface TestRunResult extends Omit<TestRunEndPayload, 'getSourcemap'> {
 export interface RstestInstance {
   readonly context: RstestContext;
   run(options?: RunOptions): Promise<TestRunResult>;
-  watch(options?: WatchOptions & RunOptions): Promise<RstestWatcher>;
+  watch(
+    options?: WatchOptions & Omit<RunOptions, 'related' | 'changed' | 'shard'>,
+  ): Promise<RstestWatcher>;
   /**
    * Returns declarations in depth-first declaration order. A suite immediately
    * precedes its descendants, and all entries from one file stay contiguous.
