@@ -404,9 +404,13 @@ export class RunnerRuntime {
     }
   }
 
-  async getTests(): Promise<Test[]> {
+  async getTests(environment = 'node'): Promise<Test[]> {
     while (this.currentCollectList.length > 0) {
       await this.collectCurrentTest();
+    }
+
+    if (environment !== 'browser') {
+      return this.tests;
     }
 
     const duplicateTitles = new Map<string, TestCase | TestCase[]>();

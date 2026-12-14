@@ -359,13 +359,26 @@ describe('RunnerRuntime', () => {
       expect(a!.timeout).toBe(99);
       expect(b!.timeout).toBe(88);
     });
+  });
+
+  describe('screenshot names', () => {
+    it('skips numbering duplicate titles in Node', async () => {
+      const instance = createApi();
+      runtimeAPI.it('repeat', () => {});
+      runtimeAPI.it('repeat', () => {});
+      const tests = await instance.getTests('node');
+      expect(tests).toHaveLength(2);
+      for (const test of tests) {
+        expect(test).not.toHaveProperty('screenshotNameSuffix');
+      }
+    });
 
     it('numbers all duplicates in order and leaves unique titles unchanged', async () => {
       const instance = createApi();
       for (const name of ['repeat', 'unique', 'repeat', 'repeat']) {
         runtimeAPI.it(name, () => {});
       }
-      const tests = (await instance.getTests()) as TestCase[];
+      const tests = (await instance.getTests('browser')) as TestCase[];
       expect(tests.map((test) => test.screenshotNameSuffix)).toEqual([
         ' [duplicate 1]',
         undefined,
@@ -383,7 +396,7 @@ describe('RunnerRuntime', () => {
         runtimeAPI.it('b > c', () => {});
       });
 
-      const tests = (await instance.getTests()) as TestSuite[];
+      const tests = (await instance.getTests('browser')) as TestSuite[];
       const firstTest = tests[0]!.tests[0] as TestCase;
       const secondTest = tests[1]!.tests[0] as TestCase;
 
