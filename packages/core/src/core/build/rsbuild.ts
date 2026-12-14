@@ -587,26 +587,27 @@ export const createRsbuildServer = async ({
     // read emitted static assets (`data.assets`) from in-memory `assetFiles`.
     const getEntryFiles = (manifest: ManifestData, outputPath: string) => {
       const entryFiles: Record<string, string[]> = {};
-      // Shared chunks can appear in many entries of the same build.
+      // Entries, assets and source maps can refer to the same output file.
       const filePaths = new Map<string, string>();
-      const getFilePath = (file: string) => {
+      const getAssetPath = (file: string) => {
         let filePath = filePaths.get(file);
         if (filePath === undefined) {
-          filePath = file.startsWith(outputPath)
-            ? file
-            : path.join(outputPath, file);
+          filePath = path.join(outputPath, file);
           filePaths.set(file, filePath);
         }
         return filePath;
       };
 
+      const getEntryPath = (file: string) =>
+        file.startsWith(outputPath) ? file : getAssetPath(file);
+
       for (const [entry, data] of Object.entries(manifest.entries)) {
         entryFiles[entry] = [
           ...(data.initial?.js || []),
           ...(data.async?.js || []),
-        ].map(getFilePath);
+        ].map(getEntryPath);
       }
-      return entryFiles;
+      return { entryFiles, getAssetPath };
     };
 
     const getRsbuildStats = async ({
@@ -633,7 +634,7 @@ export const createRsbuildServer = async ({
         timings: true,
       });
 
-      const entryFiles = getEntryFiles(manifest, outputPath!);
+      const { entryFiles, getAssetPath } = getEntryFiles(manifest, outputPath!);
       const runtimeChunkFiles = getRuntimeChunkFiles({
         chunks,
         outputPath: outputPath!,
@@ -652,10 +653,7 @@ export const createRsbuildServer = async ({
       for (const entry of Object.keys(entrypoints!)) {
         const e = entrypoints![entry]!;
 
-        const distPath = path.join(
-          outputPath!,
-          e.assets![e.assets!.length - 1]!.name,
-        );
+        const distPath = getAssetPath(e.assets![e.assets!.length - 1]!.name);
         const runtimeDistPath = entryFiles[entry]?.find((file) =>
           runtimeChunkFiles.has(file),
         );
@@ -704,12 +702,12 @@ export const createRsbuildServer = async ({
 
       const sourceMapPaths: Record<string, string> = {};
       const assetNames = assets!.map((asset) => {
-        const assetPath = path.join(outputPath!, asset.name);
+        const assetPath = getAssetPath(asset.name);
         const sourceMap = asset.info.related?.sourceMap?.[0];
         if (inlineSourceMap) {
           sourceMapPaths[assetPath] = assetPath;
         } else if (sourceMap) {
-          sourceMapPaths[assetPath] = path.join(outputPath!, sourceMap);
+          sourceMapPaths[assetPath] = getAssetPath(sourceMap);
         }
         return assetPath;
       });
