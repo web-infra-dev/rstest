@@ -48,23 +48,6 @@ function getPackageName(specifier: string): string | undefined {
   return segments[0];
 }
 
-function getNodeModulesSpecifierFromResolvedPath(
-  resolvedPath: string,
-): string | undefined {
-  const normalizedResolvedPath = normalizePath(resolvedPath);
-  const nodeModulesIndex = normalizedResolvedPath.lastIndexOf(
-    NODE_MODULES_PATH_SEGMENT,
-  );
-
-  if (nodeModulesIndex === -1) {
-    return;
-  }
-
-  return normalizedResolvedPath.slice(
-    nodeModulesIndex + NODE_MODULES_PATH_SEGMENT.length,
-  );
-}
-
 type PreparedPattern =
   RegExp | { value: string | RegExp; packageName: string | undefined };
 
@@ -222,12 +205,15 @@ const autoExternalNodeModules: (
       }
 
       const normalizedResolvePath =
-        typeof resolvePath === 'string'
-          ? normalizePath(resolvePath)
-          : resolvePath;
+        typeof resolvePath === 'string' ? normalizePath(resolvePath) : '';
+      const nodeModulesIndex = normalizedResolvePath.lastIndexOf(
+        NODE_MODULES_PATH_SEGMENT,
+      );
       const resolvedSpecifier =
-        typeof normalizedResolvePath === 'string'
-          ? getNodeModulesSpecifierFromResolvedPath(normalizedResolvePath)
+        bundledDependencies?.length && nodeModulesIndex !== -1
+          ? normalizedResolvePath.slice(
+              nodeModulesIndex + NODE_MODULES_PATH_SEGMENT.length,
+            )
           : undefined;
       const shouldBundleByResolvedPath = matchesBundledDependency(
         request,
@@ -236,8 +222,7 @@ const autoExternalNodeModules: (
       );
 
       if (
-        normalizedResolvePath &&
-        normalizedResolvePath.includes(NODE_MODULES_PATH_SEGMENT) &&
+        nodeModulesIndex !== -1 &&
         !shouldBundleByResolvedPath &&
         !/\.(?:ts|tsx|jsx|mts|cts)$/.test(normalizedResolvePath)
       ) {
