@@ -205,10 +205,10 @@ export function createRunnerEventSink(
     NonNullable<Reporter[K]>
   >[0];
 
-  const invokeHooks = async <K extends FileScopedReporterHook>(
+  const invokeHooks = <K extends FileScopedReporterHook>(
     hook: K,
     payload: HookPayload<K>,
-  ): Promise<void> => {
+  ): Promise<void[]> | undefined => {
     let dispatched: Promise<void>[] | undefined;
     for (let index = 0; index < reporters.length; index += 1) {
       const reporter = reporters[index]!;
@@ -218,6 +218,7 @@ export function createRunnerEventSink(
         const invoke = reporter[hook] as
           ((payload: HookPayload<K>) => MaybePromise<void>) | undefined;
         result = invoke?.call(reporter, payload);
+        if (!result?.then) continue;
       } catch (error) {
         recordReporterError(
           context,
@@ -225,7 +226,6 @@ export function createRunnerEventSink(
         );
         continue;
       }
-      if (!result?.then) continue;
       (dispatched ??= []).push(
         Promise.resolve(result).catch((error) => {
           recordReporterError(
@@ -235,9 +235,7 @@ export function createRunnerEventSink(
         }),
       );
     }
-    if (dispatched) {
-      await Promise.all(dispatched);
-    }
+    return dispatched && Promise.all(dispatched);
   };
 
   // State is recorded the moment an event arrives; reporters hear it only once
@@ -262,6 +260,7 @@ export function createRunnerEventSink(
           return;
         })
       : invokeHooks(hook, payload);
+    if (!delivery) return Promise.resolve();
     const hooks = fileHooks(payload);
     const tracked = delivery.then(
       () => {
