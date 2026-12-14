@@ -95,6 +95,15 @@ test('resizes with fake timers enabled', async () => {
   rs.useFakeTimers();
   await page.viewport(640, 480);
   expect(window.innerWidth).toBe(640);
+  // Returning to the default size uses a framework-phase viewport.reset RPC;
+  // its watchdog must stay off the fake clock.
+  const reset = page.viewport(390, 844);
+  await Promise.resolve();
+  expect(rs.getTimerCount()).toBe(0);
+  rs.advanceTimersByTime(30_000);
+  await reset;
+  expect(window.innerWidth).toBe(390);
+  await page.viewport(640, 480);
 });
 
 test.each([0, -1, 320.5, NaN, Infinity])(

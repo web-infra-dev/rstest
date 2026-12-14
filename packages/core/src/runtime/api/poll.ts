@@ -119,12 +119,12 @@ export function createExpectPoll(
                   const obj = await fn();
                   util.flag(assertion, 'object', obj);
                   resolve(await assertionFunction.call(assertion, ...args));
-                  getRealTimers().clearTimeout!(intervalId);
-                  getRealTimers().clearTimeout!(timeoutId);
+                  getRealTimers().clearTimeout(intervalId);
+                  getRealTimers().clearTimeout(timeoutId);
                 } catch (err) {
                   lastError = err;
                   if (!util.flag(assertion, '_isLastPollAttempt')) {
-                    intervalId = getRealTimers().setTimeout!(() => {
+                    intervalId = getRealTimers().setTimeout(() => {
                       // Like `rstest.waitFor` and Vitest, move fake time
                       // forward between checks, so a value that a fake timer
                       // changes is seen before the poll times out.
@@ -137,8 +137,8 @@ export function createExpectPoll(
                   }
                 }
               };
-              const timeoutId = getRealTimers().setTimeout!(() => {
-                getRealTimers().clearTimeout!(intervalId);
+              const timeoutId = getRealTimers().setTimeout(() => {
+                getRealTimers().clearTimeout(intervalId);
                 util.flag(assertion, '_isLastPollAttempt', true);
                 const rejectWithCause = (cause: any) => {
                   reject(

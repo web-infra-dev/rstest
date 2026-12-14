@@ -126,7 +126,7 @@ const cleanupWorkerFixturesWithTimeout = async (): Promise<void> => {
     await Promise.race([
       cleanupWorkerFixtureInstances(),
       new Promise<never>((_, reject) => {
-        timer = realTimers.setTimeout?.(() => {
+        timer = realTimers.setTimeout(() => {
           reject(
             new Error(
               `Worker fixture cleanup did not finish within ${FIXTURE_CLEANUP_TIMEOUT_MS}ms`,
@@ -136,8 +136,8 @@ const cleanupWorkerFixturesWithTimeout = async (): Promise<void> => {
       }),
     ]);
   } finally {
-    if (timer) {
-      realTimers.clearTimeout?.(timer);
+    if (timer !== undefined) {
+      realTimers.clearTimeout(timer);
     }
   }
 };
@@ -357,12 +357,14 @@ const waitForConfig = (): Promise<void> => {
     return Promise.resolve();
   }
 
+  const realTimers = getRealTimers();
+
   return new Promise((resolve, reject) => {
     let timeoutId: ReturnType<typeof setTimeout> | undefined;
     const stopListening = (): void => {
       window.removeEventListener('message', handleMessage);
       if (timeoutId !== undefined) {
-        clearTimeout(timeoutId);
+        realTimers.clearTimeout(timeoutId);
       }
     };
     const handleMessage = (event: MessageEvent) => {
@@ -387,7 +389,7 @@ const waitForConfig = (): Promise<void> => {
     // current batch can outlast any fixed timeout — and its lifecycle is
     // host-owned (claim, discard, or run cancel closes the context).
     if (window.parent !== window) {
-      timeoutId = setTimeout(() => {
+      timeoutId = realTimers.setTimeout(() => {
         stopListening();
         reject(
           new Error(
@@ -447,6 +449,8 @@ const findProjectForTestFile = (
 };
 
 const run = async () => {
+  setRealTimers();
+
   // Wait for configuration if in iframe
   await waitForConfig();
   let options = window.__RSTEST_BROWSER_OPTIONS__;
@@ -493,8 +497,6 @@ const run = async () => {
   }
 
   send({ type: 'ready' });
-
-  setRealTimers();
 
   // Find the project for this test file
   const targetTestFile = options.testFile;
@@ -1047,10 +1049,12 @@ const run = async () => {
         // synchronous test is not observable yet when `runTests()` resolves.
         // Yield two macrotasks: the first reaches the checkpoint that queues
         // the event task, the second runs after that task regardless of how
-        // the browser orders the timer and event task sources.
+        // the browser orders the timer and event task sources. Use real timers
+        // so leaving fake timers enabled does not block file finalization.
+        const { setTimeout: realSetTimeout } = getRealTimers();
         for (let i = 0; i < 2; i++) {
           await new Promise<void>((resolve) => {
-            setTimeout(resolve, 0);
+            realSetTimeout(resolve, 0);
           });
         }
 
