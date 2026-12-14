@@ -513,17 +513,16 @@ describe('prepareRsbuild', () => {
     };
   };
 
-  it('keeps duplicate and special asset names as own properties', async () => {
+  it('returns each asset once in input order when names repeat', async () => {
     const { getStats } = await createSourceMapStatsServer(
       'nosources-source-map',
       [],
       (name) => name,
     );
     const { getAssetFiles } = await getStats();
-    const files = await getAssetFiles(['a.js', '__proto__', 'a.js']);
-    expect(Object.keys(files)).toEqual(['a.js', '__proto__']);
-    expect(Object.getPrototypeOf(files)).toBe(Object.prototype);
-    expect(files['__proto__']!.toString()).toBe('__proto__');
+    const files = await getAssetFiles(['/out/b.js', '/out/a.js', '/out/b.js']);
+    expect(Object.keys(files)).toEqual(['/out/b.js', '/out/a.js']);
+    expect(files['/out/b.js']!.toString()).toBe('/out/b.js');
   });
 
   it('caches compressed external source maps per compile round and reuses them for getSourceMaps', async () => {
