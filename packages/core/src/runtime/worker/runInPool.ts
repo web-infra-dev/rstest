@@ -1165,17 +1165,28 @@ export async function runInPool(
         // files in this worker loaded, so coverage sees their assets too.
         const { getLoadedAssetFiles, wrapperLength } = await importLoader();
         const loadedAssetFiles = getLoadedAssetFiles();
-        collectOptions.assetFiles = Object.fromEntries(
-          Object.keys(loadedAssetFiles)
-            .filter((name) => /\.[cm]?js$/.test(name))
-            .map((name) => [name, getAssetText(loadedAssetFiles, name)]),
-        );
-        collectOptions.sourceMaps = Object.fromEntries(
-          Object.entries(sourceMaps).map(([name, content]) => [
-            name,
-            decompressSourceMap(content),
-          ]),
-        );
+        const assets: Record<string, string> = {};
+        for (const name of Object.keys(loadedAssetFiles)) {
+          if (/\.[cm]?js$/.test(name)) {
+            assets[name] = getAssetText(loadedAssetFiles, name);
+          }
+        }
+        const maps: Record<string, string> = {};
+        for (const name of Object.keys(sourceMaps)) {
+          const content = decompressSourceMap(sourceMaps[name]!);
+          if (name === '__proto__') {
+            Object.defineProperty(maps, name, {
+              value: content,
+              enumerable: true,
+              configurable: true,
+              writable: true,
+            });
+          } else {
+            maps[name] = content;
+          }
+        }
+        collectOptions.assetFiles = assets;
+        collectOptions.sourceMaps = maps;
         collectOptions.wrapperLength = wrapperLength;
       }
 
