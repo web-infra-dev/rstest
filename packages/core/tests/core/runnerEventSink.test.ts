@@ -234,6 +234,31 @@ describe('createRunnerEventSink', () => {
     });
   });
 
+  it('starts multiple async reporters before joining their hooks', async () => {
+    const { context, projectConfig } = makeContext();
+    const first = gate();
+    const events: string[] = [];
+    context.reporters = [
+      {
+        async onTestCaseStart() {
+          events.push('first');
+          await first.promise;
+        },
+      },
+      {
+        async onTestCaseStart() {
+          events.push('second');
+        },
+      },
+    ];
+    const sink = createRunnerEventSink(context, projectConfig);
+    const start = sink.onTestCaseStart(caseInfo);
+    expect(events).toEqual(['first', 'second']);
+    first.release();
+    await start;
+    expect(await drainReporterHooks(context)).toEqual([]);
+  });
+
   it('starts arriving hooks immediately and joins them before the file result', async () => {
     const { context, projectConfig } = makeContext();
     const start = gate();
