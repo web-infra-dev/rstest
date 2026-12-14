@@ -305,6 +305,29 @@ describe('createRunnerEventSink', () => {
     expect(runFinished).toBe(true);
   });
 
+  it('drains async work started from a synchronous reporter', async () => {
+    const { context, projectConfig } = makeContext();
+    const pending = gate();
+    const events: string[] = [];
+    const sink = createRunnerEventSink(context, projectConfig);
+    context.reporters.push({
+      onTestCaseStart() {
+        void sink.onConsoleLog(log('nested'));
+      },
+      async onUserConsoleLog() {
+        await pending.promise;
+        events.push('logged');
+      },
+    });
+    await sink.onTestCaseStart(caseInfo);
+    const drain = drainReporterHooks(context).then(() =>
+      events.push('drained'),
+    );
+    pending.release();
+    await drain;
+    expect(events).toEqual(['logged', 'drained']);
+  });
+
   it('records sync and async failures with reporter and hook attribution', async () => {
     const { context, projectConfig } = makeContext();
     class BrokenReporter {
