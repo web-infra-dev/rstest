@@ -167,8 +167,25 @@ export type BrowserProjectServer = {
   environmentName: string;
   rsbuildInstance: RsbuildInstance;
   close: () => Promise<void>;
+  host?: string;
   port: number;
   manifestPath: string;
+};
+
+export const formatBrowserServerOrigin = (
+  host: string | undefined,
+  port: number,
+): string => {
+  const trimmedHost = host?.trim();
+  const resolvedHost =
+    !trimmedHost || trimmedHost === '0.0.0.0' || trimmedHost === '::'
+      ? 'localhost'
+      : trimmedHost;
+  const urlHost =
+    resolvedHost.includes(':') && !resolvedHost.startsWith('[')
+      ? `[${resolvedHost}]`
+      : resolvedHost;
+  return `http://${urlHost}:${port}`;
 };
 
 /**
@@ -2220,17 +2237,14 @@ export const createBrowserRuntime = async ({
     );
 
     const port = devServer.port;
+    const host = rsbuildInstance.getNormalizedConfig().server.host;
     try {
       await new Promise<void>((resolve, reject) => {
         server.once('error', reject);
-        server.listen(
-          port,
-          rsbuildInstance.getNormalizedConfig().server.host,
-          () => {
-            server.off('error', reject);
-            resolve();
-          },
-        );
+        server.listen(port, host, () => {
+          server.off('error', reject);
+          resolve();
+        });
       });
       devServer.connectWebSocket({ server });
       await devServer.afterListen();
@@ -2244,6 +2258,7 @@ export const createBrowserRuntime = async ({
       environmentName: project.environmentName,
       rsbuildInstance,
       close,
+      host,
       port,
       manifestPath,
     };

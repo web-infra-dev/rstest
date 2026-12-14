@@ -2,6 +2,7 @@ import { describe, expect, it } from '@rstest/core';
 import type { InternalProjectContext } from '@rstest/core/internal/browser';
 import {
   createBrowserContextExcludeRegExp,
+  formatBrowserServerOrigin,
   resolveViewport,
   shouldEnableBrowserHmr,
 } from '../src/browserRsbuild';
@@ -275,6 +276,25 @@ describe('browser config resolution', () => {
     );
     expect(resolveViewport({ width: Number.NaN, height: 600 })).toEqual(
       DEFAULT_BROWSER_VIEWPORT,
+    );
+  });
+
+  it('formats browser server origins from the configured host', () => {
+    expect(formatBrowserServerOrigin(undefined, 3000)).toBe(
+      'http://localhost:3000',
+    );
+    expect(formatBrowserServerOrigin('', 3000)).toBe('http://localhost:3000');
+    expect(formatBrowserServerOrigin('0.0.0.0', 3000)).toBe(
+      'http://localhost:3000',
+    );
+    expect(formatBrowserServerOrigin('::', 3000)).toBe('http://localhost:3000');
+    expect(formatBrowserServerOrigin('127.0.0.1', 3000)).toBe(
+      'http://127.0.0.1:3000',
+    );
+    expect(formatBrowserServerOrigin('::1', 3000)).toBe('http://[::1]:3000');
+    expect(formatBrowserServerOrigin('[::1]', 3000)).toBe('http://[::1]:3000');
+    expect(formatBrowserServerOrigin('my-host.local', 3000)).toBe(
+      'http://my-host.local:3000',
     );
   });
 });

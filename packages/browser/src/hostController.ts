@@ -52,6 +52,7 @@ import {
   destroyBrowserRuntime,
   drainPendingBuildTime,
   drainPendingDeletedTestPaths,
+  formatBrowserServerOrigin,
   getBrowserProjects,
   hasPendingAffectedTestFiles,
   type BrowserProjectServer,
@@ -931,10 +932,13 @@ export const runBrowserController = async (
   const projectRunnerUrls = Object.fromEntries(
     [...runtime.projectServers].map(([name, server]) => [
       name,
-      `http://localhost:${server.port}`,
+      formatBrowserServerOrigin(server.host, server.port),
     ]),
   );
-  const containerRunnerUrl = `http://localhost:${runtime.containerServer.port}`;
+  const containerRunnerUrl = formatBrowserServerOrigin(
+    runtime.containerServer.host,
+    runtime.containerServer.port,
+  );
   const hostOptions: BrowserHostConfig = {
     rootPath: normalize(context.rootPath),
     projects: projectRuntimeConfigs.map(toWireRow),
@@ -2174,9 +2178,12 @@ export const listBrowserTests = async (
     );
 
     // Navigate to this project's runner page
-    await page.goto(`http://localhost:${server.port}/runner.html`, {
-      waitUntil: 'load',
-    });
+    await page.goto(
+      `${formatBrowserServerOrigin(server.host, server.port)}/runner.html`,
+      {
+        waitUntil: 'load',
+      },
+    );
 
     // Wait for collection to complete with the shared collect timeout.
     let timeoutId: ReturnType<typeof setTimeout> | undefined;
