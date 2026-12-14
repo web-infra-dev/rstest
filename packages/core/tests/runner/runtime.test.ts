@@ -360,6 +360,20 @@ describe('RunnerRuntime', () => {
       expect(b!.timeout).toBe(88);
     });
 
+    it('numbers all duplicates in order and leaves unique titles unchanged', async () => {
+      const instance = createApi();
+      for (const name of ['repeat', 'unique', 'repeat', 'repeat']) {
+        runtimeAPI.it(name, () => {});
+      }
+      const tests = (await instance.getTests()) as TestCase[];
+      expect(tests.map((test) => test.screenshotNameSuffix)).toEqual([
+        ' [duplicate 1]',
+        undefined,
+        ' [duplicate 2]',
+        ' [duplicate 3]',
+      ]);
+    });
+
     it('marks tests with the same emitted title as duplicate screenshots', async () => {
       const instance = createApi();
       runtimeAPI.describe('a > b', () => {
