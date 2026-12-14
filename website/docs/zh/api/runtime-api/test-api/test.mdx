@@ -148,7 +148,7 @@ test.each<T>(
   cases: readonly T[],
 ): TestCall<(param: T) => void | Promise<void>>;
 // 标签模板字面量表格
-test.each<T extends Record<string, unknown>>(
+test.each<T = any>(
   strings: TemplateStringsArray,
   ...expressions: unknown[]
 ): TestCall<(param: T) => void | Promise<void>>;
@@ -208,7 +208,7 @@ type TestCall<Fn> = {
 test.for<T>(
   cases: readonly T[],
 ): TestCall<(param: T, context: TestContext) => void | Promise<void>>;
-test.for<T extends Record<string, unknown>>(
+test.for<T = any>(
   strings: TemplateStringsArray,
   ...expressions: unknown[]
 ): TestCall<(param: T, context: TestContext) => void | Promise<void>>;

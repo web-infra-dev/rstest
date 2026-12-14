@@ -145,7 +145,7 @@ describe.each<T>(
   cases: readonly T[],
 ): DescribeCall<(param: T) => void | Promise<void>>;
 // Tagged template literal table
-describe.each<T extends Record<string, unknown>>(
+describe.each<T = any>(
   strings: TemplateStringsArray,
   ...expressions: unknown[]
 ): DescribeCall<(param: T) => void | Promise<void>>;
@@ -193,7 +193,7 @@ type DescribeCall<Fn> = {
 describe.for<T>(
   cases: readonly T[],
 ): DescribeCall<(param: T) => void | Promise<void>>;
-describe.for<T extends Record<string, unknown>>(
+describe.for<T = any>(
   strings: TemplateStringsArray,
   ...expressions: unknown[]
 ): DescribeCall<(param: T) => void | Promise<void>>;

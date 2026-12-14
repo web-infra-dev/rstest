@@ -108,7 +108,7 @@ export type TestEachFn = {
     cases: readonly T[],
   ): TestCall<(...args: [...T]) => MaybePromise<void>>;
   <T>(cases: readonly T[]): TestCall<(param: T) => MaybePromise<void>>;
-  <T extends Record<string, unknown>>(
+  <T = any>(
     strings: TemplateStringsArray,
     ...expressions: unknown[]
   ): TestCall<(param: T) => MaybePromise<void>>;
@@ -120,7 +120,7 @@ export interface TestForFn<ExtraContext = object> {
   ): TestCall<
     (param: T, context: TestContext & ExtraContext) => MaybePromise<void>
   >;
-  <T extends Record<string, unknown>>(
+  <T = any>(
     strings: TemplateStringsArray,
     ...expressions: unknown[]
   ): TestCall<
@@ -152,7 +152,7 @@ export type DescribeEachFn = {
     cases: readonly T[],
   ): DescribeCall<(...args: [...T]) => MaybePromise<void>>;
   <T>(cases: readonly T[]): DescribeCall<(param: T) => MaybePromise<void>>;
-  <T extends Record<string, unknown>>(
+  <T = any>(
     strings: TemplateStringsArray,
     ...expressions: unknown[]
   ): DescribeCall<(param: T) => MaybePromise<void>>;
@@ -160,7 +160,7 @@ export type DescribeEachFn = {
 
 export type DescribeForFn = {
   <T>(cases: readonly T[]): DescribeCall<(param: T) => MaybePromise<void>>;
-  <T extends Record<string, unknown>>(
+  <T = any>(
     strings: TemplateStringsArray,
     ...expressions: unknown[]
   ): DescribeCall<(param: T) => MaybePromise<void>>;
