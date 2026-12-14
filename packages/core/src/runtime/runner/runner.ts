@@ -562,11 +562,14 @@ export class TestRunner {
       if (sequence.hooks === 'stack') {
         cleanups.reverse();
       }
-      const afterEachGroups = [...parentHooks.afterEachListeners, cleanups];
+      const afterEachGroups = parentHooks.afterEachListeners;
 
       const testResult = result;
       test.context.task.result = testResult;
-      for (const listeners of afterEachGroups) {
+      // Run this attempt's cleanups as the final group.
+      for (let i = 0; i <= afterEachGroups.length; i++) {
+        const listeners =
+          i === afterEachGroups.length ? cleanups : afterEachGroups[i]!;
         if (listeners.length === 0) {
           await resolvedPromise;
           continue;
