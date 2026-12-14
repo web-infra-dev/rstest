@@ -468,6 +468,20 @@ describe('RunnerRuntime', () => {
       });
     });
 
+    it('isolates local metadata under a suite without metadata', async () => {
+      const instance = createApi();
+      const meta = { nested: { tags: ['initial'] } };
+      runtimeAPI.describe('suite', () => {
+        runtimeAPI.it('first', { meta }, () => {});
+        runtimeAPI.it('second', { meta }, () => {});
+      });
+      const [suite] = (await instance.getTests()) as TestSuite[];
+      const [first, second] = suite!.tests;
+      meta.nested.tags.push('later');
+      expect(first!.meta).toEqual({ nested: { tags: ['initial'] } });
+      expect(first!.meta!.nested).not.toBe(second!.meta!.nested);
+    });
+
     it('does not share inherited metadata objects between siblings', async () => {
       const instance = createApi();
       runtimeAPI.describe('suite', { meta: { inherited: true } }, () => {
