@@ -56,6 +56,8 @@ import {
 } from './task';
 
 const RealAbortController = AbortController;
+// Keep the await boundary between groups without creating a promise per empty group.
+const resolvedPromise = Promise.resolve();
 
 /**
  * The `expect.soft` failures of one test attempt. They are thrown together
@@ -389,6 +391,10 @@ export class TestRunner {
 
       if (!result) {
         for (const listeners of parentHooks.beforeEachListeners) {
+          if (listeners.length === 0) {
+            await resolvedPromise;
+            continue;
+          }
           const completed = await hookRunner.runPerTestGroup(
             listeners,
             test,
@@ -561,6 +567,10 @@ export class TestRunner {
       const testResult = result;
       test.context.task.result = testResult;
       for (const listeners of afterEachGroups) {
+        if (listeners.length === 0) {
+          await resolvedPromise;
+          continue;
+        }
         const completed = await hookRunner.runPerTestGroup(
           listeners,
           test,
