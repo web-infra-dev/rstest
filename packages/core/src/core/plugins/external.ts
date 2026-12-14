@@ -65,39 +65,53 @@ function getNodeModulesSpecifierFromResolvedPath(
   );
 }
 
+type PreparedPattern =
+  RegExp | { value: string | RegExp; packageName: string | undefined };
+
+function preparePattern(pattern: BundleDependencyPattern): PreparedPattern {
+  if (pattern instanceof RegExp) {
+    return pattern;
+  }
+
+  // Relative imports still need the original package name for wildcard patterns.
+  const packageName = getPackageName(pattern);
+  const value = pattern.includes('*')
+    ? new RegExp(`^${escapeRegExp(pattern).replaceAll('\\*', '.*')}$`)
+    : pattern;
+  return { value, packageName };
+}
+
+function matchesRegExp(regex: RegExp, specifier: string): boolean {
+  return regex.test(specifier) || regex.test(stripScriptExtension(specifier));
+}
+
 function patternMatchesSpecifier(
-  pattern: BundleDependencyPattern,
+  pattern: PreparedPattern,
   specifier: string,
 ): boolean {
   if (pattern instanceof RegExp) {
-    return (
-      pattern.test(specifier) || pattern.test(stripScriptExtension(specifier))
-    );
+    return matchesRegExp(pattern, specifier);
   }
 
-  if (pattern.includes('*')) {
-    const escapedPattern = escapeRegExp(pattern);
-    const regex = new RegExp(`^${escapedPattern.replaceAll('\\*', '.*')}$`);
-
-    return regex.test(specifier) || regex.test(stripScriptExtension(specifier));
+  const { value, packageName } = pattern;
+  if (value instanceof RegExp) {
+    return matchesRegExp(value, specifier);
   }
 
-  const patternPackageName = getPackageName(pattern);
-
-  if (patternPackageName === pattern) {
-    return specifier === pattern || specifier.startsWith(`${pattern}/`);
+  if (packageName === value) {
+    return specifier === value || specifier.startsWith(`${value}/`);
   }
 
   return (
-    specifier === pattern ||
-    stripScriptExtension(specifier) === stripScriptExtension(pattern)
+    specifier === value ||
+    stripScriptExtension(specifier) === stripScriptExtension(value)
   );
 }
 
 function matchesBundledDependency(
   request: string,
   resolvedSpecifier: string | undefined,
-  bundledDependencies: BundleDependencyPattern[] | undefined,
+  bundledDependencies: PreparedPattern[] | undefined,
 ): boolean {
   if (!bundledDependencies?.length) {
     return false;
@@ -135,7 +149,7 @@ function matchesBundledDependency(
       return false;
     }
 
-    return getPackageName(pattern) === resolvedPackageName;
+    return pattern.packageName === resolvedPackageName;
   });
 }
 
@@ -154,7 +168,7 @@ function isNodeBuiltin(request: string): boolean {
 
 const autoExternalNodeModules: (
   outputModule: boolean,
-  bundledDependencies?: BundleDependencyPattern[],
+  bundledDependencies?: PreparedPattern[],
 ) => (
   data: Rspack.ExternalItemFunctionData,
   callback: (
@@ -287,7 +301,9 @@ export const pluginExternal: (context: InternalContext) => RsbuildPlugin = (
       const nodeBuiltinRule = autoExternalNodeBuiltin.bind(null, outputModule);
       const nodeModulesRule = autoExternalNodeModules(
         outputModule,
-        Array.isArray(bundleDependencies) ? bundleDependencies : undefined,
+        Array.isArray(bundleDependencies)
+          ? bundleDependencies.map(preparePattern)
+          : undefined,
       );
 
       return mergeEnvironmentConfig(config, {
