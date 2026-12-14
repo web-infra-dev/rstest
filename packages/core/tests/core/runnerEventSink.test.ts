@@ -276,6 +276,26 @@ describe('createRunnerEventSink', () => {
     expect(await drainReporterHooks(context)).toEqual([]);
   });
 
+  it('tracks a new hook for the same file after draining', async () => {
+    const { context, projectConfig } = makeContext();
+    const next = gate();
+    context.reporters = [{ onTestCaseStart: async () => {} }];
+    const sink = createRunnerEventSink(context, projectConfig);
+    await sink.onTestCaseStart(caseInfo);
+    await drainReporterHooks(context);
+    context.reporters[0]!.onTestCaseStart = () => next.promise;
+    const hook = sink.onTestCaseStart(caseInfo);
+    let done = false;
+    const drain = drainReporterHooks(context).then(() => {
+      done = true;
+    });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(done).toBe(false);
+    next.release();
+    await Promise.all([hook, drain]);
+    expect(done).toBe(true);
+  });
+
   it('keeps project/file joins separate and drains hooks without a file result', async () => {
     const { context, projectConfig } = makeContext();
     const consoleGate = gate();

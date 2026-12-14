@@ -187,12 +187,20 @@ export function createRunnerEventSink(
     ...log,
   });
 
+  let lastPath: string;
+  let lastProject: string;
+  let lastKey: string;
   const fileHooks = (file: { project: string; testPath: string }) => {
-    const key = reporterFileKey(file.project, file.testPath);
-    let hooks = run.files.get(key);
+    // A drain clears the hook sets, so only reuse the lookup key.
+    if (file.testPath !== lastPath || file.project !== lastProject) {
+      lastPath = file.testPath;
+      lastProject = file.project;
+      lastKey = reporterFileKey(lastProject, lastPath);
+    }
+    let hooks = run.files.get(lastKey);
     if (!hooks) {
       hooks = new Set();
-      run.files.set(key, hooks);
+      run.files.set(lastKey, hooks);
     }
     return hooks;
   };
