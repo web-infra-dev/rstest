@@ -479,7 +479,7 @@ describe('createRstest', () => {
       // run-only keys on the options object are not forwarded.
       const optionsWithExtraRunFields = {
         reporters: [{ onTestRunEnd: overrideEnd }],
-        coverage: false as const,
+        coverage: false,
         shard: 'invalid',
       };
       const disabledResult = await rstest.mergeReports(
