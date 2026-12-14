@@ -1,4 +1,4 @@
-import { toError } from '@rstest/core/internal/browser-runtime';
+import { getRealTimers, toError } from '@rstest/core/internal/browser-runtime';
 import type {
   BrowserDispatchRequest,
   BrowserDispatchResponse,
@@ -150,7 +150,7 @@ const takePendingRequest = (requestId: string): PendingRequest | undefined => {
 
   pendingRequests.delete(requestId);
   if (pending.timeoutId !== undefined) {
-    clearTimeout(pending.timeoutId);
+    getRealTimers().clearTimeout(pending.timeoutId);
   }
   return pending;
 };
@@ -247,60 +247,46 @@ export const dispatchRpc = <T>({
   staleMessage: string;
 }): Promise<T> => {
   const stamped = stampRunIdentity(request);
-  if (window.parent === window) {
-    const dispatchBridge = window[DISPATCH_RPC_BRIDGE_NAME];
-    if (!dispatchBridge) {
-      throw new Error(
-        'Dispatch RPC bridge is not available in top-level runner.',
-      );
+  const isTopLevel = window.parent === window;
+  const dispatchBridge = isTopLevel
+    ? window[DISPATCH_RPC_BRIDGE_NAME]
+    : undefined;
+
+  if (isTopLevel && !dispatchBridge) {
+    throw new Error(
+      'Dispatch RPC bridge is not available in top-level runner.',
+    );
+  }
+  if (!isTopLevel) {
+    initMessageListener();
+  }
+
+  return new Promise<T>((resolve, reject) => {
+    const pending: PendingRequest = {
+      staleMessage,
+      resolve: (value) => resolve(value as T),
+      reject,
+    };
+    pendingRequests.set(requestId, pending);
+    if (timeoutMs >= 0) {
+      pending.timeoutId = getRealTimers().setTimeout(() => {
+        rejectPendingRequest(requestId, new Error(timeoutMessage));
+      }, timeoutMs);
     }
 
-    return new Promise<T>((resolve, reject) => {
-      const pending: PendingRequest = {
-        staleMessage,
-        resolve: (value) => resolve(value as T),
-        reject,
-      };
-      pendingRequests.set(requestId, pending);
-      if (timeoutMs >= 0) {
-        pending.timeoutId = setTimeout(() => {
-          rejectPendingRequest(requestId, new Error(timeoutMessage));
-        }, timeoutMs);
-      }
-
-      const call = Promise.resolve()
+    if (dispatchBridge) {
+      Promise.resolve()
         .then(() => dispatchBridge(stamped))
         .then((result) =>
           unwrapDispatchBridgeResult<T>(requestId, result, staleMessage),
-        );
-
-      call
+        )
         .then((result) => {
           takePendingRequest(requestId)?.resolve(result);
         })
         .catch((error) => {
           rejectPendingRequest(requestId, toError(error));
         });
-    });
-  }
-
-  initMessageListener();
-
-  return new Promise<T>((resolve, reject) => {
-    const pending: PendingRequest = {
-      staleMessage,
-      resolve: (value) => {
-        resolve(value as T);
-      },
-      reject: (error) => {
-        reject(error);
-      },
-    };
-    pendingRequests.set(requestId, pending);
-    if (timeoutMs >= 0) {
-      pending.timeoutId = setTimeout(() => {
-        rejectPendingRequest(requestId, new Error(timeoutMessage));
-      }, timeoutMs);
+      return;
     }
 
     try {

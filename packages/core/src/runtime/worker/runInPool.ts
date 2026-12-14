@@ -167,7 +167,7 @@ const runGlobalCleanups = (): void => {
  * `unhandledErrors` first.
  */
 const waitForPendingRejections = (): Promise<unknown> =>
-  new Promise((resolve) => getRealTimers().setTimeout!(resolve));
+  new Promise((resolve) => getRealTimers().setTimeout(resolve));
 
 let isTeardown = false;
 /**
@@ -884,7 +884,7 @@ export async function runInPool(
   );
 
   const teardown = async () => {
-    await new Promise((resolve) => getRealTimers().setTimeout!(resolve));
+    await new Promise((resolve) => getRealTimers().setTimeout(resolve));
 
     const errors: unknown[] = [];
     if (isVmPool) {

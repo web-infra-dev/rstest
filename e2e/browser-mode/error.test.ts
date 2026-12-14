@@ -234,6 +234,32 @@ describe('browser mode - error handling', () => {
     expect(output).not.toContain('Unknown Error');
   });
 
+  it('completes when a test file leaves fake timers enabled', async () => {
+    for (const args of [
+      ['tests/fakeTimersUnrestored.test.ts'],
+      ['tests/fakeTimersUnrestored.test.ts', '--isolate=false'],
+    ]) {
+      const { cli, expectExecSuccess } = await runBrowserCli('error', {
+        args,
+      });
+
+      await expectExecSuccess();
+      expect(cli.stdout).toContain('Test Files 1 passed');
+    }
+  });
+
+  it('reports an unhandled rejection when a test file leaves fake timers enabled', async () => {
+    const { cli } = await runBrowserCli('error', {
+      args: ['tests/fakeTimersUnhandledRejection.test.ts'],
+    });
+
+    await cli.exec;
+
+    expect(cli.exec.exitCode).not.toBe(0);
+    const output = `${cli.stdout}\n${cli.stderr}`;
+    expect(output).toContain('Error: UNHANDLED_FAKE_TIMER_REJECTION');
+  });
+
   it('logs browser error events without an error object without failing the file', async () => {
     const { cli, expectExecSuccess } = await runBrowserCli('error', {
       args: ['tests/errorEventWithoutError.test.ts'],

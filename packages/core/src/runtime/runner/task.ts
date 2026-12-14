@@ -319,7 +319,7 @@ export function wrapTimeout<T extends (...args: any[]) => any>({
   const wrapped = async (...args: Parameters<T>) => {
     let timeoutId: NodeJS.Timeout | undefined;
     const timeoutPromise = new Promise((_, reject) => {
-      timeoutId = getRealTimers().setTimeout!(() => {
+      timeoutId = getRealTimers().setTimeout(() => {
         const assertionCalls = getAssertionCalls?.() || 0;
         const assertionInfo =
           assertionCalls > 0
@@ -336,10 +336,10 @@ export function wrapTimeout<T extends (...args: any[]) => any>({
 
     try {
       const result = await Promise.race([fn(...args), timeoutPromise]);
-      if (timeoutId) getRealTimers().clearTimeout!(timeoutId);
+      if (timeoutId) getRealTimers().clearTimeout(timeoutId);
       return result;
     } catch (error) {
-      if (timeoutId) getRealTimers().clearTimeout!(timeoutId);
+      if (timeoutId) getRealTimers().clearTimeout(timeoutId);
       throw error;
     }
   };

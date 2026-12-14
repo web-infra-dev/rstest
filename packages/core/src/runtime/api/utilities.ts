@@ -26,20 +26,6 @@ const DEFAULT_WAIT_INTERVAL = 50;
 const getRuntimeGlobal = (): typeof globalThis =>
   (fileContext().runtimeGlobal as typeof globalThis | undefined) ?? globalThis;
 
-const getRealSetTimeout = () => {
-  const runtimeGlobal = getRuntimeGlobal();
-  return (
-    getRealTimers().setTimeout ?? runtimeGlobal.setTimeout.bind(runtimeGlobal)
-  );
-};
-const getRealClearTimeout = () => {
-  const runtimeGlobal = getRuntimeGlobal();
-  return (
-    getRealTimers().clearTimeout ??
-    runtimeGlobal.clearTimeout.bind(runtimeGlobal)
-  );
-};
-
 type WaitController = {
   cancelled: boolean;
   cancel: () => void;
@@ -49,8 +35,8 @@ type WaitController = {
 
 const createWaitController = (): WaitController => {
   const timers = new Set<ReturnType<typeof setTimeout>>();
-  const realSetTimeout = getRealSetTimeout();
-  const realClearTimeout = getRealClearTimeout();
+  const { setTimeout: realSetTimeout, clearTimeout: realClearTimeout } =
+    getRealTimers();
   let cancelled = false;
 
   const schedule = (callback: () => void, ms: number) => {
@@ -642,15 +628,7 @@ const buildRstestUtilities = async (): Promise<{
       return rstest;
     },
     getRealSystemTime: getRealNow,
-    getRealTimers: () => ({
-      setTimeout: getRealSetTimeout(),
-      clearTimeout: getRealClearTimeout(),
-      setImmediate:
-        getRealTimers().setImmediate ??
-        (typeof getRuntimeGlobal().setImmediate === 'function'
-          ? getRuntimeGlobal().setImmediate.bind(getRuntimeGlobal())
-          : undefined),
-    }),
+    getRealTimers: () => ({ ...getRealTimers() }),
     isFakeTimers: () => {
       return timersByGlobal.get(getRuntimeGlobal())?.isFakeTimers() ?? false;
     },
