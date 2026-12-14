@@ -594,6 +594,33 @@ export const runBrowserController = async (
   const watchSignals = createWatchSignals(onInvalidate);
 
   if (!runtime) {
+    const configOnly = filesOnly || Boolean(browserCoverageCapabilityError);
+    // Match `headlessScheduler`'s exact first-acquisition launch order so a
+    // capped pool (e.g. `pool.maxWorkers: 1`) prewarms the first browser that
+    // will run rather than evicting it before use.
+    const prewarmLaunchKeys = configOnly
+      ? undefined
+      : [
+          ...new Set(
+            expandToRows(
+              projectEntries.flatMap((entry) => {
+                const matchedFiles =
+                  isWatchMode && context.fileFilters !== undefined
+                    ? filterFiles(
+                        entry.testFiles,
+                        context.fileFilters,
+                        context.rootPath,
+                      )
+                    : entry.testFiles;
+                return matchedFiles.map((testPath) => ({
+                  testPath: normalize(testPath),
+                  projectName: entry.project.name,
+                }));
+              }),
+              groupRowsByProject(headlessRows),
+            ).map(({ row }) => row.launchKey),
+          ),
+        ];
     try {
       runtime = await createBrowserRuntime({
         context,
@@ -606,7 +633,8 @@ export const runBrowserController = async (
         isWatchMode,
         containerDistPath,
         containerDevServer,
-        configOnly: filesOnly || Boolean(browserCoverageCapabilityError),
+        configOnly,
+        prewarmLaunchKeys,
         appliedModifyRstestConfigEnvironments:
           options?.appliedModifyRstestConfigEnvironments,
       });
@@ -1996,6 +2024,21 @@ export const listBrowserTests = async (
     },
   );
 
+  const nonEmptyProjects = new Set(
+    projectEntries
+      .filter((entry) => entry.testFiles.length > 0)
+      .map((entry) => entry.project.name),
+  );
+  const prewarmLaunchKeys = options?.filesOnly
+    ? undefined
+    : [
+        ...new Set(
+          projectRuntimeConfigs
+            .filter((row) => row.headless && nonEmptyProjects.has(row.name))
+            .map((row) => row.launchKey),
+        ),
+      ];
+
   // Create a simplified browser runtime for collect mode
   let runtime: BrowserRuntime;
   try {
@@ -2011,6 +2054,7 @@ export const listBrowserTests = async (
       containerDistPath: undefined,
       containerDevServer: undefined,
       configOnly: options?.filesOnly,
+      prewarmLaunchKeys,
       appliedModifyRstestConfigEnvironments:
         options?.appliedModifyRstestConfigEnvironments,
     });
