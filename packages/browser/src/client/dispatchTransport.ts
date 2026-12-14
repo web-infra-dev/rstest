@@ -45,9 +45,14 @@ let requestIdCounter = 0;
 let messageListenerInitialized = false;
 let messageListener: ((event: MessageEvent) => void) | undefined;
 
+const nativeRandomUUID =
+  typeof globalThis.crypto?.randomUUID === 'function'
+    ? globalThis.crypto.randomUUID.bind(globalThis.crypto)
+    : undefined;
+
 export const createRequestId = (prefix: string): string => {
-  if (typeof globalThis.crypto?.randomUUID === 'function') {
-    return globalThis.crypto.randomUUID();
+  if (nativeRandomUUID) {
+    return nativeRandomUUID();
   }
 
   requestIdCounter += 1;
