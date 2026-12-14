@@ -4,6 +4,7 @@ import {
   formatError,
   toError,
   getFileTaskId,
+  getTaskNameWithPrefix,
   getWorkerSerialization,
   isPlainObject,
   parsePosix,
@@ -18,6 +19,15 @@ it('isPlainObject accepts objects created in another realm', () => {
     isPlainObject(runInNewContext('new (class FixtureOptions {})()')),
   ).toBe(false);
   expect(isPlainObject(Object.create(null))).toBe(false);
+});
+
+it('joins non-empty test names with the requested delimiter', () => {
+  const task = { parentNames: ['', 'outer', '', 'inner'], name: 'test' };
+  expect(getTaskNameWithPrefix(task, '::')).toBe('outer :: inner :: test');
+  expect(getTaskNameWithPrefix(task, '')).toBe('outer inner test');
+  expect(getTaskNameWithPrefix({ ...task, name: '' }, '/')).toBe(
+    'outer / inner',
+  );
 });
 
 it('getFileTaskId builds the file: task-id grammar', () => {

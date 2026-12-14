@@ -175,14 +175,22 @@ export const prettyTime = (milliseconds: number): string => {
   return time;
 };
 
-const getTaskNames = (
-  test: Pick<TestResult, 'name' | 'parentNames'>,
-): string[] => (test.parentNames || []).concat(test.name).filter(Boolean);
-
 export const getTaskNameWithPrefix = (
   test: Pick<TestResult, 'name' | 'parentNames'>,
   delimiter: string = TEST_DELIMITER,
-): string => getTaskNames(test).join(delimiter ? ` ${delimiter} ` : ' ');
+): string => {
+  const separator = delimiter ? ` ${delimiter} ` : ' ';
+  let name = '';
+  for (const parent of test.parentNames || []) {
+    if (parent) {
+      name = name ? name + separator + parent : parent;
+    }
+  }
+  if (test.name) {
+    name = name ? name + separator + test.name : test.name;
+  }
+  return name;
+};
 
 /**
  * Single source of truth for the `file:` task-id grammar. The value is an
