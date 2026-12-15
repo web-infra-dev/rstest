@@ -85,4 +85,30 @@ describe('ansi', () => {
       }
     },
   );
+
+  it('keeps diagnostics for directory and invalid stack frame paths', async ({
+    onTestFinished,
+  }) => {
+    const { cli } = await runRstestCli({
+      command: 'rstest',
+      args: ['run', 'invalidStackFrame.test.ts'],
+      onTestFinished,
+      unsetEnv: ['AI_AGENT'],
+      options: {
+        nodeOptions: {
+          cwd: join(__dirname, 'fixtures-invalid-frame'),
+          env: { RSTEST_NO_AGENT: '1' },
+        },
+      },
+    });
+
+    await cli.exec;
+    const output = `${cli.stdout}${cli.stderr}`;
+    expect(cli.exec.process?.exitCode).toBe(1);
+    expect(output).toContain('directory frame boom');
+    expect(output).toContain('relative file prefix boom');
+    expect(output).toContain('malformed file url boom');
+    expect(output).not.toContain('EISDIR');
+    expect(output).not.toContain('ERR_INVALID_URL');
+  });
 });
