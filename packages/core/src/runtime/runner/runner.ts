@@ -130,6 +130,8 @@ export class TestRunner {
   /** current test case */
   private _test: TestCase | undefined;
   private workerState: WorkerState | undefined;
+  private nativeTestPath = '';
+  private nativeProjectRoot = '';
   private readonly fileFixtureManager = new FileFixtureManager();
   private readonly localExpects = new WeakMap<TestContext, RstestExpect>();
   private readonly activeTimeoutFrames = new WeakMap<
@@ -252,6 +254,8 @@ export class TestRunner {
     api: Rstest;
   }): Promise<RawTestFileResult> {
     this.workerState = state;
+    this.nativeTestPath = toNativePath(testPath);
+    this.nativeProjectRoot = toNativePath(state.projectRoot);
     const {
       runtimeConfig: {
         passWithNoTests,
@@ -801,7 +805,7 @@ export class TestRunner {
             const suiteContext: SuiteContext = {
               // `ctx.filepath` is user-facing; expose the OS-native path
               // so it matches `__filename`/`import.meta.filename` (#1465).
-              filepath: toNativePath(testPath),
+              filepath: this.nativeTestPath,
               get meta() {
                 return (test.meta ??= {});
               },
@@ -1143,8 +1147,8 @@ export class TestRunner {
     context.task = {
       id: test.testId,
       name: test.name,
-      filepath: toNativePath(test.testPath),
-      projectRoot: toNativePath(this.workerState!.projectRoot),
+      filepath: this.nativeTestPath,
+      projectRoot: this.nativeProjectRoot,
       retryCount,
       get meta() {
         return (test.meta ??= {});
@@ -1249,7 +1253,7 @@ export class TestRunner {
       // `expect.getState().testPath` is user-facing; expose the OS-native
       // path (equal to `import.meta.filename`). Internal consumers
       // (snapshot, reporter, related) keep the POSIX `test.testPath` (#1465).
-      testPath: toNativePath(test.testPath),
+      testPath: this.nativeTestPath,
       snapshotState,
       currentTestName: getTaskNameWithPrefix(test),
       rstestCurrentTestConcurrent: test.concurrent || test.inConcurrentScope,
