@@ -329,7 +329,7 @@ describe('prepareRsbuild', () => {
         environments: {
           node: {
             getStats: async () => ({
-              compilation: { options: {} },
+              compilation: { options: {}, namedChunks: new Map() },
               toJson: () => ({
                 outputPath: '/out',
                 chunks: [],
@@ -370,19 +370,36 @@ describe('prepareRsbuild', () => {
       environments: {
         node: {
           getStats: async () => ({
-            compilation: { options: {} },
-            toJson: () => ({
-              outputPath: '/out',
-              chunks: [],
-              assets: [],
-              entrypoints: {
-                testEntry: { assets: [{ name: 'testEntry.mjs' }] },
-                setupEntry: { assets: [{ name: 'setupEntry.mjs' }] },
-                globalSetupEntry: {
-                  assets: [{ name: 'globalSetupEntry.mjs' }],
+            compilation: {
+              options: {},
+              namedChunks: new Map([
+                [
+                  'node-runtime',
+                  { files: new Set(['rstest-runtime-node.mjs']) },
+                ],
+              ]),
+            },
+            toJson: (options: Rspack.StatsOptions) => {
+              expect(options).toEqual({
+                all: false,
+                entrypoints: true,
+                outputPath: true,
+                assets: true,
+                cachedAssets: true,
+                chunks: false,
+              });
+              return {
+                outputPath: '/out',
+                assets: [],
+                entrypoints: {
+                  testEntry: { assets: [{ name: 'testEntry.mjs' }] },
+                  setupEntry: { assets: [{ name: 'setupEntry.mjs' }] },
+                  globalSetupEntry: {
+                    assets: [{ name: 'globalSetupEntry.mjs' }],
+                  },
                 },
-              },
-            }),
+              };
+            },
           }),
           context: {
             config: { dev: { writeToDisk: false } },
@@ -444,6 +461,11 @@ describe('prepareRsbuild', () => {
       },
     );
 
+    expect(entries[0]?.runtimeDistPath).toBe('/out/rstest-runtime-node.mjs');
+    expect(setupEntries[0]?.runtimeDistPath).toBe(
+      '/out/rstest-runtime-node.mjs',
+    );
+    expect(globalSetupEntries[0]?.runtimeDistPath).toBeUndefined();
     expect(entries.map((entry) => entry.files)).toEqual([
       [
         '/out/rstest-runtime-node.mjs',
@@ -481,7 +503,7 @@ describe('prepareRsbuild', () => {
       environments: {
         node: {
           getStats: async () => ({
-            compilation: { options: { devtool } },
+            compilation: { options: { devtool }, namedChunks: new Map() },
             toJson: () => ({
               outputPath: '/out',
               chunks: [],

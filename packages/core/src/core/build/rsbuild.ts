@@ -501,7 +501,6 @@ export const createRsbuildServer = async ({
     environmentName: string;
     fileFilters?: string[];
   }) => Promise<{
-    hash?: string;
     entries: EntryInfo[];
     setupEntries: EntryInfo[];
     globalSetupEntries: EntryInfo[];
@@ -635,24 +634,28 @@ export const createRsbuildServer = async ({
       const stats = await Promise.race([environment.getStats(), round.failure]);
       const manifest = environment.context.manifest as ManifestData;
 
-      const { entrypoints, outputPath, assets, hash, chunks } = stats.toJson({
+      const runtimeChunkName = runtimeChunkNameForEnvironment(environmentName);
+      // Watch needs all chunk hashes. Keep the stats fallback for runtimes matched only by id.
+      const runtimeChunk = isWatchMode
+        ? undefined
+        : stats.compilation.namedChunks.get(runtimeChunkName);
+      const { entrypoints, outputPath, assets, chunks } = stats.toJson({
         all: false,
-        hash: true,
         entrypoints: true,
         outputPath: true,
         assets: true,
-        relatedAssets: true,
         cachedAssets: true,
-        chunks: true,
-        timings: true,
+        chunks: !runtimeChunk,
       });
 
       const { entryFiles, getAssetPath } = getEntryFiles(manifest, outputPath!);
-      const runtimeChunkFiles = getRuntimeChunkFiles({
-        chunks,
-        outputPath: outputPath!,
-        runtimeChunkName: runtimeChunkNameForEnvironment(environmentName),
-      });
+      const runtimeChunkFiles = runtimeChunk
+        ? new Set(Array.from(runtimeChunk.files, getAssetPath))
+        : getRuntimeChunkFiles({
+            chunks,
+            outputPath: outputPath!,
+            runtimeChunkName,
+          });
       const entries: EntryInfo[] = [];
       const setupEntries: EntryInfo[] = [];
       const globalSetupEntries: EntryInfo[] = [];
@@ -735,7 +738,7 @@ export const createRsbuildServer = async ({
             chunks,
             buildData[environmentName],
             outputPath!,
-            runtimeChunkNameForEnvironment(environmentName),
+            runtimeChunkName,
             [...setupEntries, ...globalSetupEntries],
           )
         : { affectedEntries: [], deletedEntries: [] };
@@ -743,7 +746,6 @@ export const createRsbuildServer = async ({
       return {
         affectedEntries,
         deletedEntries,
-        hash,
         entries,
         setupEntries,
         globalSetupEntries,
