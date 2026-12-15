@@ -21,4 +21,11 @@ describe('webkit browser', () => {
     const result = await Promise.resolve('webkit-async');
     expect(result).toBe('webkit-async');
   });
+
+  it('should use the default 1280x720 viewport when omitted', () => {
+    expect(window.innerWidth).toBe(1280);
+    expect(window.innerHeight).toBe(720);
+    expect(window.matchMedia('(min-width: 1280px)').matches).toBe(true);
+    expect(window.matchMedia('(max-width: 1279px)').matches).toBe(false);
+  });
 });

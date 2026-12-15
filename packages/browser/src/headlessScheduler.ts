@@ -291,7 +291,7 @@ export const createHeadlessScheduler = async ({
     const row = file.row;
     const browserContext = await slot.lease.browser.newContext({
       providerOptions: row.providerOptions,
-      viewport: resolveViewport(row.viewport) ?? null,
+      viewport: resolveViewport(row.viewport),
     });
     run.contexts.add(browserContext);
 

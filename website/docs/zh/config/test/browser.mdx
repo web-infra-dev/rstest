@@ -86,7 +86,7 @@ const defaultBrowser = {
   headless: true, // CI 环境；本地开发为 false
   screenshotFailures: true, // 默认与 browser.headless 一致（CI 为 true，本地为 false）
   port: undefined, // 随机可用端口
-  viewport: undefined, // Browser UI 填满预览面板
+  viewport: { width: 1280, height: 720 },
   strictPort: false,
   providerOptions: {},
 };
@@ -272,9 +272,9 @@ export default defineConfig({
 ### viewport
 
 - **类型：** `BrowserViewport`
-- **默认值：** `undefined`
+- **默认值：** `{ width: 1280, height: 720 }`
 
-Browser Mode 测试 runner iframe 的默认 viewport。未指定时，Browser UI 会填满预览面板。[`instances`](#instances) 的每一项可按浏览器覆盖 viewport。
+Browser Mode 测试在 headless 与 headed 模式下的默认 viewport。未指定时，测试默认以 `1280 x 720` CSS 像素运行（与 Playwright 默认值一致）；在 headed 模式下，调试时仍可在 Browser UI 工具栏中手动切换为 `Full` 以填满预览面板。[`instances`](#instances) 的每一项可按浏览器覆盖 viewport。
 
 可传入显式尺寸或内置设备 preset：
 
@@ -315,7 +315,7 @@ export default defineConfig({
 | `NestHubMax`            | 1280 x 800  |
 
 :::tip
-`browser.viewport` 控制测试 runner iframe 的 viewport。locale、color scheme、permissions 等 Playwright context 选项请通过 [`providerOptions.context`](#provider-选项) 配置。
+`browser.viewport` 控制 Browser Mode 测试的 viewport。locale、color scheme、permissions 等 Playwright context 选项请通过 [`providerOptions.context`](#provider-选项) 配置。
 :::
 
 ### port

@@ -706,7 +706,7 @@ const BrowserRunner: React.FC<{
   const activeViewport = useMemo<ViewportSelection>(() => {
     if (active && testViewports[active]) return testViewports[active];
     if (!activeProjectName) {
-      return { mode: 'full' };
+      return selectionFromConfig(undefined);
     }
     return (
       viewportByProject[activeProjectName] ??

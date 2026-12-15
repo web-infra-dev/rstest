@@ -27,6 +27,7 @@ export type {
   SnapshotRpcRequest,
 } from './rpcProtocol';
 export { validateBrowserRpcRequest } from './rpcProtocol';
+export { DEFAULT_BROWSER_VIEWPORT } from './viewport';
 
 export const DISPATCH_MESSAGE_TYPE = '__rstest_dispatch__';
 export const DISPATCH_RESPONSE_TYPE = '__rstest_dispatch_response__';

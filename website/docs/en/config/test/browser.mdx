@@ -86,7 +86,7 @@ const defaultBrowser = {
   headless: true, // CI environment; false for local development
   screenshotFailures: true, // Defaults to browser.headless (true in CI, false locally)
   port: undefined, // Random available port
-  viewport: undefined, // Browser UI fills the preview panel
+  viewport: { width: 1280, height: 720 },
   strictPort: false,
   providerOptions: {},
 };
@@ -272,9 +272,9 @@ Removing a test file in watch mode also clears its screenshots unless `clean` is
 ### viewport
 
 - **Type:** `BrowserViewport`
-- **Default:** `undefined`
+- **Default:** `{ width: 1280, height: 720 }`
 
-Default runner iframe viewport for Browser Mode tests. When unset, the Browser UI fills the preview panel. Items in [`instances`](#instances) can override this per browser.
+Default viewport for Browser Mode tests in both headless and headed modes. When omitted, tests run at `1280 x 720` CSS pixels (matching Playwright's default); in headed mode, you can still switch to `Full` in the Browser UI toolbar to fill the preview panel while debugging. Items in [`instances`](#instances) can override this per browser.
 
 Pass explicit dimensions or a built-in device preset:
 
@@ -315,7 +315,7 @@ Supported presets:
 | `NestHubMax`            | 1280 x 800  |
 
 :::tip
-`browser.viewport` controls the test runner iframe viewport. Configure Playwright context options such as locale, color scheme, or permissions via [`providerOptions.context`](#provider-options).
+`browser.viewport` controls the Browser Mode test viewport. Configure Playwright context options such as locale, color scheme, or permissions via [`providerOptions.context`](#provider-options).
 :::
 
 ### port

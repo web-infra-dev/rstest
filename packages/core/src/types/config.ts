@@ -354,9 +354,9 @@ export type BrowserModeConfig = {
   port?: number;
 
   /**
-   * Default runner iframe viewport.
+   * Default viewport for Browser Mode tests in both headless and headed modes.
    *
-   * When not specified, the browser UI fills the preview panel.
+   * @default { width: 1280, height: 720 }
    */
   viewport?: BrowserViewport;
   /**
