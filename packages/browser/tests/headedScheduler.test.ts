@@ -1,5 +1,8 @@
-import type { RawTestFileResult } from '@rstest/core/internal/browser';
 import { describe, expect, it, rstest } from '@rstest/core';
+import {
+  FIXTURE_CLEANUP_TIMEOUT_MS,
+  type RawTestFileResult,
+} from '@rstest/core/internal/browser';
 import { SnapshotManager } from '@vitest/snapshot/manager';
 import type { BrowserRuntime } from '../src/browserRsbuild';
 import { createConcurrencyLimiter } from '../src/concurrencyLimiter';
@@ -12,11 +15,15 @@ import {
 } from '../src/headedScheduler';
 import type { FatalPayload } from '../src/hostPayloads';
 import type { BrowserProjectRuntime } from '../src/protocol';
-import { DISPATCH_NAMESPACE_RUNNER } from '../src/protocol';
+import {
+  DISPATCH_NAMESPACE_FILE_CLEANUP,
+  DISPATCH_NAMESPACE_RUNNER,
+} from '../src/protocol';
 import type {
   BrowserProviderContext,
   BrowserProviderPage,
 } from '../src/providers';
+import { closeSecondaryPages } from '../src/schedulerSeam';
 
 describe('claimHeadedCycleScope', () => {
   const testFile = (testPath: string) => ({
@@ -122,6 +129,7 @@ describe('createHeadedScheduler', () => {
   const createSchedulerHarness = ({
     bail = 0,
     files,
+    contexts,
     fileLimiter,
     v8Coverage,
     completeAs,
@@ -131,6 +139,7 @@ describe('createHeadedScheduler', () => {
   }: {
     bail?: number;
     files: string[];
+    contexts?: BrowserProviderContext[];
     fileLimiter?: ReturnType<typeof createConcurrencyLimiter>;
     v8Coverage?: { start: () => Promise<void>; take: () => Promise<unknown> };
     completeAs?: () => 'passed' | 'failed';
@@ -139,7 +148,9 @@ describe('createHeadedScheduler', () => {
     notifySkipped?: () => Promise<void>;
   }) => {
     let failedCount = 0;
+    let contextIndex = 0;
     let hostMethods: HostRpcMethods | undefined;
+    const hostReady = Promise.withResolvers<HostRpcMethods>();
     const reloaded: string[] = [];
     const skipped: string[][] = [];
     const completed: RawTestFileResult[] = [];
@@ -154,10 +165,11 @@ describe('createHeadedScheduler', () => {
       runId: string,
       args: unknown,
       requestId = `req-${runId}`,
+      namespace = DISPATCH_NAMESPACE_RUNNER,
     ) => {
       if (!hostMethods) throw new Error('Expected headed RPC methods');
       return hostMethods.dispatch({
-        namespace: DISPATCH_NAMESPACE_RUNNER,
+        namespace,
         method,
         requestId,
         runId,
@@ -175,7 +187,10 @@ describe('createHeadedScheduler', () => {
         },
         runtime: {
           launchPool: {
-            acquire: async () => ({ browser: {}, release: () => {} }),
+            acquire: async () => ({
+              browser: { newContext: async () => contexts?.[contextIndex++] },
+              release: () => {},
+            }),
           },
           containerServer: { port: 3000 },
           wss: {},
@@ -185,6 +200,7 @@ describe('createHeadedScheduler', () => {
           rpcHub: {
             register: (_id: string, methods: HostRpcMethods) => {
               hostMethods = methods;
+              hostReady.resolve(methods);
               return {
                 isConnected: false,
                 reloadTestFile: async (testPath: string, runId: string) => {
@@ -212,17 +228,21 @@ describe('createHeadedScheduler', () => {
           },
           watchState: {
             lastTestFiles: [],
-            headedContainers: new Map([
-              [
-                'browser',
-                {
-                  runs: createHeadedRunRegistry(),
-                  fileSetVersion: 0,
-                  page: {} as BrowserProviderPage,
-                  context: {} as BrowserProviderContext,
-                },
-              ],
-            ]),
+            headedContainers: contexts
+              ? new Map()
+              : new Map([
+                  [
+                    'browser',
+                    {
+                      runs: createHeadedRunRegistry(),
+                      fileSetVersion: 0,
+                      page: {} as BrowserProviderPage,
+                      context: {
+                        pages: () => [],
+                      } as unknown as BrowserProviderContext,
+                    },
+                  ],
+                ]),
           },
         } as unknown as BrowserRuntime,
         headedRow: {
@@ -275,6 +295,7 @@ describe('createHeadedScheduler', () => {
     return {
       start,
       dispatch,
+      hostReady: hostReady.promise,
       reloaded,
       skipped,
       completed,
@@ -435,5 +456,168 @@ describe('createHeadedScheduler', () => {
       'skipped',
     ]);
     expect(frozen.fatalErrorRef.current).toBeNull();
+  });
+
+  const createFakePage = () => ({
+    goto: rstest.fn(async () => {}),
+    on: () => {},
+    close: rstest.fn(async () => {}),
+  });
+
+  const createFakeContext = (
+    extraPages: ReturnType<typeof createFakePage>[] = [],
+  ) => {
+    const page = createFakePage();
+    const openPages: ReturnType<typeof createFakePage>[] = [
+      page,
+      ...extraPages,
+    ];
+    return {
+      page,
+      openPages,
+      context: {
+        newPage: async () => page,
+        pages: () => [...openPages],
+        close: rstest.fn(async () => {}),
+      } as unknown as BrowserProviderContext,
+    };
+  };
+
+  it('closes popups opened during a file run and leaves pre-existing tabs untouched', async () => {
+    const userTab = createFakePage();
+    const first = createFakeContext([userTab]);
+    const runIdReady = Promise.withResolvers<string>();
+    const h = createSchedulerHarness({
+      files: ['/a.test.ts'],
+      contexts: [first.context],
+      onReload: (_path, runId) => runIdReady.resolve(runId),
+    });
+
+    const schedulerPromise = h.start();
+    await (await h.hostReady).onFrameSetReady(1);
+    const runId = await runIdReady.promise;
+
+    const leakedPopup = createFakePage();
+    first.openPages.push(leakedPopup);
+    expect(leakedPopup.close).not.toHaveBeenCalled();
+
+    await h.dispatch('file-complete', runId, {
+      testId: 'file:/a.test.ts',
+      status: 'passed',
+      name: '',
+      testPath: '/a.test.ts',
+      project: 'browser',
+      results: [],
+    } satisfies RawTestFileResult);
+    await schedulerPromise;
+
+    expect(leakedPopup.close).toHaveBeenCalledTimes(1);
+    expect(userTab.close).not.toHaveBeenCalled();
+    expect(first.page.close).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { trigger: 'cleanup-timeout' as const, expectPopupCloseCalls: 0 },
+    { trigger: 'popup-close-timeout' as const, expectPopupCloseCalls: 1 },
+  ])(
+    'recovers without hanging on $trigger with a wedged popup',
+    async ({ trigger, expectPopupCloseCalls }) => {
+      const first = createFakeContext();
+      const recovered = createFakeContext();
+      const runIdReady = Promise.withResolvers<string>();
+      const h = createSchedulerHarness({
+        files: ['/wedged.test.ts'],
+        contexts: [first.context, recovered.context],
+        onReload: (_path, runId) => runIdReady.resolve(runId),
+      });
+
+      const schedulerPromise = h.start();
+      const hostMethods = await h.hostReady;
+      recovered.page.goto.mockImplementation(async () => {
+        await hostMethods.onFrameSetReady(1);
+      });
+      await hostMethods.onFrameSetReady(1);
+      const runId = await runIdReady.promise;
+
+      const wedgedPopup = createFakePage();
+      wedgedPopup.close.mockImplementation(() => new Promise<void>(() => {}));
+      first.openPages.push(wedgedPopup);
+
+      rstest.useFakeTimers();
+      try {
+        if (trigger === 'cleanup-timeout') {
+          await h.dispatch(
+            'start',
+            runId,
+            { projectName: 'browser', testPath: '/wedged.test.ts' },
+            'req-cleanup',
+            DISPATCH_NAMESPACE_FILE_CLEANUP,
+          );
+        } else {
+          await h.dispatch('file-complete', runId, {
+            testId: 'file:/wedged.test.ts',
+            status: 'passed',
+            name: '',
+            testPath: '/wedged.test.ts',
+            project: 'browser',
+            results: [],
+          } satisfies RawTestFileResult);
+        }
+        await rstest.advanceTimersByTimeAsync(FIXTURE_CLEANUP_TIMEOUT_MS);
+      } finally {
+        rstest.useRealTimers();
+      }
+
+      await schedulerPromise;
+      expect(wedgedPopup.close).toHaveBeenCalledTimes(expectPopupCloseCalls);
+      expect(first.context.close).toHaveBeenCalledTimes(1);
+      expect(recovered.page.goto).toHaveBeenCalledTimes(1);
+    },
+  );
+});
+
+describe('closeSecondaryPages', () => {
+  it('closes only pages outside the snapshot and propagates errors or timeouts', async () => {
+    const retained = {
+      close: rstest.fn(async () => {}),
+    } as unknown as BrowserProviderPage;
+    const popup = {
+      close: rstest.fn(async () => {}),
+    } as unknown as BrowserProviderPage;
+    const context = {
+      pages: () => [retained, popup],
+    } as unknown as BrowserProviderContext;
+
+    await closeSecondaryPages(context, new Set([retained]), 50);
+    expect(popup.close).toHaveBeenCalledTimes(1);
+    expect(retained.close).not.toHaveBeenCalled();
+
+    const failing = {
+      close: rstest.fn(async () => {
+        throw new Error('did not close');
+      }),
+    } as unknown as BrowserProviderPage;
+    await expect(
+      closeSecondaryPages(
+        {
+          pages: () => [retained, failing],
+        } as unknown as BrowserProviderContext,
+        new Set([retained]),
+        50,
+      ),
+    ).rejects.toThrow('did not close');
+
+    const wedged = {
+      close: () => new Promise<void>(() => {}),
+    } as unknown as BrowserProviderPage;
+    await expect(
+      closeSecondaryPages(
+        {
+          pages: () => [retained, wedged],
+        } as unknown as BrowserProviderContext,
+        new Set([retained]),
+        20,
+      ),
+    ).rejects.toThrow('Secondary page cleanup did not finish within 20ms');
   });
 });

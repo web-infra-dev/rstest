@@ -302,7 +302,7 @@ const interceptConsole = (
   };
 };
 
-const send = (message: BrowserClientMessage): void => {
+const send = (message: BrowserClientMessage): Promise<void> | void => {
   const envelope: RunnerEnvelope = { runId: getRunIdentity(), message };
   // If in iframe, send to parent window (container) which will forward to host via RPC
   if (window.parent !== window) {
@@ -314,7 +314,7 @@ const send = (message: BrowserClientMessage): void => {
   }
   // Fallback: direct call if running outside iframe (not typical)
   // Note: This binding may not exist if not using Playwright
-  window[DISPATCH_MESSAGE_TYPE]?.(envelope);
+  return window[DISPATCH_MESSAGE_TYPE]?.(envelope);
 };
 
 const dispatchRunnerLifecycle = (
@@ -1050,10 +1050,15 @@ const run = async () => {
           ];
         }
 
-        send({
+        const fileComplete = send({
           type: 'file-complete',
           payload: result,
         });
+        // Wait for host-side per-file teardown (such as closing secondary pages
+        // opened during this file) before loading the next file in the batch.
+        if (fileIndex < testKeysToRun.length - 1) {
+          await fileComplete;
+        }
         // Failures outside a file's load and run (runtime bootstrap, result publishing) end the batch as fatal.
       } catch (_error) {
         let error =
