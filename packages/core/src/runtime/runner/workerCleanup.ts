@@ -10,4 +10,5 @@ const workerCleanupRegistry = createCleanupRegistry(
 
 export const registerWorkerCleanup: RegisterCleanup =
   workerCleanupRegistry.register;
+export const hasWorkerCleanups: () => boolean = workerCleanupRegistry.has;
 export const takeWorkerCleanups: TakeCleanups = workerCleanupRegistry.take;
