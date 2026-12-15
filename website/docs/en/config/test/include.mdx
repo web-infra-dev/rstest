@@ -10,6 +10,8 @@ description: Glob patterns used to match test files, resolved relative to root.
 
 Glob patterns that match test files, resolved relative to [root](/config/test/root) (`process.cwd()` by default). Setting `include` replaces the default patterns.
 
+In a multi-project run, [`<rootDir>`](/config/test/root#rootdir-in-multiple-projects) refers to the current test project's `root`. For example, `<rootDir>/tests/**/*.test.ts` and `tests/**/*.test.ts` match the same files.
+
 import { Tab, Tabs } from '@theme';
 
 <Tabs defaultValue='rstest.config.ts'>
