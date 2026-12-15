@@ -232,13 +232,14 @@ const setupEnv = (
     Reflect.deleteProperty(process.env, key);
   }
   if (env) {
-    Object.entries(env).forEach(([key, value]) => {
+    for (const key of Object.keys(env)) {
+      const value = env[key];
       if (value === undefined) {
         Reflect.deleteProperty(process.env, key);
       } else {
         process.env[key] = value;
       }
-    });
+    }
   }
 };
 
