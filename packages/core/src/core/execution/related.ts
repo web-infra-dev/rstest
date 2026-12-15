@@ -116,7 +116,7 @@ const declaresBuildInput = (
   }
 
   // Concatenation keeps loader metadata on inner modules while imports point at
-  // the wrapper.
+  // the wrapper; keep walking inner modules in case a user hook re-enables it.
   return (module.modules ?? []).some((innerModule) =>
     declaresBuildInput(innerModule, sources),
   );
@@ -271,34 +271,85 @@ const createRelatedBuildSafeguardsPlugin = (
 ): RsbuildPlugin => ({
   name: 'rstest:related-build-safeguards',
   setup(api) {
-    api.modifyRsbuildConfig((config) => ({
-      ...config,
-      dev: {
-        ...(config.dev || {}),
-        lazyCompilation: false,
-      },
-      performance: {
-        ...(config.performance || {}),
-        buildCache: false,
-      },
-    }));
-    api.modifyRspackConfig((rspackConfig, { rspack }) => {
-      // Related-file graph collection needs a complete, fresh graph.
-      // Keep it independent from user-enabled lazy compilation and
-      // persistent cache settings.
-      rspackConfig.lazyCompilation = false;
-      rspackConfig.cache = false;
-
-      // Stub missing targets only in the analysis build so reverse import
-      // edges survive; the real execution build still reads disk and fails
-      // on broken imports.
-      if (missingSources.length > 0) {
+    if (missingSources.length > 0) {
+      // Register before user `tools.rspack` hooks so user-defined virtual
+      // modules win over the empty analysis stub.
+      api.modifyRspackConfig((rspackConfig, { rspack }) => {
+        // Stub missing targets only in the analysis build so reverse import
+        // edges survive; the real execution build still reads disk and fails
+        // on broken imports.
         rspackConfig.plugins.push(
           new rspack.experiments.VirtualModulesPlugin(
             Object.fromEntries(missingSources.map((file) => [file, ''])),
           ),
         );
-      }
+      });
+    }
+
+    api.modifyEnvironmentConfig({
+      order: 'post',
+      handler: (config, { mergeEnvironmentConfig }) => {
+        const sourceMap =
+          typeof config.output?.sourceMap === 'object' &&
+          config.output.sourceMap.extract
+            ? {
+                js: false as const,
+                css: false,
+                extract: config.output.sourceMap.extract,
+              }
+            : false;
+
+        return mergeEnvironmentConfig(config, {
+          dev: {
+            lazyCompilation: false,
+            writeToDisk: false,
+          },
+          performance: {
+            buildCache: false,
+          },
+          output: {
+            manifest: false,
+            sourceMap,
+            emitAssets: false,
+            minify: false,
+          },
+          tools: {
+            // Run after pluginBasic and user `tools.rspack` hooks, which
+            // execute after `modifyRspackConfig({ order: 'post' })` in Rsbuild.
+            rspack: (rspackConfig, { rspack }) => {
+              // Related-file graph collection needs a complete, fresh module
+              // graph without source maps, manifests, banners, minification,
+              // concatenation, or incremental checkpoints. Keep `splitChunks`,
+              // `sideEffects`, and any user `usedExports` intact so chunk
+              // membership preserves existing selection semantics.
+              rspackConfig.lazyCompilation = false;
+              rspackConfig.cache = false;
+              rspackConfig.incremental = false;
+              rspackConfig.devtool = false;
+              rspackConfig.optimization = {
+                ...rspackConfig.optimization,
+                concatenateModules: false,
+                minimize: false,
+              };
+              rspackConfig.plugins = rspackConfig.plugins.filter(
+                (plugin) => !(plugin instanceof rspack.BannerPlugin),
+              );
+              rspackConfig.plugins.push({
+                name: 'RstestRelatedSkipEmitPlugin',
+                apply(compiler: Rspack.Compiler) {
+                  compiler.hooks.shouldEmit.tap(
+                    {
+                      name: 'RstestRelatedSkipEmitPlugin',
+                      stage: Number.NEGATIVE_INFINITY,
+                    },
+                    () => false,
+                  );
+                },
+              });
+            },
+          },
+        });
+      },
     });
   },
 });
@@ -406,6 +457,7 @@ export async function resolveRelatedTestFiles(
       exposeRstestAPIProjects: relatedProjects,
       extraPlugins: [createRelatedBuildSafeguardsPlugin(missingSources)],
       logLevel: 'silent',
+      analysisOnly: true,
       getSetupFileProjects: () => ({
         setupProjects: relatedProjects,
         globalSetupProjects: relatedProjects,
@@ -543,7 +595,10 @@ export async function resolveRelatedTestFiles(
       matchedProjects: matchedProjectEnvironments,
     };
   } finally {
-    await devServer?.close();
-    restoreProjectConfigs(projectConfigSnapshots);
+    try {
+      await devServer?.close();
+    } finally {
+      restoreProjectConfigs(projectConfigSnapshots);
+    }
   }
 }
