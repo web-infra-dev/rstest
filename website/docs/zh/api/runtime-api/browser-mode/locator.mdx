@@ -43,9 +43,10 @@ await submitButton.click();
 - **类型：**
 
 ```ts
-type BrowserPage = Pick<
+type FrameLocator = Pick<
   Locator,
   | 'locator'
+  | 'frameLocator'
   | 'getByRole'
   | 'getByText'
   | 'getByLabel'
@@ -53,7 +54,9 @@ type BrowserPage = Pick<
   | 'getByAltText'
   | 'getByTitle'
   | 'getByTestId'
-> & {
+>;
+
+type BrowserPage = FrameLocator & {
   elementLocator: (element: Element) => Locator;
   keyboard: BrowserKeyboard;
   viewport: (width: number, height: number) => Promise<void>;
@@ -92,7 +95,7 @@ headless 模式会恢复当前浏览器实例的初始视口尺寸，headed 模�
 
 ## 查询 API
 
-以下查询方法均返回 `Locator`，可继续链式调用。
+元素查询返回 `Locator`。使用 `frameLocator()` 或 `contentFrame()` 可以将后续查询限定在 iframe 内。
 
 ### locator
 
@@ -103,6 +106,34 @@ headless 模式会恢复当前浏览器实例的初始视口尺寸，headed 模�
 ```ts
 const item = page.locator('.todo-item');
 const activeItem = page.locator('.todo-item', { hasText: 'Active' });
+```
+
+### frameLocator
+
+<ApiMeta addedVersion="1.0.0" />
+
+- **类型：** `(selector: string) => FrameLocator`
+
+在 `page`、`Locator` 或另一个 `FrameLocator` 上调用 `frameLocator()`，通过选择器进入 iframe。`FrameLocator` 只提供查询方法。要执行操作或使用 `expect.element()` 断言，请先定位 iframe 内的元素。
+
+```ts
+const preview = page.frameLocator('iframe[title="Preview"]');
+await expect
+  .element(preview.getByRole('button', { name: 'Submit' }))
+  .toBeVisible();
+```
+
+### contentFrame
+
+<ApiMeta addedVersion="1.0.0" />
+
+- **类型：** `() => FrameLocator`
+
+如果已经有指向 iframe 元素的 `Locator`，可以调用 `contentFrame()` 查询其内部文档。
+
+```ts
+const frame = page.getByTestId('embed-frame').contentFrame();
+await frame.getByText('Ready').click();
 ```
 
 ### getByRole

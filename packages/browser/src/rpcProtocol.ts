@@ -11,6 +11,7 @@ export type BrowserLocatorFilterOptions = {
 
 type BrowserLocatorStep =
   | { type: 'element'; id: string }
+  | { type: 'contentFrame' }
   | {
       type: 'getByRole';
       role: string;
