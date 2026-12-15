@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@rstest/core';
 import {
-  createFixtureResolver as createResolver,
+  createFixtureResolver,
   emptyFixtureResolver,
   FileFixtureManager,
   cleanupWorkerFixtures,
@@ -8,6 +8,7 @@ import {
   normalizeNamedFixture,
 } from '../../../src/runtime/runner/fixtures';
 import { registerWorkerCleanup } from '../../../src/runtime/runner/workerCleanup';
+import type { NormalizedFixtures } from '../../../src/types';
 
 describe('worker cleanup callbacks', () => {
   it('runs registered callbacks when the worker scope is cleaned up', async () => {
@@ -224,21 +225,11 @@ describe('normalizeFixtures param parsing (getFixtureUsedProps)', () => {
 });
 
 describe('createFixtureResolver', () => {
-  type ResolverArgs = Parameters<typeof createResolver>;
-  const createFixtureResolver = (
-    { fixtures }: { fixtures: ResolverArgs[0] },
-    context: object,
-    cleanups: ResolverArgs[2] = [],
-    options: ResolverArgs[3] = {},
-  ) => {
-    const resolver = createResolver(fixtures, context, cleanups, options);
-    return {
-      ...resolver,
-      resolveHookFixtures: (
-        fn: Parameters<typeof resolver.resolveHookFixtures>[0],
-      ) => resolver.resolveHookFixtures(fn, context),
-    };
-  };
+  const createResolver = (
+    fixtures: NormalizedFixtures,
+    context: object = {},
+    cleanups: (() => Promise<void>)[] = [],
+  ) => createFixtureResolver(fixtures, context, cleanups, {});
 
   it('starts file fixture setup inside the requesting setup wrapper', async () => {
     let setupStarted = false;
@@ -252,7 +243,7 @@ describe('createFixtureResolver', () => {
       'file',
     );
     const fileFixtureManager = new FileFixtureManager();
-    const resolver = createFixtureResolver({ fixtures } as any, {}, [], {
+    const resolver = createFixtureResolver(fixtures, {}, [], {
       fileFixtureManager,
       runNamedFixtureSetup: async (setup) => {
         expect(setupStarted).toBe(false);
@@ -287,18 +278,12 @@ describe('createFixtureResolver', () => {
     const fileFixtureManager = new FileFixtureManager();
     const firstContext: Record<string, any> = {};
     const secondContext: Record<string, any> = {};
-    const firstResolver = createFixtureResolver(
-      { fixtures } as any,
-      firstContext,
-      [],
-      { fileFixtureManager },
-    );
-    const secondResolver = createFixtureResolver(
-      { fixtures } as any,
-      secondContext,
-      [],
-      { fileFixtureManager },
-    );
+    const firstResolver = createFixtureResolver(fixtures, firstContext, [], {
+      fileFixtureManager,
+    });
+    const secondResolver = createFixtureResolver(fixtures, secondContext, [], {
+      fileFixtureManager,
+    });
 
     const first = firstResolver.resolveTestFixtures(({ value }: any) => value);
     const second = secondResolver.resolveTestFixtures(
@@ -337,7 +322,7 @@ describe('createFixtureResolver', () => {
       'file',
     );
     const fileFixtureManager = new FileFixtureManager();
-    const resolver = createFixtureResolver({ fixtures } as any, {}, [], {
+    const resolver = createFixtureResolver(fixtures, {}, [], {
       fileFixtureManager,
     });
 
@@ -365,7 +350,7 @@ describe('createFixtureResolver', () => {
       'file',
     );
     const fileFixtureManager = new FileFixtureManager();
-    const resolver = createFixtureResolver({ fixtures } as any, {}, [], {
+    const resolver = createFixtureResolver(fixtures, {}, [], {
       fileFixtureManager,
       runNamedFixtureSetup: async (setup) => {
         void setup();
@@ -405,11 +390,14 @@ describe('createFixtureResolver', () => {
     );
     const fileFixtureManager = new FileFixtureManager();
     const context: Record<string, unknown> = {};
-    const resolver = createFixtureResolver({ fixtures } as any, context, [], {
+    const resolver = createFixtureResolver(fixtures, context, [], {
       fileFixtureManager,
     });
 
-    const resolution = resolver.resolveHookFixtures(({ value }: any) => value);
+    const resolution = resolver.resolveHookFixtures(
+      ({ value }) => value,
+      context,
+    );
     await Promise.resolve();
     const cancellation = resolver.cancelPendingFixtures();
 
@@ -456,10 +444,10 @@ describe('createFixtureResolver', () => {
       'file',
     );
     const fileFixtureManager = new FileFixtureManager();
-    const readyResolver = createFixtureResolver({ fixtures } as any, {}, [], {
+    const readyResolver = createFixtureResolver(fixtures, {}, [], {
       fileFixtureManager,
     });
-    const pendingResolver = createFixtureResolver({ fixtures } as any, {}, [], {
+    const pendingResolver = createFixtureResolver(fixtures, {}, [], {
       fileFixtureManager,
     });
 
@@ -492,7 +480,7 @@ describe('createFixtureResolver', () => {
     );
     const context: Record<string, any> = () => {};
     const originalConstructor = context.constructor;
-    const resolver = createFixtureResolver({ fixtures } as any, context, []);
+    const resolver = createResolver(fixtures, context);
 
     await resolver.resolveTestFixtures(({ value }: any) => value);
 
@@ -508,7 +496,7 @@ describe('createFixtureResolver', () => {
       const callback = Object.assign(() => {}, {
         toString: () => `({ ${name}: fixtureValue }) => {}`,
       });
-      const resolver = createFixtureResolver({ fixtures } as any, context, []);
+      const resolver = createResolver(fixtures, context);
 
       await resolver.resolveTestFixtures(callback);
 
@@ -535,11 +523,7 @@ describe('createFixtureResolver', () => {
       task: { name: 'named fixture test' },
     };
     const cleanups: (() => Promise<void>)[] = [];
-    const resolver = createFixtureResolver(
-      { fixtures } as any,
-      context,
-      cleanups,
-    );
+    const resolver = createResolver(fixtures, context, cleanups);
 
     await resolver.resolveTestFixtures(({ value }: any) => value);
 
@@ -564,17 +548,12 @@ describe('createFixtureResolver', () => {
     } as any);
     const context: Record<string, any> = {};
     const cleanups: (() => Promise<void>)[] = [];
-    const resolver = createFixtureResolver(
-      { fixtures } as any,
-      context,
-      cleanups,
-      {
-        wrapNamedFixtureCleanup: (cleanup) => async () => {
-          cleanupWrapperCalls++;
-          await cleanup();
-        },
+    const resolver = createFixtureResolver(fixtures, context, cleanups, {
+      wrapNamedFixtureCleanup: (cleanup) => async () => {
+        cleanupWrapperCalls++;
+        await cleanup();
       },
-    );
+    });
 
     await resolver.resolveTestFixtures(({ value }: any) => value);
 
@@ -596,7 +575,7 @@ describe('createFixtureResolver', () => {
       },
     );
     const cleanups: (() => Promise<void>)[] = [];
-    const resolver = createFixtureResolver({ fixtures } as any, {}, cleanups);
+    const resolver = createResolver(fixtures, {}, cleanups);
 
     await expect(
       resolver.resolveTestFixtures(({ value }: any) => value),
@@ -613,22 +592,18 @@ describe('createFixtureResolver', () => {
       },
     };
 
+    const hookContext = {};
     const hookResolver = createFixtureResolver(
-      { fixtures } as any,
-      {},
+      fixtures,
+      hookContext,
       [],
       options,
     );
     await expect(
-      hookResolver.resolveHookFixtures(({ value }: any) => value),
+      hookResolver.resolveHookFixtures(({ value }) => value, hookContext),
     ).resolves.toEqual({ status: 'resolved' });
 
-    const testResolver = createFixtureResolver(
-      { fixtures } as any,
-      {},
-      [],
-      options,
-    );
+    const testResolver = createFixtureResolver(fixtures, {}, [], options);
     await expect(
       testResolver.resolveTestFixtures(({ value }: any) => value),
     ).rejects.toThrow('test fixture setup timed out');
@@ -658,7 +633,7 @@ describe('createFixtureResolver', () => {
       },
     );
     const cleanups: (() => Promise<void>)[] = [];
-    const resolver = createFixtureResolver({ fixtures } as any, {}, cleanups, {
+    const resolver = createFixtureResolver(fixtures, {}, cleanups, {
       runNamedFixtureSetup: async (setup, onTimeout) => {
         void setup();
         onTimeout();
@@ -684,7 +659,7 @@ describe('createFixtureResolver', () => {
       () => new Promise<never>(() => {}),
     );
     const cleanups: (() => Promise<void>)[] = [];
-    const resolver = createFixtureResolver({ fixtures } as any, {}, cleanups, {
+    const resolver = createFixtureResolver(fixtures, {}, cleanups, {
       runNamedFixtureSetup: async (setup, onTimeout) => {
         void setup();
         onTimeout();
@@ -727,7 +702,7 @@ describe('createFixtureResolver', () => {
       },
     );
     const cleanups: (() => Promise<void>)[] = [];
-    const resolver = createFixtureResolver({ fixtures } as any, {}, cleanups, {
+    const resolver = createFixtureResolver(fixtures, {}, cleanups, {
       runNamedFixtureSetup: async (setup, onTimeout) => {
         void setup();
         await Promise.resolve();
@@ -768,15 +743,15 @@ describe('createFixtureResolver', () => {
         },
       ],
     } as any);
-    const resolver = createFixtureResolver({ fixtures } as any, context);
+    const resolver = createResolver(fixtures, context);
 
-    await resolver.resolveHookFixtures((hookContext: any) => {
+    await resolver.resolveHookFixtures((hookContext) => {
       const { page } = hookContext;
       for (const hookContext of [{ page: 'local' }]) {
         expect(hookContext.page).toBe('local');
       }
       return [hookContext.task.name, page];
-    });
+    }, context);
 
     expect(setupAttempts).toBe(0);
     expect(context).toEqual({ task: { name: 'test' } });
@@ -821,13 +796,15 @@ describe('createFixtureResolver', () => {
         },
       ],
     } as any);
-    const resolver = createFixtureResolver({ fixtures } as any, {
+    const context = {
       task: { name: 'test' },
-    });
+    };
+    const resolver = createResolver(fixtures, context);
 
     await expect(
       resolver.resolveHookFixtures(
-        ({ available, missing }: any) => available ?? missing,
+        ({ available, missing }) => available ?? missing,
+        context,
       ),
     ).rejects.toThrow('Hook has unknown fixture "missing"');
     expect(setupAttempts).toBe(0);
@@ -836,22 +813,23 @@ describe('createFixtureResolver', () => {
   it('resolves fixtures directly destructured by hooks', async () => {
     const context: Record<string, any> = {};
     const fixtures = normalizeFixtures({ fixture: 'fixture' } as any);
-    const resolver = createFixtureResolver({ fixtures } as any, context);
+    const resolver = createResolver(fixtures, context);
 
-    await resolver.resolveHookFixtures(({ fixture }: any) => fixture);
+    await resolver.resolveHookFixtures(({ fixture }) => fixture, context);
 
     expect(context.fixture).toBe('fixture');
   });
 
   it('rejects rest properties in destructured hook parameters', async () => {
     const fixtures = normalizeFixtures({ fixture: 'fixture' } as any);
-    const resolver = createFixtureResolver({ fixtures } as any, {});
+    const context = {};
+    const resolver = createResolver(fixtures, context);
 
     await expect(
-      resolver.resolveHookFixtures(({ fixture, ...rest }: any) => [
-        fixture,
-        rest,
-      ]),
+      resolver.resolveHookFixtures(
+        ({ fixture, ...rest }) => [fixture, rest],
+        context,
+      ),
     ).rejects.toThrow(/Rest property/);
   });
 
@@ -860,28 +838,29 @@ describe('createFixtureResolver', () => {
       title: 'title',
       page: 'page',
     } as any);
-    const resolver = createFixtureResolver({ fixtures } as any, {});
+    const context = {};
+    const resolver = createResolver(fixtures, context);
 
     const propertyDefault = Object.assign(() => {}, {
       toString: () => '({ title = "🔒", page }) => page',
     });
-    await expect(resolver.resolveHookFixtures(propertyDefault)).rejects.toThrow(
-      /Default values are not supported/,
-    );
+    await expect(
+      resolver.resolveHookFixtures(propertyDefault, context),
+    ).rejects.toThrow(/Default values are not supported/);
 
     const contextDefault = Object.assign(() => {}, {
       toString: () => '({ page } = {}) => page',
     });
-    await expect(resolver.resolveHookFixtures(contextDefault)).rejects.toThrow(
-      /Default values are not supported/,
-    );
+    await expect(
+      resolver.resolveHookFixtures(contextDefault, context),
+    ).rejects.toThrow(/Default values are not supported/);
   });
 
   it('caches parsed fixture props across test attempts', async () => {
     let parseCalls = 0;
     const context: Record<string, any> = {};
     const fixtures = normalizeFixtures({ fixture: 'fixture' } as any);
-    const resolver = createFixtureResolver({ fixtures } as any, context);
+    const resolver = createResolver(fixtures, context);
     const hook = Object.assign(() => {}, {
       toString: () => {
         parseCalls++;
@@ -889,8 +868,8 @@ describe('createFixtureResolver', () => {
       },
     });
 
-    await resolver.resolveHookFixtures(hook);
-    await resolver.resolveHookFixtures(hook);
+    await resolver.resolveHookFixtures(hook, context);
+    await resolver.resolveHookFixtures(hook, context);
 
     expect(parseCalls).toBe(1);
   });
@@ -920,11 +899,8 @@ describe('createFixtureResolver', () => {
     } as any);
 
     const context: Record<string, any> = {};
-    const test = {
-      fixtures,
-    } as any;
     const cleanups: (() => Promise<void>)[] = [];
-    const resolver = createFixtureResolver(test, context, cleanups);
+    const resolver = createResolver(fixtures, context, cleanups);
 
     await resolver.resolveTestFixtures(({ usedFix }: any) => usedFix);
 
@@ -946,10 +922,10 @@ describe('createFixtureResolver', () => {
       ],
     } as any);
     const context: Record<string, any> = {};
-    const resolver = createFixtureResolver({ fixtures } as any, context);
+    const resolver = createResolver(fixtures, context);
 
     await resolver.resolveTestFixtures(({ shared }: any) => shared);
-    await resolver.resolveHookFixtures(({ shared }: any) => shared);
+    await resolver.resolveHookFixtures(({ shared }) => shared, context);
 
     expect(context.shared).toBe('value');
     expect(setups).toEqual(['shared']);
@@ -970,16 +946,12 @@ describe('createFixtureResolver', () => {
     });
     const context: Record<string, unknown> = {};
     const cleanups: (() => Promise<void>)[] = [];
-    const resolver = createFixtureResolver(
-      { fixtures } as any,
-      context,
-      cleanups,
-    );
+    const resolver = createResolver(fixtures, context, cleanups);
     const hook = ({ shared }: { shared: string }) => shared;
 
     await Promise.all([
-      resolver.resolveHookFixtures(hook),
-      resolver.resolveHookFixtures(hook),
+      resolver.resolveHookFixtures(hook, context),
+      resolver.resolveHookFixtures(hook, context),
     ]);
     expect(context.shared).toBe('shared');
     expect(events).toEqual(['setup']);
@@ -994,10 +966,7 @@ describe('createFixtureResolver', () => {
       y: [async ({ x }: any, use: any) => use(x)],
     } as any);
 
-    const test = {
-      fixtures,
-    } as any;
-    const resolver = createFixtureResolver(test, {});
+    const resolver = createResolver(fixtures);
 
     await expect(
       resolver.resolveTestFixtures(({ x }: any) => x),
@@ -1020,10 +989,11 @@ describe('createFixtureResolver', () => {
       y: async ({ x }: { x: string }, use: (value: string) => Promise<void>) =>
         use(x),
     });
-    const resolver = createFixtureResolver({ fixtures } as any, {});
+    const context = {};
+    const resolver = createResolver(fixtures, context);
     const resolutions = await Promise.allSettled([
-      resolver.resolveHookFixtures(({ x }: { x: string }) => x),
-      resolver.resolveHookFixtures(({ y }: { y: string }) => y),
+      resolver.resolveHookFixtures(({ x }: { x: string }) => x, context),
+      resolver.resolveHookFixtures(({ y }: { y: string }) => y, context),
     ]);
     expect(resolutions).toEqual([
       {
@@ -1051,13 +1021,14 @@ describe('createFixtureResolver', () => {
         },
       ],
     } as any);
-    const resolver = createFixtureResolver({ fixtures } as any, {});
+    const context = {};
+    const resolver = createResolver(fixtures, context);
 
     await expect(
       resolver.resolveTestFixtures(({ failing }: any) => failing),
     ).rejects.toThrow('fixture setup failed');
     await expect(
-      resolver.resolveHookFixtures(({ failing }: any) => failing),
+      resolver.resolveHookFixtures(({ failing }) => failing, context),
     ).resolves.toEqual({ status: 'skipped' });
 
     expect(setupAttempts).toBe(1);
@@ -1093,19 +1064,17 @@ describe('createFixtureResolver', () => {
     } as any);
     const context: Record<string, any> = {};
     const cleanups: (() => Promise<void>)[] = [];
-    const resolver = createFixtureResolver(
-      { fixtures } as any,
-      context,
-      cleanups,
-      {
-        wrapNamedFixtureCleanup: (cleanup) => async () => {
-          cleanupWrapperCalls++;
-          await cleanup();
-        },
+    const resolver = createFixtureResolver(fixtures, context, cleanups, {
+      wrapNamedFixtureCleanup: (cleanup) => async () => {
+        cleanupWrapperCalls++;
+        await cleanup();
       },
-    );
+    });
 
-    const resolution = resolver.resolveHookFixtures(({ slow }: any) => slow);
+    const resolution = resolver.resolveHookFixtures(
+      ({ slow }) => slow,
+      context,
+    );
     await Promise.resolve();
     const cancellation = resolver.cancelPendingFixtures();
     continueSetup!();
@@ -1144,9 +1113,13 @@ describe('createFixtureResolver', () => {
         await new Promise<never>(() => {});
       },
     );
-    const resolver = createFixtureResolver({ fixtures } as any, {});
+    const context = {};
+    const resolver = createResolver(fixtures, context);
 
-    const resolution = resolver.resolveHookFixtures(({ slow }: any) => slow);
+    const resolution = resolver.resolveHookFixtures(
+      ({ slow }) => slow,
+      context,
+    );
     await setupStartedPromise;
     const cancellation = resolver.cancelPendingFixtures();
 
@@ -1174,9 +1147,13 @@ describe('createFixtureResolver', () => {
         },
       ],
     } as any);
-    const resolver = createFixtureResolver({ fixtures } as any, {});
+    const context = {};
+    const resolver = createResolver(fixtures, context);
 
-    const resolution = resolver.resolveHookFixtures(({ slow }: any) => slow);
+    const resolution = resolver.resolveHookFixtures(
+      ({ slow }) => slow,
+      context,
+    );
     await Promise.resolve();
     resolver.cancelPendingFixtures();
     continueSetup!();
@@ -1211,11 +1188,8 @@ describe('createFixtureResolver', () => {
       ],
     } as any);
 
-    const test = {
-      fixtures,
-    } as any;
     const cleanups: (() => Promise<void>)[] = [];
-    const resolver = createFixtureResolver(test, {}, cleanups);
+    const resolver = createResolver(fixtures, {}, cleanups);
 
     await resolver.resolveTestFixtures();
     for (const cleanup of cleanups) {
