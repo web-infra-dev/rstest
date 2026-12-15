@@ -68,6 +68,30 @@ export const getEnvironmentKey = (
   ].join('\0');
 };
 
+const COMMENT_BATCH_SIZE = 16;
+
+const readEnvironmentComments = async (
+  entries: [string, string][],
+  ignoreInvalid: boolean,
+): Promise<(EnvironmentComment | null)[]> => {
+  const comments: (EnvironmentComment | null)[] = [];
+  for (let i = 0; i < entries.length; i += COMMENT_BATCH_SIZE) {
+    // Bound open files and preserve the first error in entry order.
+    const results = await Promise.allSettled(
+      entries
+        .slice(i, i + COMMENT_BATCH_SIZE)
+        .map(([, file]) => parseEnvironmentCommentFromFile(file)),
+    );
+    for (const result of results) {
+      if (result.status === 'rejected' && !ignoreInvalid) {
+        throw result.reason;
+      }
+      comments.push(result.status === 'fulfilled' ? result.value : null);
+    }
+  }
+  return comments;
+};
+
 export const groupProjectEntriesByEnvironment = async ({
   entriesCache,
   projects,
@@ -110,15 +134,12 @@ export const groupProjectEntriesByEnvironment = async ({
     }
     const baseEnvironmentKey = getProjectEnvironmentKey(project);
 
-    for (const [entryName, testPath] of projectEntryItems) {
-      const comment = await parseEnvironmentCommentFromFile(testPath).catch(
-        (error: unknown) => {
-          if (ignoreInvalidEnvironmentComments) {
-            return null;
-          }
-          throw error;
-        },
-      );
+    const comments = await readEnvironmentComments(
+      projectEntryItems,
+      ignoreInvalidEnvironmentComments,
+    );
+    for (const [index, [entryName, testPath]] of projectEntryItems.entries()) {
+      const comment = comments[index];
       const testEnvironment = comment
         ? applyEnvironmentComment(
             project.normalizedConfig.testEnvironment,
