@@ -6,7 +6,7 @@ export default defineConfig({
   },
   output: {
     cleanDistPath: true,
-    bundleDependencies: [/^other-package$/, 'test-interop/index'],
+    bundleDependencies: ['test-interop/index.js'],
     distPath: 'dist-deps/.rstest-temp',
   },
 });
