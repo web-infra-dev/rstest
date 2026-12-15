@@ -3,7 +3,6 @@ import type {
   Fixtures,
   NormalizedFixture,
   NormalizedFixtures,
-  TestCase,
   TestContext,
 } from '../../types';
 import { takeWorkerCleanups } from './workerCleanup';
@@ -157,6 +156,7 @@ export type FixtureResolver = {
   resolveTestFixtures: (fn?: (...args: any[]) => any) => Promise<void>;
   resolveHookFixtures: (
     fn: (...args: any[]) => any,
+    context: object,
   ) => Promise<{ status: 'resolved' } | { status: 'skipped' }>;
 };
 
@@ -453,23 +453,21 @@ const getHookFixtureKeys = (
   return usedKeys;
 };
 
+export const emptyFixtureResolver: FixtureResolver = {
+  cancelPendingFixtures: () => undefined,
+  resolveTestFixtures: () => Promise.resolve(),
+  resolveHookFixtures: async (fn, context) => {
+    getHookFixtureKeys(fn, context);
+    return { status: 'resolved' };
+  },
+};
+
 export const createFixtureResolver = (
-  test: TestCase,
-  context: Record<string, any>,
-  cleanups: (() => Promise<void>)[] = [],
-  options: FixtureResolverOptions = {},
+  fixtures: NormalizedFixtures,
+  context: object,
+  cleanups: FixtureCleanupCallback[],
+  options: FixtureResolverOptions,
 ): FixtureResolver => {
-  const fixtures = test.fixtures;
-  if (!fixtures) {
-    return {
-      cancelPendingFixtures: () => undefined,
-      resolveTestFixtures: () => Promise.resolve(),
-      resolveHookFixtures: async (fn) => {
-        getHookFixtureKeys(fn, context);
-        return { status: 'resolved' };
-      },
-    };
-  }
   const runNamedFixtureSetupWithoutTimeout: RunNamedFixtureSetup = (setup) =>
     setup();
   const wrapNamedFixtureCleanup =
