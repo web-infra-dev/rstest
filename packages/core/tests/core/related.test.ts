@@ -1,5 +1,11 @@
 import type { RsbuildPlugin } from '@rsbuild/core';
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'pathe';
 import {
@@ -152,7 +158,7 @@ describe('resolveRelatedTestFiles empty project pruning', () => {
         },
       };
 
-      const matched = await resolveRelatedTestFiles(
+      const { files: matched } = await resolveRelatedTestFiles(
         createContext(tempRoot, [
           {
             name: 'active',
@@ -181,7 +187,7 @@ describe('resolveRelatedTestFiles empty project pruning', () => {
       expect(compilerNames).toEqual(['active', 'revealed']);
 
       let allEmptyCompilers = 0;
-      const allEmpty = await resolveRelatedTestFiles(
+      const { files: allEmpty } = await resolveRelatedTestFiles(
         createContext(tempRoot, [
           { name: 'empty-plain', include: ['missing-a/**/*.test.ts'] },
           {
@@ -204,6 +210,117 @@ describe('resolveRelatedTestFiles empty project pruning', () => {
 
       expect(allEmpty).toEqual([]);
       expect(allEmptyCompilers).toBe(0);
+    } finally {
+      rmSync(tempRoot, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('resolveRelatedTestFiles moduleGraph traversal', () => {
+  const createSingleProjectContext = (root: string) =>
+    new Rstest(
+      {
+        cwd: root,
+        command: 'list',
+        embedded: true,
+        projects: [
+          {
+            config: {
+              name: 'unit',
+              root,
+              include: ['**/*.test.ts'],
+            },
+          },
+        ],
+      },
+      { root },
+    );
+
+  it('preserves direct, transitive, barrel re-export, and missing-file selection semantics', async () => {
+    const tempRoot = realpathSync(
+      mkdtempSync(join(tmpdir(), 'rstest-related-module-graph-')),
+    );
+    try {
+      mkdirSync(join(tempRoot, 'src'), { recursive: true });
+      writeFileSync(
+        join(tempRoot, 'package.json'),
+        JSON.stringify({ name: 'module-graph-fixture', sideEffects: false }),
+      );
+      writeFileSync(join(tempRoot, 'src/leafA.ts'), 'export const a = 1;\n');
+      writeFileSync(join(tempRoot, 'src/leafB.ts'), 'export const b = 2;\n');
+      writeFileSync(
+        join(tempRoot, 'src/mid.ts'),
+        "import { a } from './leafA';\nexport const midA = a + 1;\n",
+      );
+      writeFileSync(
+        join(tempRoot, 'src/barrel.ts'),
+        "export * from './leafA';\nexport * from './leafB';\nexport const local = 3;\n",
+      );
+      writeFileSync(
+        join(tempRoot, 'src/pureBarrel.ts'),
+        "export * from './leafA';\nexport * from './other';\n",
+      );
+      writeFileSync(
+        join(tempRoot, 'src/other.ts'),
+        'export const other = 9;\n',
+      );
+
+      writeFileSync(
+        join(tempRoot, 'directA.test.ts'),
+        "import { a } from './src/leafA';\nexport const out = a;\n",
+      );
+      writeFileSync(
+        join(tempRoot, 'transitiveA.test.ts'),
+        "import { midA } from './src/mid';\nexport const out = midA;\n",
+      );
+      writeFileSync(
+        join(tempRoot, 'barrelA.test.ts'),
+        "import { a } from './src/barrel';\nexport const out = a;\n",
+      );
+      writeFileSync(
+        join(tempRoot, 'barrelB.test.ts'),
+        "import { b } from './src/barrel';\nexport const out = b;\n",
+      );
+      writeFileSync(
+        join(tempRoot, 'barrelLocal.test.ts'),
+        "import { local } from './src/barrel';\nexport const out = local;\n",
+      );
+      writeFileSync(
+        join(tempRoot, 'pureOther.test.ts'),
+        "import { other } from './src/pureBarrel';\nexport const out = other;\n",
+      );
+      writeFileSync(
+        join(tempRoot, 'missing.test.ts'),
+        "import { gone } from './src/deleted';\nexport const out = gone;\n",
+      );
+      writeFileSync(
+        join(tempRoot, 'unrelated.test.ts'),
+        "import { other } from './src/other';\nexport const out = other;\n",
+      );
+
+      const { files: matchedForLeafA, matchedProjects } =
+        await resolveRelatedTestFiles(createSingleProjectContext(tempRoot), {
+          sourceFilters: ['src/leafA.ts'],
+        });
+
+      expect(matchedForLeafA).toEqual(
+        [
+          'barrelA.test.ts',
+          'barrelB.test.ts',
+          'barrelLocal.test.ts',
+          'directA.test.ts',
+          'transitiveA.test.ts',
+        ]
+          .map((file) => join(tempRoot, file))
+          .sort(),
+      );
+      expect(matchedProjects).toEqual(new Set(['unit']));
+
+      const { files: matchedForDeleted } = await resolveRelatedTestFiles(
+        createSingleProjectContext(tempRoot),
+        { sourceFilters: ['src/deleted.ts'] },
+      );
+      expect(matchedForDeleted).toEqual([join(tempRoot, 'missing.test.ts')]);
     } finally {
       rmSync(tempRoot, { recursive: true, force: true });
     }
