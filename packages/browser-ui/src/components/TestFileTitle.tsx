@@ -16,7 +16,7 @@ type TestFileTitleProps = {
 };
 
 /** Statuses that trigger a flash animation on icon change */
-const FLASH_STATUSES: TestStatus[] = ['passed', 'failed'];
+const FLASH_STATUSES: TestStatus[] = ['passed', 'failed', 'skipped'];
 
 export const TestFileTitle: React.FC<TestFileTitleProps> = ({
   icon,
@@ -35,6 +35,7 @@ export const TestFileTitle: React.FC<TestFileTitleProps> = ({
       className="group grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2"
       data-testid="test-file-title"
       data-test-file={filePath}
+      data-test-status={status}
     >
       <span
         key={flashKey}

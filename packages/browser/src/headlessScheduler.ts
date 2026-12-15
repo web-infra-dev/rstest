@@ -33,7 +33,6 @@ import type {
 import {
   DISPATCH_NAMESPACE_FILE_CLEANUP,
   DISPATCH_NAMESPACE_RUNNER,
-  getFileTaskId,
   toWireRow,
 } from './protocol';
 import type { BrowserProviderContext, BrowserProviderPage } from './providers';
@@ -46,6 +45,7 @@ import { RunnerSessionRegistry } from './sessionRegistry';
 import {
   expandToRows,
   groupRowsByProject,
+  makeSkippedFileResult,
   type BrowserV8CoverageRuntime,
   type DispatchPageResolver,
   type HeadlessLaneResult,
@@ -677,20 +677,6 @@ export const createHeadlessScheduler = async ({
     }
   };
 
-  // Bailed files never run, so they carry no case results — mirror the node
-  // pool's skip result (`runInPool.ts`) so the summary reports them as skipped
-  // rather than dropping them silently.
-  const makeSkippedFileResult = (
-    file: ScheduledTestFile,
-  ): RawTestFileResult => ({
-    testId: getFileTaskId(file.testPath),
-    status: 'skipped',
-    name: '',
-    testPath: file.testPath,
-    project: file.row.reportedName,
-    results: [],
-  });
-
   const runFilesWithPool = async (
     files: TestFileInfo[],
     updateSnapshot: SnapshotUpdateState = hostOptions.snapshot.updateSnapshot,
@@ -762,7 +748,12 @@ export const createHeadlessScheduler = async ({
             if (bailReached()) {
               let skipped = queue.shift();
               while (skipped) {
-                await handleTestFileComplete(makeSkippedFileResult(skipped));
+                await handleTestFileComplete(
+                  makeSkippedFileResult(
+                    skipped.testPath,
+                    skipped.row.reportedName,
+                  ),
+                );
                 skipped = queue.shift();
               }
               return;

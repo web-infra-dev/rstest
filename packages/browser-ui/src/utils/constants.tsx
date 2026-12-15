@@ -8,8 +8,8 @@ import {
 import React from 'react';
 import type { BrowserHostConfig, TestErrors, TestLocation } from '../types';
 
-export type TestStatus = 'idle' | 'running' | 'passed' | 'failed';
-export type CaseStatus = TestStatus | 'skipped';
+export type TestStatus = 'idle' | 'running' | 'passed' | 'failed' | 'skipped';
+export type CaseStatus = TestStatus;
 
 export type FileState = { status: TestStatus; errors?: TestErrors };
 
@@ -40,10 +40,6 @@ export const STATUS_META: Record<TestStatus, StatusMeta> = {
     color: 'var(--ds-red-800)',
     icon: <XCircle size={14} strokeWidth={2.5} />,
   },
-};
-
-export const CASE_STATUS_META: Record<CaseStatus, StatusMeta> = {
-  ...STATUS_META,
   skipped: {
     label: 'Skip',
     color: 'var(--accents-4)',

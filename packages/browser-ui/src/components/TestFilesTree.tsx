@@ -17,7 +17,6 @@ import type {
 } from '../types';
 import { openInEditor, toRelativePath } from '../utils';
 import {
-  CASE_STATUS_META,
   type CaseInfo,
   type CaseStatus,
   type FileState,
@@ -211,7 +210,7 @@ export const TestFilesTree: React.FC<TestFilesTreeProps> = ({
 
         for (const child of node.children.values()) {
           const suiteStatus = calcStatus(child);
-          const suiteMeta = CASE_STATUS_META[suiteStatus];
+          const suiteMeta = STATUS_META[suiteStatus];
           const suiteKey = appendSuiteSegment(keyPrefix, child.fullPath);
           const suiteFullName = child.fullPath.join('  ');
 
@@ -243,7 +242,7 @@ export const TestFilesTree: React.FC<TestFilesTreeProps> = ({
         }
 
         for (const testCase of node.cases) {
-          const caseMeta = CASE_STATUS_META[testCase.status];
+          const caseMeta = STATUS_META[testCase.status];
           result.push({
             key: caseKey(keyPrefix, testCase.id),
             selection: { file, caseId: testCase.id },
@@ -351,11 +350,13 @@ export const TestFilesTree: React.FC<TestFilesTreeProps> = ({
           projectStatus = 'failed';
         } else if (fileStatuses.some((s) => s === 'running')) {
           projectStatus = 'running';
+        } else if (fileStatuses.some((s) => s === 'passed')) {
+          projectStatus = 'passed';
         } else if (
           fileStatuses.length > 0 &&
-          fileStatuses.every((s) => s === 'passed')
+          fileStatuses.every((s) => s === 'skipped')
         ) {
-          projectStatus = 'passed';
+          projectStatus = 'skipped';
         }
         const projectMeta = STATUS_META[projectStatus];
 

@@ -3,10 +3,10 @@ import { ChevronLeft, ChevronRight, Clock3, ListChecks } from 'lucide-react';
 import type { TestFileInfo, TestSelection } from '../types';
 import { toRelativePath } from '../utils';
 import {
-  CASE_STATUS_META,
   type CaseInfo,
   type CaseStatus,
   type FileState,
+  STATUS_META,
 } from '../utils/constants';
 import { FailureDetails } from './FailureDetails';
 import type { StatusCounts } from './StatusGrid';
@@ -24,7 +24,7 @@ function ResultStatus({ status }: { status: CaseStatus }) {
     <span
       className={`inline-flex items-center gap-1.5 capitalize ${statusColor[status]}`}
     >
-      {CASE_STATUS_META[status].icon}
+      {STATUS_META[status].icon}
       {status}
     </span>
   );

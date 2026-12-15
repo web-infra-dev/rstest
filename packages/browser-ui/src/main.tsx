@@ -50,6 +50,7 @@ import type {
   CaseStatus,
   ContainerWindow,
   FileState,
+  TestStatus,
 } from './utils/constants';
 import { logger } from './utils/logger';
 import {
@@ -270,6 +271,26 @@ const BrowserRunner: React.FC<{
     [markFileRunning],
   );
 
+  const handleTestFilesSkipped = useCallback((files: string[]) => {
+    if (files.length === 0) {
+      return;
+    }
+    setFileStates((prev) => {
+      const next = { ...prev };
+      for (const file of files) {
+        next[file] = { status: 'skipped' };
+      }
+      return next;
+    });
+    setCaseMap((prev) => {
+      const next = { ...prev };
+      for (const file of files) {
+        next[file] = {};
+      }
+      return next;
+    });
+  }, []);
+
   const containerId =
     options.containerId ??
     new URLSearchParams(window.location.search).get('containerId') ??
@@ -281,6 +302,7 @@ const BrowserRunner: React.FC<{
     handleReloadTestFile,
     containerId,
     options?.wsToken,
+    handleTestFilesSkipped,
   );
 
   // Consolidated effect for handling testFiles changes
@@ -527,12 +549,19 @@ const BrowserRunner: React.FC<{
         const payload = message.payload;
         const testPath = payload.testPath;
         if (typeof testPath === 'string') {
-          const passed =
-            payload.status === 'passed' || payload.status === 'skipped';
+          let status: TestStatus = 'failed';
+          if (payload.status === 'passed') {
+            status = 'passed';
+          } else if (
+            payload.status === 'skipped' ||
+            payload.status === 'todo'
+          ) {
+            status = 'skipped';
+          }
           setFileStates((prev) => ({
             ...prev,
             [testPath]: {
-              status: passed ? 'passed' : 'failed',
+              status,
               errors: payload.errors,
             },
           }));

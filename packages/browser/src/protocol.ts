@@ -457,4 +457,9 @@ export type ContainerRpcMethods = {
    * `snapshot.updateSnapshot` between watch reruns).
    */
   onHostConfigUpdate: (config: BrowserHostConfig) => void | Promise<void>;
+  /**
+   * Mark test files as skipped without reloading their iframes (e.g. when a
+   * run reaches the `bail` limit and drains the remaining files host-side).
+   */
+  onTestFilesSkipped: (testFiles: string[]) => void | Promise<void>;
 };

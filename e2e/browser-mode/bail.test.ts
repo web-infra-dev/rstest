@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@rstest/core';
-import { runBrowserCli } from './utils';
+import { runBrowserCli, shouldRunHeadedBrowserTests } from './utils';
 
 describe('browser mode - bail', () => {
   it('should stop running remaining files once the bail limit is reached', async () => {
@@ -20,4 +20,28 @@ describe('browser mode - bail', () => {
     );
     expect(markersSeen).toHaveLength(1);
   });
+
+  it.runIf(shouldRunHeadedBrowserTests)(
+    'should stop running remaining files in headed mode once the bail limit is reached',
+    async () => {
+      const { cli } = await runBrowserCli('bail', {
+        args: ['--bail=1', '--browser.headless=false'],
+      });
+
+      await cli.exec;
+
+      expect(cli.exec.exitCode).not.toBe(0);
+
+      const combined = `${cli.stdout}\n${cli.stderr}`;
+      const markersSeen = ['BAIL_MARKER_A', 'BAIL_MARKER_B'].filter((marker) =>
+        combined.includes(marker),
+      );
+      expect(markersSeen).toHaveLength(1);
+      expect(cli.stdout).toContain('Test Files 1 failed | 1 skipped (2)');
+      expect(cli.stdout).toContain(
+        'Test run aborted due to reaching the bail limit of 1 failed test(s).',
+      );
+    },
+    60_000,
+  );
 });

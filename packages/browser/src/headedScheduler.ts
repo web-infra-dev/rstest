@@ -4,6 +4,7 @@ import type {
 } from '@rstest/core/internal/browser';
 import {
   color,
+  createDeferred,
   createFileCleanupTimeoutResult,
   FIXTURE_CLEANUP_TIMEOUT_MS,
   logger,
@@ -36,10 +37,11 @@ import type {
   BrowserProviderContext,
   BrowserProviderPage,
 } from './providers';
-import type {
-  BrowserV8CoverageRuntime,
-  DispatchPageResolver,
-  HeadedLaneResult,
+import {
+  makeSkippedFileResult,
+  type BrowserV8CoverageRuntime,
+  type DispatchPageResolver,
+  type HeadedLaneResult,
 } from './schedulerSeam';
 import type { WatchSignals } from './watchSignals';
 
@@ -47,7 +49,8 @@ type HeadedSchedulerContext = Pick<
   InternalContext,
   'rootPath' | 'snapshotManager'
 > & {
-  normalizedConfig: Pick<InternalContext['normalizedConfig'], 'name'>;
+  stateManager: Pick<InternalContext['stateManager'], 'getCountOfFailedTests'>;
+  normalizedConfig: Pick<InternalContext['normalizedConfig'], 'bail' | 'name'>;
 };
 
 type HeadedSchedulerDeps = {
@@ -69,9 +72,8 @@ type HeadedSchedulerDeps = {
   isWatchMode: boolean;
   createDispatchRouter: () => HostDispatchRouter;
   handlers: {
-    // For the one result the host authors itself (the cleanup-timeout
-    // failure); every runner-authored result flows through the dispatch
-    // router instead.
+    // For host-authored results (cleanup-timeout failures and bailed file
+    // skips); every runner-authored result flows through the dispatch router.
     handleTestFileComplete: (payload: RawTestFileResult) => Promise<void>;
   };
   fatalErrorRef: { current: Error | null };
@@ -187,6 +189,7 @@ export const createHeadedScheduler = async ({
   // config (config-wait) before the host declares its frames un-ready, i.e.
   // CONFIG_WAIT_TIMEOUT_MS <= RUNNER_FRAMES_READY_TIMEOUT_MS.
   const RUNNER_FRAMES_READY_TIMEOUT_MS = 30_000;
+  const SKIPPED_FILES_NOTIFY_TIMEOUT_MS = 1_000;
 
   let containerState = isWatchMode
     ? watchState.headedContainers.get(containerId)
@@ -392,6 +395,7 @@ export const createHeadedScheduler = async ({
     findTestFileInfo(testPath) !== undefined;
 
   let aborted = false;
+  const abortDeferred = createDeferred<void>();
   let cycleGeneration = 0;
   // Skipping queued files in a superseded cycle lets the replacement watch
   // cycle start right after the currently running iframe finishes instead of
@@ -406,6 +410,7 @@ export const createHeadedScheduler = async ({
   // teardown errors that follow from being reported as a fatal run failure.
   watchSignals.addAbort(() => {
     aborted = true;
+    abortDeferred.resolve();
     runs.retainPaths([]);
     markFrameSetReady(containerState.fileSetVersion);
   });
@@ -650,6 +655,69 @@ export const createHeadedScheduler = async ({
     Boolean(fatalErrorRef.current) ||
     (generation !== undefined && generation !== cycleGeneration);
 
+  // Cycle-scoped: core clears `stateManager` ahead of every cycle (initial and
+  // watch reruns alike), so a subsequent watch or UI rerun starts fresh.
+  const bailReached = (): boolean => {
+    const bail = context.normalizedConfig.bail;
+    return Boolean(
+      bail && context.stateManager.getCountOfFailedTests() >= bail,
+    );
+  };
+
+  // UI-only notification: `ContainerRpcSession` configures birpc with
+  // `timeout: -1`, so an unresponsive container renderer would otherwise wedge
+  // a bailed cycle indefinitely. Bound the wait, release immediately on abort,
+  // and swallow transport errors so UI sync never blocks bail finalization.
+  const notifySkippedFiles = async (skippedPaths: string[]): Promise<void> => {
+    if (skippedPaths.length === 0 || aborted) {
+      return;
+    }
+    let timeoutId: NodeJS.Timeout | undefined;
+    try {
+      const notify = rpcSession
+        .notifyTestFilesSkipped(skippedPaths)
+        .catch((error) => {
+          logger.debug(
+            `[Headed] Failed to notify UI of skipped files: ${error}`,
+          );
+        });
+      const timeout = new Promise<void>((resolve) => {
+        timeoutId = setTimeout(() => {
+          logger.debug(
+            `[Headed] Timed out notifying UI of ${skippedPaths.length} skipped file(s) after ${SKIPPED_FILES_NOTIFY_TIMEOUT_MS}ms`,
+          );
+          resolve();
+        }, SKIPPED_FILES_NOTIFY_TIMEOUT_MS);
+        timeoutId.unref();
+      });
+      await Promise.race([notify, timeout, abortDeferred.promise]);
+    } finally {
+      if (timeoutId !== undefined) {
+        clearTimeout(timeoutId);
+      }
+    }
+  };
+
+  const emitSkippedFiles = async (
+    files: readonly TestFileInfo[],
+    generation?: number,
+  ): Promise<void> => {
+    const skippedPaths: string[] = [];
+    for (const file of files) {
+      if (isReloadStopped(generation)) {
+        break;
+      }
+      if (!isCurrentTestFile(file.testPath)) {
+        continue;
+      }
+      await handleTestFileComplete(
+        makeSkippedFileResult(file.testPath, headedRow.reportedName),
+      );
+      skippedPaths.push(file.testPath);
+    }
+    await notifySkippedFiles(skippedPaths);
+  };
+
   enqueueHeadedReload = async (
     file: TestFileInfo,
     testNamePattern?: string,
@@ -677,11 +745,37 @@ export const createHeadedScheduler = async ({
         if (isReloadStopped(generation)) {
           return;
         }
+        // Re-check after acquiring the shared file slot so a sibling lane that
+        // reached `bail` while this lane was parked does not trigger a reload.
+        if (bailReached()) {
+          await emitSkippedFiles([file], generation);
+          return;
+        }
         await reloadTestFileAndWait(file, testNamePattern);
       } finally {
         release?.();
       }
     });
+  };
+
+  const runCycleFiles = async (
+    entries: readonly { file: TestFileInfo; testNamePattern?: string }[],
+    generation: number,
+  ): Promise<void> => {
+    for (let index = 0; index < entries.length; index++) {
+      if (isReloadStopped(generation)) {
+        break;
+      }
+      if (bailReached()) {
+        await emitSkippedFiles(
+          entries.slice(index).map((entry) => entry.file),
+          generation,
+        );
+        break;
+      }
+      const { file, testNamePattern } = entries[index]!;
+      await enqueueHeadedReload(file, testNamePattern, generation);
+    }
   };
 
   let testTime = 0;
@@ -700,12 +794,10 @@ export const createHeadedScheduler = async ({
       }
       await waitForFrameSet(containerState.fileSetVersion);
 
-      for (const file of currentTestFiles) {
-        await enqueueHeadedReload(file, undefined, initialGeneration);
-        if (isReloadStopped(initialGeneration)) {
-          break;
-        }
-      }
+      await runCycleFiles(
+        currentTestFiles.map((file) => ({ file })),
+        initialGeneration,
+      );
     } catch (error) {
       // The fatal error rides the returned result into the cycle outcome, and
       // core's `finalizeRunCycle` raises the exit code from it.
@@ -754,12 +846,7 @@ export const createHeadedScheduler = async ({
       currentTestFiles,
       testNamePatterns,
     );
-    for (const { file, testNamePattern } of cycleScope) {
-      await enqueueHeadedReload(file, testNamePattern, generation);
-      if (isReloadStopped(generation)) {
-        break;
-      }
-    }
+    await runCycleFiles(cycleScope, generation);
     return rawCoverage;
   };
 
