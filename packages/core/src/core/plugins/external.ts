@@ -48,12 +48,14 @@ function getPackageName(specifier: string): string | undefined {
   return segments[0];
 }
 
-type PreparedPattern =
-  RegExp | { value: string | RegExp; packageName: string | undefined };
+type PreparedPattern = {
+  value: string | RegExp;
+  packageName: string | undefined;
+};
 
 function preparePattern(pattern: BundleDependencyPattern): PreparedPattern {
   if (pattern instanceof RegExp) {
-    return pattern;
+    return { value: pattern, packageName: undefined };
   }
 
   // Relative imports still need the original package name for wildcard patterns.
@@ -64,42 +66,35 @@ function preparePattern(pattern: BundleDependencyPattern): PreparedPattern {
   return { value, packageName };
 }
 
-function matchesRegExp(regex: RegExp, specifier: string): boolean {
-  return regex.test(specifier) || regex.test(stripScriptExtension(specifier));
-}
-
-function patternMatchesSpecifier(
-  pattern: PreparedPattern,
-  specifier: string,
-): boolean {
-  if (pattern instanceof RegExp) {
-    return matchesRegExp(pattern, specifier);
-  }
-
-  const { value, packageName } = pattern;
-  if (value instanceof RegExp) {
-    return matchesRegExp(value, specifier);
-  }
-
-  if (packageName === value) {
-    return specifier === value || specifier.startsWith(`${value}/`);
-  }
-
-  return (
-    specifier === value ||
-    stripScriptExtension(specifier) === stripScriptExtension(value)
-  );
-}
-
 function matchesAnyPattern(
   patterns: PreparedPattern[],
   specifier: string,
 ): boolean {
+  let withoutExtension: string | undefined;
   for (let i = 0; i < patterns.length; i++) {
     const pattern = patterns[i];
-    if (pattern && patternMatchesSpecifier(pattern, specifier)) {
-      return true;
+    if (!pattern) continue;
+
+    const { value, packageName } = pattern;
+
+    if (value instanceof RegExp) {
+      if (value.test(specifier)) return true;
+
+      withoutExtension ??= stripScriptExtension(specifier);
+      if (value.test(withoutExtension)) return true;
+
+      continue;
     }
+
+    if (specifier === value) return true;
+
+    if (packageName === value) {
+      if (specifier.startsWith(`${value}/`)) return true;
+      continue;
+    }
+
+    withoutExtension ??= stripScriptExtension(specifier);
+    if (withoutExtension === stripScriptExtension(value)) return true;
   }
   return false;
 }
@@ -134,13 +129,9 @@ function matchesBundledDependency(
     return false;
   }
 
-  return bundledDependencies.some((pattern) => {
-    if (pattern instanceof RegExp) {
-      return false;
-    }
-
-    return pattern.packageName === resolvedPackageName;
-  });
+  return bundledDependencies.some(
+    (pattern) => pattern.packageName === resolvedPackageName,
+  );
 }
 
 function isNodeBuiltin(request: string): boolean {
