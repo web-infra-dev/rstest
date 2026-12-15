@@ -11,6 +11,8 @@ overviewHeaders: []
 
 从测试文件发现阶段排除的 glob 模式列表，相对于 [root](/config/test/root) 解析。Rstest 还会自动排除临时构建输出目录（[`output.distPath.root`](/config/build/output#outputdistpath)，默认为 `dist/.rstest-temp`）。
 
+在多项目测试中，`exclude` 和 [`include`](/config/test/include) 中的 [`<rootDir>`](/config/test/root#rootdir-in-multiple-projects) 都指向当前测试项目的 `root`。
+
 ## 示例
 
 排除 `fixtures` 目录下的测试文件：

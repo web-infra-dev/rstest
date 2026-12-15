@@ -10,6 +10,8 @@ description: 匹配测试文件的 glob 规则列表，相对于 root 解析。
 
 匹配测试文件的 glob 规则列表，相对于 [root](/config/test/root)（默认为 `process.cwd()`）解析。设置 `include` 会覆盖默认匹配规则。
 
+在多项目测试中，[`<rootDir>`](/config/test/root#rootdir-in-multiple-projects) 指向当前测试项目的 `root`。例如，`<rootDir>/tests/**/*.test.ts` 和 `tests/**/*.test.ts` 匹配相同的文件。
+
 import { Tab, Tabs } from '@theme';
 
 <Tabs defaultValue='rstest.config.ts'>
