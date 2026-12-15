@@ -497,7 +497,11 @@ describe('file-level expect singleton (isolate: false)', () => {
     publishFile('/f2', 't2');
     createFileExpect(() => {});
 
-    expect(fileExpect.getState().testPath).toBe(toNativePath('/f2'));
+    const state = fileExpect.getState();
+    expect(state.testPath).toBe(toNativePath('/f2'));
+
+    publishFile('/f3', 't3');
+    expect(state.testPath).toBe(toNativePath('/f3'));
   });
 
   it('keeps the per-test local expect pinned (concurrent isolation)', () => {
