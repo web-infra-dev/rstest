@@ -124,20 +124,18 @@ export const loadCachedAssets = async (
       : { assetFiles: {}, sourceMaps: {} };
 
   Object.assign(assetFiles, fetched.assetFiles);
-  for (const [name, content] of Object.entries(fetched.sourceMaps)) {
-    if (isNonEmptySourceMap(content)) {
-      sourceMaps[name] = content;
-    }
-  }
 
-  // Populate the LRU only after the task's complete asset set is retained in
-  // the return value. An insertion may evict an earlier hit when one task is
-  // larger than the cache budget, but that must only affect later tasks.
+  // All cache hits are already in the task result, so new entries can safely
+  // evict them even when the task exceeds the cache budget.
   for (const [name, content] of Object.entries(fetched.assetFiles)) {
     cache.assetFiles.set(name, content);
   }
   for (const [name, content] of Object.entries(fetched.sourceMaps)) {
-    cache.sourceMaps.set(name, isNonEmptySourceMap(content) ? content : '');
+    const hasContent = isNonEmptySourceMap(content);
+    if (hasContent) {
+      sourceMaps[name] = content;
+    }
+    cache.sourceMaps.set(name, hasContent ? content : '');
   }
   for (const name of missingSourceMapNames) {
     if (!(name in fetched.sourceMaps)) {
