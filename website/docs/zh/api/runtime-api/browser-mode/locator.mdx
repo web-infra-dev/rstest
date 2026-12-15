@@ -488,12 +488,24 @@ await page.getByLabel('Choice').selectOption({ label: 'Option B' });
 
 ### setInputFiles
 
-- **类型：** `(files: string | string[], options?: LocatorSetInputFilesOptions) => Promise<void>`
+- **类型：** `(files: string | string[] | FilePayload | File | (FilePayload | File)[], options?: LocatorSetInputFilesOptions) => Promise<void>`
 
-为 `<input type="file">` 元素选择一个或多个文件。文件必须位于测试项目根目录内。Rstest 从该根目录解析相对路径。
+为 `<input type="file">` 元素选择文件。Rstest 从测试项目根目录解析相对路径，所有路径都必须位于该目录内。传入 `[]` 可清空选择。
+
+要直接上传测试中生成的数据，可以传入 `File` 或 `FilePayload` <ApiMeta sup addedVersion="1.0.0" />，无需写入磁盘。两者可放在同一个数组中，但不能与文件路径混用。
 
 ```ts
-await page.locator('#upload').setInputFiles('fixtures/upload.txt');
+const upload = page.locator('#upload');
+await upload.setInputFiles('fixtures/upload.txt');
+await upload.setInputFiles({
+  name: 'example.txt',
+  mimeType: 'text/plain',
+  buffer: new TextEncoder().encode('hello'),
+});
+await upload.setInputFiles(
+  new File(['hello'], 'note.txt', { type: 'text/plain' }),
+);
+await upload.setInputFiles([]);
 ```
 
 ## 选项与辅助类型
@@ -646,6 +658,12 @@ type LocatorSelectOptionOptions = {
   timeout?: number;
 };
 
+type FilePayload = {
+  name: string;
+  mimeType: string;
+  buffer: Uint8Array;
+};
+
 type LocatorSetInputFilesOptions = {
   timeout?: number;
 };
@@ -656,7 +674,7 @@ type LocatorSetInputFilesOptions = {
 - 当前仅支持本页列出的 Playwright `Locator` API 子集。
 - `and()`、`or()`、`dragTo()`、`locator(_, { has | hasNot })` 以及 `filter({ has | hasNot })` 的参数必须是 `@rstest/browser` 返回的 `Locator`。
 - `dispatchEvent(type, eventInit?, options?)` 的 `type` 必须是非空字符串，`eventInit` 必须可被 JSON 序列化。
-- `selectOption()` 仅接受 `null`、`string`、`{ value?, label?, index? }`、`string[]` 或 `{ value?, label?, index? }` 数组（不支持字符串与对象混排数组或 DOM 元素）；`setInputFiles()` 仅接受 `string` 或 `string[]` 形式的文件路径。
+- `selectOption()` 仅接受 `null`、`string`、`{ value?, label?, index? }`、`string[]` 或 `{ value?, label?, index? }` 数组（不支持字符串与对象混排数组或 DOM 元素）。
 
 ## 与 expect.element 配合
 

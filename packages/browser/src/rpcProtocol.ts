@@ -114,6 +114,20 @@ const isRecord = (value: unknown): value is Record<string, unknown> => {
   return typeof value === 'object' && value !== null;
 };
 
+export type SerializedFilePayload = {
+  name: string;
+  mimeType: string;
+  base64: string;
+};
+
+export const isSerializedFilePayload = (
+  value: unknown,
+): value is SerializedFilePayload =>
+  isRecord(value) &&
+  typeof value.name === 'string' &&
+  typeof value.mimeType === 'string' &&
+  typeof value.base64 === 'string';
+
 const readString = (
   value: Record<string, unknown>,
   key: string,
