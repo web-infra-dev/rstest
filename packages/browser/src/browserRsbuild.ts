@@ -176,11 +176,8 @@ export const formatBrowserServerOrigin = (
   host: string | undefined,
   port: number,
 ): string => {
-  const trimmedHost = host?.trim();
   const resolvedHost =
-    !trimmedHost || trimmedHost === '0.0.0.0' || trimmedHost === '::'
-      ? 'localhost'
-      : trimmedHost;
+    !host || host === '0.0.0.0' || host === '::' ? 'localhost' : host;
   const urlHost =
     resolvedHost.includes(':') && !resolvedHost.startsWith('[')
       ? `[${resolvedHost}]`
@@ -2303,10 +2300,8 @@ export const createBrowserRuntime = async ({
       }
     }
     if (hasHeadedLaunch && wsToken) {
-      const containerServerHost =
-        containerServer.rsbuildInstance.getNormalizedConfig().server.host;
       wss = new WebSocketServer({
-        host: containerServerHost || 'localhost',
+        host: containerServer.host || 'localhost',
         port: 0,
         verifyClient: ({ req }: { req: IncomingMessage }) => {
           if (!req.url) return false;

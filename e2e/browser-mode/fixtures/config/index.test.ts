@@ -27,6 +27,16 @@ describe('rsbuild config options', () => {
   it('should support resolve.alias', () => {
     expect(ALIASED_VALUE).toBe('aliased-module-works');
   });
+
+  it('should use configured server.host for runner origin', () => {
+    // @ts-expect-error - __EXPECTED_SERVER_HOST__ is defined via modifyRstestConfig in rstest.config.mts
+    if (__EXPECTED_SERVER_HOST__) {
+      // @ts-expect-error - __EXPECTED_SERVER_HOST__ is defined via modifyRstestConfig in rstest.config.mts
+      expect(window.location.hostname).toBe(__EXPECTED_SERVER_HOST__);
+    } else {
+      expect(window.location.hostname).toBe('localhost');
+    }
+  });
 });
 
 describe('expect config', () => {

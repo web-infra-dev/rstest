@@ -16,6 +16,16 @@ describe('browser mode - config options', () => {
     expect(cli.stdout).toContain('modified/modified.test.ts');
   });
 
+  it('should use configured server.host for browser runner URLs', async () => {
+    const { expectExecSuccess, cli } = await runBrowserCli('config', {
+      args: ['index.test.ts'],
+      env: { RSTEST_E2E_SERVER_HOST: '127.0.0.1' },
+    });
+    await expectExecSuccess();
+    expect(cli.stdout).toMatch(/Tests.*passed/);
+    expect(cli.stdout).toContain('index.test.ts');
+  });
+
   it('should run browser tests added after initial empty entries', async () => {
     const { expectExecSuccess, cli } = await runBrowserCli('config', {
       args: ['empty-before-hook'],
