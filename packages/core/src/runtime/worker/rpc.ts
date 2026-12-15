@@ -9,16 +9,30 @@ export const waitForPendingRpcWrites = (): Promise<void> =>
   channel.waitForPendingWrites();
 
 type WorkerRpcOptions = Pick<
-  BirpcOptions<ServerRPC>,
-  'on' | 'post' | 'serialize' | 'deserialize'
+  BirpcOptions<RuntimeRPC>,
+  'on' | 'post' | 'serialize' | 'deserialize' | 'eventNames'
 >;
 
+// VM workers wait for runner hooks during teardown. In other pools only
+// onTestCaseFailure needs a reply before the runner can continue.
+const runnerEvents: (keyof RuntimeRPC)[] = [
+  'onTestFileStart',
+  'onTestFileReady',
+  'onTestSuiteStart',
+  'onTestSuiteResult',
+  'onTestCaseStart',
+  'onTestCaseResult',
+];
+
 export function createWorkerRpcOptions({
+  isVmPool,
   dispose = [],
 }: {
+  isVmPool: boolean;
   dispose?: (() => void)[];
 }): WorkerRpcOptions {
   return {
+    eventNames: isVmPool ? undefined : runnerEvents,
     post(v) {
       channel.send(wrapRpc(v));
     },
@@ -36,7 +50,7 @@ export function createWorkerRpcOptions({
 }
 
 export function createRuntimeRpc(
-  options: Pick<BirpcOptions, 'on' | 'post' | 'serialize' | 'deserialize'>,
+  options: WorkerRpcOptions,
   createBirpcImpl: typeof createBirpc = createBirpc,
 ): { rpc: WorkerRPC } {
   const rpc = createBirpcImpl<RuntimeRPC, ServerRPC>(

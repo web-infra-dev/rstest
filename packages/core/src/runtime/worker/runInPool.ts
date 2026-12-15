@@ -301,7 +301,7 @@ const preparePool = async (
 
   const disposeFns: (() => void)[] = [];
   const { rpc } = createRuntimeRpc(
-    createWorkerRpcOptions({ dispose: disposeFns }),
+    createWorkerRpcOptions({ isVmPool, dispose: disposeFns }),
   );
 
   let preparedPoolCleaned = false;
@@ -858,12 +858,8 @@ export async function runInPool(
 
   const trackRunnerHook = (call: Promise<void>): Promise<void> => {
     if (!isVmPool) {
-      // Runner hooks are fire-and-forget — only `onTestCaseFailure` is awaited
-      // by the runner. With `isolate: false` one worker serves consecutive
-      // files and the next file's `preparePool` `$close()`s this file's
-      // channel, rejecting calls still pending there; unhandled, that rejection
-      // fails whichever file is running. Reporter hook failures are recorded
-      // host-side, so observing the transport rejection loses nothing.
+      // Observe send errors even when the runner doesn't await the hook.
+      // Reporter failures are recorded on the host.
       void call.catch(() => {});
       return call;
     }
