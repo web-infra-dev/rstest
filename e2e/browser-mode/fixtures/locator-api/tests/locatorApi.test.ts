@@ -1,5 +1,5 @@
 import { page } from '@rstest/browser';
-import { expect, test } from '@rstest/core';
+import { expect, rstest, test } from '@rstest/core';
 
 function createCounter(initial = 0) {
   let count = initial;
@@ -753,4 +753,31 @@ test('setInputFiles captures file metadata and bytes before the fallback reader 
   expect(file.name).toBe('first.txt');
   expect(file.type).toBe('text/plain');
   expect(await file.text()).toBe('AB');
+});
+
+test('concurrent locator RPCs remain isolated when crypto.randomUUID is mocked to a constant', async ({
+  onTestFinished,
+}) => {
+  const root = document.createElement('div');
+  root.innerHTML = `
+    <span class="uuid-group-a">One</span>
+    <span class="uuid-group-b">Two</span>
+    <span class="uuid-group-b">Three</span>
+  `;
+  document.body.append(root);
+  onTestFinished(() => root.remove());
+
+  const spy = rstest
+    .spyOn(globalThis.crypto, 'randomUUID')
+    .mockReturnValue('00000000-0000-0000-0000-000000000000');
+  onTestFinished(() => spy.mockRestore());
+
+  const [countA, countB] = await Promise.all([
+    page.locator('.uuid-group-a').count(),
+    page.locator('.uuid-group-b').count(),
+  ]);
+
+  expect(countA).toBe(1);
+  expect(countB).toBe(2);
+  expect(spy).not.toHaveBeenCalled();
 });

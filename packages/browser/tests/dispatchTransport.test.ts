@@ -280,6 +280,15 @@ describe('dispatch transport', () => {
       expect(first).not.toBe('00000000-0000-0000-0000-000000000000');
       expect(second).not.toBe('00000000-0000-0000-0000-000000000000');
       expect(second).not.toBe(first);
+
+      // Re-importing after resetModules while the spy is active must still use
+      // the native function captured onto globalThis.
+      rstest.resetModules();
+      const reloaded = await loadModule();
+      const third = reloaded.createRequestId('rpc');
+      expect(third).not.toBe('00000000-0000-0000-0000-000000000000');
+      expect(third).not.toBe(first);
+      expect(third).not.toBe(second);
       expect(spy).not.toHaveBeenCalled();
     } finally {
       spy.mockRestore();
