@@ -269,17 +269,20 @@ describe('createHeadedScheduler', () => {
     files,
     fileLimiter,
     completeAs,
+    notifySkipped,
   }: {
     bail: number;
     files: string[];
     fileLimiter?: ReturnType<typeof createConcurrencyLimiter>;
     completeAs?: () => 'passed' | 'failed';
+    notifySkipped?: (testFiles: string[]) => Promise<void>;
   }) => {
     let failedCount = 0;
     let hostMethods: HostRpcMethods | undefined;
     const reloadedFiles: string[] = [];
     const skippedNotifications: string[][] = [];
     const completedFiles: RawTestFileResult[] = [];
+    const abortHandlers: Array<() => void> = [];
     const page = {} as BrowserProviderPage;
     const browserContext = {} as BrowserProviderContext;
     const snapshotManager = new SnapshotManager({ updateSnapshot: 'none' });
@@ -332,6 +335,9 @@ describe('createHeadedScheduler', () => {
             notifyTestFileUpdate: async () => {},
             notifyTestFilesSkipped: async (testFiles: string[]) => {
               skippedNotifications.push(testFiles);
+              if (notifySkipped) {
+                await notifySkipped(testFiles);
+              }
             },
             updateHostConfig: async () => {},
           };
@@ -409,7 +415,9 @@ describe('createHeadedScheduler', () => {
         handlers: { handleTestFileComplete },
         fatalErrorRef,
         watchSignals: {
-          addAbort: () => {},
+          addAbort: (handler: () => void) => {
+            abortHandlers.push(handler);
+          },
           addInterrupt: () => {},
         },
         setDispatchPageResolver: () => {},
@@ -420,6 +428,12 @@ describe('createHeadedScheduler', () => {
       reloadedFiles,
       skippedNotifications,
       completedFiles,
+      fatalErrorRef,
+      abort: () => {
+        for (const handler of abortHandlers) {
+          handler();
+        }
+      },
       setFailedCount: (count: number) => {
         failedCount = count;
       },
@@ -541,5 +555,72 @@ describe('createHeadedScheduler', () => {
       ['/a.test.ts'],
       ['/b.test.ts'],
     ]);
+  });
+
+  it('completes a bailed cycle when notifyTestFilesSkipped never resolves (frozen renderer)', async () => {
+    const harness = createBailHarness({
+      bail: 1,
+      files: ['/a.test.ts', '/b.test.ts'],
+      completeAs: () => 'failed',
+      notifySkipped: () => new Promise<void>(() => {}),
+    });
+
+    await harness.start();
+
+    expect(harness.reloadedFiles).toEqual(['/a.test.ts']);
+    expect(harness.completedFiles.map((r) => [r.testPath, r.status])).toEqual([
+      ['/a.test.ts', 'failed'],
+      ['/b.test.ts', 'skipped'],
+    ]);
+    expect(harness.skippedNotifications).toEqual([['/b.test.ts']]);
+    expect(harness.fatalErrorRef.current).toBeNull();
+  });
+
+  it('releases a hung notifyTestFilesSkipped wait immediately when the run aborts', async () => {
+    const notifyStarted = Promise.withResolvers<void>();
+    const harness = createBailHarness({
+      bail: 1,
+      files: ['/a.test.ts', '/b.test.ts'],
+      completeAs: () => 'failed',
+      notifySkipped: () => {
+        notifyStarted.resolve();
+        return new Promise<void>(() => {});
+      },
+    });
+
+    const runPromise = harness.start();
+    await notifyStarted.promise;
+
+    const abortStart = Date.now();
+    harness.abort();
+    await runPromise;
+
+    expect(Date.now() - abortStart).toBeLessThan(500);
+    expect(harness.completedFiles.map((r) => [r.testPath, r.status])).toEqual([
+      ['/a.test.ts', 'failed'],
+      ['/b.test.ts', 'skipped'],
+    ]);
+    expect(harness.fatalErrorRef.current).toBeNull();
+  });
+
+  it('ignores notifyTestFilesSkipped rejections so UI transport errors do not break bail', async () => {
+    const harness = createBailHarness({
+      bail: 1,
+      files: ['/a.test.ts', '/b.test.ts'],
+      completeAs: () => 'failed',
+      notifySkipped: async () => {
+        throw new Error('Container WebSocket disconnected');
+      },
+    });
+
+    await harness.start();
+
+    expect(harness.reloadedFiles).toEqual(['/a.test.ts']);
+    expect(harness.completedFiles.map((r) => [r.testPath, r.status])).toEqual([
+      ['/a.test.ts', 'failed'],
+      ['/b.test.ts', 'skipped'],
+    ]);
+    expect(harness.skippedNotifications).toEqual([['/b.test.ts']]);
+    expect(harness.fatalErrorRef.current).toBeNull();
   });
 });

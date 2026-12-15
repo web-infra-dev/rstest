@@ -4,6 +4,7 @@ import type {
 } from '@rstest/core/internal/browser';
 import {
   color,
+  createDeferred,
   createFileCleanupTimeoutResult,
   FIXTURE_CLEANUP_TIMEOUT_MS,
   logger,
@@ -188,6 +189,7 @@ export const createHeadedScheduler = async ({
   // config (config-wait) before the host declares its frames un-ready, i.e.
   // CONFIG_WAIT_TIMEOUT_MS <= RUNNER_FRAMES_READY_TIMEOUT_MS.
   const RUNNER_FRAMES_READY_TIMEOUT_MS = 30_000;
+  const SKIPPED_FILES_NOTIFY_TIMEOUT_MS = 1_000;
 
   let containerState = isWatchMode
     ? watchState.headedContainers.get(containerId)
@@ -393,6 +395,7 @@ export const createHeadedScheduler = async ({
     findTestFileInfo(testPath) !== undefined;
 
   let aborted = false;
+  const abortDeferred = createDeferred<void>();
   let cycleGeneration = 0;
   // Skipping queued files in a superseded cycle lets the replacement watch
   // cycle start right after the currently running iframe finishes instead of
@@ -407,6 +410,7 @@ export const createHeadedScheduler = async ({
   // teardown errors that follow from being reported as a fatal run failure.
   watchSignals.addAbort(() => {
     aborted = true;
+    abortDeferred.resolve();
     runs.retainPaths([]);
     markFrameSetReady(containerState.fileSetVersion);
   });
@@ -660,6 +664,40 @@ export const createHeadedScheduler = async ({
     );
   };
 
+  // UI-only notification: `ContainerRpcSession` configures birpc with
+  // `timeout: -1`, so an unresponsive container renderer would otherwise wedge
+  // a bailed cycle indefinitely. Bound the wait, release immediately on abort,
+  // and swallow transport errors so UI sync never blocks bail finalization.
+  const notifySkippedFiles = async (skippedPaths: string[]): Promise<void> => {
+    if (skippedPaths.length === 0 || aborted) {
+      return;
+    }
+    let timeoutId: NodeJS.Timeout | undefined;
+    try {
+      const notify = rpcSession
+        .notifyTestFilesSkipped(skippedPaths)
+        .catch((error) => {
+          logger.debug(
+            `[Headed] Failed to notify UI of skipped files: ${error}`,
+          );
+        });
+      const timeout = new Promise<void>((resolve) => {
+        timeoutId = setTimeout(() => {
+          logger.debug(
+            `[Headed] Timed out notifying UI of ${skippedPaths.length} skipped file(s) after ${SKIPPED_FILES_NOTIFY_TIMEOUT_MS}ms`,
+          );
+          resolve();
+        }, SKIPPED_FILES_NOTIFY_TIMEOUT_MS);
+        timeoutId.unref();
+      });
+      await Promise.race([notify, timeout, abortDeferred.promise]);
+    } finally {
+      if (timeoutId !== undefined) {
+        clearTimeout(timeoutId);
+      }
+    }
+  };
+
   const emitSkippedFiles = async (
     files: readonly TestFileInfo[],
     generation?: number,
@@ -677,9 +715,7 @@ export const createHeadedScheduler = async ({
       );
       skippedPaths.push(file.testPath);
     }
-    if (skippedPaths.length > 0 && !aborted) {
-      await rpcSession.notifyTestFilesSkipped(skippedPaths);
-    }
+    await notifySkippedFiles(skippedPaths);
   };
 
   enqueueHeadedReload = async (

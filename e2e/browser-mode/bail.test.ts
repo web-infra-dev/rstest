@@ -259,7 +259,9 @@ export default defineConfig({
         cli.resetStd();
         fs.update(setupPath, () => watchSetupSource(true));
         await cli.waitForStdout('Test Files 1 failed | 1 skipped (2)');
-        await cli.waitForStdout('Waiting for file changes...');
+        await cli.waitForStdout(
+          'Test run aborted due to reaching the bail limit of 1 failed test(s).',
+        );
         await assertBailedCycle();
       } finally {
         await killCliProcessTree(cli);
