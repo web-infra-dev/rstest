@@ -75,6 +75,12 @@ Rstest 会基于构建得到的 module graph 解析相关测试，因此同一�
 npx rstest run --findRelatedTests src/button.ts
 ```
 
+在多项目测试中，`--related` 默认会在所有项目中查找相关测试。你可以用 `--project` 在分析依赖前筛选项目。例如，以下命令只运行 `app` 项目中依赖 `packages/ui/src/button.ts` 的测试。
+
+```bash
+npx rstest run --project app --related packages/ui/src/button.ts
+```
+
 与目标源文件无关的文件出现编译错误时，`--related` 和 `--changed` 不会失败退出。如果测试文件自身编译失败，Rstest 无法分析它的依赖，可能漏选并打印警告。`passWithNoTests` 仅在未筛选出任何测试时允许通过。
 
 如果只想查看受影响的测试文件，可以配合 `rstest list` 使用：
