@@ -167,18 +167,6 @@ const autoExternalNodeModules: (
       return callback();
     }
 
-    const doExternal = (externalPath: string = request) => {
-      callback(
-        undefined,
-        externalPath,
-        dependencyType === 'commonjs'
-          ? 'commonjs'
-          : outputModule
-            ? 'module-import'
-            : 'import',
-      );
-    };
-
     const resolver = getResolve?.();
     if (matchesBundledDependency(request, undefined, bundledDependencies)) {
       return callback();
@@ -217,7 +205,15 @@ const autoExternalNodeModules: (
         !shouldBundleByResolvedPath &&
         !/\.(?:ts|tsx|jsx|mts|cts)$/.test(normalizedResolvePath)
       ) {
-        return doExternal(normalizedResolvePath);
+        return callback(
+          undefined,
+          normalizedResolvePath,
+          dependencyType === 'commonjs'
+            ? 'commonjs'
+            : outputModule
+              ? 'module-import'
+              : 'import',
+        );
       }
       return callback();
     });
