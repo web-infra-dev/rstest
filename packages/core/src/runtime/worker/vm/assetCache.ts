@@ -59,14 +59,12 @@ const loadDiskAssets = async (
   sourceMapNames: string[],
   sourceMapPaths: Record<string, string>,
 ): ReturnType<LoadAssets> => {
-  const reads = new Map(names.map((name) => [name, readFile(name)]));
-  const [assetEntries, mapEntries] = await Promise.all([
-    Promise.all(
-      Array.from(
-        reads,
-        async ([name, content]) => [name, await content] as const,
-      ),
-    ),
+  const reads = new Map<string, Promise<Buffer>>();
+  for (const name of names) {
+    reads.set(name, readFile(name));
+  }
+  const [contents, mapEntries] = await Promise.all([
+    Promise.all(reads.values()),
     Promise.all(
       sourceMapNames.map(async (name) => {
         const mapPath = sourceMapPaths[name];
@@ -82,7 +80,9 @@ const loadDiskAssets = async (
     ),
   ]);
   return {
-    assetFiles: Object.fromEntries(assetEntries),
+    assetFiles: Object.fromEntries(
+      Array.from(reads.keys(), (name, i) => [name, contents[i]!]),
+    ),
     sourceMaps: Object.fromEntries(
       mapEntries.filter((entry) => entry !== null),
     ),
