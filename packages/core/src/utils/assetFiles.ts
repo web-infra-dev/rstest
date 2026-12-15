@@ -1,5 +1,5 @@
 import { isUtf8 } from 'node:buffer';
-import { deflateRawSync, inflateRawSync } from 'node:zlib';
+import { createRequire } from 'node:module';
 import type { PoolWorkerKind } from '../pool/types';
 import type {
   AssetFileContent,
@@ -59,15 +59,27 @@ export const getAssetText = (assetFiles: AssetFiles, name: string): string => {
   return text;
 };
 
+type Zlib = typeof import('node:zlib');
+
+let cachedZlib: Zlib | undefined;
+
+// Load `node:zlib` on first use so workers that never format a stack trace
+// skip initializing it at startup.
+const getZlib = (): Zlib => {
+  // `createRequire` returns `any`; narrow to the Node builtin module type.
+  cachedZlib ??= createRequire(import.meta.url)('node:zlib') as Zlib;
+  return cachedZlib;
+};
+
 export const compressSourceMap = (source: Buffer | string): Buffer =>
-  deflateRawSync(source, { level: 1 });
+  getZlib().deflateRawSync(source, { level: 1 });
 
 // Do not memoize inflated strings: VM workers cache compressed bytes against
 // `workerCacheLimit`, and retaining inflated strings would bypass that budget.
 export const decompressSourceMap = (content: SourceMapContent): string =>
   typeof content === 'string'
     ? content
-    : inflateRawSync(content).toString('utf8');
+    : getZlib().inflateRawSync(content).toString('utf8');
 
 export function parseInlineSourceMapStr(code: string): string | null {
   // match the inline source map comment (format may be `//# sourceMappingURL=data:...`)
