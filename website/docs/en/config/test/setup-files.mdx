@@ -17,6 +17,8 @@ export default defineConfig({
 });
 ```
 
+Relative paths resolve from the project root. You can also use [`<rootDir>`](/config/test/root#rootdir-in-paths) and write `./scripts/rstest.setup.ts` as `<rootDir>/scripts/rstest.setup.ts`.
+
 ## Registering hooks
 
 Setup files run in the test environment before the test file is loaded, so you can import Rstest APIs to register hooks or extend matchers. For example, restore spies after each test:

@@ -6,11 +6,20 @@ import {
   getFileTaskId,
   getTaskNameWithPrefix,
   getWorkerSerialization,
+  isAdditionalNodeBuiltin,
   isPlainObject,
   parsePosix,
   prettyTime,
   toNativePath,
 } from '../../src/utils/helper';
+
+// cspell:word pnpapi
+it('recognizes node: specifiers and the exact Yarn PnP builtin', () => {
+  expect(isAdditionalNodeBuiltin('node:custom')).toBe(true);
+  expect(isAdditionalNodeBuiltin('pnpapi')).toBe(true);
+  expect(isAdditionalNodeBuiltin('pnpapi/utils')).toBe(false);
+  expect(isAdditionalNodeBuiltin('some-node:module')).toBe(false);
+});
 
 it('isPlainObject accepts objects created in another realm', () => {
   expect(isPlainObject({ scope: 'worker' })).toBe(true);

@@ -43,9 +43,10 @@ await submitButton.click();
 - **Type:**
 
 ```ts
-type BrowserPage = Pick<
+type FrameLocator = Pick<
   Locator,
   | 'locator'
+  | 'frameLocator'
   | 'getByRole'
   | 'getByText'
   | 'getByLabel'
@@ -53,7 +54,9 @@ type BrowserPage = Pick<
   | 'getByAltText'
   | 'getByTitle'
   | 'getByTestId'
-> & {
+>;
+
+type BrowserPage = FrameLocator & {
   elementLocator: (element: Element) => Locator;
   keyboard: BrowserKeyboard;
   viewport: (width: number, height: number) => Promise<void>;
@@ -92,7 +95,7 @@ In headless mode, Playwright also updates `window.screen` when resizing the view
 
 ## Query API
 
-All query methods return a `Locator` and support chaining.
+Element queries return a `Locator`. Use `frameLocator()` or `contentFrame()` to scope subsequent queries to an iframe.
 
 ### locator
 
@@ -103,6 +106,34 @@ Query elements by CSS selector, optionally passing `options` <ApiMeta sup addedV
 ```ts
 const item = page.locator('.todo-item');
 const activeItem = page.locator('.todo-item', { hasText: 'Active' });
+```
+
+### frameLocator
+
+<ApiMeta addedVersion="1.0.0" />
+
+- **Type:** `(selector: string) => FrameLocator`
+
+Call `frameLocator()` on `page`, a `Locator`, or another `FrameLocator` to enter an iframe by selector. A `FrameLocator` only provides queries. Select an element inside the frame before calling an action or using `expect.element()`.
+
+```ts
+const preview = page.frameLocator('iframe[title="Preview"]');
+await expect
+  .element(preview.getByRole('button', { name: 'Submit' }))
+  .toBeVisible();
+```
+
+### contentFrame
+
+<ApiMeta addedVersion="1.0.0" />
+
+- **Type:** `() => FrameLocator`
+
+If you already have a `Locator` for the iframe element, call `contentFrame()` to query its document.
+
+```ts
+const frame = page.getByTestId('embed-frame').contentFrame();
+await frame.getByText('Ready').click();
 ```
 
 ### getByRole
@@ -457,12 +488,24 @@ await page.getByLabel('Choice').selectOption({ label: 'Option B' });
 
 ### setInputFiles
 
-- **Type:** `(files: string | string[], options?: LocatorSetInputFilesOptions) => Promise<void>`
+- **Type:** `(files: string | string[] | FilePayload | File | (FilePayload | File)[], options?: LocatorSetInputFilesOptions) => Promise<void>`
 
-Select one or more files for an `<input type="file">` element. Each file must be inside the test project root. Rstest resolves relative paths from that root.
+Select files for an `<input type="file">` element. Rstest resolves relative paths from the test project root and requires all paths to stay inside it. Pass `[]` to clear the selection.
+
+To upload generated data without writing a file to disk, pass a `File` or `FilePayload` <ApiMeta sup addedVersion="1.0.0" />. You can combine both in one array, but keep file paths in a separate call.
 
 ```ts
-await page.locator('#upload').setInputFiles('fixtures/upload.txt');
+const upload = page.locator('#upload');
+await upload.setInputFiles('fixtures/upload.txt');
+await upload.setInputFiles({
+  name: 'example.txt',
+  mimeType: 'text/plain',
+  buffer: new TextEncoder().encode('hello'),
+});
+await upload.setInputFiles(
+  new File(['hello'], 'note.txt', { type: 'text/plain' }),
+);
+await upload.setInputFiles([]);
 ```
 
 ## Option and helper types
@@ -615,6 +658,12 @@ type LocatorSelectOptionOptions = {
   timeout?: number;
 };
 
+type FilePayload = {
+  name: string;
+  mimeType: string;
+  buffer: Uint8Array;
+};
+
 type LocatorSetInputFilesOptions = {
   timeout?: number;
 };
@@ -625,7 +674,7 @@ type LocatorSetInputFilesOptions = {
 - Only the methods documented on this page are currently supported from the Playwright `Locator` API.
 - Arguments to `and()`, `or()`, `dragTo()`, `locator(_, { has | hasNot })`, and `filter({ has | hasNot })` must be `Locator` instances returned by `@rstest/browser`.
 - `dispatchEvent(type, eventInit?, options?)` requires a non-empty `type` string and a JSON-serializable `eventInit`.
-- `selectOption()` only accepts `null`, `string`, `{ value?, label?, index? }`, `string[]`, or an array of `{ value?, label?, index? }` (mixed string/object arrays and DOM elements are not supported). `setInputFiles()` only accepts `string` or `string[]` file paths.
+- `selectOption()` only accepts `null`, `string`, `{ value?, label?, index? }`, `string[]`, or an array of `{ value?, label?, index? }` (mixed string/object arrays and DOM elements are not supported).
 
 ## Using with expect.element
 

@@ -388,9 +388,10 @@ expect.extend({
   },
 });
 
+export type { BrowserPage, FrameLocator } from './locator';
 export type {
-  BrowserPage,
   BrowserSerializable,
+  FilePayload,
   LocatorAriaRole,
   LocatorBlurOptions,
   LocatorCheckOptions,

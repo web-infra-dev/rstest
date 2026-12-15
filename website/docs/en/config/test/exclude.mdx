@@ -11,6 +11,8 @@ overviewHeaders: []
 
 Glob patterns excluded from test file discovery, resolved relative to [root](/config/test/root). Rstest also automatically excludes its temporary build output directory ([`output.distPath.root`](/config/build/output#outputdistpath), `dist/.rstest-temp` by default).
 
+In a multi-project run, [`<rootDir>`](/config/test/root#rootdir-in-multiple-projects) refers to the current test project's `root` in both `exclude` and [`include`](/config/test/include).
+
 ## Example
 
 Exclude test files under `fixtures`:

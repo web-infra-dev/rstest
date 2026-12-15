@@ -1,5 +1,6 @@
-import type { RstestTestState, TestResult } from '../types';
+import type { RstestTestState } from '../types';
 import { prettyTime } from '../utils';
+import { addToFileSummary, getFileSummary } from '../utils/testSummary';
 
 const REPORT_INTERVAL_MS = 30_000;
 const SLOW_CASE_THRESHOLD_MS = 10_000;
@@ -74,14 +75,15 @@ export class NonTTYProgressNotifier {
 
     const doneFiles = testModules.length;
 
-    const allResults: TestResult[] = testModules
-      .flatMap((mod) => mod.results)
-      .concat(
-        Array.from(runningModules.values()).flatMap(({ results }) => results),
-      );
+    const summary = getFileSummary([]);
+    for (const mod of testModules) {
+      addToFileSummary(summary, mod.results);
+    }
+    for (const mod of runningModules.values()) {
+      addToFileSummary(summary, mod.results);
+    }
 
-    const passed = allResults.filter((r) => r.status === 'passed').length;
-    const failed = allResults.filter((r) => r.status === 'failed').length;
+    const { passed, failed } = summary;
     const elapsed = prettyTime(Date.now() - this.startTime!);
 
     const filePart = `test files: ${doneFiles} done${runningModules.size ? `, ${runningModules.size} running` : ''}`;

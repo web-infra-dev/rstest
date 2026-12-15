@@ -7,6 +7,7 @@ import type {
   NormalizedConfig,
   RstestTestState,
   TestFileResult,
+  TestResult,
 } from '../../src/types';
 
 const REPORT_INTERVAL_MS = 30_000;
@@ -27,6 +28,51 @@ afterEach(() => {
 });
 
 describe('NonTTYProgressNotifier', () => {
+  it('counts results from both completed and running files', () => {
+    const log = rs.spyOn(console, 'log').mockImplementation(() => {});
+    const passed: TestResult = {
+      testId: '1',
+      name: 'passes',
+      fullName: 'passes',
+      testPath: '/done.test.ts',
+      relativeTestPath: 'done.test.ts',
+      project: 'default',
+      status: 'passed',
+    };
+    const notifier = new NonTTYProgressNotifier({
+      ...testState,
+      getTestModules: () => [
+        {
+          ...passed,
+          results: [passed],
+          summary: { ...emptyFileSummary, passed: 1, total: 1 },
+        },
+      ],
+      getRunningModules: () =>
+        new Map([
+          [
+            'running',
+            {
+              relativeTestPath: 'running.test.ts',
+              runningTests: [],
+              results: [
+                { ...passed, status: 'failed' },
+                { ...passed, status: 'skipped' },
+              ],
+            },
+          ],
+        ]),
+    });
+
+    notifier.start();
+    rs.advanceTimersByTime(REPORT_INTERVAL_MS);
+    notifier.stop();
+
+    expect(log).toHaveBeenCalledWith(
+      '[PROGRESS] test files: 1 done, 1 running | tests: 1 passed, 1 failed | 30s',
+    );
+  });
+
   it('stops after 20 reports when nothing else is written', () => {
     const log = rs.spyOn(console, 'log').mockImplementation(() => {});
     const notifier = new NonTTYProgressNotifier(testState);

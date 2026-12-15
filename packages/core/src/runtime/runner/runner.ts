@@ -130,6 +130,8 @@ export class TestRunner {
   /** current test case */
   private _test: TestCase | undefined;
   private workerState: WorkerState | undefined;
+  private nativeTestPath = '';
+  private nativeProjectRoot = '';
   private readonly fileFixtureManager = new FileFixtureManager();
   private readonly localExpects = new WeakMap<TestContext, RstestExpect>();
   private readonly activeTimeoutFrames = new WeakMap<
@@ -252,6 +254,8 @@ export class TestRunner {
     api: Rstest;
   }): Promise<RawTestFileResult> {
     this.workerState = state;
+    this.nativeTestPath = toNativePath(testPath);
+    this.nativeProjectRoot = toNativePath(state.projectRoot);
     const {
       runtimeConfig: {
         passWithNoTests,
@@ -302,6 +306,7 @@ export class TestRunner {
       test: TestCase,
       parentHooks: ParentHooks,
       retryCount: number,
+      repeat: number,
     ): Promise<RawTestResult> => {
       if (test.runMode === 'skip') {
         snapshotClient.skipTest(testPath, getTaskNameWithPrefix(test));
@@ -345,7 +350,9 @@ export class TestRunner {
       // A retry or a repeat runs the same test again. Drop the snapshot state
       // of the previous attempt, so the snapshot counter restarts and
       // `toMatchSnapshot()` resolves to the same keys on every attempt.
-      snapshotClient.clearTest(testPath, test.testId);
+      if (retryCount > 0 || repeat > 0) {
+        snapshotClient.clearTest(testPath, test.testId);
+      }
 
       const cleanups: AfterEachListener[] = [];
       const fixtureCleanups: (() => Promise<void>)[] = [];
@@ -562,11 +569,14 @@ export class TestRunner {
       if (sequence.hooks === 'stack') {
         cleanups.reverse();
       }
-      const afterEachGroups = [...parentHooks.afterEachListeners, cleanups];
+      const afterEachGroups = parentHooks.afterEachListeners;
 
       const testResult = result;
       test.context.task.result = testResult;
-      for (const listeners of afterEachGroups) {
+      // Run this attempt's cleanups as the final group.
+      for (let i = 0; i <= afterEachGroups.length; i++) {
+        const listeners =
+          i === afterEachGroups.length ? cleanups : afterEachGroups[i]!;
         if (listeners.length === 0) {
           await resolvedPromise;
           continue;
@@ -798,7 +808,7 @@ export class TestRunner {
             const suiteContext: SuiteContext = {
               // `ctx.filepath` is user-facing; expose the OS-native path
               // so it matches `__filename`/`import.meta.filename` (#1465).
-              filepath: toNativePath(testPath),
+              filepath: this.nativeTestPath,
               get meta() {
                 return (test.meta ??= {});
               },
@@ -950,6 +960,7 @@ export class TestRunner {
                   test,
                   parentHooks,
                   retryCount,
+                  repeat,
                 );
 
                 if (currentResult.status === 'failed') {
@@ -1140,8 +1151,8 @@ export class TestRunner {
     context.task = {
       id: test.testId,
       name: test.name,
-      filepath: toNativePath(test.testPath),
-      projectRoot: toNativePath(this.workerState!.projectRoot),
+      filepath: this.nativeTestPath,
+      projectRoot: this.nativeProjectRoot,
       retryCount,
       get meta() {
         return (test.meta ??= {});
@@ -1246,7 +1257,7 @@ export class TestRunner {
       // `expect.getState().testPath` is user-facing; expose the OS-native
       // path (equal to `import.meta.filename`). Internal consumers
       // (snapshot, reporter, related) keep the POSIX `test.testPath` (#1465).
-      testPath: toNativePath(test.testPath),
+      testPath: this.nativeTestPath,
       snapshotState,
       currentTestName: getTaskNameWithPrefix(test),
       rstestCurrentTestConcurrent: test.concurrent || test.inConcurrentScope,

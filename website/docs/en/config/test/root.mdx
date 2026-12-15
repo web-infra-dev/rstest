@@ -12,12 +12,41 @@ Project root directory, specified as an absolute path or relative to `process.cw
 
 When passed via CLI (`-r` or `--root`), it also sets the starting directory for loading configuration files.
 
+## `<rootDir>` in paths
+
+Use `<rootDir>` at the start of a path or glob pattern to make the project root explicit. Rstest replaces the placeholder with the absolute path to `root`.
+
 ```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
-  setupFiles: ['<rootDir>/setup.js'],
-  include: ['<rootDir>/**/*.{test,spec}.?(c|m)[jt]s?(x)'],
-  root: './my-project',
+  root: './packages/web',
+  include: ['<rootDir>/tests/**/*.test.ts'],
+  setupFiles: ['<rootDir>/setup.ts'],
 });
 ```
+
+If you run Rstest from `/repo`, it looks for `*.test.ts` files under `/repo/packages/web/tests` and runs `/repo/packages/web/setup.ts` before each test file. You can also write `tests/**/*.test.ts` and `./setup.ts` here because both options resolve relative paths from `root`.
+
+The following options support `<rootDir>`. Other options such as [`resolve.alias`](/config/build/resolve#resolvealias) do not expand the placeholder.
+
+| Use                    | Options                                                                                                                                                                         |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Match files            | [`include`](/config/test/include), [`exclude`](/config/test/exclude), [`includeSource`](/config/test/include-source), [`forceRerunTriggers`](/config/test/force-rerun-triggers) |
+| Load setup files       | [`setupFiles`](/config/test/setup-files), [`globalSetup`](/config/test/global-setup)                                                                                            |
+| Find projects          | Paths and glob patterns in [`projects`](/config/test/projects)                                                                                                                  |
+| Set output directories | [`coverage.reportsDirectory`](/config/test/coverage#reportsdirectory), [`output.distPath`](/config/build/output#outputdistpath) (string or `output.distPath.root`)              |
+
+### `<rootDir>` in multiple projects
+
+In a child project's `include`, `exclude`, and `setupFiles`, `<rootDir>` refers to **that project's own `root`**. In paths and glob patterns in the parent's `projects` array, `<rootDir>` refers to the parent's `root`.
+
+Suppose the parent project's root is `/repo` and `projects` matches the `packages/web` directory. The child project's root defaults to `/repo/packages/web`.
+
+| Option            | Configured pattern             | Resolved pattern                        |
+| ----------------- | ------------------------------ | --------------------------------------- |
+| Parent `projects` | `<rootDir>/packages/*`         | `/repo/packages/*`                      |
+| Child `include`   | `<rootDir>/tests/**/*.test.ts` | `/repo/packages/web/tests/**/*.test.ts` |
+| Child `exclude`   | `<rootDir>/tests/fixtures/**`  | `/repo/packages/web/tests/fixtures/**`  |
+
+If you define a project inline in the `projects` array and omit `root`, it defaults to the parent project's root.

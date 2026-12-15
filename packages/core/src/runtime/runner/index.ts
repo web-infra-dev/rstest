@@ -97,7 +97,7 @@ export function createRunner({
   let isPrepared = false;
   const ensureCollected = async (): Promise<Test[]> => {
     if (!collectedTests) {
-      const tests = await runtimeInstance.getTests();
+      const tests = await runtimeInstance.getTests(workerState.environment);
       traverseUpdateTest(tests, testNamePattern);
       collectedTests = tests;
     }

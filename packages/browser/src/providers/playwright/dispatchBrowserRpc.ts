@@ -15,10 +15,11 @@ import {
   supportedExpectElementMatchers,
   supportedLocatorActions,
 } from '../../browserRpcRegistry';
-import type {
-  BrowserLocatorIR,
-  BrowserLocatorText,
-  BrowserRpcRequest,
+import {
+  type BrowserLocatorIR,
+  type BrowserLocatorText,
+  type BrowserRpcRequest,
+  isSerializedFilePayload,
 } from '../../rpcProtocol';
 import {
   resolveScreenshotComparisonOptions,
@@ -1087,41 +1088,40 @@ export async function dispatchPlaywrightBrowserRpc({
       );
     }
     if (request.method === 'setInputFiles') {
-      const files = request.args[0];
-      const isStringArray =
-        Array.isArray(files) &&
-        files.every((value): value is string => typeof value === 'string');
-      if (typeof files !== 'string' && !isStringArray) {
-        throw new TypeError(
-          'Locator.setInputFiles() only supports file path string or string[] in browser mode.',
-        );
-      }
+      const input = request.args[0];
+      const files: unknown[] = Array.isArray(input) ? input : [input];
       const options = request.args[1] as Parameters<
         Locator['setInputFiles']
       >[1];
-      if (isStringArray && files.length === 0) {
-        return await locator.setInputFiles([], options);
+      if (files.every(isSerializedFilePayload)) {
+        return await locator.setInputFiles(
+          files.map(({ name, mimeType, base64 }) => ({
+            name,
+            mimeType,
+            buffer: Buffer.from(base64, 'base64'),
+          })),
+          options,
+        );
+      }
+      if (!files.every((file) => typeof file === 'string')) {
+        throw new TypeError(
+          'Locator.setInputFiles() expects file paths or in-memory files, without mixing the two.',
+        );
       }
       if (!projectRoot) {
         throw new Error(
           'Locator.setInputFiles() requires a project root to validate file paths.',
         );
       }
-      const validatedFiles = isStringArray
-        ? await Promise.all(
-            files.map((filepath) =>
-              assertPathWithinRoot(
-                filepath,
-                projectRoot,
-                'Locator.setInputFiles()',
-              ),
-            ),
-          )
-        : await assertPathWithinRoot(
-            files,
+      const validatedFiles = await Promise.all(
+        files.map((filepath) =>
+          assertPathWithinRoot(
+            filepath,
             projectRoot,
             'Locator.setInputFiles()',
-          );
+          ),
+        ),
+      );
       return await locator.setInputFiles(validatedFiles, options);
     }
     const target: any = locator as any;

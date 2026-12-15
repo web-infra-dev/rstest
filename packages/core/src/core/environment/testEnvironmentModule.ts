@@ -17,7 +17,7 @@ import type {
   InternalProjectContext,
   TestEnvironmentModuleReference,
 } from '../../types';
-import { ADDITIONAL_NODE_BUILTINS, logger } from '../../utils';
+import { isAdditionalNodeBuiltin, logger } from '../../utils';
 import { getHostExecArgv } from '../../utils/workers';
 import {
   importMetaHook,
@@ -191,12 +191,7 @@ const testEnvironmentExternal = (
     return;
   }
 
-  const isNodeBuiltin =
-    isBuiltin(request) ||
-    ADDITIONAL_NODE_BUILTINS.some((builtin) =>
-      typeof builtin === 'string' ? builtin === request : builtin.test(request),
-    );
-  if (isNodeBuiltin) {
+  if (isBuiltin(request) || isAdditionalNodeBuiltin(request)) {
     callback(
       undefined,
       request,

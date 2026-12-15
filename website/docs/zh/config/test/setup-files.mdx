@@ -17,6 +17,8 @@ export default defineConfig({
 });
 ```
 
+相对路径从项目根目录开始解析。上例中的 `./scripts/rstest.setup.ts` 也可以用 [`<rootDir>`](/config/test/root#rootdir-in-paths) 写成 `<rootDir>/scripts/rstest.setup.ts`。
+
 ## 注册 Hook \{#registering-hooks}
 
 setup 文件在测试文件加载前、在测试环境中执行，因此可以导入 Rstest API 来注册 Hook 或扩展 matcher。例如，在每个测试结束后恢复 spy：

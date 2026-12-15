@@ -8,10 +8,11 @@ import {
   fromSerializedError,
   parseErrorStacktrace,
   printError,
+  renderFrameCodeFrame,
   stackIgnores,
   toSerializedError,
 } from '../../src/utils/error';
-import { logger } from '../../src/utils/logger';
+import { color, logger } from '../../src/utils/logger';
 
 describe('error helpers', () => {
   it('uses the mapped method name', async () => {
@@ -452,5 +453,35 @@ describe('error helpers', () => {
       'http://localhost:63315/src/db.ts:4',
       'http://localhost:63315/src/db.test.ts:8',
     ]);
+  });
+
+  it('skips directories and invalid file paths in renderFrameCodeFrame', () => {
+    const dirFrame = {
+      file: process.cwd(),
+      methodName: 'test',
+      arguments: [],
+      lineNumber: 1,
+      column: 1,
+    };
+    const relativeFilePrefixFrame = {
+      file: 'file-helper.test.ts',
+      methodName: 'test',
+      arguments: [],
+      lineNumber: 1,
+      column: 1,
+    };
+    const invalidFileUrlFrame = {
+      file: 'file://[::1',
+      methodName: 'test',
+      arguments: [],
+      lineNumber: 1,
+      column: 1,
+    };
+
+    expect(renderFrameCodeFrame(dirFrame, color)).toBeUndefined();
+    expect(
+      renderFrameCodeFrame(relativeFilePrefixFrame, color),
+    ).toBeUndefined();
+    expect(renderFrameCodeFrame(invalidFileUrlFrame, color)).toBeUndefined();
   });
 });
