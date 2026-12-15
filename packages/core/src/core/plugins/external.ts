@@ -91,6 +91,19 @@ function patternMatchesSpecifier(
   );
 }
 
+function matchesAnyPattern(
+  patterns: PreparedPattern[],
+  specifier: string,
+): boolean {
+  for (let i = 0; i < patterns.length; i++) {
+    const pattern = patterns[i];
+    if (pattern && patternMatchesSpecifier(pattern, specifier)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function matchesBundledDependency(
   request: string,
   resolvedSpecifier: string | undefined,
@@ -100,19 +113,13 @@ function matchesBundledDependency(
     return false;
   }
 
-  if (
-    bundledDependencies.some((pattern) =>
-      patternMatchesSpecifier(pattern, request),
-    )
-  ) {
+  if (matchesAnyPattern(bundledDependencies, request)) {
     return true;
   }
 
   if (
     resolvedSpecifier &&
-    bundledDependencies.some((pattern) =>
-      patternMatchesSpecifier(pattern, resolvedSpecifier),
-    )
+    matchesAnyPattern(bundledDependencies, resolvedSpecifier)
   ) {
     return true;
   }
