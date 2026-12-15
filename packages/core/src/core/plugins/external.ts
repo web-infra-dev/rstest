@@ -76,17 +76,25 @@ function matchesAnyPattern(
     if (!pattern) continue;
 
     const { value, packageName } = pattern;
+
     if (value instanceof RegExp) {
       if (value.test(specifier)) return true;
+
       withoutExtension ??= stripScriptExtension(specifier);
       if (value.test(withoutExtension)) return true;
-    } else if (packageName === value) {
-      if (specifier === value || specifier.startsWith(`${value}/`)) return true;
-    } else {
-      if (specifier === value) return true;
-      withoutExtension ??= stripScriptExtension(specifier);
-      if (withoutExtension === stripScriptExtension(value)) return true;
+
+      continue;
     }
+
+    if (specifier === value) return true;
+
+    if (packageName === value) {
+      if (specifier.startsWith(`${value}/`)) return true;
+      continue;
+    }
+
+    withoutExtension ??= stripScriptExtension(specifier);
+    if (withoutExtension === stripScriptExtension(value)) return true;
   }
   return false;
 }
