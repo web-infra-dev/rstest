@@ -42,7 +42,6 @@ export type BrowserProviderPage = {
   exposeFunction: (name: string, fn: (...args: any[]) => any) => Promise<void>;
   addInitScript: (script: string) => Promise<void>;
   on: {
-    (event: 'popup', listener: (page: BrowserProviderPage) => void): void;
     (
       event: 'console',
       listener: (message: BrowserConsoleMessage) => void,
@@ -78,7 +77,7 @@ export type BrowserV8CoverageCollector = {
 /** Minimal browser context API surface required by hostController. */
 export type BrowserProviderContext = {
   newPage: () => Promise<BrowserProviderPage>;
-  on: (event: 'page', listener: (page: BrowserProviderPage) => void) => void;
+  pages: () => BrowserProviderPage[];
   close: () => Promise<void>;
   [Symbol.asyncDispose]: () => Promise<void>;
 };

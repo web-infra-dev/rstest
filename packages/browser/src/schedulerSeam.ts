@@ -11,7 +11,7 @@ import {
   type BrowserProjectRuntime,
   type TestFileInfo,
 } from './protocol';
-import type { BrowserProviderPage } from './providers';
+import type { BrowserProviderContext, BrowserProviderPage } from './providers';
 
 /**
  * The contract between the controller and whichever run branch executes a run.
@@ -228,3 +228,40 @@ export const getMixedLaneConcurrency = (
       expandToRows(lanes.headedFiles, groupRowsByProject(lanes.headedRows))
         .length,
   );
+
+/**
+ * Close pages added to `context` since `retainedPages` was snapshotted, bounded
+ * by `timeoutMs` so a wedged same-origin popup cannot stall teardown or recovery.
+ */
+export const closeSecondaryPages = async (
+  context: BrowserProviderContext,
+  retainedPages: ReadonlySet<BrowserProviderPage>,
+  timeoutMs: number,
+): Promise<void> => {
+  const pagesToClose = context
+    .pages()
+    .filter((page) => !retainedPages.has(page));
+  if (pagesToClose.length === 0) {
+    return;
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      Promise.all(pagesToClose.map((page) => page.close())),
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => {
+          reject(
+            new Error(
+              `Secondary page cleanup did not finish within ${timeoutMs}ms`,
+            ),
+          );
+        }, timeoutMs);
+        timer.unref?.();
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+  }
+};

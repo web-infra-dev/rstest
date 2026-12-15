@@ -43,12 +43,13 @@ import {
 } from './runSession';
 import { RunnerSessionRegistry } from './sessionRegistry';
 import {
+  type BrowserV8CoverageRuntime,
+  closeSecondaryPages,
+  type DispatchPageResolver,
   expandToRows,
   groupRowsByProject,
-  makeSkippedFileResult,
-  type BrowserV8CoverageRuntime,
-  type DispatchPageResolver,
   type HeadlessLaneResult,
+  makeSkippedFileResult,
   type ScheduledTestFile,
 } from './schedulerSeam';
 import type { WatchSignals } from './watchSignals';
@@ -537,6 +538,20 @@ export const createHeadlessScheduler = async ({
               if (message.type === 'file-complete') {
                 const completedPath = message.payload.testPath;
                 completedFiles.add(completedPath);
+                if (completedFiles.size < files.length && page) {
+                  try {
+                    await closeSecondaryPages(
+                      browserContext,
+                      new Set([page]),
+                      FIXTURE_CLEANUP_TIMEOUT_MS,
+                    );
+                  } catch (error) {
+                    // A wedged same-origin popup can block the shared renderer,
+                    // so drop this page's coverage collector before aborting.
+                    run.coverageCollectors.delete(collectCoverage);
+                    throw error;
+                  }
+                }
               }
               if (
                 message.type === 'complete' ||

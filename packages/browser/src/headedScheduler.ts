@@ -38,10 +38,11 @@ import type {
   BrowserProviderPage,
 } from './providers';
 import {
-  makeSkippedFileResult,
   type BrowserV8CoverageRuntime,
+  closeSecondaryPages,
   type DispatchPageResolver,
   type HeadedLaneResult,
+  makeSkippedFileResult,
 } from './schedulerSeam';
 import type { WatchSignals } from './watchSignals';
 
@@ -279,19 +280,8 @@ export const createHeadedScheduler = async ({
   let isNewPage = false;
 
   const attachContainerPageHandlers = (
-    activeContext: BrowserProviderContext,
     activePage: BrowserProviderPage,
   ): void => {
-    activePage.on('popup', async (popup: BrowserProviderPage) => {
-      await popup.close().catch(() => {});
-    });
-
-    activeContext.on('page', async (page: BrowserProviderPage) => {
-      if (page !== activePage) {
-        await page.close().catch(() => {});
-      }
-    });
-
     activePage.on('console', (msg) => {
       const text = msg.text();
       if (text.startsWith('[Container]') || text.startsWith('[Runner]')) {
@@ -316,7 +306,7 @@ export const createHeadedScheduler = async ({
       viewport: null,
     });
     const nextPage = await nextContext.newPage();
-    attachContainerPageHandlers(nextContext, nextPage);
+    attachContainerPageHandlers(nextPage);
     return { context: nextContext, page: nextPage };
   };
 
@@ -491,6 +481,10 @@ export const createHeadedScheduler = async ({
     // surface as a cycle error, and a minted run it could never serve would
     // only burn the boot deadline.
     await startCoverage(file.projectName);
+    // Snapshot pages before the run starts so tabs opened by the user while
+    // idle in watch mode stay untouched on teardown.
+    const activeContext = containerContext;
+    const retainedPages = new Set(activeContext.pages());
     // Mint + register are one synchronous step BEFORE the RPC leaves the
     // process: no file-set commit or inbound message can land between "the
     // run exists on the wire" and "the registry owns it".
@@ -508,6 +502,19 @@ export const createHeadedScheduler = async ({
     try {
       await settled;
     } finally {
+      if (activeContext === containerContext && !aborted) {
+        try {
+          await closeSecondaryPages(
+            activeContext,
+            retainedPages,
+            FIXTURE_CLEANUP_TIMEOUT_MS,
+          );
+        } catch {
+          if (activeContext === containerContext && !aborted) {
+            await recoverHeadedContainer();
+          }
+        }
+      }
       // A settlement that skipped the terminal gate (file-set commit, boot
       // deadline, transport death) leaves the session running; flush it so
       // the next file's start opens on a clean session. A no-op when the
