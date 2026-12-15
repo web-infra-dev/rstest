@@ -3,6 +3,7 @@ import type {
   BrowserLocatorIR,
   BrowserLocatorText,
   BrowserRpcRequest,
+  SerializedFilePayload,
 } from '../rpcProtocol';
 import { callBrowserRpc } from './browserRpc';
 import { registerElementLocator } from './elementLocator';
@@ -223,6 +224,12 @@ export type LocatorSelectOptionOptions = {
   timeout?: number;
 };
 
+export type FilePayload = {
+  name: string;
+  mimeType: string;
+  buffer: Uint8Array;
+};
+
 export type LocatorSetInputFilesOptions = {
   timeout?: number;
 };
@@ -303,6 +310,35 @@ const isSelectOptionItem = (
   return Object.keys(value).every(
     (key) => key === 'value' || key === 'label' || key === 'index',
   );
+};
+
+const serializeFile = (
+  file: string | File | FilePayload,
+): Promise<SerializedFilePayload> => {
+  const native = file instanceof File;
+  if (
+    typeof file === 'string' ||
+    (!native && !(file?.buffer instanceof Uint8Array))
+  ) {
+    throw new TypeError(
+      'Locator.setInputFiles() expects file paths or in-memory files, without mixing the two.',
+    );
+  }
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(reader.error);
+    reader.onload = () => {
+      const url = String(reader.result);
+      resolve({
+        name: file.name,
+        mimeType: native ? file.type : file.mimeType,
+        base64: url.slice(url.lastIndexOf(',') + 1),
+      });
+    };
+    reader.readAsDataURL(
+      native ? file : new Blob([new Uint8Array(file.buffer)]),
+    );
+  });
 };
 
 let createLocator!: (ir: BrowserLocatorIR) => Locator;
@@ -600,20 +636,16 @@ export class Locator {
   }
 
   async setInputFiles(
-    files: string | string[],
+    files: string | string[] | FilePayload | File | (FilePayload | File)[],
     options?: LocatorSetInputFilesOptions,
   ): Promise<void> {
-    if (
-      typeof files !== 'string' &&
-      !(Array.isArray(files) && files.every((v) => typeof v === 'string'))
-    ) {
-      throw new TypeError(
-        'Locator.setInputFiles() only supports file path string or string[] in browser mode.',
-      );
-    }
+    const items = Array.isArray(files) ? files : [files];
+    const serialized = items.every((item) => typeof item === 'string')
+      ? items
+      : await Promise.all(items.map(serializeFile));
     await this.#callLocator(
       'setInputFiles',
-      options === undefined ? [files] : [files, options],
+      options === undefined ? [serialized] : [serialized, options],
     );
   }
 

@@ -637,3 +637,37 @@ test('supports toContainClass, array matchers, ignoreCase, useInnerText, attribu
   checkbox.checked = false;
   await expect.element(page.locator('#indet')).toBeChecked({ checked: false });
 });
+
+test('setInputFiles uploads in-memory files and clears the input', async ({
+  onTestFinished,
+}) => {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.multiple = true;
+  document.body.append(input);
+  onTestFinished(() => input.remove());
+
+  const upload = page.elementLocator(input);
+  const payload = {
+    name: 'bytes.bin',
+    mimeType: 'application/octet-stream',
+    buffer: new Uint8Array([1, 0, 255, 2]).subarray(1, 3),
+  };
+  await upload.setInputFiles(payload);
+  const file = input.files!.item(0)!;
+  expect(file.name).toBe('bytes.bin');
+  expect(file.type).toBe(payload.mimeType);
+  expect(new Uint8Array(await file.arrayBuffer())).toEqual(
+    new Uint8Array([0, 255]),
+  );
+
+  const note = new File(['hello'], 'note.txt', { type: 'text/plain' });
+  await upload.setInputFiles([note, payload]);
+  expect(Array.from(input.files!, (item) => item.name)).toEqual([
+    'note.txt',
+    'bytes.bin',
+  ]);
+  expect(await input.files!.item(0)?.text()).toBe('hello');
+  await upload.setInputFiles([]);
+  expect(input.files).toHaveLength(0);
+});

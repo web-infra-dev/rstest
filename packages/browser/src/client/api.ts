@@ -391,6 +391,7 @@ expect.extend({
 export type {
   BrowserPage,
   BrowserSerializable,
+  FilePayload,
   LocatorAriaRole,
   LocatorBlurOptions,
   LocatorCheckOptions,
