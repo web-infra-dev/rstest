@@ -50,6 +50,7 @@ const connectClient = async (
       onTestFileUpdate: async () => {},
       reloadTestFile: async () => {},
       onHostConfigUpdate: async () => {},
+      onTestFilesSkipped: async () => {},
       ...containerMethods,
     },
     {
@@ -111,14 +112,22 @@ describe('ContainerRpcHub', () => {
 
     const reloadsA: string[] = [];
     const reloadsB: string[] = [];
+    const skippedA: string[][] = [];
+    const skippedB: string[][] = [];
     const clientA = await connectClient(server.port, 'web (chromium)', {
       reloadTestFile: async (file, runId) => {
         reloadsA.push(`${file}:${runId}`);
+      },
+      onTestFilesSkipped: async (files) => {
+        skippedA.push(files);
       },
     });
     const clientB = await connectClient(server.port, 'web (firefox)', {
       reloadTestFile: async (file, runId) => {
         reloadsB.push(`${file}:${runId}`);
+      },
+      onTestFilesSkipped: async (files) => {
+        skippedB.push(files);
       },
     });
     onTestFinished(async () => {
@@ -144,11 +153,15 @@ describe('ContainerRpcHub', () => {
     expect(disconnectsA).toEqual([]);
     expect(disconnectsB).toEqual([]);
 
-    // Host reloads route strictly to the target container.
+    // Host reloads and skip notifications route strictly to the target container.
     await sessionA.reloadTestFile('/a.test.ts', 'run-a');
     await sessionB.reloadTestFile('/b.test.ts', 'run-b');
+    await sessionA.notifyTestFilesSkipped(['/a-2.test.ts']);
+    await sessionB.notifyTestFilesSkipped(['/b-2.test.ts']);
     expect(reloadsA).toEqual(['/a.test.ts:run-a']);
     expect(reloadsB).toEqual(['/b.test.ts:run-b']);
+    expect(skippedA).toEqual([['/a-2.test.ts']]);
+    expect(skippedB).toEqual([['/b-2.test.ts']]);
 
     // Reconnecting container A bumps only container A's epoch.
     const clientA2 = await connectClient(server.port, 'web (chromium)');

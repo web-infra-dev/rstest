@@ -1,13 +1,15 @@
 import type {
   ExecutorCycleOutcome,
   ExecutorRunCycleOptions,
+  RawTestFileResult,
 } from '@rstest/core/internal/browser';
 import type { SnapshotUpdateState } from '@vitest/snapshot';
 import { getHeadlessConcurrency } from './concurrency';
-import type {
-  BrowserDispatchRequest,
-  BrowserProjectRuntime,
-  TestFileInfo,
+import {
+  getFileTaskId,
+  type BrowserDispatchRequest,
+  type BrowserProjectRuntime,
+  type TestFileInfo,
 } from './protocol';
 import type { BrowserProviderPage } from './providers';
 
@@ -186,6 +188,23 @@ export const expandToRows = (
       launchOrder.get(a.row.launchKey)! - launchOrder.get(b.row.launchKey)!,
   );
 };
+
+/**
+ * Bailed files never run, so they carry no case results — mirror the node
+ * pool's skip result (`runInPool.ts`) so the summary reports them as skipped
+ * rather than dropping them silently.
+ */
+export const makeSkippedFileResult = (
+  testPath: string,
+  project: string,
+): RawTestFileResult => ({
+  testId: getFileTaskId(testPath),
+  status: 'skipped',
+  name: '',
+  testPath,
+  project,
+  results: [],
+});
 
 /**
  * The shared file budget across multiple lanes (mixed headless+headed or

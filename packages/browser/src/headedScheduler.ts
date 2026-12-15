@@ -36,10 +36,11 @@ import type {
   BrowserProviderContext,
   BrowserProviderPage,
 } from './providers';
-import type {
-  BrowserV8CoverageRuntime,
-  DispatchPageResolver,
-  HeadedLaneResult,
+import {
+  makeSkippedFileResult,
+  type BrowserV8CoverageRuntime,
+  type DispatchPageResolver,
+  type HeadedLaneResult,
 } from './schedulerSeam';
 import type { WatchSignals } from './watchSignals';
 
@@ -47,7 +48,8 @@ type HeadedSchedulerContext = Pick<
   InternalContext,
   'rootPath' | 'snapshotManager'
 > & {
-  normalizedConfig: Pick<InternalContext['normalizedConfig'], 'name'>;
+  stateManager: Pick<InternalContext['stateManager'], 'getCountOfFailedTests'>;
+  normalizedConfig: Pick<InternalContext['normalizedConfig'], 'bail' | 'name'>;
 };
 
 type HeadedSchedulerDeps = {
@@ -69,9 +71,8 @@ type HeadedSchedulerDeps = {
   isWatchMode: boolean;
   createDispatchRouter: () => HostDispatchRouter;
   handlers: {
-    // For the one result the host authors itself (the cleanup-timeout
-    // failure); every runner-authored result flows through the dispatch
-    // router instead.
+    // For host-authored results (cleanup-timeout failures and bailed file
+    // skips); every runner-authored result flows through the dispatch router.
     handleTestFileComplete: (payload: RawTestFileResult) => Promise<void>;
   };
   fatalErrorRef: { current: Error | null };
@@ -650,6 +651,37 @@ export const createHeadedScheduler = async ({
     Boolean(fatalErrorRef.current) ||
     (generation !== undefined && generation !== cycleGeneration);
 
+  // Cycle-scoped: core clears `stateManager` ahead of every cycle (initial and
+  // watch reruns alike), so a subsequent watch or UI rerun starts fresh.
+  const bailReached = (): boolean => {
+    const bail = context.normalizedConfig.bail;
+    return Boolean(
+      bail && context.stateManager.getCountOfFailedTests() >= bail,
+    );
+  };
+
+  const emitSkippedFiles = async (
+    files: readonly TestFileInfo[],
+    generation?: number,
+  ): Promise<void> => {
+    const skippedPaths: string[] = [];
+    for (const file of files) {
+      if (isReloadStopped(generation)) {
+        break;
+      }
+      if (!isCurrentTestFile(file.testPath)) {
+        continue;
+      }
+      await handleTestFileComplete(
+        makeSkippedFileResult(file.testPath, headedRow.reportedName),
+      );
+      skippedPaths.push(file.testPath);
+    }
+    if (skippedPaths.length > 0 && !aborted) {
+      await rpcSession.notifyTestFilesSkipped(skippedPaths);
+    }
+  };
+
   enqueueHeadedReload = async (
     file: TestFileInfo,
     testNamePattern?: string,
@@ -677,11 +709,37 @@ export const createHeadedScheduler = async ({
         if (isReloadStopped(generation)) {
           return;
         }
+        // Re-check after acquiring the shared file slot so a sibling lane that
+        // reached `bail` while this lane was parked does not trigger a reload.
+        if (bailReached()) {
+          await emitSkippedFiles([file], generation);
+          return;
+        }
         await reloadTestFileAndWait(file, testNamePattern);
       } finally {
         release?.();
       }
     });
+  };
+
+  const runCycleFiles = async (
+    entries: readonly { file: TestFileInfo; testNamePattern?: string }[],
+    generation: number,
+  ): Promise<void> => {
+    for (let index = 0; index < entries.length; index++) {
+      if (isReloadStopped(generation)) {
+        break;
+      }
+      if (bailReached()) {
+        await emitSkippedFiles(
+          entries.slice(index).map((entry) => entry.file),
+          generation,
+        );
+        break;
+      }
+      const { file, testNamePattern } = entries[index]!;
+      await enqueueHeadedReload(file, testNamePattern, generation);
+    }
   };
 
   let testTime = 0;
@@ -700,12 +758,10 @@ export const createHeadedScheduler = async ({
       }
       await waitForFrameSet(containerState.fileSetVersion);
 
-      for (const file of currentTestFiles) {
-        await enqueueHeadedReload(file, undefined, initialGeneration);
-        if (isReloadStopped(initialGeneration)) {
-          break;
-        }
-      }
+      await runCycleFiles(
+        currentTestFiles.map((file) => ({ file })),
+        initialGeneration,
+      );
     } catch (error) {
       // The fatal error rides the returned result into the cycle outcome, and
       // core's `finalizeRunCycle` raises the exit code from it.
@@ -754,12 +810,7 @@ export const createHeadedScheduler = async ({
       currentTestFiles,
       testNamePatterns,
     );
-    for (const { file, testNamePattern } of cycleScope) {
-      await enqueueHeadedReload(file, testNamePattern, generation);
-      if (isReloadStopped(generation)) {
-        break;
-      }
-    }
+    await runCycleFiles(cycleScope, generation);
     return rawCoverage;
   };
 

@@ -145,6 +145,11 @@ class ContainerRpcSession {
     await this.rpc?.onHostConfigUpdate(config);
   }
 
+  /** Notify container of test files skipped without reloading (e.g. bail) */
+  async notifyTestFilesSkipped(testFiles: string[]): Promise<void> {
+    await this.rpc?.onTestFilesSkipped(testFiles);
+  }
+
   /** Grant a run to a test file's frame and navigate it */
   async reloadTestFile(
     testFile: string,

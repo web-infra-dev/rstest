@@ -26,6 +26,14 @@ type PreviewHeaderProps = {
   onViewportChange?: (next: ViewportSelection) => void;
 };
 
+// Map internal status to Geist color scale name
+const STATUS_COLOR_KEY: Partial<Record<TestStatus, string>> = {
+  passed: 'green',
+  failed: 'red',
+  running: 'amber',
+  skipped: 'gray',
+};
+
 export const PreviewHeader: React.FC<PreviewHeaderProps> = ({
   token,
   activeFile,
@@ -52,15 +60,7 @@ export const PreviewHeader: React.FC<PreviewHeaderProps> = ({
     }
   };
 
-  // Map internal status to Geist scale name
-  const colorKey =
-    status === 'passed'
-      ? 'green'
-      : status === 'failed'
-        ? 'red'
-        : status === 'running'
-          ? 'amber'
-          : null;
+  const colorKey = status ? STATUS_COLOR_KEY[status] : undefined;
 
   return (
     <>

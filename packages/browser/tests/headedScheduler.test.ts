@@ -1,6 +1,8 @@
+import type { RawTestFileResult } from '@rstest/core/internal/browser';
 import { describe, expect, it, rstest } from '@rstest/core';
 import { SnapshotManager } from '@vitest/snapshot/manager';
 import type { BrowserRuntime } from '../src/browserRsbuild';
+import { createConcurrencyLimiter } from '../src/concurrencyLimiter';
 import type { HostRpcMethods } from '../src/containerRpc';
 import { HostDispatchRouter } from '../src/dispatchRouter';
 import { createHeadedRunRegistry } from '../src/headedRunRegistry';
@@ -149,6 +151,7 @@ describe('createHeadedScheduler', () => {
               reloadRequested.resolve(runId);
             },
             notifyTestFileUpdate: async () => {},
+            notifyTestFilesSkipped: async () => {},
             updateHostConfig: async () => {},
           };
         },
@@ -185,8 +188,9 @@ describe('createHeadedScheduler', () => {
     const schedulerResult = createHeadedScheduler({
       context: {
         rootPath: '/project',
-        normalizedConfig: { name: 'browser' },
+        normalizedConfig: { bail: 0, name: 'browser' },
         snapshotManager,
+        stateManager: { getCountOfFailedTests: () => 0 },
       },
       runtime,
       headedRow: {
@@ -258,5 +262,284 @@ describe('createHeadedScheduler', () => {
     expect(fatalErrorRef.current?.message).toBe('fatal test failure');
     expect(fatalErrorRef.current?.stack).toBeUndefined();
     expect(fatalErrorRef.current?.cause).toEqual(fatalCause);
+  });
+
+  const createBailHarness = ({
+    bail,
+    files,
+    fileLimiter,
+    completeAs,
+  }: {
+    bail: number;
+    files: string[];
+    fileLimiter?: ReturnType<typeof createConcurrencyLimiter>;
+    completeAs?: () => 'passed' | 'failed';
+  }) => {
+    let failedCount = 0;
+    let hostMethods: HostRpcMethods | undefined;
+    const reloadedFiles: string[] = [];
+    const skippedNotifications: string[][] = [];
+    const completedFiles: RawTestFileResult[] = [];
+    const page = {} as BrowserProviderPage;
+    const browserContext = {} as BrowserProviderContext;
+    const snapshotManager = new SnapshotManager({ updateSnapshot: 'none' });
+    const fatalErrorRef: { current: Error | null } = { current: null };
+
+    const completeReload = async (
+      testFile: string,
+      runId: string,
+      status: 'passed' | 'failed',
+    ) => {
+      if (!hostMethods) {
+        throw new Error('Expected headed RPC methods to be registered');
+      }
+      await hostMethods.dispatch({
+        namespace: DISPATCH_NAMESPACE_RUNNER,
+        method: 'file-complete',
+        requestId: `req-${runId}`,
+        runId,
+        args: {
+          testId: `file:${testFile}`,
+          status,
+          name: '',
+          testPath: testFile,
+          project: 'browser',
+          results: [],
+        } satisfies RawTestFileResult,
+      });
+    };
+
+    const runtime = {
+      launchPool: {
+        acquire: async () => ({ browser: {}, release: () => {} }),
+      },
+      containerServer: { port: 3000 },
+      wss: {},
+      wsPort: 4000,
+      wsToken: 'test-ws-token',
+      setContainerOptions: () => {},
+      rpcHub: {
+        register: (_containerId: string, methods: HostRpcMethods) => {
+          hostMethods = methods;
+          return {
+            isConnected: false,
+            reloadTestFile: async (testFile: string, runId: string) => {
+              reloadedFiles.push(testFile);
+              if (completeAs) {
+                void completeReload(testFile, runId, completeAs());
+              }
+            },
+            notifyTestFileUpdate: async () => {},
+            notifyTestFilesSkipped: async (testFiles: string[]) => {
+              skippedNotifications.push(testFiles);
+            },
+            updateHostConfig: async () => {},
+          };
+        },
+      },
+      watchState: {
+        lastTestFiles: [],
+        headedContainers: new Map([
+          [
+            'browser',
+            {
+              runs: createHeadedRunRegistry(),
+              fileSetVersion: 0,
+              page,
+              context: browserContext,
+            },
+          ],
+        ]),
+      },
+    } as unknown as BrowserRuntime;
+
+    const handleTestFileComplete = async (payload: RawTestFileResult) => {
+      completedFiles.push(payload);
+      if (payload.status === 'failed') {
+        failedCount += 1;
+      }
+    };
+
+    const createDispatchRouter = () => {
+      const router = new HostDispatchRouter();
+      router.register(DISPATCH_NAMESPACE_RUNNER, async (request) => {
+        if (request.method === 'file-complete') {
+          await handleTestFileComplete(request.args as RawTestFileResult);
+        }
+      });
+      return router;
+    };
+
+    const start = () =>
+      createHeadedScheduler({
+        context: {
+          rootPath: '/project',
+          normalizedConfig: { bail, name: 'browser' },
+          snapshotManager,
+          stateManager: { getCountOfFailedTests: () => failedCount },
+        },
+        runtime,
+        headedRow: {
+          name: 'browser',
+          browserName: 'chromium',
+          instanceName: 'chromium',
+          reportedName: 'browser',
+          headless: false,
+          environmentName: 'browser',
+          projectRoot: '/project',
+          hasSetupFiles: false,
+          screenshotFailures: false,
+          providerOptions: {},
+          launchKey: 'headed-launch',
+          runtimeConfig: {} as BrowserProjectRuntime['runtimeConfig'],
+        },
+        fileLimiter,
+        allTestFiles: files.map((testPath) => ({
+          testPath,
+          projectName: 'browser',
+        })),
+        hostOptions: {
+          rootPath: '/project',
+          projects: [],
+          snapshot: { updateSnapshot: 'none' },
+        },
+        projectRoots: new Map([['browser', '/project']]),
+        isWatchMode: true,
+        createDispatchRouter,
+        handlers: { handleTestFileComplete },
+        fatalErrorRef,
+        watchSignals: {
+          addAbort: () => {},
+          addInterrupt: () => {},
+        },
+        setDispatchPageResolver: () => {},
+      });
+
+    return {
+      start,
+      reloadedFiles,
+      skippedNotifications,
+      completedFiles,
+      setFailedCount: (count: number) => {
+        failedCount = count;
+      },
+      resetCycle: () => {
+        failedCount = 0;
+        reloadedFiles.length = 0;
+        completedFiles.length = 0;
+        skippedNotifications.length = 0;
+      },
+    };
+  };
+
+  it('skips remaining files on initial run once bail is reached and notifies browser UI', async () => {
+    const harness = createBailHarness({
+      bail: 1,
+      files: ['/a.test.ts', '/b.test.ts', '/c.test.ts'],
+      completeAs: () => 'failed',
+    });
+
+    await harness.start();
+
+    expect(harness.reloadedFiles).toEqual(['/a.test.ts']);
+    expect(harness.completedFiles).toEqual([
+      {
+        testId: 'file:/a.test.ts',
+        status: 'failed',
+        name: '',
+        testPath: '/a.test.ts',
+        project: 'browser',
+        results: [],
+      },
+      {
+        testId: 'file:/b.test.ts',
+        status: 'skipped',
+        name: '',
+        testPath: '/b.test.ts',
+        project: 'browser',
+        results: [],
+      },
+      {
+        testId: 'file:/c.test.ts',
+        status: 'skipped',
+        name: '',
+        testPath: '/c.test.ts',
+        project: 'browser',
+        results: [],
+      },
+    ]);
+    expect(harness.skippedNotifications).toEqual([
+      ['/b.test.ts', '/c.test.ts'],
+    ]);
+  });
+
+  it('enforces bail per watch cycle and runs fresh once stateManager resets', async () => {
+    let outcome: 'passed' | 'failed' = 'failed';
+    const harness = createBailHarness({
+      bail: 1,
+      files: ['/a.test.ts', '/b.test.ts'],
+      completeAs: () => outcome,
+    });
+
+    const lane = await harness.start();
+    expect(harness.reloadedFiles).toEqual(['/a.test.ts']);
+    expect(harness.skippedNotifications).toEqual([['/b.test.ts']]);
+
+    // Simulate core's `prepareWatchCycleState` resetting `stateManager` before
+    // the next watch cycle, with both files now passing.
+    outcome = 'passed';
+    harness.resetCycle();
+
+    await lane.runScope(['/a.test.ts', '/b.test.ts'], 'none');
+
+    expect(harness.reloadedFiles).toEqual(['/a.test.ts', '/b.test.ts']);
+    expect(harness.completedFiles.map((r) => [r.testPath, r.status])).toEqual([
+      ['/a.test.ts', 'passed'],
+      ['/b.test.ts', 'passed'],
+    ]);
+    expect(harness.skippedNotifications).toEqual([]);
+
+    // Next watch cycle fails again: `runScope` must bail and notify the UI so
+    // stale `passed` state is replaced with `skipped`.
+    outcome = 'failed';
+    harness.resetCycle();
+
+    await lane.runScope(['/a.test.ts', '/b.test.ts'], 'none');
+
+    expect(harness.reloadedFiles).toEqual(['/a.test.ts']);
+    expect(harness.completedFiles.map((r) => [r.testPath, r.status])).toEqual([
+      ['/a.test.ts', 'failed'],
+      ['/b.test.ts', 'skipped'],
+    ]);
+    expect(harness.skippedNotifications).toEqual([['/b.test.ts']]);
+  });
+
+  it('skips without reloading when a sibling lane trips bail while waiting on fileLimiter', async () => {
+    const fileLimiter = createConcurrencyLimiter(1);
+    const releaseSiblingSlot = await fileLimiter.acquire();
+    const harness = createBailHarness({
+      bail: 1,
+      files: ['/a.test.ts', '/b.test.ts'],
+      fileLimiter,
+    });
+
+    const runPromise = harness.start();
+    // Let the headed lane park on `fileLimiter.acquire()`, then trip bail from
+    // the sibling lane before releasing the shared slot.
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    harness.setFailedCount(1);
+    releaseSiblingSlot();
+
+    await runPromise;
+
+    expect(harness.reloadedFiles).toEqual([]);
+    expect(harness.completedFiles.map((r) => [r.testPath, r.status])).toEqual([
+      ['/a.test.ts', 'skipped'],
+      ['/b.test.ts', 'skipped'],
+    ]);
+    expect(harness.skippedNotifications).toEqual([
+      ['/a.test.ts'],
+      ['/b.test.ts'],
+    ]);
   });
 });
