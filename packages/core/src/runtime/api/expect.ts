@@ -607,8 +607,7 @@ export function createExpect({
   }
 
   const expect = ((value: any, message?: string): Assertion => {
-    const { assertionCalls } = getState(expect);
-    setState({ assertionCalls: assertionCalls + 1 }, expect);
+    getState(expect).assertionCalls++;
     const assert = chaiExpect(value, message) as unknown as Assertion;
     const _test = getCurrentTest();
     if (_test) {
@@ -705,8 +704,7 @@ export function createExpect({
         : Math.min(configuredTimeout, remainingTestTimeout);
     };
     const assertion = elementExpectHandler(locator, { getTimeout });
-    const { assertionCalls } = getState(expect);
-    setState({ assertionCalls: assertionCalls + 1 }, expect);
+    getState(expect).assertionCalls++;
     return assertion;
   };
   Object.assign(expect, { element });
