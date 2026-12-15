@@ -306,6 +306,7 @@ export class TestRunner {
       test: TestCase,
       parentHooks: ParentHooks,
       retryCount: number,
+      repeat: number,
     ): Promise<RawTestResult> => {
       if (test.runMode === 'skip') {
         snapshotClient.skipTest(testPath, getTaskNameWithPrefix(test));
@@ -349,7 +350,9 @@ export class TestRunner {
       // A retry or a repeat runs the same test again. Drop the snapshot state
       // of the previous attempt, so the snapshot counter restarts and
       // `toMatchSnapshot()` resolves to the same keys on every attempt.
-      snapshotClient.clearTest(testPath, test.testId);
+      if (retryCount > 0 || repeat > 0) {
+        snapshotClient.clearTest(testPath, test.testId);
+      }
 
       const cleanups: AfterEachListener[] = [];
       const fixtureCleanups: (() => Promise<void>)[] = [];
@@ -957,6 +960,7 @@ export class TestRunner {
                   test,
                   parentHooks,
                   retryCount,
+                  repeat,
                 );
 
                 if (currentResult.status === 'failed') {
