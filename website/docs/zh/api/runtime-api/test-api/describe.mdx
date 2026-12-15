@@ -145,7 +145,7 @@ describe.each<T>(
   cases: readonly T[],
 ): DescribeCall<(param: T) => void | Promise<void>>;
 // 标签模板字面量表格
-describe.each<T = any>(
+describe.each<T extends object = any>(
   strings: TemplateStringsArray,
   ...expressions: unknown[]
 ): DescribeCall<(param: T) => void | Promise<void>>;
@@ -193,7 +193,7 @@ type DescribeCall<Fn> = {
 describe.for<T>(
   cases: readonly T[],
 ): DescribeCall<(param: T) => void | Promise<void>>;
-describe.for<T = any>(
+describe.for<T extends object = any>(
   strings: TemplateStringsArray,
   ...expressions: unknown[]
 ): DescribeCall<(param: T) => void | Promise<void>>;

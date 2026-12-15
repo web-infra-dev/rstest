@@ -1,9 +1,9 @@
-import { afterAll, expect, it } from '@rstest/core';
+import { afterAll, describe, expect, it } from '@rstest/core';
 
 const logs: string[] = [];
 
 afterAll(() => {
-  expect(logs.length).toBe(9);
+  expect(logs.length).toBe(13);
 });
 
 it.for([
@@ -34,3 +34,54 @@ it.for<{ a: number; b: number; expected: number }>`
   expect(a + b).toBe(expected);
   logs.push('executed');
 });
+
+interface TemplateCase {
+  a: number;
+  b: number;
+  expected: number;
+}
+
+it.for<TemplateCase>`
+  a    | b    | expected
+  ${1} | ${2} | ${3}
+`(
+  'template for interface generic $a + $b = $expected',
+  ({ a, b, expected }, { expect }) => {
+    expect(a + b).toBe(expected);
+    logs.push('executed');
+  },
+);
+
+it.for`
+  a    | b    | expected
+  ${2} | ${3} | ${5}
+`(
+  'template for inline parameter type $a + $b = $expected',
+  ({ a, b, expected }: TemplateCase, { expect }) => {
+    expect(a + b).toBe(expected);
+    logs.push('executed');
+  },
+);
+
+describe.for<TemplateCase>`
+  a    | b    | expected
+  ${3} | ${4} | ${7}
+`('describe.for template interface $a + $b', ({ a, b, expected }) => {
+  it('adds values', () => {
+    expect(a + b).toBe(expected);
+    logs.push('executed');
+  });
+});
+
+describe.for`
+  a    | b    | expected
+  ${4} | ${5} | ${9}
+`(
+  'describe.for template inline parameter type $a + $b',
+  ({ a, b, expected }: TemplateCase) => {
+    it('adds values', () => {
+      expect(a + b).toBe(expected);
+      logs.push('executed');
+    });
+  },
+);
