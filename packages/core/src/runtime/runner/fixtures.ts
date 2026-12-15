@@ -456,7 +456,7 @@ const getHookFixtureKeys = (
 export const createFixtureResolver = (
   test: TestCase,
   context: Record<string, any>,
-  cleanups: (() => Promise<void>)[] = [],
+  cleanups: FixtureCleanupCallback[] = [],
   options: FixtureResolverOptions = {},
 ): FixtureResolver => {
   const fixtures = test.fixtures;
@@ -470,6 +470,16 @@ export const createFixtureResolver = (
       },
     };
   }
+  return createResolverWithFixtures(fixtures, context, cleanups, options);
+};
+
+// Keep the full resolver lazy for workers that only run tests without fixtures.
+const createResolverWithFixtures = (
+  fixtures: NormalizedFixtures,
+  context: Record<string, unknown>,
+  cleanups: FixtureCleanupCallback[],
+  options: FixtureResolverOptions,
+): FixtureResolver => {
   const runNamedFixtureSetupWithoutTimeout: RunNamedFixtureSetup = (setup) =>
     setup();
   const wrapNamedFixtureCleanup =
