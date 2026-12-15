@@ -3,7 +3,6 @@ import type {
   Fixtures,
   NormalizedFixture,
   NormalizedFixtures,
-  TestCase,
   TestContext,
 } from '../../types';
 import { takeWorkerCleanups } from './workerCleanup';
@@ -157,6 +156,7 @@ export type FixtureResolver = {
   resolveTestFixtures: (fn?: (...args: any[]) => any) => Promise<void>;
   resolveHookFixtures: (
     fn: (...args: any[]) => any,
+    context: object,
   ) => Promise<{ status: 'resolved' } | { status: 'skipped' }>;
 };
 
@@ -453,30 +453,18 @@ const getHookFixtureKeys = (
   return usedKeys;
 };
 
-export const createFixtureResolver = (
-  test: TestCase,
-  context: Record<string, any>,
-  cleanups: FixtureCleanupCallback[] = [],
-  options: FixtureResolverOptions = {},
-): FixtureResolver => {
-  const fixtures = test.fixtures;
-  if (!fixtures) {
-    return {
-      cancelPendingFixtures: () => undefined,
-      resolveTestFixtures: () => Promise.resolve(),
-      resolveHookFixtures: async (fn) => {
-        getHookFixtureKeys(fn, context);
-        return { status: 'resolved' };
-      },
-    };
-  }
-  return createResolverWithFixtures(fixtures, context, cleanups, options);
+export const emptyFixtureResolver: FixtureResolver = {
+  cancelPendingFixtures: () => undefined,
+  resolveTestFixtures: () => Promise.resolve(),
+  resolveHookFixtures: async (fn, context) => {
+    getHookFixtureKeys(fn, context);
+    return { status: 'resolved' };
+  },
 };
 
-// Keep the full resolver lazy for workers that only run tests without fixtures.
-const createResolverWithFixtures = (
+export const createFixtureResolver = (
   fixtures: NormalizedFixtures,
-  context: Record<string, unknown>,
+  context: object,
   cleanups: FixtureCleanupCallback[],
   options: FixtureResolverOptions,
 ): FixtureResolver => {

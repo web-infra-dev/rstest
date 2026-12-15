@@ -39,6 +39,7 @@ import type { TaskContext } from '../worker/taskContext';
 import type { FileCleanupHooks } from './index';
 import {
   createFixtureResolver,
+  emptyFixtureResolver,
   FileFixtureManager,
   workerFixtureManager,
 } from './fixtures';
@@ -1263,7 +1264,12 @@ export class TestRunner {
       enumerable: false,
     });
 
-    return createFixtureResolver(test, context, fixtureCleanups, {
+    const { fixtures } = test;
+    if (!fixtures) {
+      return emptyFixtureResolver;
+    }
+
+    return createFixtureResolver(fixtures, context, fixtureCleanups, {
       fileFixtureManager: this.fileFixtureManager,
       workerFixtureManager,
       runNamedFixtureSetup: (setup, onTimeout) => {

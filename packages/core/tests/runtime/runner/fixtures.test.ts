@@ -1,6 +1,7 @@
 import { describe, expect, it } from '@rstest/core';
 import {
-  createFixtureResolver,
+  createFixtureResolver as createResolver,
+  emptyFixtureResolver,
   FileFixtureManager,
   cleanupWorkerFixtures,
   normalizeFixtures,
@@ -223,6 +224,22 @@ describe('normalizeFixtures param parsing (getFixtureUsedProps)', () => {
 });
 
 describe('createFixtureResolver', () => {
+  type ResolverArgs = Parameters<typeof createResolver>;
+  const createFixtureResolver = (
+    { fixtures }: { fixtures: ResolverArgs[0] },
+    context: object,
+    cleanups: ResolverArgs[2] = [],
+    options: ResolverArgs[3] = {},
+  ) => {
+    const resolver = createResolver(fixtures, context, cleanups, options);
+    return {
+      ...resolver,
+      resolveHookFixtures: (
+        fn: Parameters<typeof resolver.resolveHookFixtures>[0],
+      ) => resolver.resolveHookFixtures(fn, context),
+    };
+  };
+
   it('starts file fixture setup inside the requesting setup wrapper', async () => {
     let setupStarted = false;
     const fixtures = normalizeNamedFixture(
@@ -735,10 +752,8 @@ describe('createFixtureResolver', () => {
   });
 
   it('does not parse callbacks when the test has no fixtures', async () => {
-    const resolver = createFixtureResolver({} as any, {});
-
     await expect(
-      resolver.resolveTestFixtures((context: unknown) => context),
+      emptyFixtureResolver.resolveTestFixtures((context: unknown) => context),
     ).resolves.toBeUndefined();
   });
 
@@ -769,29 +784,28 @@ describe('createFixtureResolver', () => {
 
   it('allows TestContext properties in destructured hooks', async () => {
     const context = Object.assign(() => {}, { task: { name: 'test' } });
-    const resolver = createFixtureResolver({} as any, context);
 
     await expect(
-      resolver.resolveHookFixtures(({ task }: any) => task.name),
+      emptyFixtureResolver.resolveHookFixtures(
+        ({ task }) => task.name,
+        context,
+      ),
     ).resolves.toEqual({ status: 'resolved' });
   });
 
   it('does not treat Function properties as TestContext properties', async () => {
     const context = Object.assign(() => {}, { task: { name: 'test' } });
-    const resolver = createFixtureResolver({} as any, context);
 
     await expect(
-      resolver.resolveHookFixtures(({ name }: any) => name),
+      emptyFixtureResolver.resolveHookFixtures(({ name }) => name, context),
     ).rejects.toThrow('Hook has unknown fixture "name"');
   });
 
   it('rejects hook fixtures missing from the current test', async () => {
-    const resolver = createFixtureResolver({} as any, {
-      task: { name: 'plain test' },
-    });
+    const context = { task: { name: 'plain test' } };
 
     await expect(
-      resolver.resolveHookFixtures(({ custom }: any) => custom),
+      emptyFixtureResolver.resolveHookFixtures(({ custom }) => custom, context),
     ).rejects.toThrow(
       'Hook has unknown fixture "custom". Every test in the hook\'s suite must provide it.',
     );
