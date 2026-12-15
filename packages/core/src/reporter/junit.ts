@@ -231,52 +231,45 @@ export class JUnitReporter implements Reporter {
     const testsuitesXml = `
 <testsuites name="${this.escapeXml(report.testsuites.name)}" tests="${report.testsuites.tests}" failures="${report.testsuites.failures}" errors="${report.testsuites.errors}" skipped="${report.testsuites.skipped}" time="${report.testsuites.time}" timestamp="${this.escapeXml(report.testsuites.timestamp)}">`;
 
-    const testsuiteXmls = report.testsuites.testsuite
-      .map((suite) => {
-        const testsuiteStart = `
-  <testsuite name="${this.escapeXml(suite.name)}" tests="${suite.tests}" failures="${suite.failures}" errors="${suite.errors}" skipped="${suite.skipped}" time="${suite.time}" timestamp="${this.escapeXml(suite.timestamp)}">`;
+    const parts = [xmlDeclaration, testsuitesXml];
+    for (const suite of report.testsuites.testsuite) {
+      parts.push(`
+  <testsuite name="${this.escapeXml(suite.name)}" tests="${suite.tests}" failures="${suite.failures}" errors="${suite.errors}" skipped="${suite.skipped}" time="${suite.time}" timestamp="${this.escapeXml(suite.timestamp)}">`);
 
-        const testcaseXmls = suite.testcases
-          .map((testcase) => {
-            let testcaseXml = `
-    <testcase name="${this.escapeXml(testcase.name)}" classname="${this.escapeXml(testcase.classname)}" time="${testcase.time}">`;
+      for (const testcase of suite.testcases) {
+        parts.push(`
+    <testcase name="${this.escapeXml(testcase.name)}" classname="${this.escapeXml(testcase.classname)}" time="${testcase.time}">`);
 
-            if (testcase.status === 'skipped' || testcase.status === 'todo') {
-              testcaseXml += `
-      <skipped/>`;
-            } else if (
-              (testcase.status === 'failed' || testcase.status === 'error') &&
-              testcase.errors
-            ) {
-              const tag = testcase.status === 'error' ? 'error' : 'failure';
-              testcase.errors.forEach((error) => {
-                testcaseXml += `
-      <${tag} message="${error.message}" type="${error.type}">${error.details || ''}</${tag}>`;
-              });
-            }
+        if (testcase.status === 'skipped' || testcase.status === 'todo') {
+          parts.push(`
+      <skipped/>`);
+        } else if (
+          (testcase.status === 'failed' || testcase.status === 'error') &&
+          testcase.errors
+        ) {
+          const tag = testcase.status === 'error' ? 'error' : 'failure';
+          for (const error of testcase.errors) {
+            parts.push(`
+      <${tag} message="${error.message}" type="${error.type}">${error.details || ''}</${tag}>`);
+          }
+        }
 
-            testcaseXml += `
-    </testcase>`;
-            return testcaseXml;
-          })
-          .join('');
+        parts.push(`
+    </testcase>`);
+      }
 
-        const systemErrXml = suite.systemErr
-          ? `
-    <system-err>${suite.systemErr}</system-err>`
-          : '';
+      if (suite.systemErr) {
+        parts.push(`
+    <system-err>${suite.systemErr}</system-err>`);
+      }
 
-        const testsuiteEnd = `
-  </testsuite>`;
+      parts.push(`
+  </testsuite>`);
+    }
 
-        return testsuiteStart + testcaseXmls + systemErrXml + testsuiteEnd;
-      })
-      .join('');
-
-    const testsuitesEnd = `
-</testsuites>`;
-
-    return xmlDeclaration + testsuitesXml + testsuiteXmls + testsuitesEnd;
+    parts.push(`
+</testsuites>`);
+    return parts.join('');
   }
 
   /** Create directory tree if not exists */
