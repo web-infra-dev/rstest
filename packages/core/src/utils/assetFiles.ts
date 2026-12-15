@@ -71,8 +71,18 @@ const getZlib = (): Zlib => {
   return cachedZlib;
 };
 
-export const compressSourceMap = (source: Buffer | string): Buffer =>
-  getZlib().deflateRawSync(source, { level: 1 });
+export const compressSourceMap = (source: Buffer | string): Buffer => {
+  const compressed = getZlib().deflateRawSync(source, { level: 1 });
+  if (compressed.buffer.byteLength === compressed.length) {
+    return compressed;
+  }
+
+  // Cached maps outlive the compression call. Don't retain the full zlib
+  // output chunk or clone its underlying pool into each worker thread.
+  const result = Buffer.allocUnsafeSlow(compressed.length);
+  result.set(compressed);
+  return result;
+};
 
 // Do not memoize inflated strings: VM workers cache compressed bytes against
 // `workerCacheLimit`, and retaining inflated strings would bypass that budget.
