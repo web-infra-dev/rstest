@@ -14,7 +14,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, normalize } from 'pathe';
+import { dirname, join, normalize, relative } from 'pathe';
 import {
   resolveRelatedTestFiles,
   resolveStatsPathCandidate,
@@ -228,8 +228,31 @@ describe('resolveRelatedTestFiles empty project pruning', () => {
   });
 });
 
+const writeFiles = (root: string, files: Record<string, string>) => {
+  for (const [relativePath, content] of Object.entries(files)) {
+    const fullPath = join(root, relativePath);
+    mkdirSync(dirname(fullPath), { recursive: true });
+    writeFileSync(fullPath, content);
+  }
+};
+
 describe('resolveRelatedTestFiles moduleGraph traversal', () => {
-  const createSingleProjectContext = (root: string) =>
+  let tempRoot = '';
+
+  beforeEach(() => {
+    tempRoot = realpathSync(
+      mkdtempSync(join(tmpdir(), 'rstest-related-module-graph-')),
+    );
+  });
+
+  afterEach(() => {
+    rmSync(tempRoot, { recursive: true, force: true });
+  });
+
+  const createSingleProjectContext = (
+    root: string,
+    projectConfig: Partial<ProjectConfig> = {},
+  ) =>
     new Rstest(
       {
         cwd: root,
@@ -241,6 +264,7 @@ describe('resolveRelatedTestFiles moduleGraph traversal', () => {
               name: 'unit',
               root,
               include: ['**/*.test.ts'],
+              ...projectConfig,
             },
           },
         ],
@@ -248,94 +272,410 @@ describe('resolveRelatedTestFiles moduleGraph traversal', () => {
       { root },
     );
 
-  it('preserves direct, transitive, barrel re-export, and missing-file selection semantics', async () => {
-    const tempRoot = realpathSync(
-      mkdtempSync(join(tmpdir(), 'rstest-related-module-graph-')),
+  const resolveFor = async (
+    source: string,
+    projectConfig?: Partial<ProjectConfig>,
+  ) => {
+    const { files, matchedProjects } = await resolveRelatedTestFiles(
+      createSingleProjectContext(tempRoot, projectConfig),
+      { sourceFilters: [source] },
     );
-    try {
-      mkdirSync(join(tempRoot, 'src'), { recursive: true });
-      writeFileSync(
-        join(tempRoot, 'package.json'),
-        JSON.stringify({ name: 'module-graph-fixture', sideEffects: false }),
-      );
-      writeFileSync(join(tempRoot, 'src/leafA.ts'), 'export const a = 1;\n');
-      writeFileSync(join(tempRoot, 'src/leafB.ts'), 'export const b = 2;\n');
-      writeFileSync(
-        join(tempRoot, 'src/mid.ts'),
+    return {
+      files: files.map((file) => relative(tempRoot, file)),
+      matchedProjects,
+    };
+  };
+
+  it('preserves direct, transitive, mixed barrel, and missing-file selection semantics', async () => {
+    writeFiles(tempRoot, {
+      'package.json': JSON.stringify({
+        name: 'module-graph-fixture',
+        sideEffects: false,
+      }),
+      'src/leafA.ts': 'export const a = 1;\n',
+      'src/leafB.ts': 'export const b = 2;\n',
+      'src/mid.ts':
         "import { a } from './leafA';\nexport const midA = a + 1;\n",
-      );
-      writeFileSync(
-        join(tempRoot, 'src/barrel.ts'),
+      'src/barrel.ts':
         "export * from './leafA';\nexport * from './leafB';\nexport const local = 3;\n",
-      );
-      writeFileSync(
-        join(tempRoot, 'src/pureBarrel.ts'),
+      'src/pureBarrel.ts':
         "export * from './leafA';\nexport * from './other';\n",
-      );
-      writeFileSync(
-        join(tempRoot, 'src/other.ts'),
-        'export const other = 9;\n',
-      );
-
-      writeFileSync(
-        join(tempRoot, 'directA.test.ts'),
+      'src/other.ts': 'export const other = 9;\n',
+      'directA.test.ts':
         "import { a } from './src/leafA';\nexport const out = a;\n",
-      );
-      writeFileSync(
-        join(tempRoot, 'transitiveA.test.ts'),
+      'transitiveA.test.ts':
         "import { midA } from './src/mid';\nexport const out = midA;\n",
-      );
-      writeFileSync(
-        join(tempRoot, 'barrelA.test.ts'),
+      'barrelA.test.ts':
         "import { a } from './src/barrel';\nexport const out = a;\n",
-      );
-      writeFileSync(
-        join(tempRoot, 'barrelB.test.ts'),
+      'barrelB.test.ts':
         "import { b } from './src/barrel';\nexport const out = b;\n",
-      );
-      writeFileSync(
-        join(tempRoot, 'barrelLocal.test.ts'),
+      'barrelLocal.test.ts':
         "import { local } from './src/barrel';\nexport const out = local;\n",
-      );
-      writeFileSync(
-        join(tempRoot, 'pureOther.test.ts'),
+      'pureOther.test.ts':
         "import { other } from './src/pureBarrel';\nexport const out = other;\n",
-      );
-      writeFileSync(
-        join(tempRoot, 'missing.test.ts'),
+      'missing.test.ts':
         "import { gone } from './src/deleted';\nexport const out = gone;\n",
-      );
-      writeFileSync(
-        join(tempRoot, 'unrelated.test.ts'),
+      'unrelated.test.ts':
         "import { other } from './src/other';\nexport const out = other;\n",
-      );
+    });
 
-      const { files: matchedForLeafA, matchedProjects } =
-        await resolveRelatedTestFiles(createSingleProjectContext(tempRoot), {
-          sourceFilters: ['src/leafA.ts'],
+    const leafADev = await resolveFor('src/leafA.ts');
+    expect(leafADev.files).toEqual([
+      'barrelA.test.ts',
+      'barrelLocal.test.ts',
+      'directA.test.ts',
+      'transitiveA.test.ts',
+    ]);
+    expect(leafADev.matchedProjects).toEqual(new Set(['unit']));
+
+    expect((await resolveFor('src/barrel.ts')).files).toEqual([
+      'barrelA.test.ts',
+      'barrelB.test.ts',
+      'barrelLocal.test.ts',
+    ]);
+    expect((await resolveFor('src/pureBarrel.ts')).files).toEqual([
+      'pureOther.test.ts',
+    ]);
+
+    const leafAUsedExports = await resolveFor('src/leafA.ts', {
+      tools: { rspack: { optimization: { usedExports: true } } },
+    });
+    expect(leafAUsedExports.files).toEqual([
+      'barrelA.test.ts',
+      'directA.test.ts',
+      'transitiveA.test.ts',
+    ]);
+
+    expect((await resolveFor('src/deleted.ts')).files).toEqual([
+      'missing.test.ts',
+    ]);
+  });
+
+  it('tracks bypassed pure, nested, namespace, and import-reexport barrels under sideEffects: false', async () => {
+    writeFiles(tempRoot, {
+      'package.json': JSON.stringify({
+        name: 'nested-barrel-fixture',
+        sideEffects: false,
+      }),
+      'src/leafStar.ts': 'export const s = 1;\nexport const unusedS = 2;\n',
+      'src/leafNamed.ts': 'export const x = 10;\n',
+      'src/unusedLeaf.ts': 'export const neverUsed = 0;\n',
+      'src/innerStar.ts': "export * from './leafStar';\n",
+      'src/innerNamed.ts': "export { x } from './leafNamed';\n",
+      'src/innerNs.ts': 'export const n = 1;\n',
+      'src/outer.ts': [
+        "export * from './innerStar';",
+        "export { x as x2 } from './innerNamed';",
+        "export * as ns from './innerNs';",
+        "export * from './unusedLeaf';",
+      ].join('\n'),
+      'src/opaqueOuter.ts': "export * from './innerStar';\n",
+      'src/reexport.ts':
+        "import { s } from './leafStar';\nimport { x } from './leafNamed';\nexport { s, x };\n",
+      'star.test.ts':
+        "import { s } from './src/outer';\nexport const out = s;\n",
+      'named.test.ts':
+        "import { x2 } from './src/outer';\nexport const out = x2;\n",
+      'ns.test.ts':
+        "import { ns } from './src/outer';\nexport const out = ns.n;\n",
+      'wholeNs.test.ts':
+        "import * as all from './src/outer';\nexport const out = all.s;\n",
+      'opaqueNs.test.ts':
+        "import * as all from './src/opaqueOuter';\nexport const out = Object.keys(all);\n",
+      'reexportStar.test.ts':
+        "import { s } from './src/reexport';\nexport const out = s;\n",
+      'reexportNamed.test.ts':
+        "import { x } from './src/reexport';\nexport const out = x;\n",
+    });
+
+    expect((await resolveFor('src/outer.ts')).files).toEqual([
+      'named.test.ts',
+      'ns.test.ts',
+      'star.test.ts',
+      'wholeNs.test.ts',
+    ]);
+    expect((await resolveFor('src/innerStar.ts')).files).toEqual([
+      'named.test.ts',
+      'ns.test.ts',
+      'opaqueNs.test.ts',
+      'star.test.ts',
+      'wholeNs.test.ts',
+    ]);
+    expect((await resolveFor('src/innerNamed.ts')).files).toEqual([
+      'named.test.ts',
+      'ns.test.ts',
+      'star.test.ts',
+      'wholeNs.test.ts',
+    ]);
+    expect((await resolveFor('src/leafStar.ts')).files).toEqual([
+      'opaqueNs.test.ts',
+      'reexportStar.test.ts',
+      'star.test.ts',
+      'wholeNs.test.ts',
+    ]);
+    expect((await resolveFor('src/leafNamed.ts')).files).toEqual([
+      'named.test.ts',
+      'reexportNamed.test.ts',
+    ]);
+    expect((await resolveFor('src/innerNs.ts')).files).toEqual(['ns.test.ts']);
+    expect((await resolveFor('src/opaqueOuter.ts')).files).toEqual([
+      'opaqueNs.test.ts',
+    ]);
+    expect((await resolveFor('src/reexport.ts')).files).toEqual([
+      'reexportNamed.test.ts',
+      'reexportStar.test.ts',
+    ]);
+    expect((await resolveFor('src/unusedLeaf.ts')).files).toEqual([]);
+  });
+
+  it('selects broken consumers of emptied nested barrels without leaking redirected siblings', async () => {
+    writeFiles(tempRoot, {
+      'package.json': JSON.stringify({
+        name: 'emptied-barrel-fixture',
+        sideEffects: false,
+      }),
+      'src/leafB.ts': 'export const b = 2;\n',
+      'src/leafC.ts': 'export const c = 3;\n',
+      'src/innerEmpty.ts': 'export {};\n',
+      'src/mid.ts': "export * from './innerEmpty';\n",
+      'src/outer.ts': "export * from './mid';\nexport * from './leafB';\n",
+      'src/top.ts': "export * from './outer';\nexport * from './leafC';\n",
+      'src/quietEmpty.ts': 'export {};\n',
+      'src/quietOuter.ts':
+        "export * from './quietEmpty';\nexport * from './leafB';\n",
+      'src/quietTop.ts':
+        "export * from './quietOuter';\nexport * from './leafC';\n",
+      'src/innerBlank.ts': '',
+      'src/outerBlank.ts':
+        "export * from './innerBlank';\nexport * from './leafB';\n",
+      'a.test.ts': "import { a } from './src/outer';\nexport const out = a;\n",
+      'b.test.ts': "import { b } from './src/outer';\nexport const out = b;\n",
+      'topA.test.ts': "import { a } from './src/top';\nexport const out = a;\n",
+      'topB.test.ts': "import { b } from './src/top';\nexport const out = b;\n",
+      'topC.test.ts': "import { c } from './src/top';\nexport const out = c;\n",
+      'quietB.test.ts':
+        "import { b } from './src/quietTop';\nexport const out = b;\n",
+      'blankA.test.ts':
+        "import { a } from './src/outerBlank';\nexport const out = a;\n",
+      'blankB.test.ts':
+        "import { b } from './src/outerBlank';\nexport const out = b;\n",
+    });
+
+    expect((await resolveFor('src/innerEmpty.ts')).files).toEqual([
+      'a.test.ts',
+      'topA.test.ts',
+    ]);
+    const usedExportsConfig: Partial<ProjectConfig> = {
+      tools: {
+        rspack: {
+          optimization: {
+            usedExports: true,
+            innerGraph: true,
+            sideEffects: true,
+          },
+        },
+      },
+    };
+    expect(
+      (await resolveFor('src/innerEmpty.ts', usedExportsConfig)).files,
+    ).toEqual(['a.test.ts', 'topA.test.ts']);
+    expect((await resolveFor('src/quietEmpty.ts')).files).toEqual([]);
+    expect(
+      (await resolveFor('src/quietEmpty.ts', usedExportsConfig)).files,
+    ).toEqual([]);
+    expect((await resolveFor('src/innerBlank.ts')).files).toEqual([
+      'blankA.test.ts',
+    ]);
+  });
+
+  it('does not leak bypassed barrel edits through a mixed consumer into its unrelated re-exports', async () => {
+    writeFiles(tempRoot, {
+      'package.json': JSON.stringify({
+        name: 'mixed-consumer-fixture',
+        sideEffects: false,
+      }),
+      'src/leaf.ts': 'export const x = 1;\n',
+      'src/inner.ts': "export * from './leaf';\n",
+      'src/outer.ts': "export * from './inner';\n",
+      'src/otherLeaf.ts': 'export const other = 2;\n',
+      'src/helper.ts': [
+        "import { x } from './outer';",
+        'export const run = () => x;',
+        "export * from './otherLeaf';",
+      ].join('\n'),
+      'run.test.ts':
+        "import { run } from './src/helper';\nexport const out = run();\n",
+      'other.test.ts':
+        "import { other } from './src/helper';\nexport const out = other;\n",
+    });
+
+    expect((await resolveFor('src/inner.ts')).files).toEqual(['run.test.ts']);
+    expect((await resolveFor('src/otherLeaf.ts')).files).toEqual([
+      'other.test.ts',
+      'run.test.ts',
+    ]);
+  });
+
+  it('distinguishes dead innerGraph nested barrels from active 3-layer nested barrels under usedExports', async () => {
+    writeFiles(tempRoot, {
+      'package.json': JSON.stringify({
+        name: 'inner-graph-nested-fixture',
+        sideEffects: false,
+      }),
+      'src/dep.ts': 'export const x = 1;\n',
+      'src/deadInner.ts': "export * from './dep';\n",
+      'src/deadOuter.ts': "export * from './deadInner';\n",
+      'src/lib.ts':
+        "import { x } from './deadOuter';\nexport const used = 1;\nexport const unused = () => x;\n",
+      'used.test.ts':
+        "import { used } from './src/lib';\nexport const out = used;\n",
+      'src/leaf.ts': 'export const y = 2;\n',
+      'src/activeInner.ts': "export * from './leaf';\n",
+      'src/activeMid.ts': "export * from './activeInner';\n",
+      'src/activeOuter.ts': "export * from './activeMid';\n",
+      'active.test.ts':
+        "import { y } from './src/activeOuter';\nexport const out = y;\n",
+    });
+
+    const optConfig: Partial<ProjectConfig> = {
+      tools: {
+        rspack: {
+          optimization: {
+            usedExports: true,
+            innerGraph: true,
+            sideEffects: true,
+          },
+        },
+      },
+    };
+
+    expect((await resolveFor('src/dep.ts', optConfig)).files).toEqual([]);
+    expect((await resolveFor('src/deadInner.ts', optConfig)).files).toEqual([]);
+    expect((await resolveFor('src/deadOuter.ts', optConfig)).files).toEqual([]);
+    expect((await resolveFor('src/lib.ts', optConfig)).files).toEqual([
+      'used.test.ts',
+    ]);
+    expect((await resolveFor('src/activeInner.ts', optConfig)).files).toEqual([
+      'active.test.ts',
+    ]);
+    expect((await resolveFor('src/activeMid.ts', optConfig)).files).toEqual([
+      'active.test.ts',
+    ]);
+    expect((await resolveFor('src/activeOuter.ts', optConfig)).files).toEqual([
+      'active.test.ts',
+    ]);
+  });
+
+  it('isolates leaf edits across partial sideEffects array barrels while keeping barrel edits complete', async () => {
+    writeFiles(tempRoot, {
+      'package.json': JSON.stringify({
+        name: 'partial-side-effects-fixture',
+        sideEffects: ['./src/leafWithEffect.ts'],
+      }),
+      'src/leafWithEffect.ts':
+        'globalThis.__hit = true;\nexport const eff = 1;\n',
+      'src/leafPure.ts': 'export const pure = 2;\n',
+      'src/barrel.ts':
+        "export * from './leafWithEffect';\nexport * from './leafPure';\n",
+      'eff.test.ts':
+        "import { eff } from './src/barrel';\nexport const out = eff;\n",
+      'pure.test.ts':
+        "import { pure } from './src/barrel';\nexport const out = pure;\n",
+    });
+
+    expect((await resolveFor('src/leafWithEffect.ts')).files).toEqual([
+      'eff.test.ts',
+    ]);
+    expect((await resolveFor('src/leafPure.ts')).files).toEqual([
+      'pure.test.ts',
+    ]);
+    expect((await resolveFor('src/barrel.ts')).files).toEqual([
+      'eff.test.ts',
+      'pure.test.ts',
+    ]);
+  });
+
+  it('keeps non-sideEffects-false barrels conservative', async () => {
+    writeFiles(tempRoot, {
+      'package.json': JSON.stringify({ name: 'normal-barrel-fixture' }),
+      'src/leafA.ts': 'export const a = 1;\n',
+      'src/leafB.ts': 'export const b = 2;\n',
+      'src/barrel.ts': "export * from './leafA';\nexport * from './leafB';\n",
+      'a.test.ts': "import { a } from './src/barrel';\nexport const out = a;\n",
+      'b.test.ts': "import { b } from './src/barrel';\nexport const out = b;\n",
+    });
+
+    expect((await resolveFor('src/leafA.ts')).files).toEqual([
+      'a.test.ts',
+      'b.test.ts',
+    ]);
+    expect((await resolveFor('src/barrel.ts')).files).toEqual([
+      'a.test.ts',
+      'b.test.ts',
+    ]);
+  });
+
+  it('tracks bypassed nested barrels when a late plugin re-enables concatenateModules', async () => {
+    writeFiles(tempRoot, {
+      'package.json': JSON.stringify({
+        name: 'concat-barrel-fixture',
+        sideEffects: false,
+      }),
+      'src/leaf.ts': 'export const s = 1;\n',
+      'src/inner.ts': "export * from './leaf';\n",
+      'src/outer.ts': "export * from './inner';\n",
+      'src/helper.ts':
+        "import { s } from './outer';\nexport const run = () => s + 1;\n",
+      'concatA.test.ts':
+        "import { run } from './src/helper';\nexport const out = run();\n",
+      'concatB.test.ts':
+        "import { run } from './src/helper';\nexport const out = run() + 1;\n",
+    });
+
+    let helperConcatenated = false;
+    const forceConcatPlugin: RsbuildPlugin = {
+      name: 'force-concat-modules',
+      setup(api) {
+        api.onBeforeCreateCompiler(({ bundlerConfigs }) => {
+          for (const cfg of bundlerConfigs) {
+            cfg.optimization = {
+              ...cfg.optimization,
+              concatenateModules: true,
+            };
+          }
         });
+        api.onAfterCreateCompiler(({ compiler }) => {
+          const child =
+            'compilers' in compiler ? compiler.compilers[0]! : compiler;
+          child.hooks.done.tap('check-concat-helper', (stats) => {
+            const helperPath = join(tempRoot, 'src/helper.ts');
+            helperConcatenated = [...stats.compilation.modules].some(
+              (mod) =>
+                'modules' in mod &&
+                Array.isArray(mod.modules) &&
+                mod.modules.some(
+                  (inner: Rspack.Module) =>
+                    normalize(inner.nameForCondition?.() ?? '') === helperPath,
+                ),
+            );
+          });
+        });
+      },
+    };
 
-      expect(matchedForLeafA).toEqual(
-        [
-          'barrelA.test.ts',
-          'barrelB.test.ts',
-          'barrelLocal.test.ts',
-          'directA.test.ts',
-          'transitiveA.test.ts',
-        ]
-          .map((file) => join(tempRoot, file))
-          .sort(),
-      );
-      expect(matchedProjects).toEqual(new Set(['unit']));
+    const concatConfig: Partial<ProjectConfig> = {
+      plugins: [forceConcatPlugin],
+    };
 
-      const { files: matchedForDeleted } = await resolveRelatedTestFiles(
-        createSingleProjectContext(tempRoot),
-        { sourceFilters: ['src/deleted.ts'] },
-      );
-      expect(matchedForDeleted).toEqual([join(tempRoot, 'missing.test.ts')]);
-    } finally {
-      rmSync(tempRoot, { recursive: true, force: true });
-    }
+    expect((await resolveFor('src/inner.ts', concatConfig)).files).toEqual([
+      'concatA.test.ts',
+      'concatB.test.ts',
+    ]);
+    expect(helperConcatenated).toBe(true);
+    expect((await resolveFor('src/outer.ts', concatConfig)).files).toEqual([
+      'concatA.test.ts',
+      'concatB.test.ts',
+    ]);
   });
 });
 
@@ -351,14 +691,6 @@ describe('resolveRelatedTestFiles analysis build slimming', () => {
   afterEach(() => {
     rmSync(tempRoot, { recursive: true, force: true });
   });
-
-  const writeFiles = (root: string, files: Record<string, string>) => {
-    for (const [relativePath, content] of Object.entries(files)) {
-      const fullPath = join(root, relativePath);
-      mkdirSync(dirname(fullPath), { recursive: true });
-      writeFileSync(fullPath, content);
-    }
-  };
 
   const setupProject = ({
     command = 'list',

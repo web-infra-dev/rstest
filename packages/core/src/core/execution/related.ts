@@ -27,6 +27,8 @@ type GraphModule = Rspack.Module & {
   modules?: readonly GraphModule[];
 };
 
+const REEXPORT_SPECIFIER_TYPE = 'esm export import specifier';
+
 const snapshotProjectConfigs = (
   projects: InternalProjectContext[],
 ): ProjectConfigSnapshot[] =>
@@ -184,40 +186,149 @@ const collectReachableModulePaths = ({
     return (mod.modules ?? []).some(matchesSourceModule);
   };
 
-  const { chunkGraph, moduleGraph } = compilation;
-  // Match `stats.toJson({ modules: true })` (`orphanModules: false`): skip
-  // modules omitted from all chunks so tree-shaken barrels do not leak edges.
-  const isOrphanModule = (mod: Rspack.Module): boolean =>
-    chunkGraph.getModuleChunks(mod).length === 0;
-
-  const visited = new Set<Rspack.Module>();
-  const queue: Rspack.Module[] = [];
-
-  for (const mod of compilation.modules) {
-    if (isOrphanModule(mod)) {
-      continue;
+  const { moduleGraph } = compilation;
+  const enclosingConcatModules = new Map<Rspack.Module, Rspack.Module[]>();
+  const registerEnclosing = (wrapper: GraphModule): void => {
+    for (const inner of wrapper.modules ?? []) {
+      const wrappers = enclosingConcatModules.get(inner);
+      if (wrappers) {
+        wrappers.push(wrapper);
+      } else {
+        enclosingConcatModules.set(inner, [wrapper]);
+      }
+      if (inner.modules?.length) {
+        registerEnclosing(inner);
+      }
     }
+  };
+
+  const seedModules: Rspack.Module[] = [];
+  for (const mod of compilation.modules) {
+    registerEnclosing(mod);
     if (
       matchesSourceModule(mod) ||
       declaresBuildInput(mod, buildInputSources)
     ) {
-      visited.add(mod);
-      queue.push(mod);
+      seedModules.push(mod);
     }
   }
 
-  if (queue.length === 0) {
+  if (seedModules.length === 0) {
     return new Set();
   }
 
-  for (let i = 0; i < queue.length; i++) {
-    for (const conn of moduleGraph.getIncomingConnections(queue[i]!)) {
+  const redirectedIncoming = new Map<
+    Rspack.Module,
+    Array<{ origin: Rspack.Module; isReexport: boolean }>
+  >();
+
+  // `sideEffects: false` redirects specifier imports past barrels directly to
+  // leaves while keeping the immediate barrel on `conn.resolvedModule`.
+  for (const mod of compilation.modules) {
+    for (const conn of moduleGraph.getIncomingConnections(mod)) {
       const origin = conn.originModule;
-      if (!origin || visited.has(origin) || isOrphanModule(origin)) {
+      const resolved = conn.resolvedModule;
+      if (!origin || !resolved || resolved === mod) {
         continue;
       }
-      visited.add(origin);
-      queue.push(origin);
+      const isReexport = conn.dependency.type === REEXPORT_SPECIFIER_TYPE;
+      // Under `usedExports: true`, bypassed outer barrels have inactive
+      // re-export edges, so keep re-exports while filtering dead consumer
+      // imports (e.g. `innerGraph`-pruned bindings).
+      if (!isReexport && conn.getActiveState(undefined) === false) {
+        continue;
+      }
+      const list = redirectedIncoming.get(resolved);
+      if (list) {
+        list.push({ origin, isReexport });
+      } else {
+        redirectedIncoming.set(resolved, [{ origin, isReexport }]);
+      }
+    }
+  }
+
+  const activeVisited = new Set<Rspack.Module>();
+  const activeQueue: Rspack.Module[] = [];
+  const enqueueActive = (mod: Rspack.Module): void => {
+    if (activeVisited.has(mod)) {
+      return;
+    }
+    activeVisited.add(mod);
+    activeQueue.push(mod);
+    // Redirected edges from a concatenated module can retain the inner
+    // NormalModule as `originModule`; propagate to its enclosing wrapper.
+    for (const wrapper of enclosingConcatModules.get(mod) ?? []) {
+      enqueueActive(wrapper);
+    }
+  };
+
+  for (const seed of seedModules) {
+    enqueueActive(seed);
+  }
+
+  const bypassVisited = new Set<Rspack.Module>(seedModules);
+  const bypassQueue: Rspack.Module[] = [...seedModules];
+  for (let i = 0; i < bypassQueue.length; i++) {
+    for (const { origin, isReexport } of redirectedIncoming.get(
+      bypassQueue[i]!,
+    ) ?? []) {
+      enqueueActive(origin);
+      // Only re-exporting barrels continue upward bypass propagation; keeping
+      // non-reexport consumers out prevents leaking into unrelated re-exports
+      // they may also expose.
+      if (isReexport && !bypassVisited.has(origin)) {
+        bypassVisited.add(origin);
+        bypassQueue.push(origin);
+      }
+    }
+  }
+
+  // Emptied ESM barrels (`export {}`) have no exports to redirect, so walk
+  // upward along direct and redirected re-export chains into `activeQueue`
+  // only (never `bypassQueue`) to catch broken consumers without leaking
+  // redirected siblings.
+  const emptyVisited = new Set<Rspack.Module>();
+  const emptyQueue: Rspack.Module[] = [];
+  for (const seed of seedModules) {
+    const provided = moduleGraph.getProvidedExports(seed);
+    if (Array.isArray(provided) && provided.length === 0) {
+      emptyVisited.add(seed);
+      emptyQueue.push(seed);
+    }
+  }
+  const visitEmptiedOrigin = (origin: Rspack.Module): void => {
+    enqueueActive(origin);
+    if (!emptyVisited.has(origin)) {
+      emptyVisited.add(origin);
+      emptyQueue.push(origin);
+    }
+  };
+  for (let i = 0; i < emptyQueue.length; i++) {
+    const mod = emptyQueue[i]!;
+    for (const conn of moduleGraph.getIncomingConnections(mod)) {
+      const origin = conn.originModule;
+      if (origin && conn.dependency.type === REEXPORT_SPECIFIER_TYPE) {
+        visitEmptiedOrigin(origin);
+      }
+    }
+    for (const { origin, isReexport } of redirectedIncoming.get(mod) ?? []) {
+      if (isReexport) {
+        visitEmptiedOrigin(origin);
+      }
+    }
+  }
+
+  for (let i = 0; i < activeQueue.length; i++) {
+    for (const conn of moduleGraph.getIncomingConnections(activeQueue[i]!)) {
+      const origin = conn.originModule;
+      if (
+        !origin ||
+        activeVisited.has(origin) ||
+        conn.getActiveState(undefined) === false
+      ) {
+        continue;
+      }
+      enqueueActive(origin);
     }
   }
 
@@ -232,7 +343,7 @@ const collectReachableModulePaths = ({
     }
   };
 
-  for (const mod of visited) {
+  for (const mod of activeVisited) {
     addModulePaths(mod);
   }
 
@@ -320,8 +431,8 @@ const createRelatedBuildSafeguardsPlugin = (
               // Related-file graph collection needs a complete, fresh module
               // graph without source maps, manifests, banners, minification,
               // concatenation, or incremental checkpoints. Keep `splitChunks`,
-              // `sideEffects`, and any user `usedExports` intact so chunk
-              // membership preserves existing selection semantics.
+              // `sideEffects`, and any user `usedExports` intact so module
+              // graph active-state preserves selection semantics.
               rspackConfig.lazyCompilation = false;
               rspackConfig.cache = false;
               rspackConfig.incremental = false;
