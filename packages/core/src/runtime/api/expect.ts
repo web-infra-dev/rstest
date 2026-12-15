@@ -128,21 +128,32 @@ export function setupChaiConfig(config: ChaiConfig = {}): void {
   Object.assign(chaiConfig, defaultChaiConfig, config);
 }
 
-const EXPECT_BOOKKEEPING_DESCRIPTORS = Object.getOwnPropertyDescriptors({
-  assertionCalls: 0,
-  isExpectingAssertions: false,
-  isExpectingAssertionsError: null,
-  expectedAssertionsNumber: null,
-  expectedAssertionsNumberErrorGen: null,
-} satisfies Partial<MatcherState>);
+const EXPECT_BOOKKEEPING_ENTRIES = Object.entries(
+  Object.getOwnPropertyDescriptors({
+    assertionCalls: 0,
+    isExpectingAssertions: false,
+    isExpectingAssertionsError: null,
+    expectedAssertionsNumber: null,
+    expectedAssertionsNumberErrorGen: null,
+  } satisfies Partial<MatcherState>),
+);
 
 export const resetExpectState = (
   expect: RstestExpect,
   state: Partial<MatcherState> & { rstestCurrentTestConcurrent?: boolean },
 ): void => {
   const current = getState(expect);
-  Object.defineProperties(current, EXPECT_BOOKKEEPING_DESCRIPTORS);
-  Object.defineProperties(current, Object.getOwnPropertyDescriptors(state));
+  for (const [key, descriptor] of EXPECT_BOOKKEEPING_ENTRIES) {
+    Object.defineProperty(current, key, descriptor);
+  }
+
+  // Preserve getters like testPath without building a descriptor map per test.
+  for (const key of Reflect.ownKeys(state)) {
+    const descriptor = Object.getOwnPropertyDescriptor(state, key);
+    if (descriptor) {
+      Object.defineProperty(current, key, descriptor);
+    }
+  }
 };
 
 /**
