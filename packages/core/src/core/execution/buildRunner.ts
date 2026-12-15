@@ -226,11 +226,12 @@ const resolveEffectiveFilters = async ({
   }
 
   const { resolveRelatedTestFiles } = await import('./related');
-  const relatedFiles = await resolveRelatedTestFiles(rstest.context, {
-    sourceFilters,
-    filterLabel: changedRun ? '--changed' : '--related',
-    allowEmpty: changedRun,
-  });
+  const { files: relatedFiles, matchedProjects: relatedMatchedProjects } =
+    await resolveRelatedTestFiles(rstest.context, {
+      sourceFilters,
+      filterLabel: changedRun ? '--changed' : '--related',
+      allowEmpty: changedRun,
+    });
 
   return {
     // Fuzzy absolute paths also match .tsx siblings and same-suffix paths in other packages.
@@ -238,6 +239,7 @@ const resolveEffectiveFilters = async ({
     relatedFilters: sourceFilters,
     relatedMode: changedRun ? ('changed' as const) : ('related' as const),
     relatedResolutionEmpty: relatedFiles.length === 0,
+    relatedMatchedProjects,
     changedCoverageFilters:
       changedRun && getCoverageChangedOption(options) === undefined
         ? sourceFilters
@@ -307,6 +309,7 @@ export async function buildResolvedRunner<Instance extends RstestInstance>({
     rstest.context.relatedFilters = selection.relatedFilters;
     rstest.context.relatedMode = selection.relatedMode;
     rstest.context.relatedResolutionEmpty = selection.relatedResolutionEmpty;
+    rstest.context.relatedMatchedProjects = selection.relatedMatchedProjects;
     rstest.context.changedCoverageFilters = selection.changedCoverageFilters;
     rstest.context.changedCoverageFilters =
       await resolveCoverageChangedFilters(rstest);

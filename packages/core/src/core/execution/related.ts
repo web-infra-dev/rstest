@@ -1,32 +1,30 @@
 import { existsSync } from 'node:fs';
+import { performance } from 'node:perf_hooks';
 import type { RsbuildInstance, RsbuildPlugin, Rspack } from '@rsbuild/core';
 import { isAbsolute, normalize, relative, resolve } from 'pathe';
+import { clonePlainConfig } from '../../config';
 import type {
   InternalContext,
   InternalProjectContext,
   NormalizedProjectConfig,
 } from '../../types';
 import { getTestEntries, logger, normalizeExactPathMatch } from '../../utils';
-import { clonePlainConfig } from '../../config';
-import { createSetupFileState } from '../config/setupFileState';
+import { prepareRsbuild } from '../build/rsbuild';
 import {
   getUserRstestConfigPluginProjects,
   hasUserRstestConfigPlugins,
 } from '../config/modifyRstestConfig';
-import { prepareRsbuild } from '../build/rsbuild';
-
-type StatsModuleReason = NonNullable<Rspack.StatsModule['reasons']>[number];
-
-type ModuleGraph = {
-  allSources: Set<string>;
-  dependentsBySource: Map<string, Set<string>>;
-};
+import { createSetupFileState } from '../config/setupFileState';
 
 type ProjectConfigSnapshot = {
   project: InternalProjectContext;
   normalizedConfig: NormalizedProjectConfig;
   rootPath: string;
   outputModule: boolean;
+};
+
+type GraphModule = Rspack.Module & {
+  modules?: readonly GraphModule[];
 };
 
 const snapshotProjectConfigs = (
@@ -98,146 +96,13 @@ export const resolveStatsPathCandidate = ({
     return null;
   }
 
-  const absolutePath = isAbsolute(normalizedCandidate)
+  return isAbsolute(normalizedCandidate)
     ? normalize(normalizedCandidate)
     : normalize(resolve(projectRoot, normalizedCandidate));
-
-  return absolutePath;
-};
-
-const normalizeStatsPathCandidate = ({
-  candidate,
-  projectRoot,
-  virtualModulePaths,
-}: {
-  candidate: string;
-  projectRoot: string;
-  virtualModulePaths?: ReadonlySet<string>;
-}): string | null => {
-  const absolutePath = resolveStatsPathCandidate({
-    candidate,
-    projectRoot,
-  });
-
-  return absolutePath &&
-    (virtualModulePaths?.has(absolutePath) || existsSync(absolutePath))
-    ? absolutePath
-    : null;
-};
-
-const normalizeStatsModulePath = ({
-  module,
-  projectRoot,
-  virtualModulePaths,
-}: {
-  module: Rspack.StatsModule;
-  projectRoot: string;
-  virtualModulePaths?: ReadonlySet<string>;
-}): string | null => {
-  const candidate =
-    typeof module.nameForCondition === 'string' && module.nameForCondition
-      ? module.nameForCondition
-      : module.identifier || '';
-
-  return normalizeStatsPathCandidate({
-    candidate,
-    projectRoot,
-    virtualModulePaths,
-  });
-};
-
-const normalizeStatsReasonPath = ({
-  reason,
-  projectRoot,
-  virtualModulePaths,
-}: {
-  reason: StatsModuleReason;
-  projectRoot: string;
-  virtualModulePaths?: ReadonlySet<string>;
-}): string | null => {
-  const candidate =
-    reason.moduleIdentifier || reason.moduleName || reason.module || '';
-
-  return normalizeStatsPathCandidate({
-    candidate,
-    projectRoot,
-    virtualModulePaths,
-  });
-};
-
-const collectModuleGraph = ({
-  modules,
-  projectRoot,
-  virtualModulePaths,
-}: {
-  modules: Rspack.StatsModule[] | undefined;
-  projectRoot: string;
-  virtualModulePaths?: ReadonlySet<string>;
-}): ModuleGraph => {
-  const allSources = new Set<string>();
-  const dependentsBySource = new Map<string, Set<string>>();
-
-  const visitModules = (statsModules: Rspack.StatsModule[] | undefined) => {
-    for (const module of statsModules || []) {
-      const sourcePath = normalizeStatsModulePath({
-        module,
-        projectRoot,
-        virtualModulePaths,
-      });
-
-      if (sourcePath) {
-        allSources.add(sourcePath);
-
-        for (const reason of module.reasons || []) {
-          const dependentPath = normalizeStatsReasonPath({
-            reason,
-            projectRoot,
-            virtualModulePaths,
-          });
-
-          if (!dependentPath) {
-            continue;
-          }
-
-          allSources.add(dependentPath);
-
-          const dependents = dependentsBySource.get(sourcePath) || new Set();
-          dependents.add(dependentPath);
-          dependentsBySource.set(sourcePath, dependents);
-        }
-      }
-
-      if (module.modules?.length) {
-        visitModules(module.modules);
-      }
-    }
-  };
-
-  visitModules(modules);
-
-  return {
-    allSources,
-    dependentsBySource,
-  };
-};
-
-/**
- * Shape of the build-time dependency metadata Rspack records on a module.
- * Loaders report the files they read through `buildInfo`; those files are
- * dependencies of the module but never become modules themselves, so the
- * module graph built from stats cannot see them.
- */
-type BuildInputModule = {
-  nameForCondition?: () => string | undefined;
-  buildInfo?: {
-    fileDependencies?: Iterable<string>;
-    missingDependencies?: Iterable<string>;
-  };
-  modules?: readonly BuildInputModule[];
 };
 
 const declaresBuildInput = (
-  module: BuildInputModule,
+  module: GraphModule,
   sources: ReadonlySet<string>,
 ): boolean => {
   const { fileDependencies, missingDependencies } = module.buildInfo ?? {};
@@ -250,97 +115,128 @@ const declaresBuildInput = (
     }
   }
 
-  // Concatenation keeps the loader metadata on the inner modules, while imports
-  // point at the wrapper.
+  // Concatenation keeps loader metadata on inner modules while imports point at
+  // the wrapper.
   return (module.modules ?? []).some((innerModule) =>
     declaresBuildInput(innerModule, sources),
   );
 };
 
-/**
- * Map requested source paths to the modules whose loaders declared them as
- * build inputs. Each match becomes an extra traversal root for reverse import
- * reachability; build-input relations are never added as graph edges, otherwise
- * they would chain with import edges and select consumers that do not actually
- * read the requested file. Concatenated modules expose the inner modules that
- * hold the loader metadata, so the match is attributed to the wrapper that the
- * import edges point at.
- *
- * Only exact file declarations are considered. A directory dependency tells
- * Rspack to watch a directory, not which files under it the loader reads, so
- * expanding it to `directory + every file` would invent dependencies the build
- * never declared.
- */
-const collectBuildInputConsumers = ({
-  modules,
-  sources,
-  projectRoot,
-  virtualModulePaths,
-}: {
-  modules: Iterable<BuildInputModule>;
-  /** Absolute source paths, normalized with `normalizeExactPathMatch`. */
-  sources: ReadonlySet<string>;
-  projectRoot: string;
-  virtualModulePaths?: ReadonlySet<string>;
-}): Set<string> => {
-  const consumers = new Set<string>();
-  if (sources.size === 0) {
-    return consumers;
+const buildExactSourcePaths = (
+  sourceFilters: readonly string[],
+  rootPath: string,
+): Set<string> => {
+  const exactSourcePaths = new Set<string>();
+  for (const sourceFilter of sourceFilters) {
+    exactSourcePaths.add(normalizeExactPathMatch(sourceFilter));
+    exactSourcePaths.add(
+      normalizeExactPathMatch(resolve(rootPath, sourceFilter)),
+    );
   }
-
-  for (const module of modules) {
-    if (!declaresBuildInput(module, sources)) {
-      continue;
-    }
-
-    const candidate = module.nameForCondition?.();
-    if (!candidate) {
-      continue;
-    }
-
-    const consumer = normalizeStatsPathCandidate({
-      candidate,
-      projectRoot,
-      virtualModulePaths,
-    });
-
-    if (consumer) {
-      consumers.add(consumer);
-    }
-  }
-
-  return consumers;
+  return exactSourcePaths;
 };
 
-const collectReachableDependents = ({
-  dependentsBySource,
-  initialSources,
+const matchesExactSourcePath = (
+  filePath: string,
+  rootPath: string,
+  exactSourcePaths: ReadonlySet<string>,
+): boolean =>
+  exactSourcePaths.has(normalizeExactPathMatch(filePath)) ||
+  exactSourcePaths.has(normalizeExactPathMatch(relative(rootPath, filePath)));
+
+const collectReachableModulePaths = ({
+  compilation,
+  exactSourcePaths,
+  buildInputSources,
+  rootPath,
+  projectRoot,
 }: {
-  dependentsBySource: Map<string, Set<string>>;
-  initialSources: Iterable<string>;
+  compilation: Rspack.Compilation;
+  exactSourcePaths: ReadonlySet<string>;
+  buildInputSources: ReadonlySet<string>;
+  rootPath: string;
+  projectRoot: string;
 }): Set<string> => {
-  const visited = new Set<string>();
-  const queue = Array.from(initialSources);
-  let queueIndex = 0;
+  const modulePathCache = new Map<Rspack.Module, string | null>();
+  const getModulePath = (mod: Rspack.Module): string | null => {
+    const cached = modulePathCache.get(mod);
+    if (cached !== undefined) {
+      return cached;
+    }
+    // Synthetic modules (`ExternalModule`, `RuntimeModule`) return `undefined`
+    // from `nameForCondition()`.
+    const candidate = mod.nameForCondition?.();
+    const resolved = candidate
+      ? resolveStatsPathCandidate({ candidate, projectRoot })
+      : null;
+    modulePathCache.set(mod, resolved);
+    return resolved;
+  };
 
-  for (const source of queue) {
-    visited.add(source);
-  }
+  const matchesSourceModule = (mod: GraphModule): boolean => {
+    const filePath = getModulePath(mod);
+    if (
+      filePath &&
+      matchesExactSourcePath(filePath, rootPath, exactSourcePaths)
+    ) {
+      return true;
+    }
+    return (mod.modules ?? []).some(matchesSourceModule);
+  };
 
-  while (queueIndex < queue.length) {
-    const currentSource = queue[queueIndex++]!;
+  const { chunkGraph, moduleGraph } = compilation;
+  // Match `stats.toJson({ modules: true })` (`orphanModules: false`): skip
+  // modules omitted from all chunks so tree-shaken barrels do not leak edges.
+  const isOrphanModule = (mod: Rspack.Module): boolean =>
+    chunkGraph.getModuleChunks(mod).length === 0;
 
-    for (const dependent of dependentsBySource.get(currentSource) || []) {
-      if (visited.has(dependent)) {
-        continue;
-      }
+  const visited = new Set<Rspack.Module>();
+  const queue: Rspack.Module[] = [];
 
-      visited.add(dependent);
-      queue.push(dependent);
+  for (const mod of compilation.modules) {
+    if (isOrphanModule(mod)) {
+      continue;
+    }
+    if (
+      matchesSourceModule(mod) ||
+      declaresBuildInput(mod, buildInputSources)
+    ) {
+      visited.add(mod);
+      queue.push(mod);
     }
   }
 
-  return visited;
+  if (queue.length === 0) {
+    return new Set();
+  }
+
+  for (let i = 0; i < queue.length; i++) {
+    for (const conn of moduleGraph.getIncomingConnections(queue[i]!)) {
+      const origin = conn.originModule;
+      if (!origin || visited.has(origin) || isOrphanModule(origin)) {
+        continue;
+      }
+      visited.add(origin);
+      queue.push(origin);
+    }
+  }
+
+  const reachablePaths = new Set<string>();
+  const addModulePaths = (mod: GraphModule): void => {
+    const filePath = getModulePath(mod);
+    if (filePath) {
+      reachablePaths.add(normalizeExactPathMatch(filePath));
+    }
+    for (const inner of mod.modules ?? []) {
+      addModulePaths(inner);
+    }
+  };
+
+  for (const mod of visited) {
+    addModulePaths(mod);
+  }
+
+  return reachablePaths;
 };
 
 const collectProjectEntries = async (
@@ -407,10 +303,6 @@ const createRelatedBuildSafeguardsPlugin = (
   },
 });
 
-/**
- * Collect the module paths reported by the analysis build errors. Test files
- * in this set could not be analyzed, so they cannot be matched reliably.
- */
 const collectErrorModulePaths = ({
   errors,
   projectRoot,
@@ -441,37 +333,6 @@ const collectErrorModulePaths = ({
   return errorModulePaths;
 };
 
-const collectDirectlyMatchedFiles = ({
-  files,
-  sourceFilters,
-  rootPath,
-}: {
-  files: string[];
-  sourceFilters: string[];
-  rootPath: string;
-}): string[] => {
-  const exactSourcePaths = new Set<string>();
-
-  for (const sourceFilter of sourceFilters) {
-    exactSourcePaths.add(normalizeExactPathMatch(sourceFilter));
-    exactSourcePaths.add(
-      normalizeExactPathMatch(resolve(rootPath, sourceFilter)),
-    );
-  }
-
-  return files.filter((filePath) => {
-    const normalizedFilePath = normalizeExactPathMatch(filePath);
-    const normalizedRelativeFilePath = normalizeExactPathMatch(
-      relative(rootPath, filePath),
-    );
-
-    return (
-      exactSourcePaths.has(normalizedFilePath) ||
-      exactSourcePaths.has(normalizedRelativeFilePath)
-    );
-  });
-};
-
 export async function resolveRelatedTestFiles(
   context: InternalContext,
   options: {
@@ -479,7 +340,11 @@ export async function resolveRelatedTestFiles(
     filterLabel?: string;
     allowEmpty?: boolean;
   },
-): Promise<string[]> {
+): Promise<{
+  files: string[];
+  matchedProjects: ReadonlySet<string>;
+}> {
+  const startTime = performance.now();
   const {
     sourceFilters,
     filterLabel = '--related',
@@ -488,7 +353,7 @@ export async function resolveRelatedTestFiles(
 
   if (sourceFilters.length === 0) {
     if (allowEmpty) {
-      return [];
+      return { files: [], matchedProjects: new Set() };
     }
 
     throw new Error(
@@ -516,7 +381,7 @@ export async function resolveRelatedTestFiles(
   ];
 
   if (relatedProjects.length === 0) {
-    return [];
+    return { files: [], matchedProjects: new Set() };
   }
 
   const hasPluginProjects = hasUserRstestConfigPlugins(relatedProjects);
@@ -561,7 +426,7 @@ export async function resolveRelatedTestFiles(
       await rsbuildInstance.initConfigs({ action: 'dev' });
 
       if (relatedProjects.length === 0) {
-        return [];
+        return { files: [], matchedProjects: new Set() };
       }
     }
 
@@ -570,20 +435,25 @@ export async function resolveRelatedTestFiles(
     });
 
     const matchedTestFiles = new Set<string>();
+    const matchedProjectEnvironments = new Set<string>();
     let failedTestFileCount = 0;
 
     projectEntries = projectEntries.size
       ? projectEntries
       : await collectProjectEntries(context);
 
-    for (const file of collectDirectlyMatchedFiles({
-      files: Array.from(projectEntries.values()).flatMap((entries) =>
-        Object.values(entries),
-      ),
+    const exactSourcePaths = buildExactSourcePaths(
       sourceFilters,
-      rootPath: context.rootPath,
-    })) {
-      matchedTestFiles.add(file);
+      context.rootPath,
+    );
+
+    for (const [environmentName, entries] of projectEntries) {
+      for (const file of Object.values(entries)) {
+        if (matchesExactSourcePath(file, context.rootPath, exactSourcePaths)) {
+          matchedTestFiles.add(file);
+          matchedProjectEnvironments.add(environmentName);
+        }
+      }
     }
 
     // Source filters are filesystem paths, not stats identifiers: keep `!`,
@@ -602,31 +472,15 @@ export async function resolveRelatedTestFiles(
 
       const environment = devServer.environments[project.environmentName]!;
       const stats = await environment.getStats();
-      const analysisHasErrors = stats.hasErrors();
-      const { modules, errors } = stats.toJson({
-        all: false,
-        modules: true,
-        errors: true,
-        nestedModules: true,
-        reasons: true,
-      });
-
-      const virtualModulePaths = new Set([
-        ...missingSources,
-        ...Object.keys(
-          setupFileState.virtualModules[project.environmentName] || {},
-        ),
-      ]);
-      const moduleGraph = collectModuleGraph({
-        modules,
-        projectRoot: project.rootPath,
-        virtualModulePaths,
-      });
       const testPaths = Object.values(
         projectEntries.get(project.environmentName) || {},
       );
 
-      if (analysisHasErrors) {
+      if (stats.hasErrors()) {
+        const { errors } = stats.toJson({
+          all: false,
+          errors: true,
+        });
         const errorModulePaths = collectErrorModulePaths({
           errors,
           projectRoot: project.rootPath,
@@ -636,50 +490,40 @@ export async function resolveRelatedTestFiles(
         ).length;
       }
 
+      const reachableDependents = collectReachableModulePaths({
+        compilation: stats.compilation,
+        exactSourcePaths,
+        buildInputSources,
+        rootPath: context.rootPath,
+        projectRoot: project.rootPath,
+      });
+
+      if (reachableDependents.size === 0) {
+        continue;
+      }
+
+      const isReachable = (filePath: string): boolean =>
+        reachableDependents.has(normalizeExactPathMatch(filePath));
+
       const setupPaths = Object.values(
         setupFileState.setupFiles[project.environmentName] || {},
       );
       const globalSetupPaths = Object.values(
         setupFileState.globalSetupFiles[project.environmentName] || {},
       );
-      const matchedSources = collectDirectlyMatchedFiles({
-        files: Array.from(moduleGraph.allSources),
-        sourceFilters,
-        rootPath: context.rootPath,
-      });
-      const buildInputConsumers = collectBuildInputConsumers({
-        modules: stats.compilation.modules,
-        sources: buildInputSources,
-        projectRoot: project.rootPath,
-        virtualModulePaths,
-      });
-      const initialSources = [...matchedSources, ...buildInputConsumers];
 
-      if (initialSources.length === 0) {
-        continue;
-      }
-
-      const reachableDependents = collectReachableDependents({
-        dependentsBySource: moduleGraph.dependentsBySource,
-        initialSources,
-      });
-
-      const shouldRerunWholeProject =
-        setupPaths.some((setupPath) => reachableDependents.has(setupPath)) ||
-        globalSetupPaths.some((setupPath) =>
-          reachableDependents.has(setupPath),
-        );
-
-      if (shouldRerunWholeProject) {
+      if (setupPaths.some(isReachable) || globalSetupPaths.some(isReachable)) {
         for (const testPath of testPaths) {
           matchedTestFiles.add(testPath);
         }
+        matchedProjectEnvironments.add(project.environmentName);
         continue;
       }
 
       for (const testPath of testPaths) {
-        if (reachableDependents.has(testPath)) {
+        if (isReachable(testPath)) {
           matchedTestFiles.add(testPath);
+          matchedProjectEnvironments.add(project.environmentName);
         }
       }
     }
@@ -690,7 +534,14 @@ export async function resolveRelatedTestFiles(
       );
     }
 
-    return Array.from(matchedTestFiles).sort();
+    logger.debug(
+      `related resolution matched ${matchedTestFiles.size} test file(s) across ${matchedProjectEnvironments.size}/${relatedProjects.length} project(s) in ${Math.round(performance.now() - startTime)}ms`,
+    );
+
+    return {
+      files: Array.from(matchedTestFiles).sort(),
+      matchedProjects: matchedProjectEnvironments,
+    };
   } finally {
     await devServer?.close();
     restoreProjectConfigs(projectConfigSnapshots);
