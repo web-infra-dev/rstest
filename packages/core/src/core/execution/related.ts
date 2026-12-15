@@ -300,13 +300,7 @@ const createAnalysisNodeModulesExternalRule = (
   };
 
   return ({ context: resolveContext, request, getResolve }, callback) => {
-    if (
-      !request ||
-      request.startsWith('@swc/helpers/') ||
-      request.endsWith('.wasm') ||
-      request.includes('!') ||
-      isBuiltin(request)
-    ) {
+    if (!request || request.includes('!') || isBuiltin(request)) {
       return callback();
     }
 
@@ -321,10 +315,7 @@ const createAnalysisNodeModulesExternalRule = (
       }
 
       const normalizedPath = normalize(resolved);
-      if (
-        !normalizedPath.includes('/node_modules/') ||
-        /\.(?:ts|tsx|jsx|mts|cts)$/.test(normalizedPath)
-      ) {
+      if (!normalizedPath.includes('/node_modules/')) {
         return callback();
       }
 

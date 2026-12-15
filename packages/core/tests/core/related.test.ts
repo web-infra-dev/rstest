@@ -354,6 +354,25 @@ describe('resolveRelatedTestFiles moduleGraph sideEffects contract', () => {
         join(tempRoot, 'node_modules/fake-lib/index.js'),
         'module.exports = { libVal: 42 };\n',
       );
+      writeFileSync(
+        join(tempRoot, 'node_modules/fake-lib/helper.ts'),
+        'export const tsVal = 9;\n',
+      );
+      writeFileSync(
+        join(tempRoot, 'node_modules/fake-lib/mod.wasm'),
+        Buffer.from([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]),
+      );
+      mkdirSync(join(tempRoot, 'node_modules/@swc/helpers'), {
+        recursive: true,
+      });
+      writeFileSync(
+        join(tempRoot, 'node_modules/@swc/helpers/package.json'),
+        JSON.stringify({ name: '@swc/helpers' }),
+      );
+      writeFileSync(
+        join(tempRoot, 'node_modules/@swc/helpers/_interop.js'),
+        'export const interop = 1;\n',
+      );
       mkdirSync(join(tempRoot, 'packages/ws-pkg'), { recursive: true });
       writeFileSync(
         join(tempRoot, 'packages/ws-pkg/package.json'),
@@ -370,12 +389,24 @@ describe('resolveRelatedTestFiles moduleGraph sideEffects contract', () => {
       );
       writeFileSync(join(tempRoot, 'dep.ts'), 'export const depVal = 1;\n');
       writeFileSync(
+        join(tempRoot, 'passthrough.cjs'),
+        'module.exports = function (source) { return source; };\n',
+      );
+      writeFileSync(
+        join(tempRoot, 'inlineDep.ts'),
+        'export const inlineVal = 5;\n',
+      );
+      writeFileSync(
         join(tempRoot, 'index.test.ts'),
         [
           "import { libVal } from 'fake-lib';",
+          "import { tsVal } from 'fake-lib/helper.ts';",
+          "import wasmMod from 'fake-lib/mod.wasm';",
+          "import { interop } from '@swc/helpers/_interop.js';",
           "import { wsVal } from 'ws-pkg';",
           "import { depVal } from './dep';",
-          'export const out = libVal + wsVal + depVal;',
+          "import { inlineVal } from './passthrough.cjs!./inlineDep.ts';",
+          'export const out = libVal + tsVal + interop + wsVal + depVal + inlineVal + Number(Boolean(wasmMod));',
           '',
         ].join('\n'),
       );
@@ -404,8 +435,26 @@ describe('resolveRelatedTestFiles moduleGraph sideEffects contract', () => {
         compiledModules.some((name) => name.includes('fake-lib/index.js')),
       ).toBe(false);
       expect(
+        compiledModules.some((name) => name.includes('fake-lib/helper.ts')),
+      ).toBe(false);
+      expect(
+        compiledModules.some((name) => name.includes('fake-lib/mod.wasm')),
+      ).toBe(false);
+      expect(
+        compiledModules.some((name) => name.includes('@swc/helpers/_interop')),
+      ).toBe(false);
+      expect(
         compiledModules.some((name) => name.includes('ws-pkg/index.js')),
       ).toBe(true);
+      expect(
+        compiledModules.some((name) => name.includes('inlineDep.ts')),
+      ).toBe(true);
+
+      const matchedInlineLoader = await resolveRelatedTestFiles(
+        createSingleProjectContext(tempRoot, { testEnvironment: 'jsdom' }),
+        { sourceFilters: ['inlineDep.ts'] },
+      );
+      expect(matchedInlineLoader).toEqual([join(tempRoot, 'index.test.ts')]);
 
       const matchedSymlinkWorkspace = await resolveRelatedTestFiles(
         createSingleProjectContext(tempRoot, { testEnvironment: 'jsdom' }),
