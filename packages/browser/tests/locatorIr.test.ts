@@ -10,6 +10,23 @@ describe('browser locator IR', () => {
     expect((getLocatorIr(locator).steps[0] as any).type).toBe('getByRole');
   });
 
+  it('keeps frame queries lazy and scoped to the selected iframe', () => {
+    const frame = page.frameLocator('#preview');
+    expect(frame).not.toHaveProperty('click');
+    expect(frame).not.toHaveProperty('keyboard');
+    expect(getLocatorIr(frame.getByText('Ready'))).toEqual(
+      getLocatorIr(page.locator('#preview').contentFrame().getByText('Ready')),
+    );
+    const button = frame.frameLocator('iframe').locator('button');
+    expect(getLocatorIr(button).steps).toEqual([
+      { type: 'locator', selector: '#preview' },
+      { type: 'contentFrame' },
+      { type: 'locator', selector: 'iframe' },
+      { type: 'contentFrame' },
+      { type: 'locator', selector: 'button' },
+    ]);
+  });
+
   it('should preserve empty role name in getByRole options', () => {
     const locator = page.getByRole('button', { name: '' });
     const step = getLocatorIr(locator).steps[0] as any;

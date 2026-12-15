@@ -43,9 +43,10 @@ await submitButton.click();
 - **Type:**
 
 ```ts
-type BrowserPage = Pick<
+type FrameLocator = Pick<
   Locator,
   | 'locator'
+  | 'frameLocator'
   | 'getByRole'
   | 'getByText'
   | 'getByLabel'
@@ -53,7 +54,9 @@ type BrowserPage = Pick<
   | 'getByAltText'
   | 'getByTitle'
   | 'getByTestId'
-> & {
+>;
+
+type BrowserPage = FrameLocator & {
   elementLocator: (element: Element) => Locator;
   keyboard: BrowserKeyboard;
   viewport: (width: number, height: number) => Promise<void>;
@@ -92,7 +95,7 @@ In headless mode, Playwright also updates `window.screen` when resizing the view
 
 ## Query API
 
-All query methods return a `Locator` and support chaining.
+Element queries return a `Locator`. Use `frameLocator()` or `contentFrame()` to scope subsequent queries to an iframe.
 
 ### locator
 
@@ -103,6 +106,34 @@ Query elements by CSS selector, optionally passing `options` <ApiMeta sup addedV
 ```ts
 const item = page.locator('.todo-item');
 const activeItem = page.locator('.todo-item', { hasText: 'Active' });
+```
+
+### frameLocator
+
+<ApiMeta addedVersion="1.0.0" />
+
+- **Type:** `(selector: string) => FrameLocator`
+
+Call `frameLocator()` on `page`, a `Locator`, or another `FrameLocator` to enter an iframe by selector. A `FrameLocator` only provides queries. Select an element inside the frame before calling an action or using `expect.element()`.
+
+```ts
+const preview = page.frameLocator('iframe[title="Preview"]');
+await expect
+  .element(preview.getByRole('button', { name: 'Submit' }))
+  .toBeVisible();
+```
+
+### contentFrame
+
+<ApiMeta addedVersion="1.0.0" />
+
+- **Type:** `() => FrameLocator`
+
+If you already have a `Locator` for the iframe element, call `contentFrame()` to query its document.
+
+```ts
+const frame = page.getByTestId('embed-frame').contentFrame();
+await frame.getByText('Ready').click();
 ```
 
 ### getByRole

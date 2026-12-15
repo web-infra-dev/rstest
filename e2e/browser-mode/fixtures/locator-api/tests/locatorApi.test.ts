@@ -177,6 +177,35 @@ test('supports native DOM references in detached nodes, shadow DOM, and SVG', as
   await expect.element(locator).toBeDetached();
 });
 
+test('queries and interacts inside nested iframes', async ({
+  onTestFinished,
+}) => {
+  const container = document.createElement('div');
+  container.innerHTML = `
+    <label><input type="checkbox" />Publish</label>
+    <iframe title="Preview" data-testid="preview"></iframe>
+  `;
+  const iframe = container.querySelector('iframe')!;
+  iframe.srcdoc = `
+    <label><input type="checkbox" />Publish</label>
+    <iframe srcdoc="<button>Submit</button>"></iframe>
+  `;
+  document.body.append(container);
+  onTestFinished(() => container.remove());
+
+  const preview = page.frameLocator('iframe[title="Preview"]');
+  await preview.getByRole('checkbox', { name: 'Publish' }).click();
+  await expect
+    .element(page.getByTestId('preview').contentFrame().getByLabel('Publish'))
+    .toBeChecked();
+  await expect.element(page.getByLabel('Publish')).not.toBeChecked();
+  await expect
+    .element(
+      preview.frameLocator('iframe').getByRole('button', { name: 'Submit' }),
+    )
+    .toBeVisible();
+});
+
 test('rejects invalid elements and elements from another document', () => {
   for (const value of [null, document, document.createTextNode('text'), {}]) {
     expect(() => Reflect.apply(page.elementLocator, page, [value])).toThrow(
