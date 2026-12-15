@@ -75,6 +75,20 @@ describe('WorkerCache', () => {
     expect(cache.assetFiles.get('b')).toBe('bbbb');
   });
 
+  it('returns both cached and fetched source maps even if the cache evicts a hit', async () => {
+    const cache = createWorkerAssetCache(new WorkerCache(100));
+    cache.sourceMaps.set('a', 'first');
+
+    const assets = await loadCachedAssets(['a', 'b'], cache, async () => ({
+      assetFiles: { a: 'aaaa', b: 'bbbb' },
+      sourceMaps: { b: 'second' },
+    }));
+
+    expect(assets.sourceMaps).toEqual({ a: 'first', b: 'second' });
+    expect(cache.sourceMaps.get('a')).toBeUndefined();
+    expect(cache.sourceMaps.get('b')).toBe('second');
+  });
+
   it('stores missing source maps returned by the host as an empty sentinel', async () => {
     const cache = createWorkerAssetCache(new WorkerCache(256));
     const getAssetsByEntry = rs.fn(async () => ({
