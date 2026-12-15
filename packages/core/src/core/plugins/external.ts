@@ -2,7 +2,7 @@ import { isBuiltin } from 'node:module';
 import type { RsbuildPlugin, Rspack } from '@rsbuild/core';
 import type { InternalContext } from '../../types';
 import type { BundleDependencyPattern } from '../../types/config';
-import { ADDITIONAL_NODE_BUILTINS, castArray, escapeRegExp } from '../../utils';
+import { castArray, escapeRegExp, isAdditionalNodeBuiltin } from '../../utils';
 import { isVmPoolType } from '../../utils/workers';
 import { rstestCoreGlobalExternal } from './mockBuild';
 
@@ -137,16 +137,7 @@ function matchesBundledDependency(
 }
 
 function isNodeBuiltin(request: string): boolean {
-  return (
-    isBuiltin(request) ||
-    ADDITIONAL_NODE_BUILTINS.some((builtin) => {
-      if (typeof builtin === 'string') {
-        return builtin === request;
-      }
-
-      return builtin.test(request);
-    })
-  );
+  return isBuiltin(request) || isAdditionalNodeBuiltin(request);
 }
 
 const autoExternalNodeModules: (
