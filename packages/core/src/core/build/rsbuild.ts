@@ -116,6 +116,11 @@ type PrepareRsbuildOptions = {
    * late to take effect.
    */
   logLevel?: RsbuildConfig['logLevel'];
+  /**
+   * Build only the module graph without runtime-only plugins, coverage
+   * instrumentation, watch hooks, or disk output.
+   */
+  analysisOnly?: boolean;
   onModifyRstestConfigApplied?: () => Promise<void>;
   onRsbuildConfigResolved?: () => Promise<void>;
   onCoveragePluginLoadError?: (error: unknown) => void;
@@ -163,6 +168,7 @@ export const prepareRsbuild = async ({
   exposeRstestAPIProjects,
   extraPlugins = [],
   logLevel,
+  analysisOnly = false,
   onModifyRstestConfigApplied,
   onRsbuildConfigResolved,
   onCoveragePluginLoadError,
@@ -188,7 +194,7 @@ export const prepareRsbuild = async ({
       globalSetupProjects: context.projects,
     };
     setupFileState.refresh(setupFileProjects);
-    if (command !== 'list') {
+    if (!analysisOnly && command !== 'list') {
       for (const modules of Object.values(virtualModules)) {
         excludeVirtualSetupFromCoverage(coverage, modules);
       }
@@ -197,7 +203,8 @@ export const prepareRsbuild = async ({
 
   RsbuildLogger.level = debugMode ? 'verbose' : 'error';
 
-  const writeToDisk = dev.writeToDisk || debugMode;
+  const writeToDisk = analysisOnly ? false : dev.writeToDisk || debugMode;
+  const enableCacheControl = !analysisOnly && !isolate;
   const rsbuildInstance = await createRsbuild({
     callerName: 'rstest',
     config: {
@@ -225,12 +232,16 @@ export const prepareRsbuild = async ({
           globalSetupFiles,
           virtualModules,
           context,
-          testEntryPathState: isolate ? undefined : testEntryPathState,
-          isWatch: command === 'watch',
+          testEntryPathState: enableCacheControl
+            ? testEntryPathState
+            : undefined,
+          isWatch: !analysisOnly && command === 'watch',
         }),
         pluginExternal(context),
-        !isolate ? pluginCacheControl(getSetupPaths, testEntryPathState) : null,
-        pluginInspect({ poolExecArgv: pool.execArgv }),
+        enableCacheControl
+          ? pluginCacheControl(getSetupPaths, testEntryPathState)
+          : null,
+        !analysisOnly ? pluginInspect({ poolExecArgv: pool.execArgv }) : null,
         ...extraPlugins,
       ].filter(Boolean) as RsbuildPlugin[],
     },
@@ -250,13 +261,15 @@ export const prepareRsbuild = async ({
     },
   );
 
-  try {
-    await addCoveragePlugin(rsbuildInstance, context);
-  } catch (error) {
-    if (!onCoveragePluginLoadError) {
-      throw error;
+  if (!analysisOnly) {
+    try {
+      await addCoveragePlugin(rsbuildInstance, context);
+    } catch (error) {
+      if (!onCoveragePluginLoadError) {
+        throw error;
+      }
+      onCoveragePluginLoadError(error);
     }
-    onCoveragePluginLoadError(error);
   }
 
   return rsbuildInstance;
