@@ -564,6 +564,8 @@ importers:
 
   e2e/federation/fixtures/disabled: {}
 
+  e2e/filter/fixtures-related-barrel: {}
+
   e2e/globalSetup/fixtures/basic: {}
 
   e2e/globalSetup/fixtures/error: {}

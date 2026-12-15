@@ -7,6 +7,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
 const relatedFixturePath = join(__dirname, 'fixtures-related');
+const barrelFixturePath = join(__dirname, 'fixtures-related-barrel');
 const dynamicFixturePath = join(__dirname, '../fixtures/fan-out-dynamic');
 const mixedFixturePath = join(__dirname, 'fixtures-related-mixed');
 const transitiveFixturePath = join(__dirname, 'fixtures-transitive');
@@ -321,5 +322,49 @@ describe('related test filtering', () => {
     await expectExecSuccess();
 
     expect(cli.stdout.split('\n').filter(Boolean)).toEqual(['index.test.ts']);
+  });
+
+  it('should respect sideEffects: false / lazyBarrel inactive connections and skip unrelated barrel siblings', async () => {
+    const listBarrel = async (source: string) => {
+      const { cli, expectExecSuccess } = await runRstestCli({
+        command: 'rstest',
+        args: ['list', '--filesOnly', '--related', source],
+        options: { nodeOptions: { cwd: barrelFixturePath } },
+      });
+      await expectExecSuccess();
+      return collectListedFiles(cli.stdout).sort();
+    };
+
+    expect(await listBarrel('src/alpha.ts')).toEqual([
+      'alpha-alias.test.ts',
+      'alpha.test.ts',
+      'local.test.ts',
+      'namespace.test.ts',
+    ]);
+    expect(await listBarrel('src/beta.ts')).toEqual([
+      'beta.test.ts',
+      'local.test.ts',
+      'namespace.test.ts',
+    ]);
+    expect(await listBarrel('src/index.ts')).toEqual([
+      'alpha-alias.test.ts',
+      'alpha.test.ts',
+      'beta.test.ts',
+      'local.test.ts',
+      'namespace.test.ts',
+    ]);
+
+    const { cli, expectExecSuccess } = await runRstestCli({
+      command: 'rstest',
+      args: ['run', '--related', 'src/beta.ts'],
+      options: { nodeOptions: { cwd: barrelFixturePath } },
+    });
+    await expectExecSuccess();
+
+    expect(collectRunTestFileLogs(cli.stdout)).toEqual([
+      ' ✓ beta.test.ts (1)',
+      ' ✓ local.test.ts (1)',
+      ' ✓ namespace.test.ts (1)',
+    ]);
   });
 });

@@ -1,0 +1,6 @@
+{
+  "name": "@rstest/tests-related-barrel",
+  "version": "1.0.0",
+  "private": true,
+  "sideEffects": false
+}

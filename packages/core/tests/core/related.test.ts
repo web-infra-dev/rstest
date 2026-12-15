@@ -1,5 +1,12 @@
 import type { RsbuildPlugin } from '@rsbuild/core';
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'pathe';
 import {
@@ -204,6 +211,221 @@ describe('resolveRelatedTestFiles empty project pruning', () => {
 
       expect(allEmpty).toEqual([]);
       expect(allEmptyCompilers).toBe(0);
+    } finally {
+      rmSync(tempRoot, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('resolveRelatedTestFiles moduleGraph sideEffects contract', () => {
+  const createSingleProjectContext = (
+    root: string,
+    extraConfig: Record<string, unknown> = {},
+  ) =>
+    new Rstest(
+      {
+        cwd: root,
+        command: 'list',
+        embedded: true,
+        projects: [
+          {
+            config: {
+              name: 'unit',
+              root,
+              include: ['**/*.test.ts'],
+              ...extraConfig,
+            },
+          },
+        ],
+      },
+      { root },
+    );
+
+  const createMixedBarrelFixture = (
+    tempRoot: string,
+    { sideEffectsFalse }: { sideEffectsFalse: boolean },
+  ) => {
+    mkdirSync(join(tempRoot, 'src'), { recursive: true });
+    writeFileSync(
+      join(tempRoot, 'package.json'),
+      JSON.stringify({
+        name: 'mixed-barrel-fixture',
+        ...(sideEffectsFalse ? { sideEffects: false } : {}),
+      }),
+    );
+    writeFileSync(join(tempRoot, 'src/leafA.ts'), 'export const a = 1;\n');
+    writeFileSync(join(tempRoot, 'src/leafB.ts'), 'export const b = 2;\n');
+    writeFileSync(
+      join(tempRoot, 'src/barrel.ts'),
+      [
+        "export * from './leafA';",
+        "export * from './leafB';",
+        'export const local = 3;',
+        '',
+      ].join('\n'),
+    );
+    writeFileSync(
+      join(tempRoot, 'usesA.test.ts'),
+      "import { a } from './src/barrel';\nexport const out = a;\n",
+    );
+    writeFileSync(
+      join(tempRoot, 'usesB.test.ts'),
+      "import { b } from './src/barrel';\nexport const out = b;\n",
+    );
+    writeFileSync(
+      join(tempRoot, 'usesLocal.test.ts'),
+      "import { local } from './src/barrel';\nexport const out = local;\n",
+    );
+  };
+
+  it('skips inactive lazyBarrel connections when package.json declares sideEffects: false', async () => {
+    const tempRoot = realpathSync(
+      mkdtempSync(join(tmpdir(), 'rstest-related-side-effects-false-')),
+    );
+    try {
+      createMixedBarrelFixture(tempRoot, { sideEffectsFalse: true });
+
+      let matchedProjects: ReadonlySet<string> | undefined;
+      const matched = await resolveRelatedTestFiles(
+        createSingleProjectContext(tempRoot),
+        {
+          sourceFilters: ['src/leafA.ts'],
+          onMatchedProjects: (projects) => {
+            matchedProjects = projects;
+          },
+        },
+      );
+
+      expect(matched).toEqual(
+        ['usesA.test.ts', 'usesLocal.test.ts']
+          .map((file) => join(tempRoot, file))
+          .sort(),
+      );
+      expect(matchedProjects).toEqual(new Set(['unit']));
+
+      const matchedForBarrel = await resolveRelatedTestFiles(
+        createSingleProjectContext(tempRoot),
+        { sourceFilters: ['src/barrel.ts'] },
+      );
+
+      expect(matchedForBarrel).toEqual(
+        ['usesA.test.ts', 'usesB.test.ts', 'usesLocal.test.ts']
+          .map((file) => join(tempRoot, file))
+          .sort(),
+      );
+    } finally {
+      rmSync(tempRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('conservatively selects barrel siblings when package.json does not declare sideEffects: false', async () => {
+    const tempRoot = realpathSync(
+      mkdtempSync(join(tmpdir(), 'rstest-related-side-effects-default-')),
+    );
+    try {
+      createMixedBarrelFixture(tempRoot, { sideEffectsFalse: false });
+
+      const matched = await resolveRelatedTestFiles(
+        createSingleProjectContext(tempRoot),
+        { sourceFilters: ['src/leafA.ts'] },
+      );
+
+      expect(matched).toEqual(
+        ['usesA.test.ts', 'usesB.test.ts', 'usesLocal.test.ts']
+          .map((file) => join(tempRoot, file))
+          .sort(),
+      );
+    } finally {
+      rmSync(tempRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('externalizes non-workspace node_modules in jsdom analysis unless a source filter targets node_modules', async () => {
+    const tempRoot = realpathSync(
+      mkdtempSync(join(tmpdir(), 'rstest-related-jsdom-ext-')),
+    );
+    try {
+      mkdirSync(join(tempRoot, 'node_modules/fake-lib'), { recursive: true });
+      writeFileSync(
+        join(tempRoot, 'node_modules/fake-lib/package.json'),
+        JSON.stringify({ name: 'fake-lib', main: 'index.js' }),
+      );
+      writeFileSync(
+        join(tempRoot, 'node_modules/fake-lib/index.js'),
+        'module.exports = { libVal: 42 };\n',
+      );
+      mkdirSync(join(tempRoot, 'packages/ws-pkg'), { recursive: true });
+      writeFileSync(
+        join(tempRoot, 'packages/ws-pkg/package.json'),
+        JSON.stringify({ name: 'ws-pkg', main: 'index.js' }),
+      );
+      writeFileSync(
+        join(tempRoot, 'packages/ws-pkg/index.js'),
+        'module.exports = { wsVal: 7 };\n',
+      );
+      symlinkSync(
+        join(tempRoot, 'packages/ws-pkg'),
+        join(tempRoot, 'node_modules/ws-pkg'),
+        'junction',
+      );
+      writeFileSync(join(tempRoot, 'dep.ts'), 'export const depVal = 1;\n');
+      writeFileSync(
+        join(tempRoot, 'index.test.ts'),
+        [
+          "import { libVal } from 'fake-lib';",
+          "import { wsVal } from 'ws-pkg';",
+          "import { depVal } from './dep';",
+          'export const out = libVal + wsVal + depVal;',
+          '',
+        ].join('\n'),
+      );
+
+      let compiledModules: string[] = [];
+      const recordCompiledModules: RsbuildPlugin = {
+        name: 'record-compiled-modules',
+        setup(api) {
+          api.onAfterEnvironmentCompile(({ stats }) => {
+            compiledModules = Array.from(stats?.compilation.modules ?? [])
+              .map((mod) => mod.nameForCondition?.())
+              .filter((name): name is string => Boolean(name));
+          });
+        },
+      };
+
+      const matchedWorkspace = await resolveRelatedTestFiles(
+        createSingleProjectContext(tempRoot, {
+          testEnvironment: 'jsdom',
+          plugins: [recordCompiledModules],
+        }),
+        { sourceFilters: ['dep.ts'] },
+      );
+      expect(matchedWorkspace).toEqual([join(tempRoot, 'index.test.ts')]);
+      expect(
+        compiledModules.some((name) => name.includes('fake-lib/index.js')),
+      ).toBe(false);
+      expect(
+        compiledModules.some((name) => name.includes('ws-pkg/index.js')),
+      ).toBe(true);
+
+      const matchedSymlinkWorkspace = await resolveRelatedTestFiles(
+        createSingleProjectContext(tempRoot, { testEnvironment: 'jsdom' }),
+        { sourceFilters: ['packages/ws-pkg/index.js'] },
+      );
+      expect(matchedSymlinkWorkspace).toEqual([
+        join(tempRoot, 'index.test.ts'),
+      ]);
+
+      const matchedNodeModules = await resolveRelatedTestFiles(
+        createSingleProjectContext(tempRoot, {
+          testEnvironment: 'jsdom',
+          plugins: [recordCompiledModules],
+        }),
+        { sourceFilters: ['node_modules/fake-lib/index.js'] },
+      );
+      expect(matchedNodeModules).toEqual([join(tempRoot, 'index.test.ts')]);
+      expect(
+        compiledModules.some((name) => name.includes('fake-lib/index.js')),
+      ).toBe(true);
     } finally {
       rmSync(tempRoot, { recursive: true, force: true });
     }

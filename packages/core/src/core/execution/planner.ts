@@ -122,11 +122,16 @@ export async function createTestPlanner(
   const emptyNodeProjects = nodeProjects.filter(
     (project) => !plannedNodeSourceNames.has(project.environmentName),
   );
+  const emptyNodePluginProjects = context.relatedResolutionEmpty
+    ? []
+    : getUserRstestConfigPluginProjects(emptyNodeProjects).filter(
+        (project) =>
+          !context.relatedMatchedProjects ||
+          context.relatedMatchedProjects.has(project.environmentName),
+      );
   const rsbuildProjects: InternalProjectContext[] = [
     ...plan.nodeProjectsToRun,
-    ...(isWatchMode
-      ? emptyNodeProjects
-      : getUserRstestConfigPluginProjects(emptyNodeProjects)),
+    ...(isWatchMode ? emptyNodeProjects : emptyNodePluginProjects),
   ];
 
   /**
