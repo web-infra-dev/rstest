@@ -90,6 +90,8 @@ export type InternalContext = {
   relatedMode?: 'related' | 'changed';
   /** Related test resolution completed successfully but matched no test files. */
   relatedResolutionEmpty?: boolean;
+  /** Project environment names that matched at least one test during related resolution. */
+  relatedMatchedProjects?: ReadonlySet<string>;
   /** Changed source files used to limit coverage reports for `--changed`. */
   changedCoverageFilters?: string[];
   /** Why a related run was expanded back to the full test suite. */

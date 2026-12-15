@@ -103,6 +103,7 @@ export class Rstest implements InternalContext {
   public relatedFilters?: string[];
   public relatedMode?: 'related' | 'changed';
   public relatedResolutionEmpty?: boolean;
+  public relatedMatchedProjects?: ReadonlySet<string>;
   public changedCoverageFilters?: string[];
   public relatedRerunReason?: 'forceRerunTrigger';
   public relatedRerunFiles?: string[];

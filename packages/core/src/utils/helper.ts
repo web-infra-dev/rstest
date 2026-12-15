@@ -222,12 +222,10 @@ export const serializableConfig = <
   };
 };
 
-export const ADDITIONAL_NODE_BUILTINS: (string | RegExp)[] = [
-  /^node:/,
-  // cspell:word pnpapi
-  // Yarn PnP adds pnpapi as "builtin"
-  'pnpapi',
-];
+// cspell:word pnpapi
+// Yarn PnP exposes pnpapi as a built-in module.
+export const isAdditionalNodeBuiltin = (request: string): boolean =>
+  request.startsWith('node:') || request === 'pnpapi';
 
 type BackgroundColor =
   | 'bgBlack'

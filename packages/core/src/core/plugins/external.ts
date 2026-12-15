@@ -2,7 +2,7 @@ import { isBuiltin } from 'node:module';
 import type { RsbuildPlugin, Rspack } from '@rsbuild/core';
 import type { InternalContext } from '../../types';
 import type { BundleDependencyPattern } from '../../types/config';
-import { ADDITIONAL_NODE_BUILTINS, castArray, escapeRegExp } from '../../utils';
+import { castArray, escapeRegExp, isAdditionalNodeBuiltin } from '../../utils';
 import { isVmPoolType } from '../../utils/workers';
 import { rstestCoreGlobalExternal } from './mockBuild';
 
@@ -48,12 +48,14 @@ function getPackageName(specifier: string): string | undefined {
   return segments[0];
 }
 
-type PreparedPattern =
-  RegExp | { value: string | RegExp; packageName: string | undefined };
+type PreparedPattern = {
+  value: string | RegExp;
+  packageName: string | undefined;
+};
 
 function preparePattern(pattern: BundleDependencyPattern): PreparedPattern {
   if (pattern instanceof RegExp) {
-    return pattern;
+    return { value: pattern, packageName: undefined };
   }
 
   // Relative imports still need the original package name for wildcard patterns.
@@ -64,31 +66,37 @@ function preparePattern(pattern: BundleDependencyPattern): PreparedPattern {
   return { value, packageName };
 }
 
-function matchesRegExp(regex: RegExp, specifier: string): boolean {
-  return regex.test(specifier) || regex.test(stripScriptExtension(specifier));
-}
-
-function patternMatchesSpecifier(
-  pattern: PreparedPattern,
+function matchesAnyPattern(
+  patterns: PreparedPattern[],
   specifier: string,
 ): boolean {
-  if (pattern instanceof RegExp) {
-    return matchesRegExp(pattern, specifier);
-  }
+  let withoutExtension: string | undefined;
+  for (let i = 0; i < patterns.length; i++) {
+    const pattern = patterns[i];
+    if (!pattern) continue;
 
-  const { value, packageName } = pattern;
-  if (value instanceof RegExp) {
-    return matchesRegExp(value, specifier);
-  }
+    const { value, packageName } = pattern;
 
-  if (packageName === value) {
-    return specifier === value || specifier.startsWith(`${value}/`);
-  }
+    if (value instanceof RegExp) {
+      if (value.test(specifier)) return true;
 
-  return (
-    specifier === value ||
-    stripScriptExtension(specifier) === stripScriptExtension(value)
-  );
+      withoutExtension ??= stripScriptExtension(specifier);
+      if (value.test(withoutExtension)) return true;
+
+      continue;
+    }
+
+    if (specifier === value) return true;
+
+    if (packageName === value) {
+      if (specifier.startsWith(`${value}/`)) return true;
+      continue;
+    }
+
+    withoutExtension ??= stripScriptExtension(specifier);
+    if (withoutExtension === stripScriptExtension(value)) return true;
+  }
+  return false;
 }
 
 function matchesBundledDependency(
@@ -100,19 +108,13 @@ function matchesBundledDependency(
     return false;
   }
 
-  if (
-    bundledDependencies.some((pattern) =>
-      patternMatchesSpecifier(pattern, request),
-    )
-  ) {
+  if (matchesAnyPattern(bundledDependencies, request)) {
     return true;
   }
 
   if (
     resolvedSpecifier &&
-    bundledDependencies.some((pattern) =>
-      patternMatchesSpecifier(pattern, resolvedSpecifier),
-    )
+    matchesAnyPattern(bundledDependencies, resolvedSpecifier)
   ) {
     return true;
   }
@@ -127,26 +129,13 @@ function matchesBundledDependency(
     return false;
   }
 
-  return bundledDependencies.some((pattern) => {
-    if (pattern instanceof RegExp) {
-      return false;
-    }
-
-    return pattern.packageName === resolvedPackageName;
-  });
+  return bundledDependencies.some(
+    (pattern) => pattern.packageName === resolvedPackageName,
+  );
 }
 
 function isNodeBuiltin(request: string): boolean {
-  return (
-    isBuiltin(request) ||
-    ADDITIONAL_NODE_BUILTINS.some((builtin) => {
-      if (typeof builtin === 'string') {
-        return builtin === request;
-      }
-
-      return builtin.test(request);
-    })
-  );
+  return isBuiltin(request) || isAdditionalNodeBuiltin(request);
 }
 
 const autoExternalNodeModules: (
@@ -175,18 +164,6 @@ const autoExternalNodeModules: (
     ) {
       return callback();
     }
-
-    const doExternal = (externalPath: string = request) => {
-      callback(
-        undefined,
-        externalPath,
-        dependencyType === 'commonjs'
-          ? 'commonjs'
-          : outputModule
-            ? 'module-import'
-            : 'import',
-      );
-    };
 
     const resolver = getResolve?.();
     if (matchesBundledDependency(request, undefined, bundledDependencies)) {
@@ -226,7 +203,15 @@ const autoExternalNodeModules: (
         !shouldBundleByResolvedPath &&
         !/\.(?:ts|tsx|jsx|mts|cts)$/.test(normalizedResolvePath)
       ) {
-        return doExternal(normalizedResolvePath);
+        return callback(
+          undefined,
+          normalizedResolvePath,
+          dependencyType === 'commonjs'
+            ? 'commonjs'
+            : outputModule
+              ? 'module-import'
+              : 'import',
+        );
       }
       return callback();
     });

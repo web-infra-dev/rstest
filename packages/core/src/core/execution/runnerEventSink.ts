@@ -208,7 +208,7 @@ export function createRunnerEventSink(
   const invokeHooks = <K extends FileScopedReporterHook>(
     hook: K,
     payload: HookPayload<K>,
-  ): Promise<void[]> | undefined => {
+  ): Promise<void | void[]> | undefined => {
     let dispatched: Promise<void>[] | undefined;
     for (let index = 0; index < reporters.length; index += 1) {
       const reporter = reporters[index]!;
@@ -235,7 +235,8 @@ export function createRunnerEventSink(
         }),
       );
     }
-    return dispatched && Promise.all(dispatched);
+    if (!dispatched) return;
+    return dispatched.length === 1 ? dispatched[0] : Promise.all(dispatched);
   };
 
   // State is recorded the moment an event arrives; reporters hear it only once

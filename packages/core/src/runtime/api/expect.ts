@@ -128,25 +128,21 @@ export function setupChaiConfig(config: ChaiConfig = {}): void {
   Object.assign(chaiConfig, defaultChaiConfig, config);
 }
 
-const EXPECT_BOOKKEEPING_STATE = {
+const EXPECT_BOOKKEEPING_DESCRIPTORS = Object.getOwnPropertyDescriptors({
   assertionCalls: 0,
   isExpectingAssertions: false,
   isExpectingAssertionsError: null,
   expectedAssertionsNumber: null,
   expectedAssertionsNumberErrorGen: null,
-} satisfies Partial<MatcherState>;
+} satisfies Partial<MatcherState>);
 
 export const resetExpectState = (
   expect: RstestExpect,
   state: Partial<MatcherState> & { rstestCurrentTestConcurrent?: boolean },
 ): void => {
-  setState<MatcherState>(EXPECT_BOOKKEEPING_STATE, expect);
-  // Keep this separate from the bookkeeping reset: setState preserves getters
-  // such as the file-level testPath binding, while object spread would not.
-  setState<MatcherState & { rstestCurrentTestConcurrent?: boolean }>(
-    state,
-    expect,
-  );
+  const current = getState(expect);
+  Object.defineProperties(current, EXPECT_BOOKKEEPING_DESCRIPTORS);
+  Object.defineProperties(current, Object.getOwnPropertyDescriptors(state));
 };
 
 /**
@@ -611,8 +607,7 @@ export function createExpect({
   }
 
   const expect = ((value: any, message?: string): Assertion => {
-    const { assertionCalls } = getState(expect);
-    setState({ assertionCalls: assertionCalls + 1 }, expect);
+    getState(expect).assertionCalls++;
     const assert = chaiExpect(value, message) as unknown as Assertion;
     const _test = getCurrentTest();
     if (_test) {
@@ -709,8 +704,7 @@ export function createExpect({
         : Math.min(configuredTimeout, remainingTestTimeout);
     };
     const assertion = elementExpectHandler(locator, { getTimeout });
-    const { assertionCalls } = getState(expect);
-    setState({ assertionCalls: assertionCalls + 1 }, expect);
+    getState(expect).assertionCalls++;
     return assertion;
   };
   Object.assign(expect, { element });

@@ -205,13 +205,23 @@ export const renderFrameCodeFrame = (
   colors: Colors,
   window?: CodeFrameWindow,
 ): string | undefined => {
-  const filePath = frame.file?.startsWith('file')
-    ? new URL(frame.file)
-    : frame.file;
-  if (!filePath) return undefined;
-  const source = fs.existsSync(filePath)
-    ? fs.readFileSync(filePath, 'utf-8')
-    : undefined;
+  if (!frame.file) return undefined;
+  let filePath: string | URL = frame.file;
+  if (frame.file.startsWith('file://')) {
+    try {
+      filePath = new URL(frame.file);
+    } catch {
+      return undefined;
+    }
+  }
+  let source: string | undefined;
+  try {
+    if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
+      source = fs.readFileSync(filePath, 'utf-8');
+    }
+  } catch {
+    return undefined;
+  }
   if (!source) return undefined;
   return generateCodeFrame(
     source,

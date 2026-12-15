@@ -206,6 +206,30 @@ describe('test bundleDependencies', () => {
     expect(output).not.toContain('__webpack_require__("test-interop")');
   });
 
+  it('should match an extensionless package subpath after a regex misses', async () => {
+    const { expectExecSuccess } = await runRstestCli({
+      command: 'rstest',
+      args: [
+        'run',
+        './fixtures/namedBundleRelative.test.ts',
+        '-c',
+        './fixtures/rstest.bundleExtensionlessSubpath.config.mts',
+      ],
+      options: {
+        nodeOptions: {
+          cwd: __dirname,
+        },
+      },
+    });
+
+    await expectExecSuccess();
+
+    const output = await readTestOutput('namedBundleRelative');
+
+    expect(output).toContain("exports.a = 'world';");
+    expect(output).not.toContain('__webpack_require__("test-interop")');
+  });
+
   it('should bundle relative imports when a package glob is listed', async () => {
     const { expectExecSuccess } = await runRstestCli({
       command: 'rstest',

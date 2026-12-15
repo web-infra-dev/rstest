@@ -1,13 +1,12 @@
 import type { Envelope } from '../../../pool/protocol';
-import { toError } from '../../../utils/helper';
+import { createDeferred, type Deferred, toError } from '../../../utils/helper';
 import { BaseChannel } from './baseChannel';
 
 type ForkProcess = NodeJS.EventEmitter &
   Pick<NodeJS.Process, 'send' | 'connected'>;
 
 type PendingWrite = {
-  promise: Promise<void>;
-  settle: () => void;
+  done?: Deferred;
 };
 
 export class ForksChannel extends BaseChannel {
@@ -23,36 +22,26 @@ export class ForksChannel extends BaseChannel {
   }
 
   override waitForPendingWrites(): Promise<void> {
-    return Promise.all(
-      [...this.pendingWrites].map(({ promise }) => promise),
-    ).then(() => undefined);
+    // Only async leak detection waits for writes. Overlapping waits share
+    // the promise for each write pending at the time of the call.
+    const promises = [...this.pendingWrites].map((write) => {
+      write.done ??= createDeferred();
+      return write.done.promise;
+    });
+    return Promise.all(promises).then(() => undefined);
   }
 
   protected post(envelope: Envelope): void {
     if (!this.processSend) return;
 
-    let resolveWrite: () => void;
-    const pendingWrite: PendingWrite = {
-      promise: new Promise<void>((resolve) => {
-        resolveWrite = resolve;
-      }),
-      settle: () => {
-        if (this.pendingWrites.delete(pendingWrite)) {
-          resolveWrite();
-          if (this.pendingWrites.size === 0) {
-            this.source.off('disconnect', this.settlePendingWrites);
-          }
-        }
-      },
-    };
-
+    const pendingWrite: PendingWrite = {};
     this.pendingWrites.add(pendingWrite);
     if (this.pendingWrites.size === 1) {
       this.source.once('disconnect', this.settlePendingWrites);
     }
 
     const onWriteDone = (error?: Error | null): void => {
-      pendingWrite.settle();
+      this.settleWrite(pendingWrite);
       if (error && this.source.connected) this.onLostWrite?.(toError(error));
     };
     try {
@@ -62,9 +51,18 @@ export class ForksChannel extends BaseChannel {
     }
   }
 
+  private settleWrite(write: PendingWrite): void {
+    if (!this.pendingWrites.delete(write)) return;
+
+    write.done?.resolve();
+    if (this.pendingWrites.size === 0) {
+      this.source.off('disconnect', this.settlePendingWrites);
+    }
+  }
+
   private readonly settlePendingWrites = (): void => {
-    for (const { settle } of this.pendingWrites) {
-      settle();
+    for (const write of this.pendingWrites) {
+      this.settleWrite(write);
     }
   };
 }

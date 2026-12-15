@@ -1,3 +1,4 @@
+import type { RsbuildPlugin } from '@rsbuild/core';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'pathe';
@@ -30,7 +31,12 @@ const prepareRsbuildSpy = rs.mocked(prepareRsbuild);
 
 const createContext = (
   root: string,
-  projects: Array<{ name: string; browser?: boolean; include?: string[] }>,
+  projects: Array<{
+    name: string;
+    browser?: boolean;
+    include?: string[];
+    plugins?: RsbuildPlugin[];
+  }>,
   command: 'run' | 'watch' = 'run',
 ) =>
   new Rstest(
@@ -38,11 +44,12 @@ const createContext = (
       cwd: root,
       command,
       embedded: true,
-      projects: projects.map(({ name, browser, include }) => ({
+      projects: projects.map(({ name, browser, include, plugins }) => ({
         config: {
           name,
           root,
           include: include ?? ['*.test.ts'],
+          ...(plugins ? { plugins } : {}),
           ...(browser
             ? { browser: { enabled: true, provider: 'playwright' as const } }
             : {}),
@@ -156,5 +163,57 @@ describe('createTestPlanner cold-start gate', () => {
 
     expect(prepareRsbuildSpy).not.toHaveBeenCalled();
     expect(planner.nodeBuild).toBeUndefined();
+  });
+
+  it('skips booting node Rsbuild when relatedResolutionEmpty is true even for user plugin projects', async () => {
+    const context = createContext(tempRoot, [
+      {
+        name: 'plugin-node',
+        include: ['*.test.ts'],
+        plugins: [{ name: 'noop-plugin', setup() {} }],
+      },
+    ]);
+    context.relatedMode = 'related';
+    context.relatedResolutionEmpty = true;
+
+    const planner = await createTestPlanner(context, {
+      browserProjects: [],
+      nodeProjects: context.projects,
+      isWatchMode: false,
+    });
+
+    expect(prepareRsbuildSpy).not.toHaveBeenCalled();
+    expect(planner.nodeBuild).toBeUndefined();
+  });
+
+  it('prunes unmatched empty plugin projects when relatedMatchedProjects narrows the run', async () => {
+    const noopPlugin: RsbuildPlugin = { name: 'noop-plugin', setup() {} };
+    const context = createContext(tempRoot, [
+      {
+        name: 'matched-plugin',
+        include: ['missing-a/**/*.test.ts'],
+        plugins: [noopPlugin],
+      },
+      {
+        name: 'unmatched-plugin',
+        include: ['missing-b/**/*.test.ts'],
+        plugins: [noopPlugin],
+      },
+    ]);
+    context.relatedMode = 'related';
+    context.relatedResolutionEmpty = false;
+    context.relatedMatchedProjects = new Set(['matched-plugin']);
+
+    await createTestPlanner(context, {
+      browserProjects: [],
+      nodeProjects: context.projects,
+      isWatchMode: false,
+    });
+
+    expect(prepareRsbuildSpy).toHaveBeenCalledTimes(1);
+    const targetProjects = prepareRsbuildSpy.mock.calls[0]![0]!.targetProjects;
+    expect(targetProjects?.map((project) => project.environmentName)).toEqual([
+      'matched-plugin',
+    ]);
   });
 });

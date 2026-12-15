@@ -3,6 +3,7 @@ import type {
   BrowserLocatorIR,
   BrowserLocatorText,
   BrowserRpcRequest,
+  SerializedFilePayload,
 } from '../rpcProtocol';
 import { callBrowserRpc } from './browserRpc';
 import { registerElementLocator } from './elementLocator';
@@ -223,6 +224,12 @@ export type LocatorSelectOptionOptions = {
   timeout?: number;
 };
 
+export type FilePayload = {
+  name: string;
+  mimeType: string;
+  buffer: Uint8Array;
+};
+
 export type LocatorSetInputFilesOptions = {
   timeout?: number;
 };
@@ -305,6 +312,53 @@ const isSelectOptionItem = (
   );
 };
 
+const readBase64 = (blob: Blob): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(reader.error);
+    reader.onload = () => {
+      const url = String(reader.result);
+      resolve(url.slice(url.lastIndexOf(',') + 1));
+    };
+    reader.readAsDataURL(blob);
+  });
+
+// Files and byte views can come from a different window.
+const isFile = (value: unknown): value is File =>
+  Object.prototype.toString.call(value) === '[object File]';
+
+const isBlobPart = (bytes: Uint8Array): bytes is Uint8Array<ArrayBuffer> =>
+  Object.prototype.toString.call(bytes.buffer) === '[object ArrayBuffer]';
+
+const serializeFile = async (
+  file: string | File | FilePayload,
+): Promise<SerializedFilePayload> => {
+  if (isFile(file)) {
+    return {
+      name: file.name,
+      mimeType: file.type,
+      base64: await readBase64(file),
+    };
+  }
+  if (
+    typeof file === 'string' ||
+    !ArrayBuffer.isView(file?.buffer) ||
+    Object.prototype.toString.call(file.buffer) !== '[object Uint8Array]'
+  ) {
+    throw new TypeError(
+      'Locator.setInputFiles() expects file paths or in-memory files, without mixing the two.',
+    );
+  }
+  const { name, mimeType, buffer } = file;
+  const base64 =
+    typeof buffer.toBase64 === 'function'
+      ? buffer.toBase64()
+      : await readBase64(
+          new Blob([isBlobPart(buffer) ? buffer : new Uint8Array(buffer)]),
+        );
+  return { name, mimeType, base64 };
+};
+
 let createLocator!: (ir: BrowserLocatorIR) => Locator;
 let readLocatorIr!: (locator: Locator) => BrowserLocatorIR;
 
@@ -358,6 +412,18 @@ export class Locator {
             },
       ],
     });
+  }
+
+  frameLocator(selector: string): FrameLocator {
+    return this.locator(selector).contentFrame();
+  }
+
+  contentFrame(): FrameLocator {
+    return createQueries(
+      new Locator({
+        steps: [...this.#ir.steps, { type: 'contentFrame' }],
+      }),
+    );
   }
 
   getByText(text: string | RegExp, options?: LocatorTextOptions): Locator {
@@ -600,20 +666,16 @@ export class Locator {
   }
 
   async setInputFiles(
-    files: string | string[],
+    files: string | string[] | FilePayload | File | (FilePayload | File)[],
     options?: LocatorSetInputFilesOptions,
   ): Promise<void> {
-    if (
-      typeof files !== 'string' &&
-      !(Array.isArray(files) && files.every((v) => typeof v === 'string'))
-    ) {
-      throw new TypeError(
-        'Locator.setInputFiles() only supports file path string or string[] in browser mode.',
-      );
-    }
+    const items = Array.isArray(files) ? files : [files];
+    const serialized = items.every((item) => typeof item === 'string')
+      ? items
+      : await Promise.all(items.map(serializeFile));
     await this.#callLocator(
       'setInputFiles',
-      options === undefined ? [files] : [files, options],
+      options === undefined ? [serialized] : [serialized, options],
     );
   }
 
@@ -632,6 +694,7 @@ export const getLocatorIr = (locator: Locator): BrowserLocatorIR =>
 
 const browserPageQueryMethods = [
   'locator',
+  'frameLocator',
   'getByRole',
   'getByText',
   'getByLabel',
@@ -641,35 +704,35 @@ const browserPageQueryMethods = [
   'getByTestId',
 ] as const;
 
-type BrowserPageQueryMethod = (typeof browserPageQueryMethods)[number];
+export type FrameLocator = Pick<
+  Locator,
+  (typeof browserPageQueryMethods)[number]
+>;
 
-export type BrowserPage = Pick<Locator, BrowserPageQueryMethod> & {
+export type BrowserPage = FrameLocator & {
   elementLocator: (element: Element) => Locator;
   keyboard: BrowserKeyboard;
   /** Resize the layout viewport for the current test attempt. */
   viewport: (width: number, height: number) => Promise<void>;
 };
 
-const rootLocator = createLocator({ steps: [] });
-
-const createBrowserPage = (): BrowserPage => {
-  const queries = Object.fromEntries(
+const createQueries = (root: Locator): FrameLocator =>
+  // Object.fromEntries loses the individual method signatures.
+  Object.fromEntries(
     browserPageQueryMethods.map((methodName) => {
-      return [methodName, rootLocator[methodName].bind(rootLocator)];
+      return [methodName, root[methodName].bind(root)];
     }),
-  ) as Pick<Locator, BrowserPageQueryMethod>;
-  return {
-    ...queries,
-    keyboard,
-    viewport,
-    elementLocator: (element) =>
-      createLocator({
-        steps: [{ type: 'element', id: registerElementLocator(element) }],
-      }),
-  };
-};
+  ) as FrameLocator;
 
-export const page: BrowserPage = createBrowserPage();
+export const page: BrowserPage = {
+  ...createQueries(createLocator({ steps: [] })),
+  keyboard,
+  viewport,
+  elementLocator: (element) =>
+    createLocator({
+      steps: [{ type: 'element', id: registerElementLocator(element) }],
+    }),
+};
 
 export const isBrowserPage = (value: unknown): value is BrowserPage =>
   value === page;

@@ -46,6 +46,10 @@ class FakeLocator {
     return 'clicked';
   }
 
+  async setInputFiles(...args: unknown[]): Promise<void> {
+    this.actionCalls.push({ method: 'setInputFiles', args });
+  }
+
   async dragTo(...args: unknown[]): Promise<string> {
     this.actionCalls.push({ method: 'dragTo', args });
     return 'dragged';
@@ -140,6 +144,46 @@ const createRequest = (
 };
 
 describe('dispatchPlaywrightBrowserRpc', () => {
+  it('decodes file payloads and rejects invalid or mixed uploads before dispatch', async () => {
+    const locator = new FakeLocator();
+    const upload = (files: unknown) =>
+      dispatchPlaywrightBrowserRpc({
+        runnerPage: new FakePage(locator) as any,
+        request: createRequest({
+          method: 'setInputFiles',
+          args: [files, { timeout: 500 }],
+        }),
+        timeoutFallbackMs: 500,
+      });
+    const file = {
+      name: 'test.bin',
+      mimeType: 'application/octet-stream',
+      base64: 'AP8=',
+    };
+    await expect(upload(['../outside.txt', file])).rejects.toThrow(
+      /file paths or in-memory files/,
+    );
+    await expect(upload([{ ...file, base64: 123 }])).rejects.toThrow(
+      /file paths or in-memory files/,
+    );
+    await upload([file]);
+    expect(locator.actionCalls).toEqual([
+      {
+        method: 'setInputFiles',
+        args: [
+          [
+            {
+              name: file.name,
+              mimeType: file.mimeType,
+              buffer: Buffer.from([0, 255]),
+            },
+          ],
+          { timeout: 500 },
+        ],
+      },
+    ]);
+  });
+
   it('serializes viewport changes and restores the initial size once', async () => {
     const fakePage = new FakePage(new FakeLocator());
     const operations = [

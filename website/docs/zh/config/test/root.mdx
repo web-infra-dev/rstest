@@ -12,12 +12,41 @@ description: 指定项目根目录，作为查找测试文件的起点和 <rootD
 
 通过 CLI 传入 `-r` 或 `--root` 时，也会将其作为查找配置文件的起点。
 
+## 在路径中使用 `<rootDir>` \{#rootdir-in-paths}
+
+在路径或 glob 模式的开头使用 `<rootDir>`，可以明确表示从项目根目录开始查找。Rstest 会将这个占位符替换为 `root` 的绝对路径。
+
 ```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
-  setupFiles: ['<rootDir>/setup.js'],
-  include: ['<rootDir>/**/*.{test,spec}.?(c|m)[jt]s?(x)'],
-  root: './my-project',
+  root: './packages/web',
+  include: ['<rootDir>/tests/**/*.test.ts'],
+  setupFiles: ['<rootDir>/setup.ts'],
 });
 ```
+
+如果你在 `/repo` 下运行 Rstest，它会在 `/repo/packages/web/tests` 下查找 `*.test.ts` 文件，并在每个测试文件执行前运行 `/repo/packages/web/setup.ts`。这两个选项都相对于 `root` 解析路径，因此也可以分别写成 `tests/**/*.test.ts` 和 `./setup.ts`。
+
+以下选项支持 `<rootDir>`。[`resolve.alias`](/config/build/resolve#resolvealias) 等选项不会替换这个占位符。
+
+| 用途           | 配置项                                                                                                                                                                          |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 匹配文件       | [`include`](/config/test/include)、[`exclude`](/config/test/exclude)、[`includeSource`](/config/test/include-source)、[`forceRerunTriggers`](/config/test/force-rerun-triggers) |
+| 加载初始化文件 | [`setupFiles`](/config/test/setup-files)、[`globalSetup`](/config/test/global-setup)                                                                                            |
+| 查找项目       | [`projects`](/config/test/projects) 中的路径和 glob 模式                                                                                                                        |
+| 设置输出目录   | [`coverage.reportsDirectory`](/config/test/coverage#reportsdirectory)、[`output.distPath`](/config/build/output#outputdistpath)（字符串形式或 `output.distPath.root`）          |
+
+### 多项目中的 `<rootDir>` \{#rootdir-in-multiple-projects}
+
+在子项目的 `include`、`exclude` 和 `setupFiles` 中，`<rootDir>` 指向**该子项目的 `root`**。在父项目的 `projects` 路径和 glob 模式中，`<rootDir>` 指向父项目的 `root`。
+
+假设父项目的根目录是 `/repo`，`projects` 匹配到了 `packages/web` 目录。该子项目默认以 `/repo/packages/web` 为根目录。
+
+| 配置项              | 配置值                         | 解析结果                                |
+| ------------------- | ------------------------------ | --------------------------------------- |
+| 父项目的 `projects` | `<rootDir>/packages/*`         | `/repo/packages/*`                      |
+| 子项目的 `include`  | `<rootDir>/tests/**/*.test.ts` | `/repo/packages/web/tests/**/*.test.ts` |
+| 子项目的 `exclude`  | `<rootDir>/tests/fixtures/**`  | `/repo/packages/web/tests/fixtures/**`  |
+
+如果直接在 `projects` 数组中内联定义子项目，且没有设置 `root`，该子项目默认使用父项目的根目录。
