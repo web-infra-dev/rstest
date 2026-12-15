@@ -6,6 +6,7 @@ import {
   shouldEnableBrowserHmr,
 } from '../src/browserRsbuild';
 import { toContextKey } from '../src/pathUtils';
+import { DEFAULT_BROWSER_VIEWPORT } from '../src/viewport';
 
 const makeProject = (
   headless: boolean,
@@ -249,12 +250,31 @@ describe('browser config resolution', () => {
     expect(exclude?.test('./src/.fixtures/example.test.ts')).toBe(false);
   });
 
-  it('resolves exact viewport presets and rejects untrimmed or prototype keys', () => {
+  it('defaults to 1280x720 when viewport is omitted or invalid and resolves valid presets/sizes', () => {
+    expect(resolveViewport(undefined)).toEqual(DEFAULT_BROWSER_VIEWPORT);
+    expect(resolveViewport(undefined)).not.toBe(DEFAULT_BROWSER_VIEWPORT);
+    expect(resolveViewport({ width: 800, height: 600 })).toEqual({
+      width: 800,
+      height: 600,
+    });
     expect(resolveViewport('iPhoneSE')).toEqual({
       width: 375,
       height: 667,
     });
-    expect(resolveViewport(' iPhoneSE ' as any)).toBeNull();
-    expect(resolveViewport('toString' as any)).toBeNull();
+    expect(resolveViewport(' iPhoneSE ' as any)).toEqual(
+      DEFAULT_BROWSER_VIEWPORT,
+    );
+    expect(resolveViewport('toString' as any)).toEqual(
+      DEFAULT_BROWSER_VIEWPORT,
+    );
+    expect(resolveViewport({ width: 0, height: 600 })).toEqual(
+      DEFAULT_BROWSER_VIEWPORT,
+    );
+    expect(resolveViewport({ width: -1, height: 600 })).toEqual(
+      DEFAULT_BROWSER_VIEWPORT,
+    );
+    expect(resolveViewport({ width: Number.NaN, height: 600 })).toEqual(
+      DEFAULT_BROWSER_VIEWPORT,
+    );
   });
 });

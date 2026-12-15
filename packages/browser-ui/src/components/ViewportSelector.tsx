@@ -1,3 +1,4 @@
+import { DEFAULT_BROWSER_VIEWPORT } from '@rstest/browser/protocol';
 import { Button, InputNumber, Popover, Select, Tooltip } from 'antd';
 import type { GlobalToken } from 'antd/es/theme/interface';
 import { Maximize, Ratio, Scaling, Smartphone, Tablet } from 'lucide-react';
@@ -56,10 +57,7 @@ export const ViewportSelector: React.FC<ViewportSelectorProps> = ({
   onChange,
 }) => {
   const [open, setOpen] = useState(false);
-  const lastResponsiveRef = useRef({
-    width: 800,
-    height: 600,
-  });
+  const lastResponsiveRef = useRef({ ...DEFAULT_BROWSER_VIEWPORT });
 
   if (value.mode === 'responsive') {
     lastResponsiveRef.current = { width: value.width, height: value.height };

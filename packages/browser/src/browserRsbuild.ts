@@ -67,6 +67,7 @@ import { getBrowserProviderImplementation } from './providers';
 import { getHeadlessConcurrency } from './concurrency';
 import { encodeOpaqueValue } from './launchKey';
 import { createLaunchPool, type LaunchPool } from './launchPool';
+import { DEFAULT_BROWSER_VIEWPORT, type ViewportSize } from './viewport';
 import { resolveBrowserViewportPreset } from './viewportPresets';
 import {
   type BrowserWatchInvalidationState,
@@ -331,16 +332,14 @@ export type BrowserRuntime = {
 
 export const resolveViewport = (
   viewport: BrowserViewport | undefined,
-): { width: number; height: number } | null => {
-  if (!viewport) {
-    return null;
-  }
-
+): ViewportSize => {
   if (typeof viewport === 'string') {
-    return resolveBrowserViewportPreset(viewport);
-  }
-
-  if (
+    const preset = resolveBrowserViewportPreset(viewport);
+    if (preset) {
+      return { ...preset };
+    }
+  } else if (
+    viewport &&
     typeof viewport.width === 'number' &&
     Number.isFinite(viewport.width) &&
     viewport.width > 0 &&
@@ -354,7 +353,7 @@ export const resolveViewport = (
     };
   }
 
-  return null;
+  return { ...DEFAULT_BROWSER_VIEWPORT };
 };
 
 const applyDefaultWatchOptions = (

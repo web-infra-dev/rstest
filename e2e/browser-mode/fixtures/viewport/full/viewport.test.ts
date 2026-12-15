@@ -3,10 +3,39 @@ import { beforeAll, describe, expect, test } from '@rstest/core';
 
 const initial = { width: window.innerWidth, height: window.innerHeight };
 
+test('defaults to 1280x720 when browser.viewport is omitted', () => {
+  expect(initial).toEqual({ width: 1280, height: 720 });
+  expect(window.innerWidth).toBe(1280);
+  expect(window.innerHeight).toBe(720);
+  expect(window.matchMedia('(min-width: 1280px)').matches).toBe(true);
+  expect(window.matchMedia('(max-width: 1279px)').matches).toBe(false);
+  expect(window.matchMedia('(min-height: 720px)').matches).toBe(true);
+  expect(window.matchMedia('(max-height: 719px)').matches).toBe(false);
+  if (window.frameElement) {
+    expect(
+      window.frameElement.closest('[data-testid="viewport-resizer"]'),
+    ).not.toBeNull();
+    expect(
+      window.frameElement.ownerDocument.querySelector(
+        '[data-testid="viewport-button"]',
+      )?.textContent,
+    ).toContain('1280 x 720');
+  }
+});
+
 test('resizes a viewport without an explicit size', async () => {
   await page.viewport(600, 400);
   expect(window.innerWidth).toBe(600);
   expect(window.innerHeight).toBe(400);
+  expect(window.matchMedia('(min-width: 1280px)').matches).toBe(false);
+  expect(window.matchMedia('(max-width: 600px)').matches).toBe(true);
+});
+
+test('restores the default 1280x720 viewport after page.viewport()', () => {
+  expect(window.innerWidth).toBe(1280);
+  expect(window.innerHeight).toBe(720);
+  expect(window.matchMedia('(min-width: 1280px)').matches).toBe(true);
+  expect(window.matchMedia('(max-width: 1279px)').matches).toBe(false);
 });
 
 test.skipIf(!window.frameElement)(
@@ -60,12 +89,12 @@ describe('beforeAll viewport changes', () => {
 });
 
 test('restores the initial size and headed UI mode', () => {
-  expect(window.innerWidth).toBe(initial.width);
-  expect(window.innerHeight).toBe(initial.height);
+  expect(window.innerWidth).toBe(1280);
+  expect(window.innerHeight).toBe(720);
   if (window.frameElement) {
     expect(
       window.frameElement.closest('[data-testid="viewport-resizer"]'),
-    ).toBeNull();
+    ).not.toBeNull();
   }
 });
 

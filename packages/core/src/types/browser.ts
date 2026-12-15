@@ -32,7 +32,7 @@ export type BrowserInstanceConfig = {
   browserName: BrowserName;
   /** @default project `browser.headless` (which defaults to `true` in CI). */
   headless?: boolean;
-  /** @default project `browser.viewport`. */
+  /** @default project `browser.viewport` (which defaults to `{ width: 1280, height: 720 }`). */
   viewport?: BrowserViewport;
   /** @default project `browser.screenshotFailures`. */
   screenshotFailures?: BrowserModeConfig['screenshotFailures'];

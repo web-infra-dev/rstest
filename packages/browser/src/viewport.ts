@@ -2,6 +2,11 @@ import type { BrowserViewport } from '@rstest/core/internal/browser';
 
 export type ViewportSize = Exclude<BrowserViewport, string>;
 
+export const DEFAULT_BROWSER_VIEWPORT: Readonly<ViewportSize> = {
+  width: 1280,
+  height: 720,
+};
+
 export const parseViewportSize = (
   width: unknown,
   height: unknown,

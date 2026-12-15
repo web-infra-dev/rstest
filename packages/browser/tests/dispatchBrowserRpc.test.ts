@@ -1,6 +1,9 @@
 import { describe, expect, it, rstest } from '@rstest/core';
 import { PNG } from 'pngjs';
-import type { BrowserRpcRequest } from '../src/protocol';
+import {
+  DEFAULT_BROWSER_VIEWPORT,
+  type BrowserRpcRequest,
+} from '../src/protocol';
 import { dispatchPlaywrightBrowserRpc } from '../src/providers/playwright/dispatchBrowserRpc';
 
 class FakeLocator {
@@ -206,6 +209,29 @@ describe('dispatchPlaywrightBrowserRpc', () => {
       { width: 800, height: 600 },
       { width: 900, height: 700 },
       { width: 390, height: 844 },
+    ]);
+  });
+
+  it('restores the default 1280x720 viewport when page starts at default size', async () => {
+    const fakePage = new FakePage(new FakeLocator());
+    fakePage.viewport = { ...DEFAULT_BROWSER_VIEWPORT };
+    await dispatchPlaywrightBrowserRpc({
+      runnerPage: fakePage as any,
+      request: createRequest({
+        kind: 'viewport',
+        method: 'set',
+        args: [600, 400],
+      }),
+      timeoutFallbackMs: 500,
+    });
+    await dispatchPlaywrightBrowserRpc({
+      runnerPage: fakePage as any,
+      request: createRequest({ kind: 'viewport', method: 'reset', args: [] }),
+      timeoutFallbackMs: 500,
+    });
+    expect(fakePage.viewportCalls).toEqual([
+      { width: 600, height: 400 },
+      DEFAULT_BROWSER_VIEWPORT,
     ]);
   });
 
