@@ -476,22 +476,14 @@ export class RunnerRuntime {
     root.afterEachListeners = [...listeners.afterEachListeners];
   }
 
-  addTestCase(test: Omit<TestCase, 'testPath' | 'context' | 'testId'>): void {
+  addTestCase(test: Omit<TestCase, 'testId'>): void {
     if (this.collectStatus === 'lazy') {
       this.currentCollectList.push(() => {
-        this.addTest({
-          ...test,
-          testPath: this.testPath,
-          context: undefined!,
-        });
+        this.addTest(test);
         this.resetCurrentTest();
       });
     } else {
-      this.addTest({
-        ...test,
-        testPath: this.testPath,
-        context: undefined!,
-      });
+      this.addTest(test);
       this.resetCurrentTest();
     }
   }
@@ -563,6 +555,8 @@ export class RunnerRuntime {
       onFinished: [],
       onFailed: [],
       location,
+      testPath: this.testPath,
+      context: undefined!,
     });
   }
 
