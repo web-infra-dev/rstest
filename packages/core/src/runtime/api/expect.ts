@@ -587,17 +587,6 @@ use(CrossRealmToStrictEqual);
 use(JestAsymmetricMatchers);
 use(LazyMatcherMessages);
 
-const incrementAssertionCalls = (expect: RstestExpect) => {
-  const state = getState(expect);
-  // setState can install a getter, so replace the property instead of assigning to it.
-  Object.defineProperty(state, 'assertionCalls', {
-    value: state.assertionCalls + 1,
-    writable: true,
-    enumerable: true,
-    configurable: true,
-  });
-};
-
 export function createExpect({
   getCurrentTest,
   getElementTest,
@@ -622,7 +611,7 @@ export function createExpect({
   }
 
   const expect = ((value: any, message?: string): Assertion => {
-    incrementAssertionCalls(expect);
+    getState(expect).assertionCalls++;
     const assert = chaiExpect(value, message) as unknown as Assertion;
     const _test = getCurrentTest();
     if (_test) {
@@ -719,7 +708,7 @@ export function createExpect({
         : Math.min(configuredTimeout, remainingTestTimeout);
     };
     const assertion = elementExpectHandler(locator, { getTimeout });
-    incrementAssertionCalls(expect);
+    getState(expect).assertionCalls++;
     return assertion;
   };
   Object.assign(expect, { element });

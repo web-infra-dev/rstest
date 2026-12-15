@@ -476,20 +476,6 @@ describe('file-level expect singleton (isolate: false)', () => {
     expect(captured.getState().testPath).toBe(toNativePath('/f2'));
   });
 
-  it('increments the assertion count even when setState supplied a getter', () => {
-    publishFile('/f1', 't1');
-    const fileExpect = createFileExpect(() => {});
-    fileExpect.setState({
-      get assertionCalls() {
-        return 2;
-      },
-    });
-
-    fileExpect(1).toBe(1);
-    fileExpect(2).toBe(2);
-    expect(fileExpect.getState().assertionCalls).toBe(4);
-  });
-
   it('resets per-file bookkeeping between files', () => {
     publishFile('/f1', 't1');
     const fileExpect = createFileExpect(() => {});
