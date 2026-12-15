@@ -26,7 +26,6 @@ export const BROWSER_PORTS = {
   watch: 5186,
   'watch-headed': 5270,
   'watch-headed-cdp': 5314,
-  'bail-headed-cdp': 5316,
   webkit: 5198,
   viewport: 5214,
   'viewport-preset': 5216,
