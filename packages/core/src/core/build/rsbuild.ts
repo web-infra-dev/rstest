@@ -488,7 +488,6 @@ export const createRsbuildServer = async ({
     environmentName: string;
     fileFilters?: string[];
   }) => Promise<{
-    hash?: string;
     entries: EntryInfo[];
     setupEntries: EntryInfo[];
     globalSetupEntries: EntryInfo[];
@@ -627,16 +626,13 @@ export const createRsbuildServer = async ({
       const runtimeChunk = isWatchMode
         ? undefined
         : stats.compilation.namedChunks.get(runtimeChunkName);
-      const { entrypoints, outputPath, assets, hash, chunks } = stats.toJson({
+      const { entrypoints, outputPath, assets, chunks } = stats.toJson({
         all: false,
-        hash: true,
         entrypoints: true,
         outputPath: true,
         assets: true,
-        relatedAssets: true,
         cachedAssets: true,
         chunks: !runtimeChunk,
-        timings: true,
       });
 
       const { entryFiles, getAssetPath } = getEntryFiles(manifest, outputPath!);
@@ -737,7 +733,6 @@ export const createRsbuildServer = async ({
       return {
         affectedEntries,
         deletedEntries,
-        hash,
         entries,
         setupEntries,
         globalSetupEntries,

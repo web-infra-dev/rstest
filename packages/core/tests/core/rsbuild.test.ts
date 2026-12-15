@@ -379,8 +379,15 @@ describe('prepareRsbuild', () => {
                 ],
               ]),
             },
-            toJson: ({ chunks }: { chunks: boolean }) => {
-              expect(chunks).toBe(false);
+            toJson: (options: Rspack.StatsOptions) => {
+              expect(options).toEqual({
+                all: false,
+                entrypoints: true,
+                outputPath: true,
+                assets: true,
+                cachedAssets: true,
+                chunks: false,
+              });
               return {
                 outputPath: '/out',
                 assets: [],
