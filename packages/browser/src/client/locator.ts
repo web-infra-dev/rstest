@@ -312,33 +312,51 @@ const isSelectOptionItem = (
   );
 };
 
-const serializeFile = (
+const readBase64 = (blob: Blob): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(reader.error);
+    reader.onload = () => {
+      const url = String(reader.result);
+      resolve(url.slice(url.lastIndexOf(',') + 1));
+    };
+    reader.readAsDataURL(blob);
+  });
+
+// Files and byte views can come from a different window.
+const isFile = (value: unknown): value is File =>
+  Object.prototype.toString.call(value) === '[object File]';
+
+const isBlobPart = (bytes: Uint8Array): bytes is Uint8Array<ArrayBuffer> =>
+  Object.prototype.toString.call(bytes.buffer) === '[object ArrayBuffer]';
+
+const serializeFile = async (
   file: string | File | FilePayload,
 ): Promise<SerializedFilePayload> => {
-  const native = file instanceof File;
+  if (isFile(file)) {
+    return {
+      name: file.name,
+      mimeType: file.type,
+      base64: await readBase64(file),
+    };
+  }
   if (
     typeof file === 'string' ||
-    (!native && !(file?.buffer instanceof Uint8Array))
+    !ArrayBuffer.isView(file?.buffer) ||
+    Object.prototype.toString.call(file.buffer) !== '[object Uint8Array]'
   ) {
     throw new TypeError(
       'Locator.setInputFiles() expects file paths or in-memory files, without mixing the two.',
     );
   }
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(reader.error);
-    reader.onload = () => {
-      const url = String(reader.result);
-      resolve({
-        name: file.name,
-        mimeType: native ? file.type : file.mimeType,
-        base64: url.slice(url.lastIndexOf(',') + 1),
-      });
-    };
-    reader.readAsDataURL(
-      native ? file : new Blob([new Uint8Array(file.buffer)]),
-    );
-  });
+  const { name, mimeType, buffer } = file;
+  const base64 =
+    typeof buffer.toBase64 === 'function'
+      ? buffer.toBase64()
+      : await readBase64(
+          new Blob([isBlobPart(buffer) ? buffer : new Uint8Array(buffer)]),
+        );
+  return { name, mimeType, base64 };
 };
 
 let createLocator!: (ir: BrowserLocatorIR) => Locator;

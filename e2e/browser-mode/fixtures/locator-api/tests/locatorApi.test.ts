@@ -671,3 +671,57 @@ test('setInputFiles uploads in-memory files and clears the input', async ({
   await upload.setInputFiles([]);
   expect(input.files).toHaveLength(0);
 });
+
+test('setInputFiles accepts files and byte views from another window', async ({
+  onTestFinished,
+}) => {
+  const iframe = document.createElement('iframe');
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.multiple = true;
+  document.body.append(iframe, input);
+  onTestFinished(() => {
+    iframe.remove();
+    input.remove();
+  });
+
+  // Window's DOM type omits the realm's JavaScript constructors.
+  const other = iframe.contentWindow as Window & typeof globalThis;
+  await page.elementLocator(input).setInputFiles([
+    new other.File(['hello'], 'note.txt', { type: 'text/plain' }),
+    {
+      name: 'bytes.bin',
+      mimeType: 'application/octet-stream',
+      buffer: other.Uint8Array.of(1, 0, 255, 2).subarray(1, 3),
+    },
+  ]);
+  const [note, bytes] = Array.from(input.files!);
+  expect(note!.name).toBe('note.txt');
+  expect(await note!.text()).toBe('hello');
+  expect(new Uint8Array(await bytes!.arrayBuffer())).toEqual(
+    Uint8Array.of(0, 255),
+  );
+});
+
+test('setInputFiles captures file metadata and bytes before the fallback reader finishes', async ({
+  onTestFinished,
+}) => {
+  const input = document.createElement('input');
+  input.type = 'file';
+  document.body.append(input);
+  onTestFinished(() => input.remove());
+
+  const buffer = Uint8Array.of(0, 65, 66, 0).subarray(1, 3);
+  Object.defineProperty(buffer, 'toBase64', { value: undefined });
+  const payload = { name: 'first.txt', mimeType: 'text/plain', buffer };
+  const upload = page.elementLocator(input).setInputFiles(payload);
+  payload.name = 'second.json';
+  payload.mimeType = 'application/json';
+  buffer.fill(0);
+  await upload;
+
+  const file = input.files!.item(0)!;
+  expect(file.name).toBe('first.txt');
+  expect(file.type).toBe('text/plain');
+  expect(await file.text()).toBe('AB');
+});
