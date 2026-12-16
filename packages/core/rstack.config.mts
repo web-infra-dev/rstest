@@ -37,39 +37,32 @@ const enableSourceMap = process.env.SOURCEMAP === 'true';
 // Inline snapshots locate their call site by function name.
 const keepNames = { keep_fnames: true, keep_classnames: true };
 
-const createSplitMinify = (
-  fullyMinified: RegExp,
-  target: 'node' | 'web',
-): Rsbuild.Minify => {
-  const optimize = target === 'node' && !isBuildWatch;
-  const runtime = {
-    exclude: fullyMinified,
+const readableMinifyConfig = {
+  jsOptions: {
     minimizerOptions: {
-      mangle: optimize ? keepNames : false,
+      mangle: keepNames,
       minify: false,
-      compress: optimize
-        ? {
-            ...keepNames,
-            // Keep named frames such as runTask in worker error stacks.
-            inline: false,
-            collapse_vars: false,
-            reduce_vars: false,
-          }
-        : {
-            defaults: false,
-            unused: true,
-            dead_code: true,
-            toplevel: true,
-            keep_fnames: true,
-          },
+      compress: {
+        ...keepNames,
+        // Keep named frames such as runTask in worker error stacks.
+        inline: false,
+        collapse_vars: false,
+        reduce_vars: false,
+      },
       format: {
         comments: 'some',
         preserve_annotations: true,
       },
     },
-  };
-  return { jsOptions: [{ include: fullyMinified }, runtime] };
-};
+  },
+} satisfies Rsbuild.Minify;
+
+const createSplitMinify = (fullyMinified: RegExp): Rsbuild.Minify => ({
+  jsOptions: [
+    { include: fullyMinified },
+    { ...readableMinifyConfig.jsOptions, exclude: fullyMinified },
+  ],
+});
 
 // `minify` is scoped per lib, so `~\d+` matches rslib's multi-compiler suffix
 // regardless of lib ordering in `define.lib({ lib })`.
@@ -176,7 +169,7 @@ define.lib({
       },
       output: {
         externals: nodeBuiltinExternals,
-        minify: createSplitMinify(fullyMinifiedNodeChunks, 'node'),
+        minify: createSplitMinify(fullyMinifiedNodeChunks),
       },
       shims: {
         esm: {
@@ -241,7 +234,7 @@ define.lib({
       output: {
         target: 'web',
         distPath: 'dist/browser-runtime',
-        minify: createSplitMinify(fullyMinifiedBrowserChunks, 'web'),
+        minify: createSplitMinify(fullyMinifiedBrowserChunks),
       },
       plugins: [pluginNodePolyfill()],
       tools: {
@@ -276,7 +269,7 @@ define.lib({
         // Shares `dist` with the other Node libs; only the first lib cleans it.
         cleanDistPath: false,
         externals: nodeBuiltinExternals,
-        minify: createSplitMinify(fullyMinifiedWorkerChunks, 'node'),
+        minify: createSplitMinify(fullyMinifiedWorkerChunks),
       },
       shims: {
         esm: {
