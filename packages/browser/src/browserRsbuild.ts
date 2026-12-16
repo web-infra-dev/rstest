@@ -5,7 +5,7 @@ import {
   type IncomingMessage,
   type ServerResponse,
 } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { type AddressInfo, isIPv6 } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import type { Rspack, BrowserName } from '@rstest/core';
 import {
@@ -167,22 +167,28 @@ export type BrowserProjectServer = {
   environmentName: string;
   rsbuildInstance: RsbuildInstance;
   close: () => Promise<void>;
-  host?: string;
-  port: number;
+  origin: string;
   manifestPath: string;
 };
 
-export const formatBrowserServerOrigin = (
-  host: string | undefined,
-  port: number,
-): string => {
-  const resolvedHost =
-    !host || host === '0.0.0.0' || host === '::' ? 'localhost' : host;
-  const urlHost =
-    resolvedHost.includes(':') && !resolvedHost.startsWith('[')
-      ? `[${resolvedHost}]`
-      : resolvedHost;
-  return `http://${urlHost}:${port}`;
+export const resolveBrowserServerOrigin = ({
+  host,
+  boundAddress,
+  port,
+}: {
+  host: string;
+  boundAddress: string;
+  port: number;
+}): string => {
+  let originHost: string;
+  if (boundAddress === '0.0.0.0') {
+    originHost = '127.0.0.1';
+  } else if (boundAddress === '::') {
+    originHost = '[::1]';
+  } else {
+    originHost = isIPv6(host) ? `[${host}]` : host;
+  }
+  return new URL(`http://${originHost}:${port}`).origin;
 };
 
 /**
@@ -1430,7 +1436,7 @@ export const createBrowserRuntime = async ({
         environmentName: firstProject.environmentName,
         rsbuildInstance: undefined as unknown as RsbuildInstance,
         close: async () => {},
-        port: 0,
+        origin: '',
         manifestPath: '',
       },
       launchSpecs,
@@ -2125,7 +2131,7 @@ export const createBrowserRuntime = async ({
         environmentName: project.environmentName,
         rsbuildInstance,
         close: async () => {},
-        port: 0,
+        origin: '',
         manifestPath,
       };
     }
@@ -2233,32 +2239,38 @@ export const createBrowserRuntime = async ({
       },
     );
 
-    const port = devServer.port;
     const host = rsbuildInstance.getNormalizedConfig().server.host;
     try {
       await new Promise<void>((resolve, reject) => {
         server.once('error', reject);
-        server.listen(port, host, () => {
+        server.listen(devServer.port, host, () => {
           server.off('error', reject);
           resolve();
         });
       });
+      const address = server.address();
+      if (!address || typeof address === 'string') {
+        throw new Error('Browser dev server is not listening on a TCP port.');
+      }
+      const origin = resolveBrowserServerOrigin({
+        host,
+        boundAddress: address.address,
+        port: address.port,
+      });
       devServer.connectWebSocket({ server });
       await devServer.afterListen();
+      return {
+        projectName: project.name,
+        environmentName: project.environmentName,
+        rsbuildInstance,
+        close,
+        origin,
+        manifestPath,
+      };
     } catch (error) {
       await close();
       throw error;
     }
-
-    return {
-      projectName: project.name,
-      environmentName: project.environmentName,
-      rsbuildInstance,
-      close,
-      host,
-      port,
-      manifestPath,
-    };
   };
 
   // Build each project's server sequentially. Servers must bind ports one at a
@@ -2300,8 +2312,10 @@ export const createBrowserRuntime = async ({
       }
     }
     if (hasHeadedLaunch && wsToken) {
+      const containerServerHost =
+        containerServer.rsbuildInstance.getNormalizedConfig().server.host;
       wss = new WebSocketServer({
-        host: containerServer.host || 'localhost',
+        host: containerServerHost || 'localhost',
         port: 0,
         verifyClient: ({ req }: { req: IncomingMessage }) => {
           if (!req.url) return false;

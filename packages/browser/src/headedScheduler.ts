@@ -13,10 +13,7 @@ import {
 import { normalize, relative } from 'pathe';
 import type { SnapshotUpdateState } from '@vitest/snapshot';
 import { getTestPathKey } from './pathUtils';
-import {
-  type BrowserRuntime,
-  formatBrowserServerOrigin,
-} from './browserRsbuild';
+import type { BrowserRuntime } from './browserRsbuild';
 import type { ConcurrencyLimiter } from './concurrencyLimiter';
 import { ContainerRpcHub, type HostRpcMethods } from './containerRpc';
 import type { HostDispatchRouter } from './dispatchRouter';
@@ -172,11 +169,7 @@ export const createHeadedScheduler = async ({
     projects: [toWireRow(headedRow)],
   };
   runtime.setContainerOptions(headedHostOptions, containerId);
-  const containerOrigin = formatBrowserServerOrigin(
-    runtime.containerServer.host,
-    runtime.containerServer.port,
-  );
-  const containerUrl = `${containerOrigin}/?containerId=${encodeURIComponent(containerId)}`;
+  const containerUrl = `${runtime.containerServer.origin}/?containerId=${encodeURIComponent(containerId)}`;
   // Each headed lane runs its row's project only and stamps each file with its
   // instanceName so the container forwards it in the iframe options.
   const stampLaneFiles = (

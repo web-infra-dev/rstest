@@ -10,7 +10,7 @@ const modifyBrowserRstestConfigPlugin = (): RsbuildPlugin => ({
       return;
     }
 
-    if (process.env.RSTEST_E2E_SERVER_HOST) {
+    if (process.env.RSTEST_E2E_SERVER_HOST !== undefined) {
       const serverHost = process.env.RSTEST_E2E_SERVER_HOST;
       api.modifyRsbuildConfig((config) => {
         config.server ??= {};
@@ -41,7 +41,8 @@ const modifyBrowserRstestConfigPlugin = (): RsbuildPlugin => ({
       config.source.define = {
         ...config.source.define,
         __EXPECTED_SERVER_HOST__: JSON.stringify(
-          process.env.RSTEST_E2E_SERVER_HOST ?? null,
+          process.env.RSTEST_E2E_EXPECTED_SERVER_HOST ??
+            (process.env.RSTEST_E2E_SERVER_HOST || null),
         ),
         __GET_RSTEST_CONFIG_BROWSER_ENABLED__: JSON.stringify(
           rstestConfig?.browser?.enabled,

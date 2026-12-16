@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from '@rstest/core';
-import { runBrowserCli } from './utils';
+import { runBrowserCli, shouldRunHeadedBrowserTests } from './utils';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -16,7 +16,7 @@ describe('browser mode - config options', () => {
     expect(cli.stdout).toContain('modified/modified.test.ts');
   });
 
-  it('should use configured server.host for browser runner URLs', async () => {
+  it('should use configured server.host for headless browser runner URLs', async () => {
     const { expectExecSuccess, cli } = await runBrowserCli('config', {
       args: ['index.test.ts'],
       env: { RSTEST_E2E_SERVER_HOST: '127.0.0.1' },
@@ -25,6 +25,48 @@ describe('browser mode - config options', () => {
     expect(cli.stdout).toMatch(/Tests.*passed/);
     expect(cli.stdout).toContain('index.test.ts');
   });
+
+  it('should resolve IPv4 wildcard server.host to 127.0.0.1', async () => {
+    const { expectExecSuccess, cli } = await runBrowserCli('config', {
+      args: ['index.test.ts'],
+      env: {
+        RSTEST_E2E_SERVER_HOST: '0.0.0.0',
+        RSTEST_E2E_EXPECTED_SERVER_HOST: '127.0.0.1',
+      },
+    });
+    await expectExecSuccess();
+    expect(cli.stdout).toMatch(/Tests.*passed/);
+    expect(cli.stdout).toContain('index.test.ts');
+  });
+
+  it('should use configured server.host when listing browser tests', async () => {
+    const { expectExecSuccess, cli } = await runBrowserCli('config', {
+      command: 'list',
+      args: ['index.test.ts'],
+      env: { RSTEST_E2E_SERVER_HOST: '127.0.0.1' },
+    });
+    await expectExecSuccess();
+    expect(cli.stdout).toContain(
+      'index.test.ts > rsbuild config options > should use configured server.host (127.0.0.1)',
+    );
+  });
+
+  it.runIf(shouldRunHeadedBrowserTests)(
+    'should use configured server.host for headed container and runner URLs',
+    async () => {
+      const { expectExecSuccess, cli } = await runBrowserCli('config', {
+        args: ['index.test.ts', '--browser.headless=false'],
+        env: { RSTEST_E2E_SERVER_HOST: '127.0.0.1' },
+      });
+      await expectExecSuccess();
+      expect(cli.stdout).toMatch(
+        /Browser mode opened at http:\/\/127\.0\.0\.1:\d+\//,
+      );
+      expect(cli.stdout).toMatch(/Tests.*passed/);
+      expect(cli.stdout).toContain('index.test.ts');
+    },
+    60_000,
+  );
 
   it('should run browser tests added after initial empty entries', async () => {
     const { expectExecSuccess, cli } = await runBrowserCli('config', {

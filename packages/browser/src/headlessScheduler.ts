@@ -13,7 +13,6 @@ import type { SnapshotUpdateState } from '@vitest/snapshot';
 import { getTestPathKey } from './pathUtils';
 import {
   type BrowserRuntime,
-  formatBrowserServerOrigin,
   resolveViewport,
   serializeForInlineScript,
 } from './browserRsbuild';
@@ -628,8 +627,7 @@ export const createHeadlessScheduler = async ({
           `No browser dev server for project "${file.projectName}" (test file: ${file.testPath}).`,
         );
       }
-      const runnerUrl = `${formatBrowserServerOrigin(projectServer.host, projectServer.port)}/runner.html`;
-      await page.goto(runnerUrl, {
+      await page.goto(`${projectServer.origin}/runner.html`, {
         waitUntil: 'load',
       });
 

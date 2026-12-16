@@ -28,14 +28,11 @@ describe('rsbuild config options', () => {
     expect(ALIASED_VALUE).toBe('aliased-module-works');
   });
 
-  it('should use configured server.host for runner origin', () => {
-    // @ts-expect-error - __EXPECTED_SERVER_HOST__ is defined via modifyRstestConfig in rstest.config.mts
-    if (__EXPECTED_SERVER_HOST__) {
+  it(`should use configured server.host (${window.location.hostname})`, () => {
+    expect(window.location.hostname).toBe(
       // @ts-expect-error - __EXPECTED_SERVER_HOST__ is defined via modifyRstestConfig in rstest.config.mts
-      expect(window.location.hostname).toBe(__EXPECTED_SERVER_HOST__);
-    } else {
-      expect(window.location.hostname).toBe('localhost');
-    }
+      __EXPECTED_SERVER_HOST__ ?? 'localhost',
+    );
   });
 });
 
