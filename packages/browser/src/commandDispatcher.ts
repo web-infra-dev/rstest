@@ -183,45 +183,67 @@ export const createBrowserCommandHandler = ({
     }
 
     const implementation = resolveProvider(row.name, payload.testPath);
-    const provider = await implementation.createCommandProvider({
-      containerPage: runnerPage ? undefined : containerPage,
-      runnerPage,
-      testPath: payload.testPath,
-      projectName: row.name,
-      timeoutFallbackMs,
-    });
-
+    const invocation = cleanupRegistry.beginInvocation(
+      ownerKey,
+      payload.scopeId,
+    );
     let commandFinished = false;
-    const ctx: BrowserCommandContext = {
-      projectName: row.name,
-      projectRoot: row.projectRoot,
-      instanceName: row.instanceName,
-      browserName: row.browserName,
-      testPath: payload.testPath,
-      headless: row.headless,
-      onCleanup: (cleanup) => {
-        if (commandFinished) {
-          throw new Error(
-            `Cannot register ctx.onCleanup() after browser command "${payload.name}" has finished.`,
-          );
-        }
-        cleanupRegistry.register(ownerKey, payload.scopeId, cleanup);
-      },
-      assertPathWithinRoot: (filepath) =>
-        assertPathWithinRoot(
-          filepath,
-          row.projectRoot,
-          `browser command "${payload.name}"`,
-        ),
-      provider,
-    };
-
-    const decodedArgs = decodeCommandArgs(payload.args);
     let result: unknown;
+    let commandError: unknown;
+    let hasCommandError = false;
+
     try {
+      const provider = await implementation.createCommandProvider({
+        containerPage: runnerPage ? undefined : containerPage,
+        runnerPage,
+        testPath: payload.testPath,
+        projectName: row.name,
+        timeoutFallbackMs,
+      });
+
+      const ctx: BrowserCommandContext = {
+        projectName: row.name,
+        projectRoot: row.projectRoot,
+        instanceName: row.instanceName,
+        browserName: row.browserName,
+        testPath: payload.testPath,
+        headless: row.headless,
+        onCleanup: (cleanup) => {
+          if (commandFinished) {
+            throw new Error(
+              `Cannot register ctx.onCleanup() after browser command "${payload.name}" has finished.`,
+            );
+          }
+          cleanupRegistry.registerForInvocation(invocation, cleanup);
+        },
+        assertPathWithinRoot: (filepath) =>
+          assertPathWithinRoot(
+            filepath,
+            row.projectRoot,
+            `browser command "${payload.name}"`,
+          ),
+        provider,
+      };
+
+      const decodedArgs = decodeCommandArgs(payload.args);
       result = await command(ctx, ...decodedArgs);
+    } catch (error) {
+      commandError = error;
+      hasCommandError = true;
     } finally {
       commandFinished = true;
+    }
+
+    try {
+      await cleanupRegistry.finishInvocation(invocation);
+    } catch (cleanupError) {
+      if (!hasCommandError) {
+        throw cleanupError;
+      }
+    }
+
+    if (hasCommandError) {
+      throw commandError;
     }
 
     return encodeCommandValue(result);

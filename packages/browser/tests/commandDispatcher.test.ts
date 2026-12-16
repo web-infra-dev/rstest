@@ -355,4 +355,109 @@ describe('createBrowserCommandHandler', () => {
       /Cannot register ctx\.onCleanup\(\) after browser command "leak" has finished/,
     );
   });
+
+  it('drains cleanups registered after the invocation owner or scope has already retired', async () => {
+    const events: string[] = [];
+    let releaseOwnerCommand!: () => void;
+    let releaseScopeCommand!: () => void;
+    const ownerStarted = new Promise<void>((resolve) => {
+      releaseOwnerCommand = resolve;
+    });
+    const scopeStarted = new Promise<void>((resolve) => {
+      releaseScopeCommand = resolve;
+    });
+
+    let resumeOwnerCommand!: () => void;
+    const ownerGate = new Promise<void>((resolve) => {
+      resumeOwnerCommand = resolve;
+    });
+    let resumeScopeCommand!: () => void;
+    const scopeGate = new Promise<void>((resolve) => {
+      resumeScopeCommand = resolve;
+    });
+
+    const row = makeRow({
+      commands: {
+        async slowOwner(ctx) {
+          releaseOwnerCommand();
+          await ownerGate;
+          ctx.onCleanup(() => {
+            events.push('late-owner-1');
+          });
+          ctx.onCleanup(() => {
+            events.push('late-owner-2');
+          });
+          return 'owner-done';
+        },
+        async slowScope(ctx) {
+          ctx.onCleanup(() => {
+            events.push('early-scope');
+          });
+          releaseScopeCommand();
+          await scopeGate;
+          ctx.onCleanup(() => {
+            events.push('late-scope');
+          });
+          return 'scope-done';
+        },
+      },
+    });
+
+    const cleanupRegistry = new CommandCleanupRegistry();
+    const handler = createBrowserCommandHandler({
+      cleanupRegistry,
+      resolveRow: () => row,
+      resolveProvider: () => createFakeProvider(),
+      resolvePages: () => ({ runnerPage: fakePage }),
+      timeoutFallbackMs: 5_000,
+    });
+
+    const ownerPromise = handler({
+      requestId: 'req-slow-owner',
+      namespace: DISPATCH_NAMESPACE_COMMANDS,
+      method: 'invoke',
+      args: {
+        name: 'slowOwner',
+        args: [],
+        testPath: '/workspace/alpha/a.test.ts',
+        projectName: 'alpha',
+        scopeId: 'case-owner',
+      },
+      target: { sessionId: 'session-retired', projectName: 'alpha' },
+    });
+    await ownerStarted;
+    await cleanupRegistry.drainOwner('session:session-retired');
+    resumeOwnerCommand();
+    expect(decodeCommandValue(await ownerPromise)).toBe('owner-done');
+    expect(events).toEqual(['late-owner-2', 'late-owner-1']);
+    expect(cleanupRegistry.hasOwner('session:session-retired')).toBe(false);
+
+    const scopePromise = handler({
+      requestId: 'req-slow-scope',
+      namespace: DISPATCH_NAMESPACE_COMMANDS,
+      method: 'invoke',
+      args: {
+        name: 'slowScope',
+        args: [],
+        testPath: '/workspace/alpha/a.test.ts',
+        projectName: 'alpha',
+        scopeId: 'case-timeout',
+      },
+      target: { sessionId: 'session-active', projectName: 'alpha' },
+    });
+    await scopeStarted;
+    await cleanupRegistry.drainScopes('session:session-active', [
+      'case-timeout',
+    ]);
+    expect(events).toEqual(['late-owner-2', 'late-owner-1', 'early-scope']);
+    resumeScopeCommand();
+    expect(decodeCommandValue(await scopePromise)).toBe('scope-done');
+    expect(events).toEqual([
+      'late-owner-2',
+      'late-owner-1',
+      'early-scope',
+      'late-scope',
+    ]);
+    expect(cleanupRegistry.hasOwner('session:session-active')).toBe(false);
+  });
 });

@@ -909,6 +909,7 @@ const run = async () => {
           dispatchRunnerLifecycle('file-ready', test);
         },
         onTestSuiteStart: async (test) => {
+          completedSuiteId = undefined;
           taskStack.push({
             taskId: test.testId,
             taskName: test.name,
@@ -925,6 +926,7 @@ const run = async () => {
           dispatchRunnerLifecycle('suite-result', result);
         },
         onTestCaseStart: async (test) => {
+          completedSuiteId = undefined;
           taskStack.push({
             taskId: test.testId,
             taskName: test.name,

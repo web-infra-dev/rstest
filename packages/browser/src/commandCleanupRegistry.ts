@@ -2,6 +2,13 @@ import type { MaybePromise } from '@rstest/core';
 
 type CommandCleanupFn = () => MaybePromise<void>;
 
+export type CommandInvocationHandle = {
+  readonly ownerKey: string;
+  readonly scopeId: string;
+  retired: boolean;
+  lateCleanups: CommandCleanupFn[];
+};
+
 const throwCollectedErrors = (errors: unknown[]): void => {
   if (errors.length === 1) {
     throw errors[0];
@@ -34,6 +41,58 @@ const runLifo = async (
  */
 export class CommandCleanupRegistry {
   private readonly owners = new Map<string, Map<string, CommandCleanupFn[]>>();
+  private readonly activeInvocationsByOwner = new Map<
+    string,
+    Set<CommandInvocationHandle>
+  >();
+
+  beginInvocation(ownerKey: string, scopeId: string): CommandInvocationHandle {
+    const handle: CommandInvocationHandle = {
+      ownerKey,
+      scopeId,
+      retired: false,
+      lateCleanups: [],
+    };
+    let active = this.activeInvocationsByOwner.get(ownerKey);
+    if (!active) {
+      active = new Set();
+      this.activeInvocationsByOwner.set(ownerKey, active);
+    }
+    active.add(handle);
+    return handle;
+  }
+
+  registerForInvocation(
+    invocation: CommandInvocationHandle,
+    fn: CommandCleanupFn,
+  ): void {
+    if (typeof fn !== 'function') {
+      throw new TypeError('ctx.onCleanup() expects a function.');
+    }
+    if (invocation.retired) {
+      invocation.lateCleanups.push(fn);
+      return;
+    }
+    this.register(invocation.ownerKey, invocation.scopeId, fn);
+  }
+
+  async finishInvocation(invocation: CommandInvocationHandle): Promise<void> {
+    const active = this.activeInvocationsByOwner.get(invocation.ownerKey);
+    if (active) {
+      active.delete(invocation);
+      if (active.size === 0) {
+        this.activeInvocationsByOwner.delete(invocation.ownerKey);
+      }
+    }
+    if (invocation.lateCleanups.length === 0) {
+      return;
+    }
+    const late = invocation.lateCleanups;
+    invocation.lateCleanups = [];
+    const errors: unknown[] = [];
+    await runLifo(late, errors);
+    throwCollectedErrors(errors);
+  }
 
   register(ownerKey: string, scopeId: string, fn: CommandCleanupFn): void {
     if (typeof fn !== 'function') {
@@ -61,8 +120,21 @@ export class CommandCleanupRegistry {
     ownerKey: string,
     scopeIds: readonly string[],
   ): Promise<void> {
+    if (scopeIds.length === 0) {
+      return;
+    }
+    const active = this.activeInvocationsByOwner.get(ownerKey);
+    if (active) {
+      const drainedScopeSet = new Set(scopeIds);
+      for (const invocation of active) {
+        if (drainedScopeSet.has(invocation.scopeId)) {
+          invocation.retired = true;
+        }
+      }
+    }
+
     const scopes = this.owners.get(ownerKey);
-    if (!scopes || scopeIds.length === 0) {
+    if (!scopes) {
       return;
     }
 
@@ -83,6 +155,13 @@ export class CommandCleanupRegistry {
   }
 
   async drainOwner(ownerKey: string): Promise<void> {
+    const active = this.activeInvocationsByOwner.get(ownerKey);
+    if (active) {
+      for (const invocation of active) {
+        invocation.retired = true;
+      }
+    }
+
     const scopes = this.owners.get(ownerKey);
     if (!scopes) {
       return;
