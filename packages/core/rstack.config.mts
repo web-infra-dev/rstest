@@ -34,23 +34,34 @@ if (version !== browserVersion) {
 const isBuildWatch = process.argv.includes('--watch');
 const enableSourceMap = process.env.SOURCEMAP === 'true';
 
+// Inline snapshots locate their call site by function name.
+const keepNames = { keep_fnames: true, keep_classnames: true };
+
 const createSplitMinify = (
   fullyMinified: RegExp,
-  { compact = false } = {},
+  target: 'node' | 'web',
 ): Rsbuild.Minify => {
+  const optimize = target === 'node' && !isBuildWatch;
   const runtime = {
     exclude: fullyMinified,
     minimizerOptions: {
-      mangle: compact ? { keep_fnames: true, keep_classnames: true } : false,
-      minify: compact,
-      compress: {
-        defaults: false,
-        unused: true,
-        dead_code: true,
-        toplevel: true,
-        // Inline snapshots locate their call site through this function name.
-        keep_fnames: true,
-      },
+      mangle: optimize ? keepNames : false,
+      minify: false,
+      compress: optimize
+        ? {
+            ...keepNames,
+            // Keep named frames such as runTask in worker error stacks.
+            inline: false,
+            collapse_vars: false,
+            reduce_vars: false,
+          }
+        : {
+            defaults: false,
+            unused: true,
+            dead_code: true,
+            toplevel: true,
+            keep_fnames: true,
+          },
       format: {
         comments: 'some',
         preserve_annotations: true,
@@ -165,7 +176,7 @@ define.lib({
       },
       output: {
         externals: nodeBuiltinExternals,
-        minify: createSplitMinify(fullyMinifiedNodeChunks),
+        minify: createSplitMinify(fullyMinifiedNodeChunks, 'node'),
       },
       shims: {
         esm: {
@@ -230,7 +241,7 @@ define.lib({
       output: {
         target: 'web',
         distPath: 'dist/browser-runtime',
-        minify: createSplitMinify(fullyMinifiedBrowserChunks),
+        minify: createSplitMinify(fullyMinifiedBrowserChunks, 'web'),
       },
       plugins: [pluginNodePolyfill()],
       tools: {
@@ -265,10 +276,7 @@ define.lib({
         // Shares `dist` with the other Node libs; only the first lib cleans it.
         cleanDistPath: false,
         externals: nodeBuiltinExternals,
-        // Each isolated file pays for parsing the worker bundle.
-        minify: createSplitMinify(fullyMinifiedWorkerChunks, {
-          compact: !isBuildWatch,
-        }),
+        minify: createSplitMinify(fullyMinifiedWorkerChunks, 'node'),
       },
       shims: {
         esm: {
