@@ -148,7 +148,7 @@ test.each<T>(
   cases: readonly T[],
 ): TestCall<(param: T) => void | Promise<void>>;
 // 标签模板字面量表格
-test.each<T extends Record<string, unknown>>(
+test.each<T extends object>(
   strings: TemplateStringsArray,
   ...expressions: unknown[]
 ): TestCall<(param: T) => void | Promise<void>>;
@@ -183,7 +183,7 @@ test.each([
 });
 ```
 
-使用标签模板字面量时，第一行用 `|` 分隔列标题作为参数名，后续每行通过 `${...}` 提供值。传入显式泛型参数可为行对象提供类型推导：
+使用标签模板字面量时，第一行用 `|` 分隔列标题作为参数名，后续每行通过 `${...}` 提供值。可以通过泛型参数指定行类型，也可以直接标注回调函数的第一个参数。两者都省略时，每个字段的类型为 `unknown`。
 
 ```ts
 test.each<{ a: number; b: number; expected: number }>`
@@ -208,7 +208,7 @@ type TestCall<Fn> = {
 test.for<T>(
   cases: readonly T[],
 ): TestCall<(param: T, context: TestContext) => void | Promise<void>>;
-test.for<T extends Record<string, unknown>>(
+test.for<T extends object>(
   strings: TemplateStringsArray,
   ...expressions: unknown[]
 ): TestCall<(param: T, context: TestContext) => void | Promise<void>>;
@@ -225,14 +225,20 @@ test.for([
 });
 ```
 
-同样支持标签模板字面量以及可选的显式泛型参数：
+和 `test.each` 一样，`test.for` 支持在标签模板上指定泛型参数，或直接标注回调参数的类型。下面的示例使用接口标注行参数。
 
 ```ts
-test.for<{ a: number; b: number; expected: number }>`
+interface Row {
+  a: number;
+  b: number;
+  expected: number;
+}
+
+test.for`
   a    | b    | expected
   ${1} | ${2} | ${3}
   ${2} | ${3} | ${5}
-`('$a + $b = $expected', ({ a, b, expected }, { expect }) => {
+`('$a + $b = $expected', ({ a, b, expected }: Row, { expect }) => {
   expect(a + b).toBe(expected);
 });
 ```

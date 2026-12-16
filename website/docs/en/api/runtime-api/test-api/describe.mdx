@@ -145,7 +145,7 @@ describe.each<T>(
   cases: readonly T[],
 ): DescribeCall<(param: T) => void | Promise<void>>;
 // Tagged template literal table
-describe.each<T extends Record<string, unknown>>(
+describe.each<T extends object>(
   strings: TemplateStringsArray,
   ...expressions: unknown[]
 ): DescribeCall<(param: T) => void | Promise<void>>;
@@ -166,7 +166,7 @@ describe.each([
 
 Rows are spread into `fn` arguments only when every row is an array. If any row is not an array, every row is passed as a single argument.
 
-With tagged template literals, pass an explicit generic type parameter when you want typed row properties:
+A tagged template passes each row as an object. You can pass the row type as a generic argument or annotate the callback's first parameter. Without either, each field has type `unknown`.
 
 ```ts
 describe.each<{ a: number; b: number; expected: number }>`
@@ -193,7 +193,7 @@ type DescribeCall<Fn> = {
 describe.for<T>(
   cases: readonly T[],
 ): DescribeCall<(param: T) => void | Promise<void>>;
-describe.for<T extends Record<string, unknown>>(
+describe.for<T extends object>(
   strings: TemplateStringsArray,
   ...expressions: unknown[]
 ): DescribeCall<(param: T) => void | Promise<void>>;
@@ -212,14 +212,20 @@ describe.for([
 });
 ```
 
-Also supports tagged template literals with an optional explicit generic parameter:
+Like `describe.each`, `describe.for` accepts a row type on the template tag or the callback parameter. Here the callback uses an interface.
 
 ```ts
-describe.for<{ a: number; b: number; expected: number }>`
+interface Row {
+  a: number;
+  b: number;
+  expected: number;
+}
+
+describe.for`
   a    | b    | expected
   ${1} | ${2} | ${3}
   ${2} | ${3} | ${5}
-`('$a + $b = $expected', ({ a, b, expected }) => {
+`('$a + $b = $expected', ({ a, b, expected }: Row) => {
   test('add', () => {
     expect(a + b).toBe(expected);
   });
