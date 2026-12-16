@@ -106,6 +106,17 @@ export const toReportDuration = (duration: Duration): ReportDuration => ({
 export const reporterFileKey = (project: string, testPath: string): string =>
   `${project}\u0000${testPath}`;
 
+// Only built-ins and the API result collector have fixed hooks. A custom
+// reporter can register more hooks after a worker has started.
+const internalReporters = new WeakSet<Reporter>();
+
+export function markInternalReporter(reporter: Reporter): void {
+  internalReporters.add(reporter);
+}
+
+export const isInternalReporter = (reporter: Reporter): boolean =>
+  internalReporters.has(reporter);
+
 const reportersSkippingCoveragePayload = new WeakSet<Reporter>();
 
 export const markReporterSkipsCoveragePayload = <T extends Reporter>(

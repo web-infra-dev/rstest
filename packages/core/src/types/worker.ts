@@ -176,6 +176,7 @@ export type RunWorkerOptions = {
      */
     environmentKey: string;
     updateSnapshot: SnapshotUpdateState;
+    skipSuiteEvents?: boolean;
     type: 'run' | 'collect';
     /**
      * Bytes supplied eagerly by the host. Otherwise workers load the assets.

@@ -13,6 +13,7 @@ import { JUnitReporter } from '../reporter/junit';
 import { MdReporter } from '../reporter/md';
 import { VerboseReporter } from '../reporter/verbose';
 import {
+  markInternalReporter,
   markReporterSkipsCoveragePayload,
   reporterFileKey,
 } from '../reporter/utils';
@@ -465,6 +466,7 @@ async function createReporters(context: InternalContext): Promise<Reporter[]> {
           if (!builtInReporterNeedsCoverage[name]) {
             markReporterSkipsCoveragePayload(instance);
           }
+          markInternalReporter(instance);
           result.push(instance);
           continue;
         }
