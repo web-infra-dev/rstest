@@ -181,6 +181,8 @@ describe('browser mode - globalSetup', () => {
     );
 
     await expectExecSuccess();
+    expect(cli.stdout).toContain('[globalSetup] incremental: false');
+    expect(cli.stdout).toContain('[browser] incremental: false');
 
     const setupIndex = cli.stdout.indexOf('[browser-global-setup] executed');
     const testIndex = cli.stdout.indexOf('[browser-global-setup-test] running');
@@ -204,6 +206,8 @@ describe('browser mode - globalSetup', () => {
     );
 
     await expectExecSuccess();
+    expect(cli.stdout).toContain('[globalSetup] incremental: false');
+    expect(cli.stdout).toContain('[browser] incremental: false');
 
     const setupIndex = cli.stdout.indexOf('[browser-global-setup] executed');
     const testIndex = cli.stdout.indexOf(
@@ -676,6 +680,9 @@ it('receives globalSetup env in the added file', () => {
     try {
       await cli.waitForStdout('Test Files 1 passed');
       await cli.waitForStdout('Waiting for file changes...');
+
+      expect(cli.stdout).toContain('[globalSetup] incremental: false');
+      expect(cli.stdout).toContain('[browser] incremental: true');
 
       // The session's one setup, before its first tests.
       const initialSetupIndex = cli.stdout.indexOf(
