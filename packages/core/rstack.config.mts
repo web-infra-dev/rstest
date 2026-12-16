@@ -34,11 +34,15 @@ if (version !== browserVersion) {
 const isBuildWatch = process.argv.includes('--watch');
 const enableSourceMap = process.env.SOURCEMAP === 'true';
 
-const readableMinifyConfig = {
-  jsOptions: {
+const createSplitMinify = (
+  fullyMinified: RegExp,
+  { compact = false } = {},
+): Rsbuild.Minify => {
+  const runtime = {
+    exclude: fullyMinified,
     minimizerOptions: {
-      mangle: false,
-      minify: false,
+      mangle: compact ? { keep_fnames: true, keep_classnames: true } : false,
+      minify: compact,
       compress: {
         defaults: false,
         unused: true,
@@ -52,15 +56,9 @@ const readableMinifyConfig = {
         preserve_annotations: true,
       },
     },
-  },
-} satisfies Rsbuild.Minify;
-
-const createSplitMinify = (fullyMinified: RegExp): Rsbuild.Minify => ({
-  jsOptions: [
-    { include: fullyMinified },
-    { ...readableMinifyConfig.jsOptions, exclude: fullyMinified },
-  ],
-});
+  };
+  return { jsOptions: [{ include: fullyMinified }, runtime] };
+};
 
 // `minify` is scoped per lib, so `~\d+` matches rslib's multi-compiler suffix
 // regardless of lib ordering in `define.lib({ lib })`.
@@ -267,7 +265,10 @@ define.lib({
         // Shares `dist` with the other Node libs; only the first lib cleans it.
         cleanDistPath: false,
         externals: nodeBuiltinExternals,
-        minify: createSplitMinify(fullyMinifiedWorkerChunks),
+        // Each isolated file pays for parsing the worker bundle.
+        minify: createSplitMinify(fullyMinifiedWorkerChunks, {
+          compact: !isBuildWatch,
+        }),
       },
       shims: {
         esm: {
