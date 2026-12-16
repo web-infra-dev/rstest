@@ -25,7 +25,6 @@ const makeRow = (
   headless: true,
   environmentName: 'alpha',
   projectRoot: '/workspace/alpha',
-  hasSetupFiles: false,
   screenshotFailures: false,
   providerOptions: {},
   launchKey: '[playwright,chromium]',

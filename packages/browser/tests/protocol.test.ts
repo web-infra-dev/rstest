@@ -59,7 +59,6 @@ describe('browser protocol types', () => {
         headless: true,
         environmentName: 'browser',
         projectRoot: '/root',
-        hasSetupFiles: false,
         screenshotFailures: true,
         providerOptions: {},
         commands: {
