@@ -146,6 +146,11 @@ const cleanupWorkerFixturesWithTimeout = async (): Promise<void> => {
 
 type RuntimeEnvStore = Record<string, string | undefined>;
 const RSTEST_ENV_SYMBOL = Symbol.for(RSTEST_ENV_SYMBOL_KEY);
+const RSTEST_BROWSER_BEFORE_TEST_CLEANUPS_SYMBOL = Symbol.for(
+  'rstest.browser.beforeTestCleanups',
+);
+
+type BeforeTestCleanupRegistry = Map<string, () => Promise<void> | void>;
 
 /**
  * Publish the runtime API on the globals test modules read: the
@@ -694,6 +699,12 @@ const run = async () => {
   // worker fixture context alive while this page processes its assigned files;
   // isolated execution tears it down after each file.
   const keepWorkerFixtures = runtimeConfig.isolate === false;
+  const beforeTestCleanups: BeforeTestCleanupRegistry = new Map();
+  if (keepWorkerFixtures) {
+    (globalThis as GlobalWithRuntimeEnv)[
+      RSTEST_BROWSER_BEFORE_TEST_CLEANUPS_SYMBOL
+    ] = beforeTestCleanups;
+  }
   let restoreWorkerConsole: (() => void) | undefined;
   let workerCleanupFailed = false;
   let workerCleanupAttempted = false;
@@ -960,6 +971,9 @@ const run = async () => {
               ...currentSetupModuleIds,
               currentTestContext.resolveTestModuleId(key),
             ]);
+            for (const runCleanup of beforeTestCleanups.values()) {
+              runtime.api.beforeEach(runCleanup);
+            }
           }
           await loadSetupFiles();
 
