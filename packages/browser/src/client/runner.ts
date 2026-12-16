@@ -51,6 +51,7 @@ import {
   RSTEST_CONFIG_MESSAGE_TYPE,
 } from '../protocol';
 import {
+  captureNativeRandomUUID,
   createRequestId,
   createRunnerLifecycleRequest,
   dispatchRpc,
@@ -432,6 +433,7 @@ const findProjectForTestFile = (
 
 const run = async () => {
   setRealTimers();
+  captureNativeRandomUUID();
 
   // Wait for configuration if in iframe
   await waitForConfig();

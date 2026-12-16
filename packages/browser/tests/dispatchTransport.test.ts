@@ -265,4 +265,33 @@ describe('dispatch transport', () => {
       }
     },
   );
+
+  it('uses the cached native crypto.randomUUID when tests spy on it', async () => {
+    rstest.stubGlobal('window', { parent: {} });
+    const { createRequestId } = await loadModule();
+
+    const spy = rstest
+      .spyOn(globalThis.crypto, 'randomUUID')
+      .mockReturnValue('00000000-0000-0000-0000-000000000000');
+    try {
+      const first = createRequestId('rpc');
+      const second = createRequestId('rpc');
+
+      expect(first).not.toBe('00000000-0000-0000-0000-000000000000');
+      expect(second).not.toBe('00000000-0000-0000-0000-000000000000');
+      expect(second).not.toBe(first);
+
+      // Re-importing after resetModules while the spy is active must still use
+      // the native function captured onto globalThis.
+      rstest.resetModules();
+      const reloaded = await loadModule();
+      const third = reloaded.createRequestId('rpc');
+      expect(third).not.toBe('00000000-0000-0000-0000-000000000000');
+      expect(third).not.toBe(first);
+      expect(third).not.toBe(second);
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });

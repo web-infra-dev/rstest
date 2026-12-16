@@ -45,9 +45,35 @@ let requestIdCounter = 0;
 let messageListenerInitialized = false;
 let messageListener: ((event: MessageEvent) => void) | undefined;
 
+const REAL_RANDOM_UUID_SYMBOL = Symbol.for('rstest.browser.realRandomUUID');
+
+type RealRandomUUIDStore = typeof globalThis & {
+  [REAL_RANDOM_UUID_SYMBOL]?: (() => string) | null;
+};
+
+/**
+ * Capture the native `crypto.randomUUID` once onto `globalThis` via a shared
+ * symbol so separate client bundles (`runner` and `index`) and
+ * `rs.resetModules()` reloads keep using the original implementation even when
+ * tests spy on or mock `crypto.randomUUID`.
+ */
+export const captureNativeRandomUUID = (): (() => string) | null => {
+  const store = globalThis as RealRandomUUIDStore;
+  if (!(REAL_RANDOM_UUID_SYMBOL in store)) {
+    store[REAL_RANDOM_UUID_SYMBOL] =
+      typeof globalThis.crypto?.randomUUID === 'function'
+        ? globalThis.crypto.randomUUID.bind(globalThis.crypto)
+        : null;
+  }
+  return store[REAL_RANDOM_UUID_SYMBOL] ?? null;
+};
+
+captureNativeRandomUUID();
+
 export const createRequestId = (prefix: string): string => {
-  if (typeof globalThis.crypto?.randomUUID === 'function') {
-    return globalThis.crypto.randomUUID();
+  const nativeRandomUUID = captureNativeRandomUUID();
+  if (nativeRandomUUID) {
+    return nativeRandomUUID();
   }
 
   requestIdCounter += 1;
