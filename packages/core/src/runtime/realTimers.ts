@@ -40,4 +40,13 @@ const realNow = Date.now.bind(Date);
 
 export const getRealNow = (): number => realNow();
 
-export const monotonicNow: () => number = performance.now.bind(performance);
+// Reading performance initializes perf_hooks in every Node worker. Capture
+// the clock before fake timers can replace it. Only elapsed time is used.
+const hrtime =
+  typeof __RSTEST_WORKER_BUILD__ !== 'undefined' && __RSTEST_WORKER_BUILD__
+    ? process.hrtime.bigint
+    : undefined;
+
+export const monotonicNow: () => number = hrtime
+  ? () => Number(hrtime()) / 1e6
+  : performance.now.bind(performance);
