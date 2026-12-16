@@ -90,8 +90,6 @@ export type BrowserProjectRuntime = {
   headless: boolean;
   environmentName: string;
   projectRoot: string;
-  /** Setup modules are re-evaluated per file, so they cannot share a worker page. */
-  hasSetupFiles: boolean;
   screenshotFailures: NonNullable<BrowserInstanceConfig['screenshotFailures']>;
   /** Host-only resolved per-entry `expect` (screenshot matcher config). */
   expect?: BrowserExpectConfig;

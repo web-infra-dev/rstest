@@ -5,7 +5,7 @@ import {
   type IncomingMessage,
   type ServerResponse,
 } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { type AddressInfo, isIPv6 } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import type { Rspack, BrowserName } from '@rstest/core';
 import {
@@ -114,20 +114,16 @@ class RstestBrowserRuntimePlugin {
 
       override generate() {
         return `
-var __rstest_browser_test_entry_ids__ = Object.create(null);
-
-__webpack_require__.rstest_register_browser_test_entry = (path, id) => {
-  __rstest_browser_test_entry_ids__[path] = id;
-};
-
-function __rstest_clean_browser_test_entry__(testEntryPath) {
-  var testEntryId = __rstest_browser_test_entry_ids__[testEntryPath];
-  if (testEntryId !== undefined) {
-    delete __webpack_module_cache__[testEntryId];
+function __rstest_clean_browser_module_cache__(moduleIds) {
+  for (var i = 0; i < moduleIds.length; i++) {
+    var id = moduleIds[i];
+    if (id !== undefined && id !== null) {
+      delete __webpack_module_cache__[id];
+    }
   }
 }
 
-(globalThis[${JSON.stringify(RSTEST_BROWSER_CACHE_CLEANERS_KEY)}] ??= new Set()).add(__rstest_clean_browser_test_entry__);
+(globalThis[${JSON.stringify(RSTEST_BROWSER_CACHE_CLEANERS_KEY)}] ??= new Set()).add(__rstest_clean_browser_module_cache__);
 `;
       }
     }
@@ -171,8 +167,28 @@ export type BrowserProjectServer = {
   environmentName: string;
   rsbuildInstance: RsbuildInstance;
   close: () => Promise<void>;
-  port: number;
+  origin: string;
   manifestPath: string;
+};
+
+export const resolveBrowserServerOrigin = ({
+  host,
+  boundAddress,
+  port,
+}: {
+  host: string;
+  boundAddress: string;
+  port: number;
+}): string => {
+  let originHost: string;
+  if (boundAddress === '0.0.0.0') {
+    originHost = '127.0.0.1';
+  } else if (boundAddress === '::') {
+    originHost = '[::1]';
+  } else {
+    originHost = isIPv6(host) ? `[${host}]` : host;
+  }
+  return new URL(`http://${originHost}:${port}`).origin;
 };
 
 /**
@@ -760,7 +776,7 @@ export const buildBrowserRuntimeRows = (
     throw new Error('No browser-enabled projects found.');
   }
   for (const project of browserProjects) {
-    const { browser, setupFiles } = project.normalizedConfig;
+    const { browser } = project.normalizedConfig;
     // Per-project and browser-agnostic: every row of a project shares the
     // projection so one Map entry backs all its rows.
     const runtimeConfig = serializableConfig(
@@ -789,7 +805,6 @@ export const buildBrowserRuntimeRows = (
         headless,
         environmentName: project.environmentName,
         projectRoot: normalize(project.rootPath),
-        hasSetupFiles: (setupFiles?.length ?? 0) > 0,
         screenshotFailures: entry.screenshotFailures,
         viewport: entry.viewport,
         expect: entry.expect,
@@ -894,12 +909,14 @@ const generateManifestModule = ({
   manifestPath,
   entries,
   isWatchMode,
+  enableCacheControl,
 }: {
   manifestPath: string;
   entries: Array<
     Pick<BrowserProjectEntries, 'project' | 'setupFiles' | 'testFiles'>
   >;
   isWatchMode: boolean;
+  enableCacheControl: boolean;
 }): string => {
   const manifestDirPosix = normalize(dirname(manifestPath));
 
@@ -931,7 +948,7 @@ const generateManifestModule = ({
   lines.push('];');
   lines.push('');
 
-  // 2. Setup loaders for each project
+  // 2. Setup loaders and weak module IDs for each project
   lines.push('// Setup loaders for each project');
   lines.push('export const projectSetupLoaders = {');
   for (const { project, setupFiles } of entries) {
@@ -939,6 +956,20 @@ const generateManifestModule = ({
     for (const filePath of setupFiles) {
       const relativePath = toRelativeImport(filePath);
       lines.push(`    () => import(${JSON.stringify(relativePath)}),`);
+    }
+    lines.push('  ],');
+  }
+  lines.push('};');
+  lines.push('');
+
+  lines.push('export const projectSetupModuleIds = {');
+  for (const { project, setupFiles } of entries) {
+    lines.push(`  ${JSON.stringify(project.name)}: [`);
+    if (enableCacheControl) {
+      for (const filePath of setupFiles) {
+        const relativePath = toRelativeImport(filePath);
+        lines.push(`    require.resolveWeak(${JSON.stringify(relativePath)}),`);
+      }
     }
     lines.push('  ],');
   }
@@ -966,7 +997,11 @@ const generateManifestModule = ({
         projectRootPosix,
       );
       const { includeSource } = project.normalizedConfig;
-      const emitContext = (contextVarName: string, regExp: RegExp): void => {
+      const emitContext = (
+        contextVarName: string,
+        regExp: RegExp,
+        mode: 'lazy' | 'weak' = 'lazy',
+      ): void => {
         lines.push(
           `const ${contextVarName} = import.meta.webpackContext(${JSON.stringify(projectRootPosix)}, {`,
         );
@@ -975,12 +1010,20 @@ const generateManifestModule = ({
         if (excludeRegExp) {
           lines.push(`  exclude: ${excludeRegExp.toString()},`);
         }
-        lines.push("  mode: 'lazy',");
+        lines.push(`  mode: '${mode}',`);
         lines.push('});');
       };
 
       if (includeSource.length === 0) {
         emitContext(varName, includeRegExp);
+        if (enableCacheControl) {
+          emitContext(`${varName}_weak`, includeRegExp, 'weak');
+          lines.push(
+            `const ${varName}_resolve = (key) => { try { return ${varName}_weak.resolve(key); } catch { return undefined; } };`,
+          );
+        } else {
+          lines.push(`const ${varName}_resolve = () => undefined;`);
+        }
       } else {
         // In-source test files (`includeSource`) carry an
         // `if (import.meta.rstest)` block. The include context can't see them,
@@ -990,8 +1033,9 @@ const generateManifestModule = ({
         // source-context keys would execute never-probed files and fail with
         // "No test suites found"). The probed list can go stale until a
         // manifest refresh; scheduled-by-path loading never does.
+        const sourceRegExp = globPatternsToRegExp(includeSource);
         emitContext(`${varName}_include`, includeRegExp);
-        emitContext(`${varName}_source`, globPatternsToRegExp(includeSource));
+        emitContext(`${varName}_source`, sourceRegExp);
         const probedKeys = testFiles.map((filePath) =>
           toContextKey(filePath, projectRootPosix),
         );
@@ -1009,6 +1053,15 @@ const generateManifestModule = ({
         );
         lines.push('  },');
         lines.push(');');
+        if (enableCacheControl) {
+          emitContext(`${varName}_include_weak`, includeRegExp, 'weak');
+          emitContext(`${varName}_source_weak`, sourceRegExp, 'weak');
+          lines.push(
+            `const ${varName}_resolve = (key) => { try { return ${varName}_includeKeys.has(key) ? ${varName}_include_weak.resolve(key) : ${varName}_source_weak.resolve(key); } catch { return undefined; } };`,
+          );
+        } else {
+          lines.push(`const ${varName}_resolve = () => undefined;`);
+        }
       }
     } else {
       // One-shot runs: the file set is fixed and already filtered, so emit an
@@ -1029,6 +1082,20 @@ const generateManifestModule = ({
       );
       lines.push(`  keys: () => Object.keys(${varName}_modules),`);
       lines.push('});');
+      if (enableCacheControl) {
+        lines.push(`const ${varName}_ids = {`);
+        for (const filePath of testFiles) {
+          const key = toContextKey(filePath, projectRootPosix);
+          const importPath = toRelativeImport(filePath);
+          lines.push(
+            `  ${JSON.stringify(key)}: require.resolveWeak(${JSON.stringify(importPath)}),`,
+          );
+        }
+        lines.push('};');
+        lines.push(`const ${varName}_resolve = (key) => ${varName}_ids[key];`);
+      } else {
+        lines.push(`const ${varName}_resolve = () => undefined;`);
+      }
     }
     lines.push('');
   }
@@ -1040,6 +1107,7 @@ const generateManifestModule = ({
     lines.push(`  ${JSON.stringify(project.name)}: {`);
     lines.push(`    getTestKeys: () => ${varName}.keys(),`);
     lines.push(`    loadTest: (key) => ${varName}(key),`);
+    lines.push(`    resolveTestModuleId: (key) => ${varName}_resolve(key),`);
     lines.push(
       `    projectRoot: ${JSON.stringify(normalize(project.rootPath))},`,
     );
@@ -1349,6 +1417,7 @@ export const createBrowserRuntime = async ({
     project: InternalProjectContext;
     modules: Record<string, string>;
     virtualModules: Record<string, string>;
+    enableCacheControl: boolean;
   }> = [];
 
   // No browser launches at construction, so the config-only runtime shares it.
@@ -1367,7 +1436,7 @@ export const createBrowserRuntime = async ({
         environmentName: firstProject.environmentName,
         rsbuildInstance: undefined as unknown as RsbuildInstance,
         close: async () => {},
-        port: 0,
+        origin: '',
         manifestPath: '',
       },
       launchSpecs,
@@ -1390,6 +1459,7 @@ export const createBrowserRuntime = async ({
     project: InternalProjectContext;
     modules: Record<string, string>;
     virtualModules: Record<string, string>;
+    enableCacheControl: boolean;
   }): void => {
     const entry = getProjectEntry(manifestModule.project);
     for (const virtualPath of Object.keys(manifestModule.virtualModules)) {
@@ -1409,6 +1479,7 @@ export const createBrowserRuntime = async ({
           },
         ],
         isWatchMode,
+        enableCacheControl: manifestModule.enableCacheControl,
       });
   };
 
@@ -1592,6 +1663,10 @@ export const createBrowserRuntime = async ({
       VIRTUAL_MANIFEST_FILENAME,
     );
     const runnerEntryPath = resolveBrowserDistFile('client/runner.js');
+    const enableHmr = shouldEnableBrowserHmr(isWatchMode, project);
+    const enableCacheControl =
+      context.command === 'list' ||
+      (!enableHmr && project.normalizedConfig.isolate === false);
     const entry = getProjectEntry(project);
     const virtualModules = {
       ...(entry?.virtualModules ?? {}),
@@ -1605,6 +1680,7 @@ export const createBrowserRuntime = async ({
           },
         ],
         isWatchMode,
+        enableCacheControl,
       }),
     };
     const virtualModulesPlugin = new rspack.experiments.VirtualModulesPlugin(
@@ -1615,14 +1691,13 @@ export const createBrowserRuntime = async ({
       project,
       modules: virtualModules,
       virtualModules,
+      enableCacheControl,
     });
 
     const rstestInternalAliases = {
       __rstest_virtual_browser_manifest__: manifestPath,
       ...staticRstestAliases,
     };
-
-    const enableHmr = shouldEnableBrowserHmr(isWatchMode, project);
 
     const rsbuildInstance = await createRsbuild({
       callerName: 'rstest',
@@ -1675,34 +1750,6 @@ export const createBrowserRuntime = async ({
       {
         name: 'rstest:browser-user-config',
         setup(api) {
-          api.modifyRsbuildConfig({
-            order: 'post',
-            handler(config) {
-              // The host owns HTTP and process signals, so Rsbuild must not create its own server.
-              // Pin after user hooks because they can override the base config.
-              config.server = { ...config.server, middlewareMode: true };
-            },
-          });
-          if (context.command === 'list') {
-            let testEntryPaths: Set<string> | undefined;
-            const getTestEntryPaths = () =>
-              (testEntryPaths ??= new Set(
-                getProjectEntry(project)?.testFiles.map(normalize) ?? [],
-              ));
-
-            api.transform(
-              {
-                test: (resourcePath) =>
-                  getTestEntryPaths().has(normalize(resourcePath)),
-              },
-              ({ code, resourcePath }) => ({
-                code: `${code}\nif (__webpack_require__.rstest_register_browser_test_entry && __webpack_module__.id != null) {
-  __webpack_require__.rstest_register_browser_test_entry(${JSON.stringify(normalize(resourcePath))}, __webpack_module__.id);
-}`,
-              }),
-            );
-          }
-
           // Internal extension entry: register host dispatch handlers without
           // coupling scheduling to individual capability implementations.
           (api as { expose?: (name: string, value: unknown) => void }).expose?.(
@@ -1913,6 +1960,25 @@ export const createBrowserRuntime = async ({
           });
         },
       },
+      {
+        name: 'rstest:browser-server-config',
+        enforce: 'post',
+        setup(api) {
+          api.modifyRsbuildConfig({
+            order: 'post',
+            handler(config) {
+              // The host owns HTTP and process signals, so Rsbuild must not create its own server.
+              // Pin in an `enforce: 'post'` plugin so even user post plugins cannot override it.
+              // Normalize an empty host to localhost so Rsbuild port probing, HTTP listen,
+              // and the headed WebSocket server bind the same loopback interface.
+              config.server = { ...config.server, middlewareMode: true };
+              if (config.server.host === '') {
+                config.server.host = 'localhost';
+              }
+            },
+          });
+        },
+      },
     ]);
 
     // Register watch plugin if in watch mode
@@ -2075,7 +2141,7 @@ export const createBrowserRuntime = async ({
         environmentName: project.environmentName,
         rsbuildInstance,
         close: async () => {},
-        port: 0,
+        origin: '',
         manifestPath,
       };
     }
@@ -2183,34 +2249,38 @@ export const createBrowserRuntime = async ({
       },
     );
 
-    const port = devServer.port;
+    const host = rsbuildInstance.getNormalizedConfig().server.host;
     try {
       await new Promise<void>((resolve, reject) => {
         server.once('error', reject);
-        server.listen(
-          port,
-          rsbuildInstance.getNormalizedConfig().server.host,
-          () => {
-            server.off('error', reject);
-            resolve();
-          },
-        );
+        server.listen(devServer.port, host, () => {
+          server.off('error', reject);
+          resolve();
+        });
+      });
+      const address = server.address();
+      if (!address || typeof address === 'string') {
+        throw new Error('Browser dev server is not listening on a TCP port.');
+      }
+      const origin = resolveBrowserServerOrigin({
+        host,
+        boundAddress: address.address,
+        port: address.port,
       });
       devServer.connectWebSocket({ server });
       await devServer.afterListen();
+      return {
+        projectName: project.name,
+        environmentName: project.environmentName,
+        rsbuildInstance,
+        close,
+        origin,
+        manifestPath,
+      };
     } catch (error) {
       await close();
       throw error;
     }
-
-    return {
-      projectName: project.name,
-      environmentName: project.environmentName,
-      rsbuildInstance,
-      close,
-      port,
-      manifestPath,
-    };
   };
 
   // Build each project's server sequentially. Servers must bind ports one at a
@@ -2255,7 +2325,7 @@ export const createBrowserRuntime = async ({
       const containerServerHost =
         containerServer.rsbuildInstance.getNormalizedConfig().server.host;
       wss = new WebSocketServer({
-        host: containerServerHost || 'localhost',
+        host: containerServerHost,
         port: 0,
         verifyClient: ({ req }: { req: IncomingMessage }) => {
           if (!req.url) return false;

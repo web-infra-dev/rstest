@@ -343,6 +343,41 @@ describe('public types and built-in reporter options', () => {
   });
 
   it.for(moduleResolutions)(
+    'infers object rows for tagged templates under $moduleResolution',
+    async ({ moduleResolution }) => {
+      await emitDeclarations(
+        `
+        import { describe, test } from '@rstest/core';
+
+        interface Row { value: number }
+
+        test.each\`value\\n\${1}\`('inline', ({ value }: Row) => {
+          value.toFixed();
+        });
+        // @ts-expect-error A template always passes a row object, even with one column.
+        test.each\`value\\n\${1}\`('scalar', (row: string) => {});
+        test.for\`value\\n\${1}\`('untyped', { retry: 1 }, ({ value }, { expect }) => {
+          expect(value).toBe(1);
+          // @ts-expect-error An unannotated column is unknown until narrowed.
+          value.toFixed();
+        });
+        describe.each<Row>\`value\\n\${1}\`('explicit', ({ value }) => {
+          value.toFixed();
+          // @ts-expect-error The explicit row type fixes the column type.
+          value.toUpperCase();
+        });
+        describe.for\`value\\n\${1}\`('inline with options', {}, (row: Row) => {
+          row.value.toFixed();
+        });
+        // @ts-expect-error The options overload also requires an object row.
+        describe.for\`value\\n\${1}\`('scalar', {}, (row: string) => {});
+        `,
+        moduleResolution,
+      );
+    },
+  );
+
+  it.for(moduleResolutions)(
     'emits declarations cleanly for @rstest/core/api under $moduleResolution',
     async ({ moduleResolution }) => {
       const dts = await emitDeclarations(

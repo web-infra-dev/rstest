@@ -197,6 +197,10 @@ class FixtureScopeManager {
   >();
   private cleaning = false;
 
+  hasInstances(): boolean {
+    return this.instances.size > 0;
+  }
+
   private getFixture(
     name: string,
     fixture: NormalizedFixture,

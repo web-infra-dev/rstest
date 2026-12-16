@@ -53,7 +53,11 @@ type TransportSerializedError = {
 export type WorkerResponse =
   | { type: 'started'; pid: number }
   | { type: 'cleanupFinished'; error?: TransportSerializedError }
-  | { type: 'workerCleanupStarted'; taskId: number }
+  | {
+      type: 'workerCleanupStarted';
+      taskId: number;
+      result?: RawTestFileResult;
+    }
   | {
       type: 'workerCleanupFinished';
       taskId: number;

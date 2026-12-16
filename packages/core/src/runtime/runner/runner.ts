@@ -216,6 +216,10 @@ export class TestRunner {
     }
   }
 
+  hasFileFixtures(): boolean {
+    return this.fileFixtureManager.hasInstances();
+  }
+
   async cleanupFileFixtures(
     result?: RawTestFileResult,
   ): Promise<RawTestFileResult | undefined> {

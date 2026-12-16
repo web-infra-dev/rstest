@@ -1,6 +1,7 @@
 import { describe, expect, it } from '@rstest/core';
 import { state } from '../../../../setup/fixtures/basic/sequence-state';
 import { value } from '../../../../setup/fixtures/basic/sequence-target';
+import { workerTest } from '../sharedState';
 
 if (process.env.SETUP_FAILURE) console.log('TEST_COLLECTED_AFTER_FAILED_SETUP');
 expect(state.firstFinished).toBe(true);
@@ -28,7 +29,8 @@ describe('setup files', () => {
     ).toBe(2);
   });
 
-  it('should have custom helper from setup', () => {
+  workerTest('should have custom helper from setup', ({ setupWorkerValue }) => {
+    expect(setupWorkerValue).toBe('setup-worker');
     const helper = (globalThis as Record<string, unknown>).__customHelper__ as (
       value: string,
     ) => string;

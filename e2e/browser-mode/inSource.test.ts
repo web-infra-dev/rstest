@@ -41,6 +41,26 @@ describe.sequential('browser mode - in-source testing', () => {
     );
   });
 
+  it('runs an in-source test under isolate: false after a regular test imports it', async () => {
+    const { cli, expectExecSuccess } = await runBrowserCli(
+      'browser-in-source',
+      {
+        args: [
+          '--isolate=false',
+          '--pool.maxWorkers=1',
+          '--reporter=verbose',
+          'tests/static.test.ts',
+          'src/sayHi.ts',
+        ],
+      },
+    );
+
+    await expectExecSuccess();
+    expect(cli.stdout).toContain('runs the in-source test in the browser');
+    expect(cli.stdout).toMatch(/Test Files.*2 passed/);
+    expect(cli.stdout).toMatch(/Tests.*2 passed/);
+  });
+
   it('does not expose import.meta.rstest to imported modules', async () => {
     for (const testPath of ['tests/static.test.ts', 'tests/dynamic.test.ts']) {
       const { cli, expectExecSuccess } = await runBrowserCli(

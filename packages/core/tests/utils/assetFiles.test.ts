@@ -117,6 +117,7 @@ describe('asset files', () => {
     );
 
     expect(compressed.byteLength).toBeLessThan(Buffer.byteLength(raw));
+    expect(compressed.buffer.byteLength).toBe(compressed.byteLength);
     expect(decompressSourceMap(compressed)).toBe(raw);
     expect(decompressSourceMap(compressSourceMap(Buffer.from(raw)))).toBe(raw);
     expect(decompressSourceMap(slice)).toBe(raw);

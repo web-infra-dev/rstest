@@ -17,6 +17,8 @@ class CleanupTimeoutWorker implements PoolWorker {
   readonly name = 'cleanup-timeout-worker';
   private readonly events = new EventEmitter();
 
+  constructor(private readonly scope: 'File' | 'Worker') {}
+
   async start(): Promise<void> {}
 
   async stop(): Promise<void> {
@@ -39,7 +41,8 @@ class CleanupTimeoutWorker implements PoolWorker {
     this.events.emit(
       'message',
       wrapWorkerResponse({
-        type: 'fileCleanupStarted',
+        type:
+          this.scope === 'File' ? 'fileCleanupStarted' : 'workerCleanupStarted',
         taskId: request.taskId,
         result: {
           coverageRaw: { preserved: true },
@@ -273,10 +276,14 @@ const createTask = (): PoolTask =>
     reuseKey: 'node',
   }) as PoolTask;
 
-describe('PoolRunner file fixture cleanup watchdog', () => {
-  it('preserves the provisional file result when cleanup times out', async () => {
+it.for([
+  { scope: 'File', timeout: FIXTURE_CLEANUP_TIMEOUT_MS },
+  { scope: 'Worker', timeout: WORKER_CLEANUP_TIMEOUT_MS },
+] as const)(
+  'PoolRunner preserves the provisional result when $scope cleanup times out',
+  async ({ scope, timeout }) => {
     rs.useFakeTimers();
-    const runner = new PoolRunner(new CleanupTimeoutWorker(), {
+    const runner = new PoolRunner(new CleanupTimeoutWorker(scope), {
       environmentKey: 'node',
       reuseKey: 'node',
       workerId: 1,
@@ -285,7 +292,7 @@ describe('PoolRunner file fixture cleanup watchdog', () => {
       await runner.start();
       const resultPromise = runner.runTest(createTask());
 
-      await rs.advanceTimersByTimeAsync(FIXTURE_CLEANUP_TIMEOUT_MS);
+      await rs.advanceTimersByTimeAsync(timeout);
 
       await expect(resultPromise).resolves.toEqual(
         expect.objectContaining({
@@ -295,7 +302,7 @@ describe('PoolRunner file fixture cleanup watchdog', () => {
           status: 'failed',
           errors: [
             expect.objectContaining({
-              message: `File fixture cleanup did not finish within ${FIXTURE_CLEANUP_TIMEOUT_MS}ms`,
+              message: `${scope} fixture cleanup did not finish within ${timeout}ms`,
             }),
           ],
         }),
@@ -304,8 +311,8 @@ describe('PoolRunner file fixture cleanup watchdog', () => {
       rs.useRealTimers();
       await runner.stop();
     }
-  });
-});
+  },
+);
 
 describe('PoolRunner worker fixture cleanup', () => {
   it('uses the longer watchdog for in-task worker cleanup', async () => {

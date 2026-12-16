@@ -2,6 +2,7 @@ import { describe, expect, it } from '@rstest/core';
 import type { InternalProjectContext } from '@rstest/core/internal/browser';
 import {
   createBrowserContextExcludeRegExp,
+  resolveBrowserServerOrigin,
   resolveViewport,
   shouldEnableBrowserHmr,
 } from '../src/browserRsbuild';
@@ -276,5 +277,27 @@ describe('browser config resolution', () => {
     expect(resolveViewport({ width: Number.NaN, height: 600 })).toEqual(
       DEFAULT_BROWSER_VIEWPORT,
     );
+  });
+
+  it('resolves browser server origin from configured host and bound address', () => {
+    const cases: Array<[host: string, boundAddress: string, expected: string]> =
+      [
+        ['localhost', '::1', 'http://localhost:4000'],
+        ['localhost', '127.0.0.1', 'http://localhost:4000'],
+        ['127.0.0.1', '127.0.0.1', 'http://127.0.0.1:4000'],
+        ['::1', '::1', 'http://[::1]:4000'],
+        ['0:0:0:0:0:0:0:1', '::1', 'http://[::1]:4000'],
+        ['0.0.0.0', '0.0.0.0', 'http://127.0.0.1:4000'],
+        ['::', '::', 'http://[::1]:4000'],
+        ['0:0:0:0:0:0:0:0', '::', 'http://[::1]:4000'],
+        ['0000:0000:0000:0000:0000:0000:0000:0000', '::', 'http://[::1]:4000'],
+        ['my-host.local', '127.0.0.1', 'http://my-host.local:4000'],
+      ];
+
+    for (const [host, boundAddress, expected] of cases) {
+      expect(
+        resolveBrowserServerOrigin({ host, boundAddress, port: 4000 }),
+      ).toBe(expected);
+    }
   });
 });
