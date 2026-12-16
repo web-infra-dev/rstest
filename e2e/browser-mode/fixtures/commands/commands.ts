@@ -77,6 +77,12 @@ export const testCommands = {
     throw new Error(`command-failed:${label}`);
   },
 
+  registerFailingCleanup(ctx: PwCommandContext, label: string) {
+    ctx.onCleanup(() => {
+      throw new Error(`cleanup-failed:${label}`);
+    });
+  },
+
   async screenshotLocator(ctx: PwCommandContext, target: unknown) {
     return ctx.provider.resolveLocator(target).screenshot();
   },

@@ -99,13 +99,6 @@ const resolveInvocationScopeId = (testPath: string): string => {
   return getFileTaskId(testPath);
 };
 
-export const getActiveCommandScopeId = (): string | undefined => {
-  if (!scopeReaders || scopeReaders.isRunningConcurrentTests()) {
-    return undefined;
-  }
-  return scopeReaders.getCurrentTask()?.taskId;
-};
-
 const dispatchCleanup = (scopeIds: string[]): Promise<void> => {
   const { testPath, projectName, instanceName } = getCommandTarget();
   const requestId = createRequestId('browser-command-cleanup');

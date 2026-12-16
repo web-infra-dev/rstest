@@ -64,7 +64,6 @@ import { callBrowserRpc } from './browserRpc';
 import {
   cleanupAllPendingCommands,
   cleanupCommandsForScope,
-  getActiveCommandScopeId,
   setCommandScopeReaders,
 } from './commands';
 import { resetViewport, setViewportConcurrencyReader } from './viewport';
@@ -857,34 +856,18 @@ const run = async () => {
       };
 
       let viewportRestoreFailed = false;
-      let completedSuiteId: string | undefined;
       const runnerHooks: RunnerHooks & FileCleanupHooks = {
         onTaskCleanup: () => {
-          const viewportPromise = viewportRestoreFailed
-            ? undefined
-            : resetViewport()?.catch((error: unknown) => {
-                viewportRestoreFailed = true;
-                throw new Error(
-                  `Failed to restore the browser viewport after a test. ${error instanceof Error ? error.message : String(error)}`,
-                  { cause: error },
-                );
-              });
-          const scopeId = completedSuiteId ?? getActiveCommandScopeId();
-          completedSuiteId = undefined;
-          const commandPromise = cleanupCommandsForScope(scopeId);
-          if (!commandPromise) return viewportPromise;
-          if (!viewportPromise) return commandPromise;
-          return Promise.allSettled([viewportPromise, commandPromise]).then(
-            ([viewportResult, commandResult]) => {
-              if (viewportResult.status === 'rejected') {
-                throw viewportResult.reason;
-              }
-              if (commandResult.status === 'rejected') {
-                throw commandResult.reason;
-              }
-            },
-          );
+          if (viewportRestoreFailed) return;
+          return resetViewport()?.catch((error: unknown) => {
+            viewportRestoreFailed = true;
+            throw new Error(
+              `Failed to restore the browser viewport after a test. ${error instanceof Error ? error.message : String(error)}`,
+              { cause: error },
+            );
+          });
         },
+        onUserTaskCleanup: (taskId) => cleanupCommandsForScope(taskId),
         onFileCleanupStart: async (result) => {
           if (result && globalThis.__coverage__) {
             result.coverage = globalThis.__coverage__ as CoverageMapData;
@@ -909,7 +892,6 @@ const run = async () => {
           dispatchRunnerLifecycle('file-ready', test);
         },
         onTestSuiteStart: async (test) => {
-          completedSuiteId = undefined;
           taskStack.push({
             taskId: test.testId,
             taskName: test.name,
@@ -921,12 +903,10 @@ const run = async () => {
           dispatchRunnerLifecycle('suite-start', test);
         },
         onTestSuiteResult: async (result) => {
-          completedSuiteId = result.testId;
           removeTaskFromStack(result.testId);
           dispatchRunnerLifecycle('suite-result', result);
         },
         onTestCaseStart: async (test) => {
-          completedSuiteId = undefined;
           taskStack.push({
             taskId: test.testId,
             taskName: test.name,

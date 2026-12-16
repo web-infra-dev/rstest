@@ -36,6 +36,19 @@ describe('browser mode - custom host commands', () => {
     }
   });
 
+  it('attributes ctx.onCleanup failures to the owning test or suite without aborting the file', async () => {
+    const { expectExecFailed, cli } = await runBrowserCli('commands', {
+      args: ['--include', 'cleanup-error/cleanupFailure.test.ts'],
+    });
+    await expectExecFailed();
+    expect(cli.log).toContain('cleanup-failed:case-cleanup-boom');
+    expect(cli.log).toContain('cleanup-failed:suite-cleanup-boom');
+    expect(cli.stdout).toContain('ENCLOSING_AFTER_ALL_RAN');
+    expect(cli.stdout).toContain('FOLLOWUP_TEST_RAN');
+    expect(cli.stdout).toContain('AFTER_SUITE_CLEANUP_TEST_RAN');
+    expect(cli.stdout).toContain('Tests 1 failed | 3 passed');
+  });
+
   it('isolates browser.commands per project in multi-project runs', async () => {
     const { expectExecSuccess, cli } = await runBrowserCli('commands', {
       args: ['--config', 'rstest.multiproject.config.mts'],

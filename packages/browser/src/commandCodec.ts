@@ -34,6 +34,23 @@ const isUint8ArrayView = (value: unknown): value is Uint8Array =>
 const hasOwn = (obj: object, key: string): boolean =>
   Object.prototype.hasOwnProperty.call(obj, key);
 
+const setOwnDataProperty = (
+  target: Record<string, unknown>,
+  key: string,
+  value: unknown,
+): void => {
+  if (key === '__proto__') {
+    Object.defineProperty(target, key, {
+      value,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+    return;
+  }
+  target[key] = value;
+};
+
 const encodeBytesToBase64 = (bytes: Uint8Array): string => {
   const nativeToBase64 = (bytes as Uint8Array & { toBase64?: () => string })
     .toBase64;
@@ -168,7 +185,11 @@ const encodeValue = (
     if (isCrossRealmPlainObject(value)) {
       const encoded: Record<string, unknown> = {};
       for (const key of Object.keys(value)) {
-        encoded[key] = encodeValue(value[key], options, ancestors);
+        setOwnDataProperty(
+          encoded,
+          key,
+          encodeValue(value[key], options, ancestors),
+        );
       }
       if (hasOwn(value, COMMAND_WIRE_TAG)) {
         return {
@@ -210,7 +231,7 @@ const decodePlainObject = (
 ): Record<string, unknown> => {
   const decoded: Record<string, unknown> = {};
   for (const key of Object.keys(obj)) {
-    decoded[key] = decodeCommandValue(obj[key]);
+    setOwnDataProperty(decoded, key, decodeCommandValue(obj[key]));
   }
   return decoded;
 };

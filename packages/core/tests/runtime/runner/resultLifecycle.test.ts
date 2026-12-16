@@ -62,3 +62,111 @@ it('does not hold a case slot while its result hook is pending', async () => {
     await run;
   }
 });
+
+it('attributes onUserTaskCleanup errors to the owning test and suite without aborting the file', async () => {
+  const snapshotClient = {
+    setup: async () => {},
+    finish: async () => ({}),
+    skipTest: () => {},
+    getSnapshotState: () => ({}),
+  } as unknown as SnapshotClient;
+  const workerState = {
+    project: 'test',
+    projectRoot: process.cwd(),
+    rootPath: process.cwd(),
+    runtimeConfig: {
+      maxConcurrency: 1,
+      sequence: { hooks: 'stack' },
+    } as RuntimeConfig,
+    taskId: 0,
+    buildId: 0,
+    outputModule: false,
+    environment: 'node',
+    testPath: __filename,
+    distPath: __filename,
+    snapshotClient,
+    snapshotOptions: {},
+  } as WorkerState;
+  const taskContext: TaskContext = {
+    getCurrent: () => undefined,
+    run: (_task, fn) => fn(),
+    setFallback: () => {},
+  };
+  const { runner } = createRunner({ workerState, taskContext });
+  const events: string[] = [];
+
+  runtimeAPI.describe('case cleanup suite', () => {
+    runtimeAPI.afterAll(() => {
+      events.push('case-suite-afterAll');
+    });
+    runtimeAPI.it('failing case cleanup', () => {
+      events.push('test-1');
+    });
+    runtimeAPI.it('subsequent test still runs', () => {
+      events.push('test-2');
+    });
+  });
+
+  runtimeAPI.describe('failing suite cleanup', () => {
+    runtimeAPI.it('passes inside suite', () => {
+      events.push('test-3');
+    });
+  });
+
+  runtimeAPI.it('test after failing suite', () => {
+    events.push('test-4');
+  });
+
+  await runner.prepareTests(__filename);
+  const collected = await runner.collectTests();
+  const caseSuite = collected.find(
+    (t) => t.type === 'suite' && t.name === 'case cleanup suite',
+  );
+  if (!caseSuite || caseSuite.type !== 'suite') {
+    throw new Error('Expected case cleanup suite to be collected.');
+  }
+  const failingCaseId = caseSuite.tests[0]!.testId;
+  const failingSuiteId = collected.find(
+    (t) => t.type === 'suite' && t.name === 'failing suite cleanup',
+  )!.testId;
+
+  const suiteResults = new Map<string, string>();
+  const fileResult = await runner.runTests(
+    __filename,
+    {
+      onUserTaskCleanup: (taskId) => {
+        if (taskId === failingCaseId) {
+          throw new Error('case cleanup exploded');
+        }
+        if (taskId === failingSuiteId) {
+          throw new Error('suite cleanup exploded');
+        }
+      },
+      onTestSuiteResult: async (suiteResult) => {
+        suiteResults.set(suiteResult.name, suiteResult.status);
+      },
+      getCountOfFailedTests: async () => 0,
+    },
+    {} as Rstest,
+  );
+
+  expect(events).toEqual([
+    'test-1',
+    'test-2',
+    'case-suite-afterAll',
+    'test-3',
+    'test-4',
+  ]);
+  expect(fileResult.status).toBe('failed');
+  expect(fileResult.results.map((r) => [r.name, r.status])).toEqual([
+    ['failing case cleanup', 'failed'],
+    ['subsequent test still runs', 'passed'],
+    ['passes inside suite', 'passed'],
+    ['test after failing suite', 'passed'],
+  ]);
+  expect(fileResult.results[0]!.errors?.[0]?.message).toContain(
+    'case cleanup exploded',
+  );
+  expect(suiteResults.get('failing suite cleanup')).toBe('failed');
+  expect(fileResult.errors?.[0]?.message).toContain('suite cleanup exploded');
+});

@@ -105,6 +105,41 @@ describe('browser command wire codec', () => {
     expect(decoded).toEqual(userPayload);
   });
 
+  it('preserves own __proto__ properties without mutating object prototypes', () => {
+    const parsed = JSON.parse(
+      '{"__proto__":{"polluted":1},"ok":true}',
+    ) as Record<string, unknown>;
+    const decoded = decodeCommandValue(
+      jsonRoundTrip(encodeCommandValue(parsed)),
+    ) as Record<string, unknown>;
+
+    expect(Object.prototype.hasOwnProperty.call(decoded, '__proto__')).toBe(
+      true,
+    );
+    expect(
+      Object.getOwnPropertyDescriptor(decoded, '__proto__')?.value,
+    ).toEqual({ polluted: 1 });
+    expect(Object.getPrototypeOf(decoded)).toBe(Object.prototype);
+    expect(decoded.polluted).toBeUndefined();
+    expect(decoded.ok).toBe(true);
+
+    const escaped = JSON.parse(
+      '{"__rstest_command_wire__":"bytes","__proto__":{"nested":2}}',
+    ) as Record<string, unknown>;
+    const decodedEscaped = decodeCommandValue(
+      jsonRoundTrip(encodeCommandValue(escaped)),
+    ) as Record<string, unknown>;
+
+    expect(
+      Object.prototype.hasOwnProperty.call(decodedEscaped, '__proto__'),
+    ).toBe(true);
+    expect(
+      Object.getOwnPropertyDescriptor(decodedEscaped, '__proto__')?.value,
+    ).toEqual({ nested: 2 });
+    expect(Object.getPrototypeOf(decodedEscaped)).toBe(Object.prototype);
+    expect(decodedEscaped.__rstest_command_wire__).toBe('bytes');
+  });
+
   it('supports shared DAG object references and rejects circular or non-serializable values', () => {
     const shared = { ok: true };
     const decodedShared = decodeCommandArgs(

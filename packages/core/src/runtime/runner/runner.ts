@@ -656,6 +656,25 @@ export class TestRunner {
         snapshotClient.skipTest(testPath, getTaskNameWithPrefix(test));
       }
 
+      if (hooks.onUserTaskCleanup) {
+        try {
+          const cleanup = hooks.onUserTaskCleanup(test.testId);
+          if (cleanup) await cleanup;
+        } catch (error) {
+          const wasFailed = result.status === 'failed';
+          result.status = 'failed';
+          result.errors ??= [];
+          result.errors.push(...(await formatTestError(error)));
+          test.context.task.result = result;
+          if (!wasFailed && !skipped) {
+            snapshotClient.skipTest(testPath, getTaskNameWithPrefix(test));
+          }
+          if (!failureScreenshotCaptured) {
+            await captureFailedAttempt();
+          }
+        }
+      }
+
       result.meta = test.meta;
 
       test.onFinished.length = onFinishedSnapshot;
@@ -879,6 +898,15 @@ export class TestRunner {
                 );
                 if (!completed) {
                   break;
+                }
+              }
+
+              if (hooks.onUserTaskCleanup) {
+                try {
+                  const cleanup = hooks.onUserTaskCleanup(test.testId);
+                  if (cleanup) await cleanup;
+                } catch (error) {
+                  result.errors?.push(...(await formatTestError(error)));
                 }
               }
             }
