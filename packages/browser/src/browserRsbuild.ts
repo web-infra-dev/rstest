@@ -5,7 +5,7 @@ import {
   type IncomingMessage,
   type ServerResponse,
 } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { type AddressInfo, isIPv6 } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import type { Rspack, BrowserName } from '@rstest/core';
 import {
@@ -167,8 +167,28 @@ export type BrowserProjectServer = {
   environmentName: string;
   rsbuildInstance: RsbuildInstance;
   close: () => Promise<void>;
-  port: number;
+  origin: string;
   manifestPath: string;
+};
+
+export const resolveBrowserServerOrigin = ({
+  host,
+  boundAddress,
+  port,
+}: {
+  host: string;
+  boundAddress: string;
+  port: number;
+}): string => {
+  let originHost: string;
+  if (boundAddress === '0.0.0.0') {
+    originHost = '127.0.0.1';
+  } else if (boundAddress === '::') {
+    originHost = '[::1]';
+  } else {
+    originHost = isIPv6(host) ? `[${host}]` : host;
+  }
+  return new URL(`http://${originHost}:${port}`).origin;
 };
 
 /**
@@ -1416,7 +1436,7 @@ export const createBrowserRuntime = async ({
         environmentName: firstProject.environmentName,
         rsbuildInstance: undefined as unknown as RsbuildInstance,
         close: async () => {},
-        port: 0,
+        origin: '',
         manifestPath: '',
       },
       launchSpecs,
@@ -1730,15 +1750,6 @@ export const createBrowserRuntime = async ({
       {
         name: 'rstest:browser-user-config',
         setup(api) {
-          api.modifyRsbuildConfig({
-            order: 'post',
-            handler(config) {
-              // The host owns HTTP and process signals, so Rsbuild must not create its own server.
-              // Pin after user hooks because they can override the base config.
-              config.server = { ...config.server, middlewareMode: true };
-            },
-          });
-
           // Internal extension entry: register host dispatch handlers without
           // coupling scheduling to individual capability implementations.
           (api as { expose?: (name: string, value: unknown) => void }).expose?.(
@@ -1949,6 +1960,25 @@ export const createBrowserRuntime = async ({
           });
         },
       },
+      {
+        name: 'rstest:browser-server-config',
+        enforce: 'post',
+        setup(api) {
+          api.modifyRsbuildConfig({
+            order: 'post',
+            handler(config) {
+              // The host owns HTTP and process signals, so Rsbuild must not create its own server.
+              // Pin in an `enforce: 'post'` plugin so even user post plugins cannot override it.
+              // Normalize an empty host to localhost so Rsbuild port probing, HTTP listen,
+              // and the headed WebSocket server bind the same loopback interface.
+              config.server = { ...config.server, middlewareMode: true };
+              if (config.server.host === '') {
+                config.server.host = 'localhost';
+              }
+            },
+          });
+        },
+      },
     ]);
 
     // Register watch plugin if in watch mode
@@ -2111,7 +2141,7 @@ export const createBrowserRuntime = async ({
         environmentName: project.environmentName,
         rsbuildInstance,
         close: async () => {},
-        port: 0,
+        origin: '',
         manifestPath,
       };
     }
@@ -2219,34 +2249,38 @@ export const createBrowserRuntime = async ({
       },
     );
 
-    const port = devServer.port;
+    const host = rsbuildInstance.getNormalizedConfig().server.host;
     try {
       await new Promise<void>((resolve, reject) => {
         server.once('error', reject);
-        server.listen(
-          port,
-          rsbuildInstance.getNormalizedConfig().server.host,
-          () => {
-            server.off('error', reject);
-            resolve();
-          },
-        );
+        server.listen(devServer.port, host, () => {
+          server.off('error', reject);
+          resolve();
+        });
+      });
+      const address = server.address();
+      if (!address || typeof address === 'string') {
+        throw new Error('Browser dev server is not listening on a TCP port.');
+      }
+      const origin = resolveBrowserServerOrigin({
+        host,
+        boundAddress: address.address,
+        port: address.port,
       });
       devServer.connectWebSocket({ server });
       await devServer.afterListen();
+      return {
+        projectName: project.name,
+        environmentName: project.environmentName,
+        rsbuildInstance,
+        close,
+        origin,
+        manifestPath,
+      };
     } catch (error) {
       await close();
       throw error;
     }
-
-    return {
-      projectName: project.name,
-      environmentName: project.environmentName,
-      rsbuildInstance,
-      close,
-      port,
-      manifestPath,
-    };
   };
 
   // Build each project's server sequentially. Servers must bind ports one at a
@@ -2291,7 +2325,7 @@ export const createBrowserRuntime = async ({
       const containerServerHost =
         containerServer.rsbuildInstance.getNormalizedConfig().server.host;
       wss = new WebSocketServer({
-        host: containerServerHost || 'localhost',
+        host: containerServerHost,
         port: 0,
         verifyClient: ({ req }: { req: IncomingMessage }) => {
           if (!req.url) return false;

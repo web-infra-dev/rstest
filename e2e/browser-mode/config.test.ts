@@ -1,8 +1,9 @@
 import fs from 'node:fs';
+import net from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from '@rstest/core';
-import { runBrowserCli } from './utils';
+import { runBrowserCli, shouldRunHeadedBrowserTests } from './utils';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -15,6 +16,98 @@ describe('browser mode - config options', () => {
     expect(cli.stdout).toContain('git/source-dir.test.ts');
     expect(cli.stdout).toContain('modified/modified.test.ts');
   });
+
+  it('should use configured server.host for headless browser runner URLs', async () => {
+    const { expectExecSuccess, cli } = await runBrowserCli('config', {
+      args: ['index.test.ts'],
+      env: { RSTEST_E2E_SERVER_HOST: '127.0.0.1' },
+    });
+    await expectExecSuccess();
+    expect(cli.stdout).toMatch(/Tests.*passed/);
+    expect(cli.stdout).toContain('index.test.ts');
+  });
+
+  it('should resolve IPv4 wildcard server.host to 127.0.0.1', async () => {
+    const { expectExecSuccess, cli } = await runBrowserCli('config', {
+      args: ['index.test.ts'],
+      env: {
+        RSTEST_E2E_SERVER_HOST: '0.0.0.0',
+        RSTEST_E2E_EXPECTED_SERVER_HOST: '127.0.0.1',
+      },
+    });
+    await expectExecSuccess();
+    expect(cli.stdout).toMatch(/Tests.*passed/);
+    expect(cli.stdout).toContain('index.test.ts');
+  });
+
+  it('should normalize empty server.host to localhost', async () => {
+    const { expectExecSuccess, cli } = await runBrowserCli('config', {
+      args: ['index.test.ts'],
+      env: { RSTEST_E2E_SERVER_HOST: '' },
+    });
+    await expectExecSuccess();
+    expect(cli.stdout).toMatch(/Tests.*passed/);
+    expect(cli.stdout).toContain('index.test.ts');
+  });
+
+  it('should normalize empty server.host from an enforce:post plugin before port probing', async () => {
+    const blocker = net.createServer();
+    await new Promise<void>((resolve, reject) => {
+      blocker.once('error', reject);
+      blocker.listen(0, 'localhost', () => {
+        blocker.off('error', reject);
+        resolve();
+      });
+    });
+    try {
+      const address = blocker.address();
+      if (!address || typeof address === 'string') {
+        throw new Error('Failed to bind port blocker on localhost.');
+      }
+      const { expectExecSuccess, cli } = await runBrowserCli('config', {
+        args: ['index.test.ts'],
+        env: {
+          RSTEST_E2E_SERVER_HOST: '',
+          RSTEST_E2E_SERVER_HOST_ENFORCE_POST: 'true',
+          RSTEST_E2E_SERVER_PORT: String(address.port),
+        },
+      });
+      await expectExecSuccess();
+      expect(cli.stdout).toMatch(/Tests.*passed/);
+      expect(cli.stdout).toContain('index.test.ts');
+    } finally {
+      await new Promise<void>((resolve) => blocker.close(() => resolve()));
+    }
+  });
+
+  it('should use configured server.host when listing browser tests', async () => {
+    const { expectExecSuccess, cli } = await runBrowserCli('config', {
+      command: 'list',
+      args: ['index.test.ts'],
+      env: { RSTEST_E2E_SERVER_HOST: '127.0.0.1' },
+    });
+    await expectExecSuccess();
+    expect(cli.stdout).toContain(
+      'index.test.ts > rsbuild config options > should use configured server.host (127.0.0.1)',
+    );
+  });
+
+  it.runIf(shouldRunHeadedBrowserTests)(
+    'should use configured server.host for headed container and runner URLs',
+    async () => {
+      const { expectExecSuccess, cli } = await runBrowserCli('config', {
+        args: ['index.test.ts', '--browser.headless=false'],
+        env: { RSTEST_E2E_SERVER_HOST: '127.0.0.1' },
+      });
+      await expectExecSuccess();
+      expect(cli.stdout).toMatch(
+        /Browser mode opened at http:\/\/127\.0\.0\.1:\d+\//,
+      );
+      expect(cli.stdout).toMatch(/Tests.*passed/);
+      expect(cli.stdout).toContain('index.test.ts');
+    },
+    60_000,
+  );
 
   it('should run browser tests added after initial empty entries', async () => {
     const { expectExecSuccess, cli } = await runBrowserCli('config', {

@@ -169,7 +169,7 @@ export const createHeadedScheduler = async ({
     projects: [toWireRow(headedRow)],
   };
   runtime.setContainerOptions(headedHostOptions, containerId);
-  const containerUrl = `http://localhost:${runtime.containerServer.port}/?containerId=${encodeURIComponent(containerId)}`;
+  const containerUrl = `${runtime.containerServer.origin}/?containerId=${encodeURIComponent(containerId)}`;
   // Each headed lane runs its row's project only and stamps each file with its
   // instanceName so the container forwards it in the iframe options.
   const stampLaneFiles = (
