@@ -103,6 +103,31 @@ describe('test build config', () => {
     expect(cli.stdout).not.toContain('ignored.test.ts');
   });
 
+  it('modifyRstestConfig can exclude files with invalid environment comments', async ({
+    onTestFinished,
+  }) => {
+    const { cli, expectExecSuccess } = await runRstestCli({
+      command: 'rstest',
+      args: [
+        'list',
+        '--filesOnly',
+        '--config',
+        'rstest.environment.config.mts',
+        '--include',
+        'invalidEnvironment.fixture.ts',
+      ],
+      onTestFinished,
+      options: {
+        nodeOptions: {
+          cwd: join(__dirname, 'fixtures/modifyRstestConfig'),
+        },
+      },
+    });
+
+    await expectExecSuccess();
+    expect(cli.stdout.trim()).toBe('environment.test.ts');
+  });
+
   it('modifyRstestConfig should apply when initial node test entries are empty', async ({
     onTestFinished,
   }) => {
