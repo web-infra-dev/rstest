@@ -34,18 +34,20 @@ if (version !== browserVersion) {
 const isBuildWatch = process.argv.includes('--watch');
 const enableSourceMap = process.env.SOURCEMAP === 'true';
 
+// Inline snapshots locate their call site by function name.
+const keepNames = { keep_fnames: true, keep_classnames: true };
+
 const readableMinifyConfig = {
   jsOptions: {
     minimizerOptions: {
-      mangle: false,
+      mangle: keepNames,
       minify: false,
       compress: {
-        defaults: false,
-        unused: true,
-        dead_code: true,
-        toplevel: true,
-        // Inline snapshots locate their call site through this function name.
-        keep_fnames: true,
+        ...keepNames,
+        // Keep named frames such as runTask in worker error stacks.
+        inline: false,
+        collapse_vars: false,
+        reduce_vars: false,
       },
       format: {
         comments: 'some',
