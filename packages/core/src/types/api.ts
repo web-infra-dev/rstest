@@ -97,7 +97,23 @@ type TestCall<Fn> = {
 
 type TestFn<ExtraContext = object> = TestCall<TestCallbackFn<ExtraContext>>;
 
+// Without an explicit row type on the tag, infer it from the callback instead.
+// The template itself provides no type information about the column names.
+type TemplateCall<Args extends unknown[] = []> = {
+  <T extends object = Record<string, unknown>>(
+    description: string | RuntimeFunction,
+    fn?: (param: T, ...args: Args) => MaybePromise<void>,
+    timeout?: number,
+  ): void;
+  <T extends object = Record<string, unknown>>(
+    description: string | RuntimeFunction,
+    options: TestOptions,
+    fn?: (param: T, ...args: Args) => MaybePromise<void>,
+  ): void;
+};
+
 export type TestEachFn = {
+  (strings: TemplateStringsArray, ...expressions: unknown[]): TemplateCall;
   <T extends Record<string, unknown>>(
     cases: readonly T[],
   ): TestCall<(param: T) => MaybePromise<void>>;
@@ -108,19 +124,23 @@ export type TestEachFn = {
     cases: readonly T[],
   ): TestCall<(...args: [...T]) => MaybePromise<void>>;
   <T>(cases: readonly T[]): TestCall<(param: T) => MaybePromise<void>>;
-  <T extends object = any>(
+  <T extends object>(
     strings: TemplateStringsArray,
     ...expressions: unknown[]
   ): TestCall<(param: T) => MaybePromise<void>>;
 };
 
 export interface TestForFn<ExtraContext = object> {
+  (
+    strings: TemplateStringsArray,
+    ...expressions: unknown[]
+  ): TemplateCall<[context: TestContext & ExtraContext]>;
   <T>(
     cases: readonly T[],
   ): TestCall<
     (param: T, context: TestContext & ExtraContext) => MaybePromise<void>
   >;
-  <T extends object = any>(
+  <T extends object>(
     strings: TemplateStringsArray,
     ...expressions: unknown[]
   ): TestCall<
@@ -142,6 +162,7 @@ type DescribeCall<Fn> = {
 };
 
 export type DescribeEachFn = {
+  (strings: TemplateStringsArray, ...expressions: unknown[]): TemplateCall;
   <T extends Record<string, unknown>>(
     cases: readonly T[],
   ): DescribeCall<(param: T) => MaybePromise<void>>;
@@ -152,15 +173,16 @@ export type DescribeEachFn = {
     cases: readonly T[],
   ): DescribeCall<(...args: [...T]) => MaybePromise<void>>;
   <T>(cases: readonly T[]): DescribeCall<(param: T) => MaybePromise<void>>;
-  <T extends object = any>(
+  <T extends object>(
     strings: TemplateStringsArray,
     ...expressions: unknown[]
   ): DescribeCall<(param: T) => MaybePromise<void>>;
 };
 
 export type DescribeForFn = {
+  (strings: TemplateStringsArray, ...expressions: unknown[]): TemplateCall;
   <T>(cases: readonly T[]): DescribeCall<(param: T) => MaybePromise<void>>;
-  <T extends object = any>(
+  <T extends object>(
     strings: TemplateStringsArray,
     ...expressions: unknown[]
   ): DescribeCall<(param: T) => MaybePromise<void>>;

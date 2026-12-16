@@ -145,7 +145,7 @@ describe.each<T>(
   cases: readonly T[],
 ): DescribeCall<(param: T) => void | Promise<void>>;
 // 标签模板字面量表格
-describe.each<T extends object = any>(
+describe.each<T extends object>(
   strings: TemplateStringsArray,
   ...expressions: unknown[]
 ): DescribeCall<(param: T) => void | Promise<void>>;
@@ -166,7 +166,7 @@ describe.each([
 
 只有当每一行都是数组时，行元素才会展开为 `fn` 的多个参数；只要存在非数组行，每一行都会整体作为单个参数传入。
 
-使用标签模板字面量时，可传入显式泛型参数为行属性提供类型推导：
+使用标签模板字面量时，每一行都会作为对象传给回调函数。可以通过泛型参数指定行类型，也可以直接标注回调函数的第一个参数。两者都省略时，每个字段的类型为 `unknown`。
 
 ```ts
 describe.each<{ a: number; b: number; expected: number }>`
@@ -193,7 +193,7 @@ type DescribeCall<Fn> = {
 describe.for<T>(
   cases: readonly T[],
 ): DescribeCall<(param: T) => void | Promise<void>>;
-describe.for<T extends object = any>(
+describe.for<T extends object>(
   strings: TemplateStringsArray,
   ...expressions: unknown[]
 ): DescribeCall<(param: T) => void | Promise<void>>;
@@ -212,14 +212,20 @@ describe.for([
 });
 ```
 
-同样支持标签模板字面量以及可选的显式泛型参数：
+和 `describe.each` 一样，`describe.for` 支持在标签模板上指定泛型参数，或直接标注回调参数的类型。下面的示例使用接口标注行参数。
 
 ```ts
-describe.for<{ a: number; b: number; expected: number }>`
+interface Row {
+  a: number;
+  b: number;
+  expected: number;
+}
+
+describe.for`
   a    | b    | expected
   ${1} | ${2} | ${3}
   ${2} | ${3} | ${5}
-`('$a + $b = $expected', ({ a, b, expected }) => {
+`('$a + $b = $expected', ({ a, b, expected }: Row) => {
   test('add', () => {
     expect(a + b).toBe(expected);
   });

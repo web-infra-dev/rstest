@@ -148,7 +148,7 @@ test.each<T>(
   cases: readonly T[],
 ): TestCall<(param: T) => void | Promise<void>>;
 // Tagged template literal table
-test.each<T extends object = any>(
+test.each<T extends object>(
   strings: TemplateStringsArray,
   ...expressions: unknown[]
 ): TestCall<(param: T) => void | Promise<void>>;
@@ -183,7 +183,7 @@ test.each([
 });
 ```
 
-With tagged template literals, the first row defines column headers separated by `|` and subsequent rows supply values via `${...}`. Pass an explicit generic type parameter to type the row object:
+With tagged template literals, the first row defines column headers separated by `|` and subsequent rows supply values via `${...}`. You can pass the row type as a generic argument or annotate the callback's first parameter. Without either, each field has type `unknown`.
 
 ```ts
 test.each<{ a: number; b: number; expected: number }>`
@@ -208,7 +208,7 @@ type TestCall<Fn> = {
 test.for<T>(
   cases: readonly T[],
 ): TestCall<(param: T, context: TestContext) => void | Promise<void>>;
-test.for<T extends object = any>(
+test.for<T extends object>(
   strings: TemplateStringsArray,
   ...expressions: unknown[]
 ): TestCall<(param: T, context: TestContext) => void | Promise<void>>;
@@ -225,14 +225,20 @@ test.for([
 });
 ```
 
-Also supports tagged template literals with an optional explicit generic parameter:
+Like `test.each`, `test.for` accepts a row type on the template tag or the callback parameter. Here the callback uses an interface.
 
 ```ts
-test.for<{ a: number; b: number; expected: number }>`
+interface Row {
+  a: number;
+  b: number;
+  expected: number;
+}
+
+test.for`
   a    | b    | expected
   ${1} | ${2} | ${3}
   ${2} | ${3} | ${5}
-`('$a + $b = $expected', ({ a, b, expected }, { expect }) => {
+`('$a + $b = $expected', ({ a, b, expected }: Row, { expect }) => {
   expect(a + b).toBe(expected);
 });
 ```
