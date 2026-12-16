@@ -15,7 +15,6 @@ const row = (
   headless: true,
   environmentName: 'browser',
   projectRoot: `/root/${name}`,
-  hasSetupFiles: false,
   screenshotFailures: false,
   providerOptions: {},
   launchKey: `[playwright,${browserName}]`,

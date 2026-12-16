@@ -431,7 +431,7 @@ const apiTest = test.extend(
 - Must be declared at the top level of the test file and cannot be overridden by a later `.extend()`.
 - Can depend only on earlier worker-scoped fixtures; cannot access `TestContext` or file-scoped fixtures (file-scoped fixtures can depend on worker-scoped ones).
 - Setup is bounded by the timeout of the first requesting test; cleanup is bounded by the worker host (a force-terminated worker cannot run user cleanup callbacks).
-- In browser mode, `isolate: false` shares the fixture across files assigned to the same browser worker unless the project configures `setupFiles` (which keeps files isolated). With default isolation, lifetime equals one file.
+- In browser mode, `isolate: false` shares the fixture across files assigned to the same headless browser worker. With default isolation or headed mode, lifetime equals one file.
 
 ### Fixture dependencies
 
