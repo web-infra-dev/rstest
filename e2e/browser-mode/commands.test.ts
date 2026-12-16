@@ -33,6 +33,9 @@ describe('browser mode - custom host commands', () => {
       await expectExecSuccess();
       expect(cli.stdout).toContain('COMMAND_CLEANUP:file-top-level');
       expect(cli.stdout).toContain('COMMAND_CLEANUP:file-concurrent-a');
+      expect(cli.stdout).toContain(
+        'COMMAND_CLEANUP:file-after-concurrent-suite-afterAll',
+      );
     }
   });
 
@@ -48,6 +51,14 @@ describe('browser mode - custom host commands', () => {
     expect(cli.stdout).toContain('FOLLOWUP_TEST_RAN');
     expect(cli.stdout).toContain('AFTER_SUITE_CLEANUP_TEST_RAN');
     expect(cli.stdout).toContain('Tests 1 failed | 3 passed');
+
+    const workerFixtureRun = await runBrowserCli('commands', {
+      args: ['--include', 'cleanup-error/workerFixtureCleanupFailure.test.ts'],
+    });
+    await workerFixtureRun.expectExecFailed();
+    expect(workerFixtureRun.cli.log).toContain(
+      'cleanup-failed:worker-fixture-cleanup-boom',
+    );
   });
 
   it('isolates browser.commands per project in multi-project runs', async () => {

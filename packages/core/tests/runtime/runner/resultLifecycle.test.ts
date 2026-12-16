@@ -2,6 +2,7 @@ import type { SnapshotClient } from '@vitest/snapshot';
 import { createRunner } from '../../../src/runtime/runner';
 import { runtimeAPI } from '../../../src/runtime/runner/runtime';
 import type { TaskContext } from '../../../src/runtime/worker/taskContext';
+import { createBrowserTaskContext } from '../../../src/runtime/worker/taskContext.browser';
 import type { Rstest, RuntimeConfig, WorkerState } from '../../../src/types';
 
 it('does not hold a case slot while its result hook is pending', async () => {
@@ -194,4 +195,48 @@ it('attributes onUserTaskCleanup errors to the owning test and suite without abo
   ]);
   expect(suiteResults.get('failing suite cleanup')).toBe('failed');
   expect(fileResult.errors?.[0]?.message).toContain('suite cleanup exploded');
+});
+
+it('createBrowserTaskContext restores enclosing suite after out-of-order concurrent tasks', async () => {
+  const taskContext = createBrowserTaskContext();
+  const suiteTask = {
+    taskId: 'suite-1',
+    taskType: 'suite' as const,
+    testPath: __filename,
+  };
+  const taskA = {
+    taskId: 'case-a',
+    taskType: 'case' as const,
+    testPath: __filename,
+  };
+  const taskB = {
+    taskId: 'case-b',
+    taskType: 'case' as const,
+    testPath: __filename,
+  };
+
+  let releaseA!: () => void;
+  let releaseB!: () => void;
+  const waitA = new Promise<void>((resolve) => {
+    releaseA = resolve;
+  });
+  const waitB = new Promise<void>((resolve) => {
+    releaseB = resolve;
+  });
+
+  await taskContext.run(suiteTask, async () => {
+    const runA = taskContext.run(taskA, () => waitA);
+    const runB = taskContext.run(taskB, () => waitB);
+
+    // Finish A before B so the old single-slot `previous` restoration would
+    // leave `case-a` active after `runB` finishes.
+    releaseA();
+    await runA;
+    releaseB();
+    await runB;
+
+    expect(taskContext.getCurrent()).toEqual(suiteTask);
+  });
+
+  expect(taskContext.getCurrent()).toBeUndefined();
 });

@@ -1,5 +1,5 @@
 import { commands } from '@rstest/browser';
-import { describe, expect, test } from '@rstest/core';
+import { afterAll, describe, expect, test } from '@rstest/core';
 
 await commands.resetCleanupLog();
 await commands.recordCleanup('file-top-level');
@@ -52,4 +52,45 @@ describe.concurrent('concurrent suite B', () => {
     resolveSuiteBStarted();
     await suiteAReady;
   });
+});
+
+let resolveConcurrentBStarted!: () => void;
+const concurrentBStarted = new Promise<void>((resolve) => {
+  resolveConcurrentBStarted = resolve;
+});
+let resolveConcurrentAFinished!: () => void;
+const concurrentAFinished = new Promise<void>((resolve) => {
+  resolveConcurrentAFinished = resolve;
+});
+
+describe('sequential suite containing concurrent tests', () => {
+  test.concurrent('finishes first', async () => {
+    await concurrentBStarted;
+    resolveConcurrentAFinished();
+  });
+
+  test.concurrent('finishes second', async () => {
+    resolveConcurrentBStarted();
+    await concurrentAFinished;
+  });
+
+  afterAll(async () => {
+    await commands.recordCleanup('file-after-concurrent-suite-afterAll');
+  });
+});
+
+describe('sequential suite after out-of-order concurrent tests', () => {
+  test('runs sequentially after concurrent tests complete', () => {
+    expect(true).toBe(true);
+  });
+
+  afterAll(async () => {
+    await commands.recordCleanup('sequential-suite-after-concurrent');
+  });
+});
+
+test('drains subsequent sequential suite afterAll cleanup at suite end', async () => {
+  expect(await commands.readCleanupLog()).toContain(
+    'cleanup:sequential-suite-after-concurrent',
+  );
 });

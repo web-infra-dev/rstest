@@ -128,6 +128,8 @@ const getCoverageDelta = (
 const cleanupWorkerFixturesWithTimeout = async (): Promise<void> => {
   const realTimers = getRealTimers();
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let fixtureError: unknown;
+  let hasFixtureError = false;
   try {
     await Promise.race([
       cleanupWorkerFixtureInstances(),
@@ -141,10 +143,38 @@ const cleanupWorkerFixturesWithTimeout = async (): Promise<void> => {
         }, FIXTURE_CLEANUP_TIMEOUT_MS);
       }),
     ]);
+  } catch (error) {
+    fixtureError = error;
+    hasFixtureError = true;
   } finally {
     if (timer !== undefined) {
       realTimers.clearTimeout(timer);
     }
+  }
+
+  let commandCleanupError: unknown;
+  let hasCommandCleanupError = false;
+  try {
+    await cleanupAllPendingCommands();
+  } catch (error) {
+    commandCleanupError = error;
+    hasCommandCleanupError = true;
+  }
+
+  if (hasFixtureError && hasCommandCleanupError) {
+    throw new AggregateError(
+      [fixtureError, commandCleanupError],
+      [
+        toError(fixtureError).message,
+        `Browser command cleanup failed: ${toError(commandCleanupError).message}`,
+      ].join('\n'),
+    );
+  }
+  if (hasFixtureError) {
+    throw fixtureError;
+  }
+  if (hasCommandCleanupError) {
+    throw commandCleanupError;
   }
 };
 
