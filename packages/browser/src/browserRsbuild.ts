@@ -1706,6 +1706,8 @@ export const createBrowserRuntime = async ({
         mode: 'development',
         server: {
           printUrls: false,
+          // Playwright loads the bundles locally, often once per isolated context.
+          compress: false,
           // Each project gets its own dev server. Honor an explicitly
           // configured port; otherwise keep the historical 4000 default for the
           // container server and let the OS assign free ports for the rest, so

@@ -19,6 +19,12 @@ describe('globals config', () => {
 });
 
 describe('rsbuild config options', () => {
+  it('serves the runner bundle without compression by default', async () => {
+    const response = await fetch('/static/js/runner.js');
+    expect(response.ok).toBe(true);
+    expect(response.headers.get('content-encoding')).toBeNull();
+  });
+
   it('should support source.define', () => {
     // @ts-expect-error - __TEST_DEFINE__ is defined via source.define in rstest.config.mts
     expect(__TEST_DEFINE__).toBe('define-value');
