@@ -46,7 +46,7 @@ export const testCommands = {
   ) {
     await ctx.provider.page.emulateMedia({ reducedMotion });
     ctx.onCleanup(() =>
-      ctx.provider.page.emulateMedia({ reducedMotion: null }),
+      ctx.provider.page.emulateMedia({ reducedMotion: 'no-preference' }),
     );
   },
 

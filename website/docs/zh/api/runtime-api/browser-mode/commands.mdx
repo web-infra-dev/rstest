@@ -33,7 +33,9 @@ export default defineConfig({
       ) {
         const page = ctx.provider.page as Page;
         await page.emulateMedia(options);
-        ctx.onCleanup(() => page.emulateMedia({ reducedMotion: null }));
+        ctx.onCleanup(() =>
+          page.emulateMedia({ reducedMotion: 'no-preference' }),
+        );
       },
       async grantClipboard(ctx) {
         const context = ctx.provider.context as BrowserContext;
