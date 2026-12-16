@@ -29,12 +29,16 @@ import { color } from '../../utils/logger';
 import { isVmPoolType } from '../../utils/workers';
 import { getRealNow, getRealTimers, setRealTimers } from '../realTimers';
 import { formatTestError, formatTestErrors } from '../util';
-import { clearFileContext } from '../fileContext';
+import { clearFileContext, fileContext } from '../fileContext';
 import { withPackageExports } from '../api/packageExports';
 import { disposeRstestUtilities } from '../api/utilities';
 import { createRstestRuntime } from '../api';
 import type { FileCleanupHooks } from '../runner';
-import { cleanupWorkerFixtures } from '../runner/fixtures';
+import {
+  cleanupWorkerFixtures,
+  workerFixtureManager,
+} from '../runner/fixtures';
+import { hasWorkerCleanups } from '../runner/workerCleanup';
 import { takeFileCleanups } from '../runner/fileCleanup';
 import { runSetupFiles } from '../runner/setup';
 import { createAsyncLeakDetector } from './asyncLeaks';
@@ -768,7 +772,7 @@ const loadFiles = async ({
 
 type RunInPoolLifecycleHooks = FileCleanupHooks & {
   onTaskErrorHandlingChange?: (active: boolean) => void;
-  onWorkerCleanupStart?: () => MaybePromise<void>;
+  onWorkerCleanupStart?: (result?: RawTestFileResult) => MaybePromise<void>;
   onWorkerCleanupEnd?: (error?: unknown) => MaybePromise<void>;
   onTestEnvironmentFallback?: (fallback: TestEnvironmentModuleFallback) => void;
 };
@@ -802,8 +806,12 @@ export async function runInPool(
     },
   } = options;
 
+  let deferredResult: RawTestFileResult | undefined;
   const cleanupWorkerFixtureScope = async (): Promise<unknown> => {
-    await lifecycleHooks.onWorkerCleanupStart?.();
+    if (!workerFixtureManager.hasInstances() && !hasWorkerCleanups()) {
+      return;
+    }
+    await lifecycleHooks.onWorkerCleanupStart?.(deferredResult);
     let cleanupError: unknown;
     try {
       await cleanupWorkerFixtures();
@@ -1205,6 +1213,7 @@ export async function runInPool(
       tracker.transition('tests');
     };
 
+    let notifyFileCleanup = false;
     let fileCleanupResult: RawTestFileResult | undefined;
     const runnerHooks: RunnerHooks & FileCleanupHooks = {
       onTestFileReady: (test) => trackRunnerHook(rpc.onTestFileReady(test)),
@@ -1256,10 +1265,19 @@ export async function runInPool(
         if (result && loadDuration !== undefined) {
           result.loadDuration = loadDuration;
         }
-        await lifecycleHooks.onFileCleanupStart?.(result);
+        notifyFileCleanup = fileContext().testRunner.hasFileFixtures();
+        if (notifyFileCleanup) {
+          await lifecycleHooks.onFileCleanupStart?.(result);
+        } else {
+          // The worker cleanup watchdog may still need a provisional result.
+          // Keep coverage collected below out of that second IPC payload.
+          deferredResult = coverageProvider && result ? { ...result } : result;
+        }
       },
       onFileCleanupEnd: async () => {
-        await lifecycleHooks.onFileCleanupEnd?.();
+        if (notifyFileCleanup) {
+          await lifecycleHooks.onFileCleanupEnd?.();
+        }
         if (fileCleanupResult) {
           await collectCoverage(fileCleanupResult);
         }

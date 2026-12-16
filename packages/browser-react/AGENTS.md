@@ -28,6 +28,6 @@ cd e2e && pnpm test browser-mode/browserReact.test.ts
 
 ## Entry contract
 
-The default entry (`src/index.ts`) registers auto-cleanup via `beforeEach`; `@rstest/browser-react/pure` skips it. Keep that split — users who opt into `pure` manage cleanup themselves. The `beforeEach`-not-`afterEach` choice is deliberate and its rationale is commented in `src/index.ts`.
+The default entry (`src/index.ts`) registers auto-cleanup via `beforeEach` and also registers the cleanup callback on `globalThis[Symbol.for('rstest.browser.beforeTestCleanups')]` when present so reused pages under `isolate: false` retain per-test auto-cleanup across cached imports; `@rstest/browser-react/pure` skips both. Keep that split — users who opt into `pure` manage cleanup themselves. The `beforeEach`-not-`afterEach` choice is deliberate and its rationale is commented in `src/index.ts`.
 
 For React version differences, follow the feature-detection pattern in `src/act.ts` (`React.act ?? React.unstable_act`) rather than assuming a specific React patch — `React.act` only stabilized in 18.3.1.

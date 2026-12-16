@@ -88,12 +88,11 @@ type HeadlessSchedulerDeps = {
 
 /**
  * True when the row may reuse one worker page across its consecutive batch
- * files: `isolate: false` opts a row into one shared page per batch, and a
- * row with setup files always reloads per file. The batch builder and the
- * worker page lifecycle both read this one predicate.
+ * files: `isolate: false` opts a row into one shared page per batch. The batch
+ * builder and the worker page lifecycle both read this one predicate.
  */
 const shareWorkerFixtures = (row: BrowserProjectRuntime): boolean =>
-  !row.hasSetupFiles && row.runtimeConfig?.isolate === false;
+  row.runtimeConfig?.isolate === false;
 
 export const createHeadlessScheduler = async ({
   context,
@@ -376,13 +375,18 @@ export const createHeadlessScheduler = async ({
       crashDeferred.resolve(reason);
     };
 
+    let coverageStarted = false;
     // Validation guarantees a v8 run selects only chromium rows, so every
     // row collects CDP coverage whenever the v8 provider is present.
-    const collectCoverage = async (): Promise<void> => {
+    const collectCoverage = async (restart = false): Promise<void> => {
       if (!page || !v8Coverage) {
         return;
       }
       if (!coverageCollection) {
+        if (!coverageStarted) {
+          return;
+        }
+        coverageStarted = false;
         coverageCollection = (async () => {
           const coverage = await v8Coverage.take(
             page,
@@ -394,14 +398,23 @@ export const createHeadlessScheduler = async ({
           }
           // Playwright's take() stops JavaScript coverage collection. A
           // non-isolated page runs multiple files, so restart collection
-          // before the next file is loaded.
-          if (keepWorkerFixtures) {
+          // before acknowledging file-complete and loading the next file.
+          if (
+            restart &&
+            !settled &&
+            !run.cancelled &&
+            runLifecycle.isTokenActive(run.token)
+          ) {
             await v8Coverage.start(page);
+            coverageStarted = true;
           }
-        })();
+        })().finally(() => {
+          coverageCollection = undefined;
+        });
       }
       await coverageCollection;
     };
+    const collectFinalCoverage = (): Promise<void> => collectCoverage(false);
 
     const abortRun = async (): Promise<void> => {
       markDone();
@@ -411,8 +424,11 @@ export const createHeadlessScheduler = async ({
 
     try {
       page = await browserContext.newPage();
-      await v8Coverage?.start(page);
-      run.coverageCollectors.add(collectCoverage);
+      if (v8Coverage) {
+        await v8Coverage.start(page);
+        coverageStarted = true;
+      }
+      run.coverageCollectors.add(collectFinalCoverage);
       page.on('crash', () =>
         onPageDead(
           `Browser page crashed while running ${activeFile.testPath}.`,
@@ -446,15 +462,9 @@ export const createHeadlessScheduler = async ({
             clearTimeout(state.timer);
             state.timer = undefined;
           }
-          return collectCoverage().finally(() => {
-            coverageCollection = undefined;
-          });
         },
         workerEnd: () => {
           disarmWorkerCleanupDeadline();
-          return collectCoverage().finally(() => {
-            coverageCollection = undefined;
-          });
         },
         start: async (payload) => {
           const state = fileCleanupStates.get(payload.testPath) ?? {
@@ -534,13 +544,14 @@ export const createHeadlessScheduler = async ({
                   ) ?? activeFile;
               }
               if (message.type === 'fatal') {
-                await collectCoverage();
+                await collectCoverage(false);
               }
               await dispatchRunnerMessage(run, files, session.id, message);
               if (message.type === 'file-complete') {
                 const completedPath = message.payload.testPath;
                 completedFiles.add(completedPath);
-                if (completedFiles.size < files.length && page) {
+                const hasMoreFiles = completedFiles.size < files.length;
+                if (hasMoreFiles && page) {
                   try {
                     await closeSecondaryPages(
                       browserContext,
@@ -550,10 +561,11 @@ export const createHeadlessScheduler = async ({
                   } catch (error) {
                     // A wedged same-origin popup can block the shared renderer,
                     // so drop this page's coverage collector before aborting.
-                    run.coverageCollectors.delete(collectCoverage);
+                    run.coverageCollectors.delete(collectFinalCoverage);
                     throw error;
                   }
                 }
+                await collectCoverage(hasMoreFiles && keepWorkerFixtures);
               }
               if (
                 message.type === 'complete' ||
@@ -666,7 +678,7 @@ export const createHeadlessScheduler = async ({
       if (sessionId) {
         fileCleanupHandlers.delete(sessionId);
       }
-      run.coverageCollectors.delete(collectCoverage);
+      run.coverageCollectors.delete(collectFinalCoverage);
       // A superseded run can hold a renderer that will never answer again:
       // its test file may have been deleted mid-flight, leaving the page
       // waiting on a chunk the bundler will never produce, and closing such

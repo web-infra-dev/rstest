@@ -129,8 +129,8 @@ const runTask = async (
       onFileCleanupEnd: () => {
         send({ type: 'fileCleanupFinished', taskId: request.taskId });
       },
-      onWorkerCleanupStart: () => {
-        send({ type: 'workerCleanupStarted', taskId: request.taskId });
+      onWorkerCleanupStart: (result) => {
+        send({ type: 'workerCleanupStarted', taskId: request.taskId, result });
       },
       onWorkerCleanupEnd: (error) => {
         send({

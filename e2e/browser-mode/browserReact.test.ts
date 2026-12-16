@@ -16,4 +16,20 @@ describe('browser mode - @rstest/browser-react', () => {
     // Verify tests passed
     expect(cli.stdout).toMatch(/Tests.*passed/);
   });
+
+  it('preserves @rstest/browser-react auto-cleanup across reused files under isolate: false', async () => {
+    const { expectExecSuccess, cli } = await runBrowserCli('browser-react', {
+      args: [
+        '--isolate=false',
+        '--pool.maxWorkers=1',
+        'tests/render.test.tsx',
+        'tests/secondAutoCleanup.test.tsx',
+      ],
+    });
+    await expectExecSuccess();
+
+    expect(cli.stdout).toContain('render.test.tsx');
+    expect(cli.stdout).toContain('secondAutoCleanup.test.tsx');
+    expect(cli.stdout).toMatch(/Test Files.*2 passed/);
+  });
 });

@@ -22,7 +22,6 @@ const makeRow = (
   headless,
   environmentName: name,
   projectRoot: `/root/${name}`,
-  hasSetupFiles: false,
   screenshotFailures: false,
   providerOptions: {},
   launchKey: `[playwright,${browserName},${headless}]`,
