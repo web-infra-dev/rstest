@@ -51,7 +51,7 @@ import {
   type RunnerEventSink,
   sinkToRuntimeRpc,
 } from '../core/execution/runnerEventSink';
-import { reporterFileKey } from '../reporter/utils';
+import { isInternalReporter, reporterFileKey } from '../reporter/utils';
 import { MAX_OOM_ATTEMPTS, Pool } from './pool';
 import { WorkerOomKillError } from './poolRunner';
 import type { PoolTask, PoolWorkerKind } from './types';
@@ -298,6 +298,10 @@ const buildTask = async ({
         color,
         type,
         setupEntries,
+        skipFileReady: context.reporters.every(
+          (reporter) =>
+            isInternalReporter(reporter) && !('onTestFileReady' in reporter),
+        ),
         updateSnapshot,
       },
       rpcMethods: {

@@ -13,7 +13,10 @@ import {
   resolveRunnerOperationInputs,
 } from '../core/config/resolveConfig';
 import { exitReporters } from '../reporter';
-import { markReporterSkipsCoveragePayload } from '../reporter/utils';
+import {
+  markInternalReporter,
+  markReporterSkipsCoveragePayload,
+} from '../reporter/utils';
 import type {
   InternalContext,
   ListCommandResult,
@@ -220,6 +223,7 @@ export async function createRstestInstance(
       if (!runtime.embedded) {
         markReporterSkipsCoveragePayload(capture.reporter);
       }
+      markInternalReporter(capture.reporter);
       engine.context.reporters.push(capture.reporter);
       const result = capture.nextResult();
       await operation(engine);
@@ -258,6 +262,7 @@ export async function createRstestInstance(
         if (!runtime.embedded) {
           markReporterSkipsCoveragePayload(capture.reporter);
         }
+        markInternalReporter(capture.reporter);
         engine.context.reporters.push(capture.reporter);
         applySnapshotUpdateOption(engine.context, watchOptions.update);
         const initialResult = capture.nextResult();

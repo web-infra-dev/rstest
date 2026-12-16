@@ -175,6 +175,7 @@ export type RunWorkerOptions = {
      * outside `context` because it is dispatch metadata, not worker state.
      */
     environmentKey: string;
+    skipFileReady?: boolean;
     updateSnapshot: SnapshotUpdateState;
     type: 'run' | 'collect';
     /**

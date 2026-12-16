@@ -1207,7 +1207,9 @@ export async function runInPool(
 
     let fileCleanupResult: RawTestFileResult | undefined;
     const runnerHooks: RunnerHooks & FileCleanupHooks = {
-      onTestFileReady: (test) => trackRunnerHook(rpc.onTestFileReady(test)),
+      onTestFileReady: options.skipFileReady
+        ? undefined
+        : (test) => trackRunnerHook(rpc.onTestFileReady(test)),
       onTestSuiteStart: (test) =>
         trackRunnerHook(
           (async () => {
