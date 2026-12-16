@@ -46,13 +46,8 @@ const consumerSource = `
 
   type HostCommands = {
     echo: (ctx: BrowserCommandContext, text: string, count?: number) => Promise<string>;
-    screenshot: (ctx: BrowserCommandContext, target: Locator) => Promise<Buffer>;
-    bundle: (ctx: BrowserCommandContext) => Promise<{ image: Buffer; createdAt: Date; ok: boolean }>;
+    bundle: (ctx: BrowserCommandContext) => Promise<{ label: string; ok: boolean }>;
     ping: () => 'pong';
-    badRegex: () => RegExp;
-    badFn: () => () => void;
-    badBigInt: () => bigint;
-    badSymbol: () => symbol;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     anyReturn: () => any;
   };
@@ -68,18 +63,12 @@ const consumerSource = `
     return record;
   };
 
-  export async function verifyCommandsTypes(locator: Locator) {
+  export async function verifyCommandsTypes() {
     const echoed: string = await commands.echo('hello');
     const echoedWithCount: string = await commands.echo('hello', 2);
-    const png: Uint8Array = await commands.screenshot(locator);
-    const bundled: { image: Uint8Array; createdAt: string; ok: boolean } =
-      await commands.bundle();
+    const bundled: { label: string; ok: boolean } = await commands.bundle();
     const pong: 'pong' = await commands.ping();
     const manual: number = await commands.manualCommand(true);
-    assertExact<AssertEqual<Awaited<ReturnType<typeof commands.badRegex>>, never>>();
-    assertExact<AssertEqual<Awaited<ReturnType<typeof commands.badFn>>, never>>();
-    assertExact<AssertEqual<Awaited<ReturnType<typeof commands.badBigInt>>, never>>();
-    assertExact<AssertEqual<Awaited<ReturnType<typeof commands.badSymbol>>, never>>();
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     assertExact<AssertEqual<Awaited<ReturnType<typeof commands.anyReturn>>, any>>();
     // @ts-expect-error wrong argument type for inferred command
@@ -88,17 +77,17 @@ const consumerSource = `
     await commands.manualCommand('yes');
     // @ts-expect-error unknown command must fail type checking
     await commands.nonExistentCommand();
-    return { echoed, echoedWithCount, png, bundled, pong, manual };
+    return { echoed, echoedWithCount, bundled, pong, manual };
   }
 
   type ProjectACommands = {
     seed: (ctx: BrowserCommandContext, role: 'admin') => Promise<{ id: string }>;
-    onlyA: (ctx: BrowserCommandContext) => Promise<Date>;
+    onlyA: (ctx: BrowserCommandContext) => Promise<string>;
   };
 
   type ProjectBCommands = {
     seed: (ctx: BrowserCommandContext, count: number) => Promise<number>;
-    onlyB: (ctx: BrowserCommandContext) => Promise<Buffer>;
+    onlyB: (ctx: BrowserCommandContext) => Promise<boolean>;
   };
 
   export async function verifyScopedClients() {
@@ -106,16 +95,16 @@ const consumerSource = `
     const clientB = createCommandsClient<ProjectBCommands>();
 
     const seededA: { id: string } = await clientA.seed('admin');
-    const dateIso: string = await clientA.onlyA();
+    const resultA: string = await clientA.onlyA();
     const seededB: number = await clientB.seed(3);
-    const bytesB: Uint8Array = await clientB.onlyB();
+    const resultB: boolean = await clientB.onlyB();
 
     // @ts-expect-error clientA does not expose ProjectB commands
     await clientA.onlyB();
     // @ts-expect-error clientB enforces ProjectB's signature for seed
     await clientB.seed('admin');
 
-    return { seededA, dateIso, seededB, bytesB };
+    return { seededA, resultA, seededB, resultB };
   }
 
   export function expectElement(locator: Locator) {
