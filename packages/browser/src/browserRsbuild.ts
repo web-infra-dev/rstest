@@ -1750,15 +1750,6 @@ export const createBrowserRuntime = async ({
       {
         name: 'rstest:browser-user-config',
         setup(api) {
-          api.modifyRsbuildConfig({
-            order: 'post',
-            handler(config) {
-              // The host owns HTTP and process signals, so Rsbuild must not create its own server.
-              // Pin after user hooks because they can override the base config.
-              config.server = { ...config.server, middlewareMode: true };
-            },
-          });
-
           // Internal extension entry: register host dispatch handlers without
           // coupling scheduling to individual capability implementations.
           (api as { expose?: (name: string, value: unknown) => void }).expose?.(
@@ -1966,6 +1957,25 @@ export const createBrowserRuntime = async ({
             },
             // Execute after all other plugins to ensure rstest's entry config has the highest priority
             order: 'post',
+          });
+        },
+      },
+      {
+        name: 'rstest:browser-server-config',
+        enforce: 'post',
+        setup(api) {
+          api.modifyRsbuildConfig({
+            order: 'post',
+            handler(config) {
+              // The host owns HTTP and process signals, so Rsbuild must not create its own server.
+              // Pin in an `enforce: 'post'` plugin so even user post plugins cannot override it.
+              // Normalize an empty host to localhost so Rsbuild port probing, HTTP listen,
+              // and the headed WebSocket server bind the same loopback interface.
+              config.server = { ...config.server, middlewareMode: true };
+              if (config.server.host === '') {
+                config.server.host = 'localhost';
+              }
+            },
           });
         },
       },
@@ -2315,7 +2325,7 @@ export const createBrowserRuntime = async ({
       const containerServerHost =
         containerServer.rsbuildInstance.getNormalizedConfig().server.host;
       wss = new WebSocketServer({
-        host: containerServerHost || 'localhost',
+        host: containerServerHost,
         port: 0,
         verifyClient: ({ req }: { req: IncomingMessage }) => {
           if (!req.url) return false;
