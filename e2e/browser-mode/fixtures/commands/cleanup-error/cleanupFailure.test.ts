@@ -6,7 +6,12 @@ describe('case command cleanup failure', () => {
     console.log('ENCLOSING_AFTER_ALL_RAN');
   });
 
-  it('attributes case cleanup error without aborting the file', async () => {
+  it('attributes case cleanup error without aborting the file', async ({
+    onTestFailed,
+  }) => {
+    onTestFailed(() => {
+      console.log('CASE_CLEANUP_ON_FAILED_RAN');
+    });
     await commands.registerFailingCleanup('case-cleanup-boom');
     expect(1).toBe(1);
   });

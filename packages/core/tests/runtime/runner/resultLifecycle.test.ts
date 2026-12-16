@@ -99,8 +99,18 @@ it('attributes onUserTaskCleanup errors to the owning test and suite without abo
     runtimeAPI.afterAll(() => {
       events.push('case-suite-afterAll');
     });
-    runtimeAPI.it('failing case cleanup', () => {
+    runtimeAPI.it('failing case cleanup', (ctx) => {
       events.push('test-1');
+      ctx.onTestFailed((failedCtx) => {
+        events.push(`test-1-onFailed:${failedCtx.task.result?.status}`);
+      });
+    });
+    runtimeAPI.it('already failing test with failing cleanup', (ctx) => {
+      events.push('test-1b');
+      ctx.onTestFailed(() => {
+        events.push('test-1b-onFailed');
+      });
+      throw new Error('body exploded');
     });
     runtimeAPI.it('subsequent test still runs', () => {
       events.push('test-2');
@@ -126,17 +136,24 @@ it('attributes onUserTaskCleanup errors to the owning test and suite without abo
     throw new Error('Expected case cleanup suite to be collected.');
   }
   const failingCaseId = caseSuite.tests[0]!.testId;
+  const bodyAndCleanupFailCaseId = caseSuite.tests[1]!.testId;
   const failingSuiteId = collected.find(
     (t) => t.type === 'suite' && t.name === 'failing suite cleanup',
   )!.testId;
 
+  const cleanupCounts = new Map<string, number>();
   const suiteResults = new Map<string, string>();
   const fileResult = await runner.runTests(
     __filename,
     {
       onUserTaskCleanup: (taskId) => {
-        if (taskId === failingCaseId) {
+        const count = (cleanupCounts.get(taskId) ?? 0) + 1;
+        cleanupCounts.set(taskId, count);
+        if (taskId === failingCaseId && count === 1) {
           throw new Error('case cleanup exploded');
+        }
+        if (taskId === bodyAndCleanupFailCaseId && count === 1) {
+          throw new Error('second cleanup exploded');
         }
         if (taskId === failingSuiteId) {
           throw new Error('suite cleanup exploded');
@@ -152,6 +169,9 @@ it('attributes onUserTaskCleanup errors to the owning test and suite without abo
 
   expect(events).toEqual([
     'test-1',
+    'test-1-onFailed:failed',
+    'test-1b',
+    'test-1b-onFailed',
     'test-2',
     'case-suite-afterAll',
     'test-3',
@@ -160,6 +180,7 @@ it('attributes onUserTaskCleanup errors to the owning test and suite without abo
   expect(fileResult.status).toBe('failed');
   expect(fileResult.results.map((r) => [r.name, r.status])).toEqual([
     ['failing case cleanup', 'failed'],
+    ['already failing test with failing cleanup', 'failed'],
     ['subsequent test still runs', 'passed'],
     ['passes inside suite', 'passed'],
     ['test after failing suite', 'passed'],
@@ -167,6 +188,10 @@ it('attributes onUserTaskCleanup errors to the owning test and suite without abo
   expect(fileResult.results[0]!.errors?.[0]?.message).toContain(
     'case cleanup exploded',
   );
+  expect(fileResult.results[1]!.errors?.map((e) => e.message)).toEqual([
+    'body exploded',
+    'second cleanup exploded',
+  ]);
   expect(suiteResults.get('failing suite cleanup')).toBe('failed');
   expect(fileResult.errors?.[0]?.message).toContain('suite cleanup exploded');
 });

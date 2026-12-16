@@ -639,6 +639,26 @@ export class TestRunner {
         }
       }
 
+      const runUserTaskCleanup = async (): Promise<void> => {
+        if (!hooks.onUserTaskCleanup) {
+          return;
+        }
+        try {
+          const cleanup = hooks.onUserTaskCleanup(test.testId);
+          if (cleanup) await cleanup;
+        } catch (error) {
+          testResult.status = 'failed';
+          testResult.errors ??= [];
+          testResult.errors.push(...(await formatTestError(error)));
+          test.context.task.result = testResult;
+          if (!failureScreenshotCaptured) {
+            await captureFailedAttempt();
+          }
+        }
+      };
+
+      await runUserTaskCleanup();
+
       if (skipped) {
         snapshotClient.skipTest(testPath, getTaskNameWithPrefix(test));
       }
@@ -652,27 +672,11 @@ export class TestRunner {
             result.errors.push(...(await formatTestError(error)));
           }
         }
+        if (test.onFailed.length > 0) {
+          await runUserTaskCleanup();
+        }
         // should not be updated for snapshots that have not been run when the test run fails
         snapshotClient.skipTest(testPath, getTaskNameWithPrefix(test));
-      }
-
-      if (hooks.onUserTaskCleanup) {
-        try {
-          const cleanup = hooks.onUserTaskCleanup(test.testId);
-          if (cleanup) await cleanup;
-        } catch (error) {
-          const wasFailed = result.status === 'failed';
-          result.status = 'failed';
-          result.errors ??= [];
-          result.errors.push(...(await formatTestError(error)));
-          test.context.task.result = result;
-          if (!wasFailed && !skipped) {
-            snapshotClient.skipTest(testPath, getTaskNameWithPrefix(test));
-          }
-          if (!failureScreenshotCaptured) {
-            await captureFailedAttempt();
-          }
-        }
       }
 
       result.meta = test.meta;

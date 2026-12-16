@@ -43,6 +43,7 @@ describe('browser mode - custom host commands', () => {
     await expectExecFailed();
     expect(cli.log).toContain('cleanup-failed:case-cleanup-boom');
     expect(cli.log).toContain('cleanup-failed:suite-cleanup-boom');
+    expect(cli.stdout).toContain('CASE_CLEANUP_ON_FAILED_RAN');
     expect(cli.stdout).toContain('ENCLOSING_AFTER_ALL_RAN');
     expect(cli.stdout).toContain('FOLLOWUP_TEST_RAN');
     expect(cli.stdout).toContain('AFTER_SUITE_CLEANUP_TEST_RAN');
