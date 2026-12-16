@@ -141,6 +141,9 @@ describe('public types and built-in reporter options', () => {
         registerWorkerCleanup,
         rs,
         test,
+        type BrowserCommand,
+        type BrowserCommandContext,
+        type BrowserCommandProvider,
         type ExpectPollAssertion,
         type FakeTimerInstallOpts,
         type Fixtures,
@@ -251,6 +254,47 @@ describe('public types and built-in reporter options', () => {
       });
       export const projectAllowOnly: ProjectConfig = {
         allowOnly: true,
+      };
+      type FakePage = { emulateMedia: (opts: { reducedMotion: string | null }) => Promise<void> };
+      type TypedPwCtx = BrowserCommandContext<{ page: FakePage }>;
+      export const typedCommandProvider: BrowserCommandProvider<{ page: FakePage }> = {
+        name: 'playwright',
+        page: { emulateMedia: async () => {} },
+      };
+      export const typedCommands = {
+        async emulate(ctx: TypedPwCtx, mode: 'reduce' | 'no-preference') {
+          await ctx.provider.page.emulateMedia({ reducedMotion: mode });
+          ctx.onCleanup(() => ctx.provider.page.emulateMedia({ reducedMotion: null }));
+        },
+        ping(ctx: BrowserCommandContext) {
+          return ctx.projectName;
+        },
+      } satisfies Record<string, BrowserCommand<TypedPwCtx>>;
+      export const browserCommandsConfig = defineConfig({
+        browser: {
+          enabled: true,
+          provider: 'playwright',
+          commands: {
+            ...typedCommands,
+            async inlineCommand(ctx, file: string) {
+              const safePath = await ctx.assertPathWithinRoot(file);
+              const rawPage = ctx.provider.page;
+              return { safePath, provider: ctx.provider.name, hasPage: Boolean(rawPage) };
+            },
+          },
+        },
+      });
+      export const invalidBrowserCommandsConfig: RstestConfig = {
+        browser: {
+          enabled: true,
+          provider: 'playwright',
+          commands: {
+            // @ts-expect-error first parameter must be compatible with BrowserCommandContext
+            bad(x: number) {
+              return x;
+            },
+          },
+        },
       };
       // @ts-expect-error InlineProjectConfig requires name
       export const invalidInlineProject: InlineProjectConfig = {

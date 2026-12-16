@@ -40,6 +40,8 @@ import {
   type TestResult,
 } from '@rstest/core/internal/browser';
 import { basename, dirname, join, normalize } from 'pathe';
+import { CommandCleanupRegistry } from './commandCleanupRegistry';
+import { createBrowserCommandHandler } from './commandDispatcher';
 import { assertPathWithinRoot } from './hostSecurity';
 import { getTestPathKey } from './pathUtils';
 import {
@@ -92,6 +94,7 @@ import type {
 import {
   DISPATCH_MESSAGE_TYPE,
   DISPATCH_NAMESPACE_BROWSER,
+  DISPATCH_NAMESPACE_COMMANDS,
   getFileTaskId,
   NO_RPC_TIMEOUT,
   toWireRow,
@@ -1305,6 +1308,37 @@ export const runBrowserController = async (
     },
   );
 
+  const commandCleanupRegistry = new CommandCleanupRegistry();
+  const drainCommandOwnerCleanups = (ownerKey: string): Promise<void> =>
+    commandCleanupRegistry.drainOwner(ownerKey);
+  runtime.dispatchHandlers.set(
+    DISPATCH_NAMESPACE_COMMANDS,
+    createBrowserCommandHandler({
+      cleanupRegistry: commandCleanupRegistry,
+      resolveRow: (projectName, instanceName) =>
+        rowOf({
+          projectName,
+          instanceName: instanceName ?? browserName,
+        }) ?? projectRuntimeConfigs.find((row) => row.name === projectName),
+      resolveProvider: (projectName, testPath) => {
+        const provider = resolveProviderForTestPath({
+          testPath,
+          projectName,
+          browserProjects: browserProviderProjects,
+        });
+        const implementation = implementationByProvider.get(provider);
+        if (!implementation) {
+          throw new Error(
+            `Browser provider implementation not found: ${provider}`,
+          );
+        }
+        return implementation;
+      },
+      resolvePages: resolveDispatchPages,
+      timeoutFallbackMs: maxTestTimeoutForRpc,
+    }),
+  );
+
   // Each headed scheduler registers its own per-container options under its
   // `containerId`; headless-only runs set the base options as a fallback.
   if (useHeadlessDirect) {
@@ -1798,6 +1832,7 @@ export const runBrowserController = async (
           handlers: { handleFatal, handleTestFileComplete },
           watchSignals,
           setDispatchPageResolver: setHeadlessDispatchPageResolver,
+          onCommandOwnerEnd: drainCommandOwnerCleanups,
         })
       : undefined,
     ...headedRows.map((headedRow) =>
@@ -1816,6 +1851,7 @@ export const runBrowserController = async (
         fatalErrorRef,
         watchSignals,
         setDispatchPageResolver: setHeadedDispatchPageResolver,
+        onCommandOwnerEnd: drainCommandOwnerCleanups,
       }),
     ),
   ]).catch(async (error) => {

@@ -49,7 +49,33 @@ type BrowserModeConfig = {
   /** @default [{ browserName: 'chromium' }] */
   instances?: BrowserInstanceConfig[];
   expect?: BrowserExpectConfig;
+  commands?: Record<string, BrowserCommand>;
 };
+
+type BrowserCommandProvider<THandles extends object = Record<string, unknown>> =
+  {
+    readonly name: 'playwright';
+  } & THandles;
+
+type BrowserCommandContext<
+  TProviderHandles extends object = Record<string, unknown>,
+> = {
+  readonly projectName: string;
+  readonly projectRoot: string;
+  readonly instanceName: string;
+  readonly browserName: BrowserName;
+  readonly testPath: string;
+  readonly headless: boolean;
+  readonly onCleanup: (cleanup: () => void | Promise<void>) => void;
+  readonly assertPathWithinRoot: (filepath: string) => Promise<string>;
+  readonly provider: BrowserCommandProvider<TProviderHandles>;
+};
+
+type BrowserCommand<
+  TContext extends BrowserCommandContext<object> = BrowserCommandContext,
+  TArgs extends readonly unknown[] = readonly unknown[],
+  TResult = unknown,
+> = (ctx: TContext, ...args: TArgs) => TResult | Promise<TResult>;
 
 type BrowserExpectConfig = {
   toMatchScreenshot?: BrowserScreenshotMatcherConfig;
@@ -464,6 +490,41 @@ export default defineConfig({
 });
 ```
 
+### commands
+
+<ApiMeta addedVersion="1.0.0" />
+
+- **类型：** `Record<string, BrowserCommand>`
+- **默认值：** `undefined`
+
+注册在宿主 Node.js 进程中执行的自定义命令，浏览器测试可通过 `import { commands } from '@rstest/browser'` 调用。适用于测试需要宿主能力的场景，例如 Playwright `Page`/`BrowserContext` API（`emulateMedia`、权限、Cookie、CDP session）、从磁盘读取 fixture 或准备测试状态。
+
+每个命令的第一个参数是 `BrowserCommandContext`，后续参数来自浏览器测试的调用传参。关于 `BrowserCommandContext`、`ctx.provider` Playwright 句柄、单测试级 `ctx.onCleanup()`、wire 序列化规则与 TypeScript 类型标注，详见 [Browser Mode 自定义命令](/api/runtime-api/browser-mode/commands)。
+
+```ts filename="rstest.config.ts"
+import { defineConfig } from '@rstest/core';
+import type { Page } from 'playwright';
+
+export default defineConfig({
+  browser: {
+    enabled: true,
+    provider: 'playwright',
+    commands: {
+      async emulateReducedMotion(
+        ctx,
+        reducedMotion: 'reduce' | 'no-preference',
+      ) {
+        const page = ctx.provider.page as Page;
+        await page.emulateMedia({ reducedMotion });
+        ctx.onCleanup(() => page.emulateMedia({ reducedMotion: null }));
+      },
+    },
+  },
+});
+```
+
+`BrowserCommand`、`BrowserCommandContext` 和 `BrowserCommandProvider` 均从 `@rstest/core` 导出。
+
 ## 启动规则 \{#launch-rules}
 
 每次运行 `rstest` 会按 `(provider, browserName, headless, providerOptions.launch)` 组合为所有 Browser Mode 项目启动浏览器：launch key 一致的项目共用同一个浏览器实例，`providerOptions.launch` 或 `headless` 不同则各自启动。同一个项目的所有浏览器共享同一次构建和同一个 dev server。
@@ -506,7 +567,7 @@ Reporter 本身不区分浏览器。当项目配置了多个 instance，或为�
 
 ## 多项目配置隔离
 
-在 Browser Mode 下使用 `projects` 时，每个项目按自己的构建配置独立编译和执行（如 `plugins`、`include` 和框架设置）。构建级选项（`provider`、`port`、`strictPort`）按项目保留，浏览器列表、默认值及按浏览器覆盖（`instances`、`headless`、`viewport`、`screenshotFailures`、`expect`、`providerOptions`）由各项目独立维护。多项目配置示例见 [Browser Mode 中的 projects](/guide/basic/projects#browser-mode-中的-projects)。
+在 Browser Mode 下使用 `projects` 时，每个项目按自己的构建配置独立编译和执行（如 `plugins`、`include` 和框架设置）。构建级选项（`provider`、`port`、`strictPort`）按项目保留，浏览器列表、默认值、自定义命令及按浏览器覆盖（`instances`、`headless`、`viewport`、`screenshotFailures`、`expect`、`providerOptions`、`commands`）由各项目独立维护。多项目配置示例见 [Browser Mode 中的 projects](/guide/basic/projects#browser-mode-中的-projects)。
 
 ## 与 Node 测试混合
 

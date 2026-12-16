@@ -83,6 +83,7 @@ type HeadlessSchedulerDeps = {
   };
   watchSignals: Pick<WatchSignals, 'addInterrupt'>;
   setDispatchPageResolver: (resolver: DispatchPageResolver) => void;
+  onCommandOwnerEnd?: (ownerKey: string) => Promise<void>;
 };
 
 /**
@@ -109,6 +110,7 @@ export const createHeadlessScheduler = async ({
   handlers: { handleFatal, handleTestFileComplete },
   watchSignals,
   setDispatchPageResolver,
+  onCommandOwnerEnd,
 }: HeadlessSchedulerDeps): Promise<HeadlessLaneResult> => {
   // Session-based scheduling path: lifecycle + session index + dispatch routing.
   type ActiveHeadlessRun = RunSession & {
@@ -583,8 +585,9 @@ export const createHeadlessScheduler = async ({
             target: {
               ...request.target,
               sessionId: session.id,
-              testFile: request.target?.testFile ?? file.testPath,
+              testFile: request.target?.testFile ?? activeFile.testPath,
               projectName: file.projectName,
+              instanceName: row.instanceName,
             },
           });
         },
@@ -675,6 +678,13 @@ export const createHeadlessScheduler = async ({
       // browser closes this context too.
       const abandoned = run.cancelled || runLifecycle.isTokenStale(run.token);
       if (sessionId) {
+        if (onCommandOwnerEnd) {
+          await onCommandOwnerEnd(`session:${sessionId}`).catch((error) => {
+            logger.debug(
+              `[Headless] Failed to drain browser command cleanups for session ${sessionId}: ${error}`,
+            );
+          });
+        }
         sessionRegistry.deleteById(sessionId);
       }
       run.contexts.delete(browserContext);

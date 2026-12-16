@@ -418,6 +418,9 @@ export const withDefaultConfig = (
     ...(merged.browser?.expect === undefined
       ? {}
       : { expect: merged.browser.expect }),
+    ...(merged.browser?.commands === undefined
+      ? {}
+      : { commands: merged.browser.commands }),
     // Raw user-layer values: only `@rstest/browser` resolves them.
     ...rawBrowserFields(config.browser),
   };

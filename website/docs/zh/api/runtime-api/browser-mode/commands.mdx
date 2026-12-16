@@ -1,0 +1,231 @@
+---
+title: Commands
+description: 在 Browser Mode 测试中通过 commands 调用宿主端自定义 Node.js 命令，涵盖 BrowserCommandContext、Playwright Provider 句柄、单测试级自动清理与 TypeScript 类型标注。
+overviewHeaders: [2, 3]
+---
+
+import { ApiMeta } from '@components/ApiMeta';
+
+# Commands
+
+<ApiMeta addedVersion="1.0.0" />
+
+`commands` 允许 Browser Mode 测试调用在 [`browser.commands`](/config/test/browser#commands) 中注册的自定义 Node.js 函数。命令在宿主进程中执行，可直接访问 Node.js API 与当前浏览器 Provider 句柄；浏览器测试通过 `commands` 上的异步方法调用它们。
+
+- **类型：** `BrowserCommands`
+
+## 基本用法 \{#basic-usage}
+
+在 `rstest.config.ts` 的 `browser.commands` 中注册命令，然后在浏览器测试中通过 `import { commands } from '@rstest/browser'` 调用：
+
+```ts filename="rstest.config.ts"
+import { defineConfig } from '@rstest/core';
+import type { BrowserContext, Page } from 'playwright';
+
+export default defineConfig({
+  browser: {
+    enabled: true,
+    provider: 'playwright',
+    commands: {
+      async emulateMedia(
+        ctx,
+        options: { reducedMotion?: 'reduce' | 'no-preference' },
+      ) {
+        const page = ctx.provider.page as Page;
+        await page.emulateMedia(options);
+        ctx.onCleanup(() => page.emulateMedia({ reducedMotion: null }));
+      },
+      async grantClipboard(ctx) {
+        const context = ctx.provider.context as BrowserContext;
+        await context.grantPermissions(['clipboard-write']);
+        ctx.onCleanup(() => context.clearPermissions());
+      },
+    },
+  },
+});
+```
+
+```ts filename="example.browser.test.ts"
+import { commands } from '@rstest/browser';
+import { expect, test } from '@rstest/core';
+
+declare module '@rstest/browser' {
+  interface BrowserCommands {
+    emulateMedia(options: {
+      reducedMotion?: 'reduce' | 'no-preference';
+    }): Promise<void>;
+    grantClipboard(): Promise<void>;
+  }
+}
+
+test('respects reduced motion', async () => {
+  await commands.emulateMedia({ reducedMotion: 'reduce' });
+  expect(matchMedia('(prefers-reduced-motion: reduce)').matches).toBe(true);
+});
+```
+
+## BrowserCommandContext
+
+每个命令的第一个参数都会收到 `BrowserCommandContext`。顶层字段与 Provider 及浏览器引擎无关，Provider 专有句柄统一收口在 `ctx.provider` 上。
+
+- **类型：**
+
+```ts
+type BrowserCommandProvider<THandles extends object = Record<string, unknown>> =
+  {
+    readonly name: 'playwright';
+  } & THandles;
+
+type BrowserCommandContext<
+  TProviderHandles extends object = Record<string, unknown>,
+> = {
+  readonly projectName: string;
+  readonly projectRoot: string;
+  readonly instanceName: string;
+  readonly browserName: 'chromium' | 'firefox' | 'webkit';
+  readonly testPath: string;
+  readonly headless: boolean;
+  readonly onCleanup: (cleanup: () => void | Promise<void>) => void;
+  readonly assertPathWithinRoot: (filepath: string) => Promise<string>;
+  readonly provider: BrowserCommandProvider<TProviderHandles>;
+};
+```
+
+- `projectName`：宿主权威的当前项目名称。
+- `projectRoot`：当前项目的绝对根目录路径。
+- `instanceName`：当前浏览器有效实例名（`browser.instances[].name`，省略时默认为 `browserName`）。
+- `browserName`：当前浏览器引擎（`'chromium' | 'firefox' | 'webkit'`）。
+- `testPath`：当前执行测试文件的绝对路径。
+- `headless`：当前浏览器实例是否以 headless 模式运行。
+- `onCleanup(fn)`：注册清理回调，在当前测试结束时按 LIFO 顺序自动执行（若在 `beforeAll` 或模块顶层调用，则在所属 `describe` suite 或测试文件结束时执行）。某个清理回调抛错时，其余清理回调仍会继续执行。
+- `assertPathWithinRoot(filepath)`：相对 `projectRoot` 解析并校验路径，拒绝越出项目根目录的路径穿越、symlink 逃逸以及 `.git` 路径。
+- `provider`：当前 Provider 句柄对象，包含 `{ name }` 及 Provider 提供的运行时句柄。
+
+## Playwright provider 句柄 \{#playwright-provider-handles}
+
+使用 `provider: 'playwright'` 时，`ctx.provider` 提供以下属性：
+
+| 属性                  | 类型                            | 说明                                                                                    |
+| --------------------- | ------------------------------- | --------------------------------------------------------------------------------------- |
+| `name`                | `'playwright'`                  | 当前 Provider 名称。                                                                    |
+| `page`                | `Page`                          | Playwright `Page`，用于页面级 API（`emulateMedia`、路由拦截、键鼠输入、挂载 CDP 等）。  |
+| `context`             | `BrowserContext`                | Playwright `BrowserContext`，用于权限、Cookie、存储与 `newCDPSession`。                 |
+| `root`                | `Page \| FrameLocator`          | 统一元素查询根节点，兼容 headless（顶层页面）与 headed（UI iframe）双模式。             |
+| `frame()`             | `() => Promise<Frame>`          | 异步获取承载当前测试文档的 Playwright `Frame`。                                         |
+| `resolveLocator(loc)` | `(locator: unknown) => Locator` | 将浏览器测试传入的 Rstest `Locator` 编译为 Playwright `Locator`，兼容 headless/headed。 |
+
+### 返回二进制数据、使用 CDP 与安全读取文件 \{#binary-returns-cdp-sessions-and-safe-file-reads}
+
+宿主命令可以直接返回 Node `Buffer` 或 `Uint8Array`（浏览器端会收到 `Uint8Array`），通过 Playwright 原生 `context.newCDPSession()` 打开 Chromium CDP session，并通过 `ctx.assertPathWithinRoot()` 校验 fixture 路径：
+
+```ts filename="test/commands.ts"
+import fs from 'node:fs/promises';
+import type { BrowserCommand, BrowserCommandContext } from '@rstest/core';
+import type {
+  BrowserContext,
+  Frame,
+  FrameLocator,
+  Locator as PwLocator,
+  Page,
+} from 'playwright';
+
+type PwContext = BrowserCommandContext<{
+  page: Page;
+  context: BrowserContext;
+  root: Page | FrameLocator;
+  frame: () => Promise<Frame>;
+  resolveLocator: (locator: unknown) => PwLocator;
+}>;
+
+export const myCommands = {
+  async screenshot(ctx: PwContext, target: unknown) {
+    return ctx.provider.resolveLocator(target).screenshot();
+  },
+  async throttleCpu(ctx: PwContext, rate: number) {
+    const cdp = await ctx.provider.context.newCDPSession(ctx.provider.page);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate });
+    ctx.onCleanup(() => cdp.detach());
+  },
+  async readFixture(ctx: PwContext, filepath: string) {
+    const safePath = await ctx.assertPathWithinRoot(filepath);
+    return fs.readFile(safePath, 'utf-8');
+  },
+} satisfies Record<string, BrowserCommand<PwContext>>;
+```
+
+:::note
+Playwright 的 `context.newCDPSession()` 仅支持 Chromium，在 Firefox 和 WebKit 下会直接报错。请避免在命令中调用 `page.goto()` 或关闭 `ctx.provider.page`，否则会导致 Rstest 浏览器 runner 脱离当前测试页面。
+:::
+
+## TypeScript 类型标注 \{#typescript-typing}
+
+`@rstest/core` 与 `@rstest/browser` 均不引入或重导出 Playwright 类型。与 [`browser.providerOptions`](/config/test/browser#provider-选项) 一致，在配置或命令文件中直接从 `'playwright'` 导入类型即可。
+
+### createCommandsClient
+
+<ApiMeta addedVersion="1.0.0" />
+
+- **类型：**
+
+```ts
+function createCommandsClient<
+  T extends Record<string, unknown>,
+>(): InferBrowserCommands<T>;
+```
+
+创建一个强类型的自定义命令调用客户端，无需全局 `declare module '@rstest/browser'` 模块扩展。非常适合多项目（multi-project）场景——不同项目可注册各自的命令集（甚至同名但不同签名），且 IDE 跳转（Go-to-Definition）能直接定位到宿主命令定义处：
+
+```ts filename="test/hostClient.ts"
+import { createCommandsClient } from '@rstest/browser';
+import type { myCommands } from './commands';
+
+export const hostCommands = createCommandsClient<typeof myCommands>();
+```
+
+```ts filename="example.browser.test.ts"
+import { expect, test } from '@rstest/core';
+import { hostCommands } from './test/hostClient';
+
+test('reads fixture via typed client', async () => {
+  const content = await hostCommands.readFixture('fixtures/data.json');
+  expect(content).toContain('ok');
+});
+```
+
+### BrowserCommands and InferBrowserCommands
+
+如果你在单项目场景下更倾向直接调用共享的 `commands` 导出，可以通过 `InferBrowserCommands` 扩展 `BrowserCommands`，让类型与宿主命令对象自动保持同步：
+
+- **类型：**
+
+```ts
+interface BrowserCommands {}
+
+type InferBrowserCommands<T extends Record<string, unknown>> = {
+  [K in keyof T]: T[K] extends (
+    ctx: never,
+    ...args: infer TArgs
+  ) => infer TResult
+    ? (...args: TArgs) => Promise<Awaited<TResult>>
+    : never;
+};
+```
+
+`InferBrowserCommands` 会自动剔除首个 `ctx` 参数、将同步返回值包装为 `Promise`、将 `Buffer` 映射为 `Uint8Array`、将 `Date` 映射为 `string`，并将不可序列化的返回值类型（`RegExp`、函数、`symbol`、`bigint`）映射为 `never`。
+
+```ts filename="test/env.d.ts"
+import type { InferBrowserCommands } from '@rstest/browser';
+import type { myCommands } from './commands';
+
+declare module '@rstest/browser' {
+  interface BrowserCommands extends InferBrowserCommands<typeof myCommands> {}
+}
+```
+
+## 序列化与运行时规则 \{#serialization-and-runtime-rules}
+
+- **Wire 编解码**：参数与返回值保留 `undefined` 参数位置和对象键；`Buffer` 与 `Uint8Array` 往返自动解码为 `Uint8Array`；`Date` 通过 `toJSON()` 序列化为 ISO `string`；Rstest `Locator`（包括嵌套在数组或普通对象中的 `Locator`）自动序列化供 `ctx.provider.resolveLocator()` 使用。传入函数、symbol、`bigint`、`RegExp`、循环引用或不支持的类实例会抛出 `TypeError`。
+- **保留名称**：命令名不能为空，也不能与 Promise/原型属性冲突（如 `then`、`catch`、`finally`、`toJSON`、`__esModule`、`constructor`、`prototype`、`__proto__`、`toString` 等）。
+- **多项目隔离**：命令按项目隔离，且始终以宿主权威的项目身份解析；调用其他项目注册的命令会报未知命令错误。
+- **测试收集（`rstest list`）**：在测试收集阶段（例如 `rstest list` 执行模块顶层代码时）调用 `commands.*` 会立即抛错，防止收集阶段触发副作用。写在 `test()` 回调内的命令在 `rstest list` 时不会执行。
+- **默认最小攻击面**：Rstest 默认不内置通用 `readFile`/`writeFile` 命令或浏览器侧裸 CDP 代理，仅按需通过自定义命令显式暴露最小宿主能力。

@@ -61,6 +61,12 @@ import {
   sendDispatchRequest,
 } from './dispatchTransport';
 import { callBrowserRpc } from './browserRpc';
+import {
+  cleanupAllPendingCommands,
+  cleanupCommandsForScope,
+  getActiveCommandScopeId,
+  setCommandScopeReaders,
+} from './commands';
 import { resetViewport, setViewportConcurrencyReader } from './viewport';
 import { adoptRunIdentity, getRunIdentity } from './runIdentity';
 import { BrowserSnapshotEnvironment } from './snapshot';
@@ -851,16 +857,33 @@ const run = async () => {
       };
 
       let viewportRestoreFailed = false;
+      let completedSuiteId: string | undefined;
       const runnerHooks: RunnerHooks & FileCleanupHooks = {
         onTaskCleanup: () => {
-          if (viewportRestoreFailed) return;
-          return resetViewport()?.catch((error: unknown) => {
-            viewportRestoreFailed = true;
-            throw new Error(
-              `Failed to restore the browser viewport after a test. ${error instanceof Error ? error.message : String(error)}`,
-              { cause: error },
-            );
-          });
+          const viewportPromise = viewportRestoreFailed
+            ? undefined
+            : resetViewport()?.catch((error: unknown) => {
+                viewportRestoreFailed = true;
+                throw new Error(
+                  `Failed to restore the browser viewport after a test. ${error instanceof Error ? error.message : String(error)}`,
+                  { cause: error },
+                );
+              });
+          const scopeId = completedSuiteId ?? getActiveCommandScopeId();
+          completedSuiteId = undefined;
+          const commandPromise = cleanupCommandsForScope(scopeId);
+          if (!commandPromise) return viewportPromise;
+          if (!viewportPromise) return commandPromise;
+          return Promise.allSettled([viewportPromise, commandPromise]).then(
+            ([viewportResult, commandResult]) => {
+              if (viewportResult.status === 'rejected') {
+                throw viewportResult.reason;
+              }
+              if (commandResult.status === 'rejected') {
+                throw commandResult.reason;
+              }
+            },
+          );
         },
         onFileCleanupStart: async (result) => {
           if (result && globalThis.__coverage__) {
@@ -897,6 +920,7 @@ const run = async () => {
           dispatchRunnerLifecycle('suite-start', test);
         },
         onTestSuiteResult: async (result) => {
+          completedSuiteId = result.testId;
           removeTaskFromStack(result.testId);
           dispatchRunnerLifecycle('suite-result', result);
         },
@@ -952,8 +976,22 @@ const run = async () => {
 
       try {
         setRpcPhase('framework');
+        setCommandScopeReaders({
+          getCurrentTask: () =>
+            taskContext.getCurrent() ?? taskStack[taskStack.length - 1],
+          getEnclosingNonCaseTask: () => {
+            for (let index = taskStack.length - 1; index >= 0; index--) {
+              if (taskStack[index]!.taskType !== 'case') {
+                return taskStack[index];
+              }
+            }
+            return undefined;
+          },
+          isRunningConcurrentTests: () =>
+            runtime.runner.isRunningConcurrentTests(),
+        });
 
-        let result: RawTestFileResult;
+        let result: RawTestFileResult | undefined;
         try {
           // Setup modules are cached when a non-isolated browser worker runs
           // multiple files. Replay their root hooks on each fresh runtime so
@@ -993,6 +1031,24 @@ const run = async () => {
           };
         } finally {
           if (!viewportRestoreFailed) await runnerHooks.onTaskCleanup?.();
+          try {
+            await cleanupAllPendingCommands();
+          } catch (cleanupError) {
+            // When `result` is absent, `viewportRestoreFailed` is already
+            // propagating out of the catch block; do not mask it.
+            if (result) {
+              result.status = 'failed';
+              result.errors = [
+                ...(result.errors ?? []),
+                ...(await formatTestError(cleanupError)),
+              ];
+            }
+          } finally {
+            setCommandScopeReaders(undefined);
+          }
+        }
+        if (!result) {
+          throw new Error(`Missing browser test result for ${testPath}.`);
         }
 
         // Headed execution and single-file batches are file-like even when the

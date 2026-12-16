@@ -15,8 +15,10 @@ import { ApiMeta } from '@components/ApiMeta';
 - [`Locator`](/api/runtime-api/browser-mode/locator)：用于链式查询与交互的核心类
 - [`BrowserPage`](/api/runtime-api/browser-mode/locator#browserpage)：`page` 的类型定义
 - [`setTestIdAttribute`](/api/runtime-api/browser-mode/locator#settestidattribute)：配置 `getByTestId()` 使用的属性名
+- [`commands`](/api/runtime-api/browser-mode/commands) <ApiMeta sup addedVersion="1.0.0" />：用于调用在 [`browser.commands`](/config/test/browser#commands) 中注册的宿主端自定义命令
+- [`createCommandsClient`](/api/runtime-api/browser-mode/commands#createcommandsclient) <ApiMeta sup addedVersion="1.0.0" />：创建强类型的 `browser.commands` 调用客户端，无需全局 `BrowserCommands` 模块扩展
 
-`@rstest/browser` 同时导出 `BrowserElementExpect` <ApiMeta sup addedVersion="1.0.0" />、`ToMatchScreenshotOptions` <ApiMeta sup addedVersion="1.0.0" />、`LocatorClickOptions`、`LocatorGetByRoleOptions`、`BrowserKeyboard` 等选项和断言类型。
+`@rstest/browser` 同时导出 `BrowserCommands` <ApiMeta sup addedVersion="1.0.0" />、`InferBrowserCommands` <ApiMeta sup addedVersion="1.0.0" />、`BrowserElementExpect` <ApiMeta sup addedVersion="1.0.0" />、`ToMatchScreenshotOptions` <ApiMeta sup addedVersion="1.0.0" />、`LocatorClickOptions`、`LocatorGetByRoleOptions`、`BrowserKeyboard` 等选项、命令与断言类型。
 
 ## 断言 API
 
@@ -43,4 +45,5 @@ test('submits form', async () => {
 - [Locator](/api/runtime-api/browser-mode/locator)
 - [Keyboard](/api/runtime-api/browser-mode/keyboard)
 - [Assertion](/api/runtime-api/browser-mode/assertion)
+- [Commands](/api/runtime-api/browser-mode/commands)：在浏览器测试中调用宿主端自定义 Node.js 命令
 - [React](/api/runtime-api/browser-mode/react)：使用 `@rstest/browser-react` 渲染组件和 Hook。

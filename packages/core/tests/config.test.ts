@@ -635,6 +635,42 @@ describe('mergeRstestConfig', () => {
     expect(launch.logger).toBeInstanceOf(Logger);
     expect(launch.logger.log()).toBe('logged');
   });
+
+  it('should merge browser.commands across layers preserving siblings and replacing matching functions', () => {
+    const baseKeep = () => 'keep';
+    const baseOverride = () => 'base';
+    const nextOverride = () => 'next';
+    const added = () => 'added';
+
+    const merged = mergeRstestConfig(
+      {
+        browser: {
+          enabled: true,
+          provider: 'playwright',
+          commands: {
+            keep: baseKeep,
+            overrideMe: baseOverride,
+          },
+        },
+      },
+      {
+        browser: {
+          provider: 'playwright',
+          commands: {
+            overrideMe: nextOverride,
+            added,
+          },
+        },
+      },
+    );
+
+    expect(merged.browser!.commands).toEqual({
+      keep: baseKeep,
+      overrideMe: nextOverride,
+      added,
+    });
+    expect(merged.browser!.commands!.overrideMe).toBe(nextOverride);
+  });
 });
 
 describe('withDefaultConfig browser normalization', () => {
@@ -653,6 +689,24 @@ describe('withDefaultConfig browser normalization', () => {
 
     const normalized = withDefaultConfig(config);
     expect(normalized.browser.provider).toBe('invalid');
+  });
+
+  it('should preserve browser.commands when configured and omit when unset', () => {
+    const ping = () => 'pong';
+    const withCommands = withDefaultConfig({
+      browser: {
+        enabled: true,
+        provider: 'playwright',
+        commands: { ping },
+      },
+    });
+    expect(withCommands.browser.commands).toEqual({ ping });
+    expect(withCommands.browser.commands?.ping).toBe(ping);
+
+    const withoutCommands = withDefaultConfig({
+      browser: { enabled: true, provider: 'playwright' },
+    });
+    expect('commands' in withoutCommands.browser).toBe(false);
   });
 
   it('should not throw when browser.enabled is true and provider is playwright', () => {

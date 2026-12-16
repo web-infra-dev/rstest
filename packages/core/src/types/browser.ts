@@ -1,4 +1,5 @@
 import type { SnapshotUpdateState } from '@vitest/snapshot';
+import type { BrowserProvider } from '../utils/constants';
 import type {
   BrowserExpectConfig,
   BrowserModeConfig,
@@ -9,7 +10,79 @@ import type { InternalProjectContext } from './core';
 import type { RawCoverageResolveOptions } from './coverage';
 import type { GetSourcemap, SourceMapInput } from './reporter';
 import type { TestFileResult, TestResult } from './testSuite';
+import type { MaybePromise } from './utils';
 import type { TraceEvent } from '../utils/trace';
+
+/**
+ * Provider-owned runtime handles exposed on {@link BrowserCommandContext.provider}.
+ *
+ * `@rstest/core` intentionally keeps provider handle types opaque so it carries
+ * no dependency on Playwright or other browser providers. Import provider types
+ * in your config or command module and pass them via `THandles`.
+ */
+export type BrowserCommandProvider<
+  THandles extends object = Record<string, unknown>,
+> = {
+  /** Name of the active browser provider (for example, `'playwright'`). */
+  readonly name: BrowserProvider;
+} & THandles;
+
+/**
+ * Host-side execution context passed as the first argument to every custom
+ * command configured in `browser.commands`.
+ */
+export type BrowserCommandContext<
+  TProviderHandles extends object = Record<string, unknown>,
+> = {
+  /** Name of the project that owns the running test file. */
+  readonly projectName: string;
+  /** Absolute root path of the project that owns the running test file. */
+  readonly projectRoot: string;
+  /**
+   * Effective browser instance name (`browser.instances[].name`, or
+   * `browserName` when `name` is omitted).
+   */
+  readonly instanceName: string;
+  /** Active browser engine name. */
+  readonly browserName: BrowserName;
+  /** Absolute path of the currently executing test file. */
+  readonly testPath: string;
+  /** Whether the active browser instance is running headless. */
+  readonly headless: boolean;
+  /**
+   * Register a cleanup callback that runs automatically in LIFO order when the
+   * current test finishes (or when the enclosing suite/file finishes if called
+   * outside a test).
+   */
+  readonly onCleanup: (cleanup: () => MaybePromise<void>) => void;
+  /**
+   * Resolve and validate a file path against `projectRoot`, rejecting path
+   * traversal, symlink escapes outside the project root, and `.git` paths.
+   */
+  readonly assertPathWithinRoot: (filepath: string) => Promise<string>;
+  /**
+   * Active browser provider runtime handles.
+   *
+   * Import provider types (such as `Page` or `BrowserContext` from
+   * `'playwright'`) in your config or command module and narrow via
+   * `BrowserCommandContext<{ page: Page }>`.
+   */
+  readonly provider: BrowserCommandProvider<TProviderHandles>;
+};
+
+/**
+ * A host-side Node command callable from browser tests via
+ * `import { commands } from '@rstest/browser'`.
+ */
+export type BrowserCommand<
+  TContext extends BrowserCommandContext<object> = BrowserCommandContext,
+  TArgs extends readonly unknown[] = readonly unknown[],
+  TResult = unknown,
+> = {
+  // Method syntax allows narrowed `BrowserCommandContext<THandles>` commands
+  // to stay assignable under `strictFunctionTypes`.
+  invoke(ctx: TContext, ...args: TArgs): MaybePromise<TResult>;
+}['invoke'];
 
 /**
  * One browser instance inside `browser.instances`: a browser plus its

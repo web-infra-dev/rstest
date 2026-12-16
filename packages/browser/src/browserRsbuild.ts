@@ -794,6 +794,9 @@ export const buildBrowserRuntimeRows = (
         viewport: entry.viewport,
         expect: entry.expect,
         providerOptions: entry.providerOptions,
+        ...(browser.commands === undefined
+          ? {}
+          : { commands: browser.commands }),
         runtimeConfig,
         launchKey: spec.key,
       });

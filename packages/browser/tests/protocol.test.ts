@@ -9,8 +9,10 @@ import type {
 import {
   DISPATCH_METHOD_RPC,
   DISPATCH_NAMESPACE_BROWSER,
+  DISPATCH_NAMESPACE_COMMANDS,
   DISPATCH_NAMESPACE_RUNNER,
   DISPATCH_NAMESPACE_SNAPSHOT,
+  toWireRow,
   validateBrowserRpcRequest,
 } from '../src/protocol';
 
@@ -21,6 +23,7 @@ describe('dispatch namespace wire values', () => {
   it('pins the namespace and method wire strings', () => {
     expect(DISPATCH_NAMESPACE_RUNNER).toBe('runner');
     expect(DISPATCH_NAMESPACE_BROWSER).toBe('browser');
+    expect(DISPATCH_NAMESPACE_COMMANDS).toBe('commands');
     expect(DISPATCH_NAMESPACE_SNAPSHOT).toBe('snapshot');
     expect(DISPATCH_METHOD_RPC).toBe('rpc');
   });
@@ -46,6 +49,30 @@ describe('browser protocol types', () => {
 
       expect(runtime.name).toBe('default');
       expect(runtime.environmentName).toBe('browser');
+    });
+
+    it('strips host-only commands when projecting to wire row', () => {
+      const runtime: BrowserProjectRuntime = {
+        name: 'default',
+        browserName: 'chromium',
+        instanceName: 'chromium',
+        reportedName: 'default',
+        headless: true,
+        environmentName: 'browser',
+        projectRoot: '/root',
+        hasSetupFiles: false,
+        screenshotFailures: true,
+        providerOptions: {},
+        commands: {
+          ping: () => 'pong',
+        },
+        launchKey: '[playwright,chromium]',
+        runtimeConfig: {} as BrowserProjectRuntime['runtimeConfig'],
+      };
+
+      const wire = toWireRow(runtime);
+      expect('commands' in wire).toBe(false);
+      expect('providerOptions' in wire).toBe(false);
     });
   });
 

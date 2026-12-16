@@ -3742,6 +3742,14 @@ describe('prepareRsbuild', () => {
           config.projects = [];
         },
       },
+      {
+        name: 'browser.commands',
+        modify: (config: Record<string, unknown>) => {
+          (config.browser as Record<string, unknown>).commands = {
+            addedByPlugin: () => 'nope',
+          };
+        },
+      },
     ];
 
     for (const { name, modify } of cases) {
