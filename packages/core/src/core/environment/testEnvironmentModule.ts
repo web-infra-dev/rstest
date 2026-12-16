@@ -257,6 +257,9 @@ const createTestEnvironmentBuildConfig = ({
     rspack: (config, { rspack }) => {
       config.context = projectRoot;
       config.mode = 'development';
+      // The prebundle process exits after a single build.
+      config.incremental = false;
+      config.cache = false;
       config.resolve ??= {};
       // Published test environments do not rely on the consuming project's
       // TypeScript paths. Avoid traversing its extends/references graph while

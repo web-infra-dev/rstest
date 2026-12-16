@@ -381,6 +381,7 @@ const applyDefaultWatchOptions = (
   rspackConfig.watchOptions ??= {};
 
   if (!isWatchMode) {
+    rspackConfig.incremental ??= false;
     rspackConfig.watchOptions.ignored = '**/**';
     return;
   }

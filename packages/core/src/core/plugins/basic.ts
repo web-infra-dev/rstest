@@ -11,7 +11,7 @@ import type { InternalContext } from '../../types';
 import { getTempRstestOutputDir, resolveProjectBuildCache } from '../../utils';
 import { getNumCpus, isVmPoolType } from '../../utils/workers';
 import { runtimeChunkNameForEnvironment } from '../build/runtimeChunk';
-import { isNodeProject } from '../environment/isBrowserProject';
+import { isBrowserProject } from '../environment/isBrowserProject';
 import { createRequireBanner } from './esmRequireBanner';
 import {
   applyDefaultRuntimeMode,
@@ -133,10 +133,11 @@ export const pluginBasic: (context: InternalContext) => RsbuildPlugin = (
           },
           tools: {
             rspack: (config, { isProd, rspack }) => {
-              // One-shot builds have no rebuild that can reuse checkpoints.
+              // Browser globalSetup uses a one-shot Node compiler even in watch mode.
               if (
-                (context.command === 'run' || context.command === 'list') &&
-                isNodeProject(project)
+                context.command === 'run' ||
+                context.command === 'list' ||
+                isBrowserProject(project)
               ) {
                 config.incremental ??= false;
               }

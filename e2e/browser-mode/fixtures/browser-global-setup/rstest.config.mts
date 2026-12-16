@@ -36,6 +36,16 @@ export default defineConfig({
             ),
           };
         });
+        api.onAfterCreateCompiler(({ compiler }) => {
+          const target = rstestConfig.browser?.enabled
+            ? 'browser'
+            : 'globalSetup';
+          const { options } =
+            'compilers' in compiler ? compiler.compilers[0]! : compiler;
+          console.log(
+            `[${target}] incremental: ${Boolean(options.incremental)}`,
+          );
+        });
         api.onCloseDevServer(() => {
           console.log('[browser-dev-server] closed');
         });
