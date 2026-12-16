@@ -1,5 +1,5 @@
 import { commands } from '@rstest/browser';
-import { afterAll, describe, expect, test } from '@rstest/core';
+import { afterAll, describe, expect, rs, test } from '@rstest/core';
 
 await commands.resetCleanupLog();
 await commands.recordCleanup('file-top-level');
@@ -92,5 +92,17 @@ describe('sequential suite after out-of-order concurrent tests', () => {
 test('drains subsequent sequential suite afterAll cleanup at suite end', async () => {
   expect(await commands.readCleanupLog()).toContain(
     'cleanup:sequential-suite-after-concurrent',
+  );
+});
+
+test('drains per-test command cleanup even after rs.resetModules() re-imports @rstest/browser', async () => {
+  rs.resetModules();
+  const reloadedBrowser = await import('@rstest/browser');
+  await reloadedBrowser.commands.recordCleanup('after-reset-modules');
+});
+
+test('observes cleanup from re-imported @rstest/browser command client', async () => {
+  expect(await commands.readCleanupLog()).toContain(
+    'cleanup:after-reset-modules',
   );
 });

@@ -45,13 +45,32 @@ type CommandScopeReaders = {
   isRunningConcurrentTests: () => boolean;
 };
 
-let scopeReaders: CommandScopeReaders | undefined;
-const pendingCleanupScopes = new Set<string>();
+type CommandRuntimeState = {
+  scopeReaders: CommandScopeReaders | undefined;
+  pendingCleanupScopes: Set<string>;
+};
+
+const COMMAND_STATE_SYMBOL = Symbol.for('rstest.browser.commandState');
+
+type GlobalWithCommandState = typeof globalThis & {
+  [COMMAND_STATE_SYMBOL]?: CommandRuntimeState;
+};
+
+// Share lifecycle state via a realm-level symbol so `rs.resetModules()` reloads
+// of `@rstest/browser` stay connected to the running browser runner.
+const getCommandState = (): CommandRuntimeState => {
+  const store = globalThis as GlobalWithCommandState;
+  store[COMMAND_STATE_SYMBOL] ??= {
+    scopeReaders: undefined,
+    pendingCleanupScopes: new Set<string>(),
+  };
+  return store[COMMAND_STATE_SYMBOL];
+};
 
 export const setCommandScopeReaders = (
   readers: CommandScopeReaders | undefined,
 ): void => {
-  scopeReaders = readers;
+  getCommandState().scopeReaders = readers;
 };
 
 const getUrlSearchParam = (name: string): string | undefined => {
@@ -90,6 +109,7 @@ const getCommandTarget = (): {
 };
 
 const resolveInvocationScopeId = (testPath: string): string => {
+  const { scopeReaders } = getCommandState();
   if (scopeReaders && !scopeReaders.isRunningConcurrentTests()) {
     const current = scopeReaders.getCurrentTask();
     if (current?.taskId) {
@@ -130,6 +150,7 @@ const dispatchCleanup = (scopeIds: string[]): Promise<void> => {
 export const cleanupCommandsForScope = (
   scopeId: string | undefined,
 ): Promise<void> | undefined => {
+  const { pendingCleanupScopes } = getCommandState();
   if (!scopeId || !pendingCleanupScopes.has(scopeId)) {
     return undefined;
   }
@@ -138,6 +159,7 @@ export const cleanupCommandsForScope = (
 };
 
 export const cleanupAllPendingCommands = (): Promise<void> | undefined => {
+  const { pendingCleanupScopes } = getCommandState();
   if (pendingCleanupScopes.size === 0) {
     return undefined;
   }
@@ -161,7 +183,7 @@ const invokeBrowserCommand = async (
 
   // Record the scope before awaiting so cleanups registered before a thrown
   // command error still run when the test or file ends.
-  pendingCleanupScopes.add(scopeId);
+  getCommandState().pendingCleanupScopes.add(scopeId);
 
   const request: BrowserDispatchRequest = {
     requestId,
