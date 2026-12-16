@@ -85,7 +85,7 @@ describe('browser mode - setup files', () => {
     },
   );
 
-  it('should isolate setup files in later non-isolated files', async () => {
+  it('reuses the worker page with setupFiles under isolate: false while re-running setup per file', async () => {
     const { expectExecSuccess, cli } = await runBrowserCli('setup-files', {
       args: [
         '--isolate=false',
@@ -96,8 +96,104 @@ describe('browser mode - setup files', () => {
     });
 
     await expectExecSuccess();
+    expect(cli.stdout).not.toContain(
+      'Browser projects with setupFiles stay file-isolated',
+    );
     expect((cli.stdout.match(/RSTEST_SETUP_BEFORE_EACH_1/g) ?? []).length).toBe(
       2,
     );
+    expect(cli.stdout).toContain('RSTEST_SETUP_TOP_LEVEL_RUN_2');
+    expect(cli.stdout).toContain('RSTEST_VIRTUAL_SETUP_RUN_2');
+    expect(cli.stdout).toContain('RSTEST_SHARED_EVALS_1');
+    expect(cli.stdout).toContain('RSTEST_VIRTUAL_SHARED_EVALS_1');
+    expect(cli.stdout).not.toContain('RSTEST_SHARED_EVALS_2');
+    expect(cli.stdout).toContain('RSTEST_SETUP_WORKER_FIXTURE_SETUP_1');
+    expect(cli.stdout).toContain('RSTEST_SETUP_WORKER_FIXTURE_CLEANUP_1');
+    expect(cli.stdout).not.toContain('RSTEST_SETUP_WORKER_FIXTURE_SETUP_2');
+  });
+
+  it('re-evaluates setup files on later files after a setup failure under isolate: false', async () => {
+    const { expectExecFailed, cli } = await runBrowserCli('setup-files', {
+      args: [
+        '--isolate=false',
+        '--pool.maxWorkers=1',
+        'tests/index.test.ts',
+        'tests/second.test.ts',
+      ],
+      env: { SETUP_FAIL_FIRST_FILE: '1' },
+    });
+
+    await expectExecFailed();
+    expect(cli.stderr).toContain('FIRST_FILE_SETUP_FAILURE');
+    expect(cli.stdout).toContain('RSTEST_SETUP_TOP_LEVEL_RUN_2');
+    expect(cli.stdout).toContain('RSTEST_SETUP_BEFORE_EACH_1');
+    expect(cli.stdout).toMatch(/Test Files\s+1 failed \| 1 passed \(2\)/);
+  });
+
+  it('reuses the worker page with setupFiles across added files in non-isolated watch mode', async () => {
+    const root = join(__dirname, 'fixtures/setup-files-no-isolate-watch');
+    const { fs } = await prepareFixtures({
+      fixturesPath: join(__dirname, 'fixtures/setup-files'),
+      fixturesTargetPath: root,
+    });
+    const { cli } = await runBrowserWatchCli('setup-files-no-isolate-watch', {
+      args: [
+        '--isolate=false',
+        '--pool.maxWorkers=1',
+        '--no-disableConsoleIntercept',
+      ],
+    });
+    try {
+      await cli.waitForStdout('Test Files 2 passed');
+      await cli.waitForStdout('Waiting for file changes...');
+      expect(cli.stdout).toContain('RSTEST_SETUP_TOP_LEVEL_RUN_2');
+      expect(cli.stdout).toContain('RSTEST_SHARED_EVALS_1');
+      expect(cli.stdout).toContain('RSTEST_SETUP_WORKER_FIXTURE_SETUP_1');
+      expect(cli.stdout).not.toContain('RSTEST_SETUP_WORKER_FIXTURE_SETUP_2');
+
+      cli.resetStd();
+      fs.create(
+        join(root, 'tests/third.test.ts'),
+        `import { expect } from '@rstest/core';
+import { workerTest } from '../sharedState';
+
+workerTest('runs setup in a newly added watch file', ({ setupWorkerValue }) => {
+  const globals = globalThis as Record<string, unknown>;
+  expect(setupWorkerValue).toBe('setup-worker');
+  expect(globals.__SETUP_BEFORE_EACH_COUNT__).toBe(1);
+});
+`,
+      );
+      await cli.waitForStdout('Test Files 3 passed');
+      await cli.waitForStdout('Waiting for file changes...');
+      expect(
+        (cli.stdout.match(/RSTEST_SETUP_BEFORE_EACH_1/g) ?? []).length,
+      ).toBe(3);
+      expect(cli.stdout).toContain('RSTEST_SETUP_TOP_LEVEL_RUN_3');
+      expect(cli.stdout).toContain('RSTEST_VIRTUAL_SETUP_RUN_3');
+      expect(cli.stdout).toContain('RSTEST_SHARED_EVALS_1');
+      expect(cli.stdout).not.toContain('RSTEST_SHARED_EVALS_2');
+      expect(cli.stdout).toContain('RSTEST_SETUP_WORKER_FIXTURE_SETUP_1');
+      expect(cli.stdout).toContain('RSTEST_SETUP_WORKER_FIXTURE_CLEANUP_1');
+      expect(cli.stdout).not.toContain('RSTEST_SETUP_WORKER_FIXTURE_SETUP_2');
+
+      cli.resetStd();
+      fs.update(
+        join(root, 'setup.ts'),
+        (source) => `${source}\n// trigger rerun\n`,
+      );
+      await cli.waitForStdout('Test Files 3 passed');
+      await cli.waitForStdout('Waiting for file changes...');
+      expect(
+        (cli.stdout.match(/RSTEST_SETUP_BEFORE_EACH_1/g) ?? []).length,
+      ).toBe(3);
+      expect(cli.stdout).toContain('RSTEST_SETUP_TOP_LEVEL_RUN_3');
+      expect(cli.stdout).toContain('RSTEST_SHARED_EVALS_1');
+      expect(cli.stdout).toContain('RSTEST_SETUP_WORKER_FIXTURE_SETUP_1');
+      expect(cli.stdout).not.toContain('RSTEST_SETUP_WORKER_FIXTURE_SETUP_2');
+    } finally {
+      await killCliProcessTree(cli);
+      await deleteFixtureTarget(fs, root);
+    }
   });
 });

@@ -12,7 +12,7 @@ import { getFileTaskId } from '../../utils/helper';
 import { fileContext, setFileContext } from '../fileContext';
 import type { TaskContext } from '../worker/taskContext';
 import { TestRunner } from './runner';
-import { RunnerRuntime, runtimeAPI, type RootSuiteListeners } from './runtime';
+import { RunnerRuntime, runtimeAPI } from './runtime';
 import { traverseUpdateTest } from './task';
 import { isError } from '../../utils/isError';
 
@@ -67,8 +67,6 @@ export function createRunner({
     collectTests: () => Promise<RawTestInfo[]>;
     getCurrentTest: TestRunner['getCurrentTest'];
     isRunningConcurrentTests: () => boolean;
-    getRootSuiteListeners: () => RootSuiteListeners;
-    setRootSuiteListeners: (listeners: RootSuiteListeners) => void;
   };
 } {
   const {
@@ -182,9 +180,6 @@ export function createRunner({
       },
       getCurrentTest: () => testRunner.getCurrentTest(),
       isRunningConcurrentTests: () => testRunner.isRunningConcurrentTests(),
-      getRootSuiteListeners: () => runtimeInstance.getRootSuiteListeners(),
-      setRootSuiteListeners: (listeners) =>
-        runtimeInstance.setRootSuiteListeners(listeners),
     },
   };
 }

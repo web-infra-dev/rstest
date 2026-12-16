@@ -217,6 +217,53 @@ describe('browser mode - coverage', () => {
     ).toBe(true);
   });
 
+  it.each([
+    {
+      provider: 'v8',
+      config: 'rstest.v8Cleanup.config.mts',
+      reportsDirectory: 'coverage-v8-cleanup',
+    },
+    {
+      provider: 'istanbul',
+      config: 'rstest.istanbulCleanup.config.mts',
+      reportsDirectory: 'coverage-istanbul-cleanup',
+    },
+  ])(
+    'collects $provider coverage across non-isolated files with setupFiles',
+    async ({ config, reportsDirectory }) => {
+      const fixtureDir = join(__dirname, 'fixtures/browser-coverage');
+      const reportDir = join(fixtureDir, reportsDirectory);
+      const reportPath = join(reportDir, 'coverage-final.json');
+      fs.rmSync(reportDir, { recursive: true, force: true });
+
+      const { expectExecSuccess, cli } = await runBrowserCli(
+        'browser-coverage',
+        {
+          args: ['-c', config, '--pool.maxWorkers=1'],
+          env: { WITH_SETUP: '1' },
+        },
+      );
+
+      await expectExecSuccess();
+      expect(cli.stdout).toContain('RSTEST_COVERAGE_SETUP_2');
+
+      const report = JSON.parse(fs.readFileSync(reportPath, 'utf8')) as Record<
+        string,
+        { s: Record<string, number> }
+      >;
+      expect(
+        Object.keys(report).some((file) => file.includes('.rstest-virtual')),
+      ).toBe(false);
+      const cleanupCoverage = Object.entries(report).find(([file]) =>
+        file.replaceAll('\\', '/').endsWith('/src/cleanup.ts'),
+      )?.[1];
+      expect(cleanupCoverage).toBeDefined();
+      expect(
+        Object.values(cleanupCoverage?.s ?? {}).some((value) => value > 0),
+      ).toBe(true);
+    },
+  );
+
   it('preserves V8 coverage from concurrent pages when one fails fatally', async () => {
     const fixtureDir = join(__dirname, 'fixtures/browser-coverage');
     const reportsDirectory = join(fixtureDir, 'coverage-v8-concurrent-failure');

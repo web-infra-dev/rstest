@@ -87,12 +87,11 @@ type HeadlessSchedulerDeps = {
 
 /**
  * True when the row may reuse one worker page across its consecutive batch
- * files: `isolate: false` opts a row into one shared page per batch, and a
- * row with setup files always reloads per file. The batch builder and the
- * worker page lifecycle both read this one predicate.
+ * files: `isolate: false` opts a row into one shared page per batch. The batch
+ * builder and the worker page lifecycle both read this one predicate.
  */
 const shareWorkerFixtures = (row: BrowserProjectRuntime): boolean =>
-  !row.hasSetupFiles && row.runtimeConfig?.isolate === false;
+  row.runtimeConfig?.isolate === false;
 
 export const createHeadlessScheduler = async ({
   context,

@@ -253,7 +253,6 @@ describe('createHeadedScheduler', () => {
           headless: false,
           environmentName: 'browser',
           projectRoot: '/project',
-          hasSetupFiles: false,
           screenshotFailures: false,
           providerOptions: {},
           launchKey: 'headed-launch',

@@ -2,6 +2,7 @@ import {
   type ManifestProjectConfig,
   type ManifestTestContext,
   projectSetupLoaders,
+  projectSetupModuleIds,
   // Multi-project APIs
   projects,
   projectTestContexts,
@@ -166,15 +167,17 @@ const installRuntimeGlobals = (
   }
 };
 
-const clearBrowserTestEntryCache = (testEntryPath: string): void => {
+const clearBrowserModuleCache = (
+  moduleIds: Array<string | number | undefined>,
+): void => {
   const cleaners = (
     globalThis as typeof globalThis &
       Record<
         typeof RSTEST_BROWSER_CACHE_CLEANERS_KEY,
-        Set<(testEntryPath: string) => void> | undefined
+        Set<(moduleIds: Array<string | number | undefined>) => void> | undefined
       >
   )[RSTEST_BROWSER_CACHE_CLEANERS_KEY];
-  cleaners?.forEach((clean) => clean(testEntryPath));
+  cleaners?.forEach((clean) => clean(moduleIds));
 };
 
 type GlobalWithRuntimeEnv = typeof globalThis &
@@ -546,6 +549,8 @@ const run = async () => {
     (projectSetupLoaders as Record<string, Array<() => Promise<unknown>>>)[
       currentProject.name
     ] || [];
+  const currentSetupModuleIds =
+    projectSetupModuleIds[currentProject.name] ?? [];
   const currentTestContext = (
     projectTestContexts as Record<string, ManifestTestContext>
   )[currentProject.name];
@@ -619,10 +624,13 @@ const run = async () => {
       try {
         setRpcPhase('framework');
 
+        clearBrowserModuleCache([
+          ...currentSetupModuleIds,
+          currentTestContext.resolveTestModuleId(key),
+        ]);
+
         // Load setup files for this project after runtime is ready.
         await loadSetupFiles();
-
-        clearBrowserTestEntryCache(testPath);
 
         // Load the test file dynamically (registers tests without running)
         await currentTestContext.loadTest(key);
@@ -685,18 +693,10 @@ const run = async () => {
   // 2. Run tests for each file. A non-isolated browser worker keeps the
   // worker fixture context alive while this page processes its assigned files;
   // isolated execution tears it down after each file.
-  const keepWorkerFixtures =
-    runtimeConfig.isolate === false && projectRuntime.hasSetupFiles !== true;
+  const keepWorkerFixtures = runtimeConfig.isolate === false;
   let restoreWorkerConsole: (() => void) | undefined;
   let workerCleanupFailed = false;
   let workerCleanupAttempted = false;
-  let setupListeners:
-    | ReturnType<
-        Awaited<
-          ReturnType<typeof createRstestRuntime>
-        >['runner']['getRootSuiteListeners']
-      >
-    | undefined;
   let previousIstanbulCoverage: CoverageMapData | undefined;
   try {
     for (let fileIndex = 0; fileIndex < testKeysToRun.length; fileIndex++) {
@@ -955,14 +955,13 @@ const run = async () => {
 
         let result: RawTestFileResult;
         try {
-          // Setup modules are cached when a non-isolated browser worker runs
-          // multiple files. Replay their root hooks on each fresh runtime so
-          // setup hooks retain per-file semantics without recreating the worker.
-          if (setupListeners) {
-            runtime.runner.setRootSuiteListeners(setupListeners);
+          if (keepWorkerFixtures) {
+            clearBrowserModuleCache([
+              ...currentSetupModuleIds,
+              currentTestContext.resolveTestModuleId(key),
+            ]);
           }
           await loadSetupFiles();
-          setupListeners ??= runtime.runner.getRootSuiteListeners();
 
           const beforeScripts = getScriptUrls();
           await currentTestContext.loadTest(key);
