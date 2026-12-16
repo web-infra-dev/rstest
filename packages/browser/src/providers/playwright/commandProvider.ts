@@ -1,7 +1,5 @@
 import type { BrowserCommandProvider } from '@rstest/core';
 import type { Frame, FrameLocator, Locator, Page } from 'playwright';
-import { readCommandLocatorIr } from '../../commandCodec';
-import { compilePlaywrightLocator } from './compileLocator';
 import { getRunnerFrame } from './dispatchBrowserRpc';
 
 const getHeadedContentFrame = async (
@@ -64,22 +62,11 @@ export const createPlaywrightCommandProvider = async ({
       getHeadedContentFrame(headedRunner.iframe, testPath, projectName);
   }
 
-  const resolveLocator = (locator: unknown): Locator => {
-    const ir = readCommandLocatorIr(locator);
-    if (!ir) {
-      throw new TypeError(
-        'ctx.provider.resolveLocator() expects an Rstest Locator passed from a browser test.',
-      );
-    }
-    return compilePlaywrightLocator(root, ir);
-  };
-
   return {
     name: 'playwright',
     page: targetPage,
     context: targetPage.context(),
     root,
     frame,
-    resolveLocator,
   };
 };

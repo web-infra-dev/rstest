@@ -1,10 +1,11 @@
 import fs from 'node:fs/promises';
+import path from 'node:path';
 import type { BrowserCommand, BrowserCommandContext } from '@rstest/core';
 import type {
   BrowserContext,
+  CDPSession,
   Frame,
   FrameLocator,
-  Locator as PwLocator,
   Page,
 } from 'playwright';
 
@@ -13,19 +14,9 @@ type PwCommandContext = BrowserCommandContext<{
   context: BrowserContext;
   root: Page | FrameLocator;
   frame: () => Promise<Frame>;
-  resolveLocator: (locator: unknown) => PwLocator;
 }>;
 
-const cleanupEventsByFile = new Map<string, string[]>();
-
-const getEventsFor = (testPath: string): string[] => {
-  let events = cleanupEventsByFile.get(testPath);
-  if (!events) {
-    events = [];
-    cleanupEventsByFile.set(testPath, events);
-  }
-  return events;
-};
+const cdpSessions = new WeakMap<Page, CDPSession>();
 
 export const testCommands = {
   getMeta(ctx: PwCommandContext) {
@@ -45,46 +36,6 @@ export const testCommands = {
     reducedMotion: 'reduce' | 'no-preference',
   ) {
     await ctx.provider.page.emulateMedia({ reducedMotion });
-    ctx.onCleanup(() =>
-      ctx.provider.page.emulateMedia({ reducedMotion: 'no-preference' }),
-    );
-  },
-
-  recordCleanup(ctx: PwCommandContext, label: string) {
-    const events = getEventsFor(ctx.testPath);
-    events.push(`start:${label}`);
-    ctx.onCleanup(() => {
-      events.push(`cleanup:${label}`);
-      if (label.startsWith('file-')) {
-        console.log(`COMMAND_CLEANUP:${label}`);
-      }
-    });
-  },
-
-  readCleanupLog(ctx: PwCommandContext) {
-    return [...getEventsFor(ctx.testPath)];
-  },
-
-  resetCleanupLog(ctx: PwCommandContext) {
-    getEventsFor(ctx.testPath).length = 0;
-  },
-
-  registerThenThrow(ctx: PwCommandContext, label: string) {
-    const events = getEventsFor(ctx.testPath);
-    ctx.onCleanup(() => {
-      events.push(`cleanup:${label}`);
-    });
-    throw new Error(`command-failed:${label}`);
-  },
-
-  registerFailingCleanup(ctx: PwCommandContext, label: string) {
-    ctx.onCleanup(() => {
-      throw new Error(`cleanup-failed:${label}`);
-    });
-  },
-
-  async screenshotLocator(ctx: PwCommandContext, target: unknown) {
-    return ctx.provider.resolveLocator(target).screenshot();
   },
 
   async readTextViaRoot(ctx: PwCommandContext, testId: string) {
@@ -106,43 +57,37 @@ export const testCommands = {
     const frame = await ctx.provider.frame();
     const url = new URL(frame.url());
     await ctx.provider.context.addCookies([{ name, value, url: url.origin }]);
-    ctx.onCleanup(() => ctx.provider.context.clearCookies({ name }));
+  },
+
+  async clearCookieViaContext(ctx: PwCommandContext, name: string) {
+    await ctx.provider.context.clearCookies({ name });
   },
 
   async setCdpUserAgent(ctx: PwCommandContext, userAgent: string) {
     const cdp = await ctx.provider.context.newCDPSession(ctx.provider.page);
+    cdpSessions.set(ctx.provider.page, cdp);
     await cdp.send('Emulation.setUserAgentOverride', { userAgent });
-    ctx.onCleanup(() => cdp.detach());
   },
 
-  echoArgs(
+  async clearCdpUserAgent(ctx: PwCommandContext) {
+    const cdp = cdpSessions.get(ctx.provider.page);
+    if (cdp) {
+      cdpSessions.delete(ctx.provider.page);
+      await cdp.detach();
+    }
+  },
+
+  echoJson(
     _ctx: PwCommandContext,
-    ...rest: [unknown?, unknown?, unknown?, unknown?]
+    payload: { count: number; tags: string[]; nested: { ok: boolean } },
   ) {
     return {
-      length: rest.length,
-      values: rest,
+      ...payload,
+      count: payload.count + 1,
     };
   },
 
-  async echoBinary(
-    ctx: PwCommandContext,
-    payload: Uint8Array,
-    wrapped: { bytes: Uint8Array; target?: unknown },
-  ) {
-    return {
-      isUint8Array: payload instanceof Uint8Array,
-      received: Array.from(payload),
-      wrapped: Array.from(wrapped.bytes),
-      targetText: wrapped.target
-        ? await ctx.provider.resolveLocator(wrapped.target).textContent()
-        : null,
-      reversed: Buffer.from([...payload].reverse()),
-    };
-  },
-
-  async readProjectFile(ctx: PwCommandContext, filepath: string) {
-    const safePath = await ctx.assertPathWithinRoot(filepath);
-    return fs.readFile(safePath, 'utf-8');
+  async readProjectFile(ctx: PwCommandContext, relativePath: string) {
+    return fs.readFile(path.resolve(ctx.projectRoot, relativePath), 'utf-8');
   },
 } satisfies Record<string, BrowserCommand<PwCommandContext>>;

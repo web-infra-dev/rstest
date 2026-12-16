@@ -83,7 +83,6 @@ type HeadedSchedulerDeps = {
     containerId: string,
     resolver: DispatchPageResolver,
   ) => void;
-  onCommandOwnerEnd?: (ownerKey: string) => Promise<void>;
 };
 
 /**
@@ -149,7 +148,6 @@ export const createHeadedScheduler = async ({
   fatalErrorRef,
   watchSignals,
   setDispatchPageResolver,
-  onCommandOwnerEnd,
 }: HeadedSchedulerDeps): Promise<HeadedLaneResult> => {
   const { watchState, wss, wsPort, wsToken } = runtime;
   if (!wss || wsPort === undefined || !wsToken) {
@@ -526,13 +524,6 @@ export const createHeadedScheduler = async ({
       await collectCoverage().catch((error) => {
         logger.debug(`[Headed] Failed to flush coverage: ${error}`);
       });
-      if (onCommandOwnerEnd) {
-        await onCommandOwnerEnd(`run:${runId}`).catch((error) => {
-          logger.debug(
-            `[Headed] Failed to drain browser command cleanups for run ${runId}: ${error}`,
-          );
-        });
-      }
     }
   };
 

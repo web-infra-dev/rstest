@@ -40,7 +40,6 @@ import {
   type TestResult,
 } from '@rstest/core/internal/browser';
 import { basename, dirname, join, normalize } from 'pathe';
-import { CommandCleanupRegistry } from './commandCleanupRegistry';
 import { createBrowserCommandHandler } from './commandDispatcher';
 import { assertPathWithinRoot } from './hostSecurity';
 import { getTestPathKey } from './pathUtils';
@@ -1308,13 +1307,9 @@ export const runBrowserController = async (
     },
   );
 
-  const commandCleanupRegistry = new CommandCleanupRegistry();
-  const drainCommandOwnerCleanups = (ownerKey: string): Promise<void> =>
-    commandCleanupRegistry.drainOwner(ownerKey);
   runtime.dispatchHandlers.set(
     DISPATCH_NAMESPACE_COMMANDS,
     createBrowserCommandHandler({
-      cleanupRegistry: commandCleanupRegistry,
       resolveRow: (projectName, instanceName) =>
         rowOf({
           projectName,
@@ -1832,7 +1827,6 @@ export const runBrowserController = async (
           handlers: { handleFatal, handleTestFileComplete },
           watchSignals,
           setDispatchPageResolver: setHeadlessDispatchPageResolver,
-          onCommandOwnerEnd: drainCommandOwnerCleanups,
         })
       : undefined,
     ...headedRows.map((headedRow) =>
@@ -1851,7 +1845,6 @@ export const runBrowserController = async (
         fatalErrorRef,
         watchSignals,
         setDispatchPageResolver: setHeadedDispatchPageResolver,
-        onCommandOwnerEnd: drainCommandOwnerCleanups,
       }),
     ),
   ]).catch(async (error) => {

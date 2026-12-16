@@ -264,7 +264,6 @@ describe('public types and built-in reporter options', () => {
       export const typedCommands = {
         async emulate(ctx: TypedPwCtx, mode: 'reduce' | 'no-preference') {
           await ctx.provider.page.emulateMedia({ reducedMotion: mode });
-          ctx.onCleanup(() => ctx.provider.page.emulateMedia({ reducedMotion: null }));
         },
         ping(ctx: BrowserCommandContext) {
           return ctx.projectName;
@@ -276,10 +275,14 @@ describe('public types and built-in reporter options', () => {
           provider: 'playwright',
           commands: {
             ...typedCommands,
-            async inlineCommand(ctx, file: string) {
-              const safePath = await ctx.assertPathWithinRoot(file);
+            inlineCommand(ctx, file: string) {
               const rawPage = ctx.provider.page;
-              return { safePath, provider: ctx.provider.name, hasPage: Boolean(rawPage) };
+              return {
+                root: ctx.projectRoot,
+                file,
+                provider: ctx.provider.name,
+                hasPage: Boolean(rawPage),
+              };
             },
           },
         },

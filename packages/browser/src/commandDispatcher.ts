@@ -1,12 +1,8 @@
 import type { BrowserCommandContext } from '@rstest/core';
-import { decodeCommandArgs, encodeCommandValue } from './commandCodec';
-import type { CommandCleanupRegistry } from './commandCleanupRegistry';
-import { assertPathWithinRoot } from './hostSecurity';
 import type {
   BrowserDispatchHandler,
   BrowserDispatchRequest,
   BrowserProjectRuntime,
-  CommandDispatchCleanupArgs,
   CommandDispatchInvokeArgs,
 } from './protocol';
 import type {
@@ -23,7 +19,7 @@ const validateInvokeArgs = (value: unknown): CommandDispatchInvokeArgs => {
       'Invalid browser command request: payload must be an object.',
     );
   }
-  const { name, args, testPath, projectName, instanceName, scopeId } = value;
+  const { name, args, testPath, projectName, instanceName } = value;
   if (typeof name !== 'string' || name.length === 0) {
     throw new Error(
       'Invalid browser command request: name must be a non-empty string.',
@@ -47,53 +43,9 @@ const validateInvokeArgs = (value: unknown): CommandDispatchInvokeArgs => {
       'Invalid browser command request: instanceName must be a string.',
     );
   }
-  if (typeof scopeId !== 'string' || scopeId.length === 0) {
-    throw new Error(
-      'Invalid browser command request: scopeId must be a non-empty string.',
-    );
-  }
   return {
     name,
     args,
-    testPath,
-    projectName,
-    ...(instanceName === undefined ? {} : { instanceName }),
-    scopeId,
-  };
-};
-
-const validateCleanupArgs = (value: unknown): CommandDispatchCleanupArgs => {
-  if (!isRecord(value)) {
-    throw new Error(
-      'Invalid browser command cleanup request: payload must be an object.',
-    );
-  }
-  const { scopeIds, testPath, projectName, instanceName } = value;
-  if (
-    !Array.isArray(scopeIds) ||
-    !scopeIds.every((id) => typeof id === 'string' && id.length > 0)
-  ) {
-    throw new Error(
-      'Invalid browser command cleanup request: scopeIds must be an array of non-empty strings.',
-    );
-  }
-  if (typeof testPath !== 'string') {
-    throw new Error(
-      'Invalid browser command cleanup request: testPath must be a string.',
-    );
-  }
-  if (typeof projectName !== 'string') {
-    throw new Error(
-      'Invalid browser command cleanup request: projectName must be a string.',
-    );
-  }
-  if (instanceName !== undefined && typeof instanceName !== 'string') {
-    throw new Error(
-      'Invalid browser command cleanup request: instanceName must be a string.',
-    );
-  }
-  return {
-    scopeIds,
     testPath,
     projectName,
     ...(instanceName === undefined ? {} : { instanceName }),
@@ -101,7 +53,6 @@ const validateCleanupArgs = (value: unknown): CommandDispatchCleanupArgs => {
 };
 
 export type CreateBrowserCommandHandlerOptions = {
-  cleanupRegistry: CommandCleanupRegistry;
   resolveRow: (
     projectName: string,
     instanceName?: string,
@@ -120,29 +71,19 @@ export type CreateBrowserCommandHandlerOptions = {
   timeoutFallbackMs: number;
 };
 
-const resolveOwnerKey = (dispatchRequest: BrowserDispatchRequest): string => {
-  if (dispatchRequest.target?.sessionId) {
-    return `session:${dispatchRequest.target.sessionId}`;
-  }
-  if (dispatchRequest.runId) {
-    return `run:${dispatchRequest.runId}`;
-  }
-  throw new Error(
-    'Browser command dispatch is missing a run or session identity.',
-  );
-};
-
 export const createBrowserCommandHandler = ({
-  cleanupRegistry,
   resolveRow,
   resolveProvider,
   resolvePages,
   timeoutFallbackMs,
 }: CreateBrowserCommandHandlerOptions): BrowserDispatchHandler => {
-  const invokeCommand = async (
-    dispatchRequest: BrowserDispatchRequest,
-    ownerKey: string,
-  ): Promise<unknown> => {
+  return async (dispatchRequest) => {
+    if (dispatchRequest.method !== 'invoke') {
+      throw new Error(
+        `Unsupported browser command dispatch method: ${dispatchRequest.method}`,
+      );
+    }
+
     const payload = validateInvokeArgs(dispatchRequest.args);
     // Trust host-stamped identity over client-supplied payload fields so a
     // project can never invoke commands belonging to another project.
@@ -183,87 +124,24 @@ export const createBrowserCommandHandler = ({
     }
 
     const implementation = resolveProvider(row.name, payload.testPath);
-    const invocation = cleanupRegistry.beginInvocation(
-      ownerKey,
-      payload.scopeId,
-    );
-    let commandFinished = false;
-    let result: unknown;
-    let commandError: unknown;
-    let hasCommandError = false;
+    const provider = await implementation.createCommandProvider({
+      containerPage: runnerPage ? undefined : containerPage,
+      runnerPage,
+      testPath: payload.testPath,
+      projectName: row.name,
+      timeoutFallbackMs,
+    });
 
-    try {
-      const provider = await implementation.createCommandProvider({
-        containerPage: runnerPage ? undefined : containerPage,
-        runnerPage,
-        testPath: payload.testPath,
-        projectName: row.name,
-        timeoutFallbackMs,
-      });
+    const ctx: BrowserCommandContext = {
+      projectName: row.name,
+      projectRoot: row.projectRoot,
+      instanceName: row.instanceName,
+      browserName: row.browserName,
+      testPath: payload.testPath,
+      headless: row.headless,
+      provider,
+    };
 
-      const ctx: BrowserCommandContext = {
-        projectName: row.name,
-        projectRoot: row.projectRoot,
-        instanceName: row.instanceName,
-        browserName: row.browserName,
-        testPath: payload.testPath,
-        headless: row.headless,
-        onCleanup: (cleanup) => {
-          if (commandFinished) {
-            throw new Error(
-              `Cannot register ctx.onCleanup() after browser command "${payload.name}" has finished.`,
-            );
-          }
-          cleanupRegistry.registerForInvocation(invocation, cleanup);
-        },
-        assertPathWithinRoot: (filepath) =>
-          assertPathWithinRoot(
-            filepath,
-            row.projectRoot,
-            `browser command "${payload.name}"`,
-          ),
-        provider,
-      };
-
-      const decodedArgs = decodeCommandArgs(payload.args);
-      result = await command(ctx, ...decodedArgs);
-    } catch (error) {
-      commandError = error;
-      hasCommandError = true;
-    } finally {
-      commandFinished = true;
-    }
-
-    try {
-      await cleanupRegistry.finishInvocation(invocation);
-    } catch (cleanupError) {
-      if (!hasCommandError) {
-        throw cleanupError;
-      }
-    }
-
-    if (hasCommandError) {
-      throw commandError;
-    }
-
-    return encodeCommandValue(result);
-  };
-
-  return async (dispatchRequest) => {
-    const ownerKey = resolveOwnerKey(dispatchRequest);
-
-    if (dispatchRequest.method === 'cleanup') {
-      const payload = validateCleanupArgs(dispatchRequest.args);
-      await cleanupRegistry.drainScopes(ownerKey, payload.scopeIds);
-      return;
-    }
-
-    if (dispatchRequest.method !== 'invoke') {
-      throw new Error(
-        `Unsupported browser command dispatch method: ${dispatchRequest.method}`,
-      );
-    }
-
-    return invokeCommand(dispatchRequest, ownerKey);
+    return command(ctx, ...payload.args);
   };
 };

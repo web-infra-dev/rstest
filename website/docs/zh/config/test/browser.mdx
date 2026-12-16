@@ -66,8 +66,6 @@ type BrowserCommandContext<
   readonly browserName: BrowserName;
   readonly testPath: string;
   readonly headless: boolean;
-  readonly onCleanup: (cleanup: () => void | Promise<void>) => void;
-  readonly assertPathWithinRoot: (filepath: string) => Promise<string>;
   readonly provider: BrowserCommandProvider<TProviderHandles>;
 };
 
@@ -499,7 +497,7 @@ export default defineConfig({
 
 注册在宿主 Node.js 进程中执行的自定义命令，浏览器测试可通过 `import { commands } from '@rstest/browser'` 调用。适用于测试需要宿主能力的场景，例如 Playwright `Page`/`BrowserContext` API（`emulateMedia`、权限、Cookie、CDP session）、从磁盘读取 fixture 或准备测试状态。
 
-每个命令的第一个参数是 `BrowserCommandContext`，后续参数来自浏览器测试的调用传参。关于 `BrowserCommandContext`、`ctx.provider` Playwright 句柄、单测试级 `ctx.onCleanup()`、wire 序列化规则与 TypeScript 类型标注，详见 [Browser Mode 自定义命令](/api/runtime-api/browser-mode/commands)。
+每个命令的第一个参数是 `BrowserCommandContext`，后续参数来自浏览器测试的调用传参。关于 `BrowserCommandContext`、`ctx.provider` Playwright 句柄、JSON 序列化规则与 TypeScript 类型标注，详见 [Browser Mode 自定义命令](/api/runtime-api/browser-mode/commands)。
 
 ```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
@@ -516,9 +514,6 @@ export default defineConfig({
       ) {
         const page = ctx.provider.page as Page;
         await page.emulateMedia({ reducedMotion });
-        ctx.onCleanup(() =>
-          page.emulateMedia({ reducedMotion: 'no-preference' }),
-        );
       },
     },
   },

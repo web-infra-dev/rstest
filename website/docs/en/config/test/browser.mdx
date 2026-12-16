@@ -66,8 +66,6 @@ type BrowserCommandContext<
   readonly browserName: BrowserName;
   readonly testPath: string;
   readonly headless: boolean;
-  readonly onCleanup: (cleanup: () => void | Promise<void>) => void;
-  readonly assertPathWithinRoot: (filepath: string) => Promise<string>;
   readonly provider: BrowserCommandProvider<TProviderHandles>;
 };
 
@@ -499,7 +497,7 @@ export default defineConfig({
 
 Custom host-side Node.js functions callable from browser tests via `import { commands } from '@rstest/browser'`. Use custom commands when a test needs capabilities that only exist in the host process, such as Playwright `Page`/`BrowserContext` APIs (`emulateMedia`, permissions, cookies, CDP sessions), reading fixtures from disk, or seeding test state.
 
-Each command receives a `BrowserCommandContext` as its first argument followed by the arguments passed from the browser test. See [Browser Mode commands](/api/runtime-api/browser-mode/commands) for `BrowserCommandContext`, `ctx.provider` Playwright handles, per-test `ctx.onCleanup()`, wire serialization, and TypeScript typing.
+Each command receives a `BrowserCommandContext` as its first argument followed by the arguments passed from the browser test. See [Browser Mode commands](/api/runtime-api/browser-mode/commands) for `BrowserCommandContext`, `ctx.provider` Playwright handles, JSON serialization, and TypeScript typing.
 
 ```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
@@ -516,9 +514,6 @@ export default defineConfig({
       ) {
         const page = ctx.provider.page as Page;
         await page.emulateMedia({ reducedMotion });
-        ctx.onCleanup(() =>
-          page.emulateMedia({ reducedMotion: 'no-preference' }),
-        );
       },
     },
   },

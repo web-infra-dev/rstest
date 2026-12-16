@@ -76,14 +76,6 @@ export type CommandDispatchInvokeArgs = {
   testPath: string;
   projectName: string;
   instanceName?: string;
-  scopeId: string;
-};
-
-export type CommandDispatchCleanupArgs = {
-  scopeIds: string[];
-  testPath: string;
-  projectName: string;
-  instanceName?: string;
 };
 
 type SerializedRuntimeConfig = BrowserRuntimeConfig;

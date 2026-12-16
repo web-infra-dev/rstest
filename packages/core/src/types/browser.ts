@@ -50,17 +50,6 @@ export type BrowserCommandContext<
   /** Whether the active browser instance is running headless. */
   readonly headless: boolean;
   /**
-   * Register a cleanup callback that runs automatically in LIFO order when the
-   * current test finishes (or when the enclosing suite/file finishes if called
-   * outside a test).
-   */
-  readonly onCleanup: (cleanup: () => MaybePromise<void>) => void;
-  /**
-   * Resolve and validate a file path against `projectRoot`, rejecting path
-   * traversal, symlink escapes outside the project root, and `.git` paths.
-   */
-  readonly assertPathWithinRoot: (filepath: string) => Promise<string>;
-  /**
    * Active browser provider runtime handles.
    *
    * Import provider types (such as `Page` or `BrowserContext` from

@@ -62,11 +62,6 @@ import {
   sendDispatchRequest,
 } from './dispatchTransport';
 import { callBrowserRpc } from './browserRpc';
-import {
-  cleanupAllPendingCommands,
-  cleanupCommandsForScope,
-  setCommandScopeReaders,
-} from './commands';
 import { resetViewport, setViewportConcurrencyReader } from './viewport';
 import { adoptRunIdentity, getRunIdentity } from './runIdentity';
 import { BrowserSnapshotEnvironment } from './snapshot';
@@ -129,8 +124,6 @@ const getCoverageDelta = (
 const cleanupWorkerFixturesWithTimeout = async (): Promise<void> => {
   const realTimers = getRealTimers();
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let fixtureError: unknown;
-  let hasFixtureError = false;
   try {
     await Promise.race([
       cleanupWorkerFixtureInstances(),
@@ -144,38 +137,10 @@ const cleanupWorkerFixturesWithTimeout = async (): Promise<void> => {
         }, FIXTURE_CLEANUP_TIMEOUT_MS);
       }),
     ]);
-  } catch (error) {
-    fixtureError = error;
-    hasFixtureError = true;
   } finally {
     if (timer !== undefined) {
       realTimers.clearTimeout(timer);
     }
-  }
-
-  let commandCleanupError: unknown;
-  let hasCommandCleanupError = false;
-  try {
-    await cleanupAllPendingCommands();
-  } catch (error) {
-    commandCleanupError = error;
-    hasCommandCleanupError = true;
-  }
-
-  if (hasFixtureError && hasCommandCleanupError) {
-    throw new AggregateError(
-      [fixtureError, commandCleanupError],
-      [
-        toError(fixtureError).message,
-        `Browser command cleanup failed: ${toError(commandCleanupError).message}`,
-      ].join('\n'),
-    );
-  }
-  if (hasFixtureError) {
-    throw fixtureError;
-  }
-  if (hasCommandCleanupError) {
-    throw commandCleanupError;
   }
 };
 
@@ -905,7 +870,6 @@ const run = async () => {
             );
           });
         },
-        onUserTaskCleanup: (taskId) => cleanupCommandsForScope(taskId),
         onFileCleanupStart: async (result) => {
           if (result && globalThis.__coverage__) {
             result.coverage = globalThis.__coverage__ as CoverageMapData;
@@ -996,14 +960,8 @@ const run = async () => {
 
       try {
         setRpcPhase('framework');
-        setCommandScopeReaders({
-          getCurrentTask: () =>
-            taskContext.getCurrent() ?? taskStack[taskStack.length - 1],
-          isRunningConcurrentTests: () =>
-            runtime.runner.isRunningConcurrentTests(),
-        });
 
-        let result: RawTestFileResult | undefined;
+        let result: RawTestFileResult;
         try {
           if (keepWorkerFixtures) {
             clearBrowserModuleCache([
@@ -1045,24 +1003,6 @@ const run = async () => {
           };
         } finally {
           if (!viewportRestoreFailed) await runnerHooks.onTaskCleanup?.();
-          try {
-            await cleanupAllPendingCommands();
-          } catch (cleanupError) {
-            // When `result` is absent, `viewportRestoreFailed` is already
-            // propagating out of the catch block; do not mask it.
-            if (result) {
-              result.status = 'failed';
-              result.errors = [
-                ...(result.errors ?? []),
-                ...(await formatTestError(cleanupError)),
-              ];
-            }
-          } finally {
-            setCommandScopeReaders(undefined);
-          }
-        }
-        if (!result) {
-          throw new Error(`Missing browser test result for ${testPath}.`);
         }
 
         // Headed execution and single-file batches are file-like even when the

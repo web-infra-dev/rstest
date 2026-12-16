@@ -21,14 +21,8 @@ import { isError } from '../../utils/isError';
 const currentRunner = (): TestRunner => fileContext().testRunner;
 
 export type FileCleanupHooks = {
-  /** Fatal local environment cleanup after each test attempt and suite. */
+  /** Local environment cleanup after each test attempt and suite. */
   onTaskCleanup?: () => MaybePromise<void>;
-  /**
-   * User-registered task cleanup (such as browser `ctx.onCleanup()` callbacks)
-   * whose errors are attributed to the owning test or suite without aborting
-   * the rest of the file.
-   */
-  onUserTaskCleanup?: (taskId: string) => MaybePromise<void>;
   onFileCleanupStart?: (result?: RawTestFileResult) => MaybePromise<void>;
   onFileCleanupEnd?: () => MaybePromise<void>;
 };

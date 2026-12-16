@@ -19,46 +19,7 @@ describe('browser mode - custom host commands', () => {
   it('runs custom host commands end-to-end in headless Chromium', async () => {
     const { expectExecSuccess, cli } = await runBrowserCli('commands');
     await expectExecSuccess();
-    expect(cli.stdout).toContain('Tests 14 passed');
-  });
-
-  it('drains file top-level ctx.onCleanup at file end (isolated and non-isolated)', async () => {
-    for (const args of [
-      ['--include', 'tests/fileScope.test.ts'],
-      ['--include', 'tests/**/*.test.ts', '--isolate=false'],
-    ]) {
-      const { expectExecSuccess, cli } = await runBrowserCli('commands', {
-        args,
-      });
-      await expectExecSuccess();
-      expect(cli.stdout).toContain('COMMAND_CLEANUP:file-top-level');
-      expect(cli.stdout).toContain('COMMAND_CLEANUP:file-concurrent-a');
-      expect(cli.stdout).toContain(
-        'COMMAND_CLEANUP:file-after-concurrent-suite-afterAll',
-      );
-    }
-  });
-
-  it('attributes ctx.onCleanup failures to the owning test or suite without aborting the file', async () => {
-    const { expectExecFailed, cli } = await runBrowserCli('commands', {
-      args: ['--include', 'cleanup-error/cleanupFailure.test.ts'],
-    });
-    await expectExecFailed();
-    expect(cli.log).toContain('cleanup-failed:case-cleanup-boom');
-    expect(cli.log).toContain('cleanup-failed:suite-cleanup-boom');
-    expect(cli.stdout).toContain('CASE_CLEANUP_ON_FAILED_RAN');
-    expect(cli.stdout).toContain('ENCLOSING_AFTER_ALL_RAN');
-    expect(cli.stdout).toContain('FOLLOWUP_TEST_RAN');
-    expect(cli.stdout).toContain('AFTER_SUITE_CLEANUP_TEST_RAN');
-    expect(cli.stdout).toContain('Tests 1 failed | 3 passed');
-
-    const workerFixtureRun = await runBrowserCli('commands', {
-      args: ['--include', 'cleanup-error/workerFixtureCleanupFailure.test.ts'],
-    });
-    await workerFixtureRun.expectExecFailed();
-    expect(workerFixtureRun.cli.log).toContain(
-      'cleanup-failed:worker-fixture-cleanup-boom',
-    );
+    expect(cli.stdout).toContain('Tests 6 passed');
   });
 
   it('isolates browser.commands per project in multi-project runs', async () => {
@@ -78,7 +39,7 @@ describe('browser mode - custom host commands', () => {
       ],
     });
     await expectExecSuccess();
-    expect(cli.stdout).toContain('Tests 14 passed');
+    expect(cli.stdout).toContain('Tests 6 passed');
   });
 
   it('lists tests using commands cleanly and fails fast on top-level command calls during collect', async () => {
@@ -116,14 +77,14 @@ describe('browser mode - custom host commands', () => {
       selfManagedChannel: true,
     });
     try {
-      await cli.waitForStdout('Tests 14 passed');
+      await cli.waitForStdout('Tests 6 passed');
       await cli.waitForStdout('Waiting for file changes...');
       cli.resetStd();
       fs.update(
         join(target, 'tests/commands.test.ts'),
         (source) => `${source}\n// trigger commands watch rerun\n`,
       );
-      await cli.waitForStdout('Tests 14 passed');
+      await cli.waitForStdout('Tests 6 passed');
       await cli.waitForStdout('Waiting for file changes...');
     } finally {
       await killCliProcessTree(cli);
@@ -138,7 +99,7 @@ describe('browser mode - custom host commands', () => {
         args: ['--browser.headless', 'false'],
       });
       await expectExecSuccess();
-      expect(cli.stdout).toContain('Tests 14 passed');
+      expect(cli.stdout).toContain('Tests 6 passed');
     },
   );
 });

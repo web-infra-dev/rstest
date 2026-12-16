@@ -254,23 +254,23 @@ describe('@rstest/browser public types', () => {
               commands,
               createCommandsClient,
               type InferBrowserCommands,
-              type Locator,
             } from '@rstest/browser';
             declare module '@rstest/browser' {
               interface BrowserCommands {
-                capture(target: Locator): Promise<Uint8Array>;
+                ping(label: string): Promise<string>;
               }
             }
             type ScopedHost = {
-              read(ctx: unknown, key: string): Promise<Uint8Array>;
-              timestamp(ctx: unknown): Date;
+              read(ctx: unknown, key: string): Promise<string>;
+              count(ctx: unknown): number;
             };
             export type Derived = InferBrowserCommands<ScopedHost>;
             export const scoped = createCommandsClient<ScopedHost>();
-            export const run = async (target: Locator) => {
-              const bytes: Uint8Array = await commands.capture(target);
-              const ts: string = await scoped.timestamp();
-              return { bytes, ts };
+            export const run = async () => {
+              const pong: string = await commands.ping('hi');
+              const value: string = await scoped.read('k');
+              const n: number = await scoped.count();
+              return { pong, value, n };
             };
           `,
         );
