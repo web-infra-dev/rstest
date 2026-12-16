@@ -8,6 +8,7 @@ export type TakeCleanups = () => CleanupFn[];
 type CleanupRegistry = {
   register: RegisterCleanup;
   take: TakeCleanups;
+  has: () => boolean;
 };
 
 export const createCleanupRegistry = (symbol: symbol): CleanupRegistry => {
@@ -29,6 +30,7 @@ export const createCleanupRegistry = (symbol: symbol): CleanupRegistry => {
       registry.add(cleanup);
       return () => registry.delete(cleanup);
     },
+    has: () => getRegistry().size > 0,
     take(): CleanupFn[] {
       const registry = getRegistry();
       const cleanups = [...registry];

@@ -459,6 +459,9 @@ export class PoolRunner {
         }
         return;
       case 'workerCleanupStarted':
+        if (this.currentTask?.taskId === response.taskId && response.result) {
+          this.currentTask.provisionalResult = response.result;
+        }
         this.startFixtureCleanupTimer(response.taskId, 'Worker');
         return;
       case 'workerCleanupFinished':
