@@ -629,13 +629,10 @@ const run = async () => {
       try {
         setRpcPhase('framework');
 
-        clearBrowserModuleCache([
-          ...currentSetupModuleIds,
-          currentTestContext.resolveTestModuleId(key),
-        ]);
-
         // Load setup files for this project after runtime is ready.
         await loadSetupFiles();
+
+        clearBrowserModuleCache([currentTestContext.resolveTestModuleId(key)]);
 
         // Load the test file dynamically (registers tests without running)
         await currentTestContext.loadTest(key);

@@ -249,18 +249,29 @@ describe('browser mode - coverage', () => {
 
       const report = JSON.parse(fs.readFileSync(reportPath, 'utf8')) as Record<
         string,
-        { s: Record<string, number> }
+        { s: Record<string, number>; f: Record<string, number> }
       >;
       expect(
         Object.keys(report).some((file) => file.includes('.rstest-virtual')),
       ).toBe(false);
-      const cleanupCoverage = Object.entries(report).find(([file]) =>
-        file.replaceAll('\\', '/').endsWith('/src/cleanup.ts'),
-      )?.[1];
-      expect(cleanupCoverage).toBeDefined();
-      expect(
-        Object.values(cleanupCoverage?.s ?? {}).some((value) => value > 0),
-      ).toBe(true);
+      for (const suffix of [
+        '/src/cleanup.ts',
+        '/src/sum.ts',
+        '/src/multiply.ts',
+      ]) {
+        const entry = Object.entries(report).find(([file]) =>
+          file.replaceAll('\\', '/').endsWith(suffix),
+        )?.[1];
+        expect(entry, `expected coverage entry for ${suffix}`).toBeDefined();
+        expect(
+          Object.values(entry?.s ?? {}).every((value) => value > 0),
+          `expected all statements covered for ${suffix}`,
+        ).toBe(true);
+        expect(
+          Object.values(entry?.f ?? {}).every((value) => value > 0),
+          `expected all functions covered for ${suffix}`,
+        ).toBe(true);
+      }
     },
   );
 

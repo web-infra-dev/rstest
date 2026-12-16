@@ -1,20 +1,25 @@
 import { test } from '@rstest/core';
 
-export let sharedModuleEvaluations = 0;
-sharedModuleEvaluations += 1;
+const globals = globalThis as Record<string, unknown>;
+const sharedEvals =
+  ((globals.__SETUP_SHARED_MODULE_EVALS__ as number) ?? 0) + 1;
+globals.__SETUP_SHARED_MODULE_EVALS__ = sharedEvals;
 
-let workerFixtureSetupCount = 0;
+export const sharedModuleEvaluations = sharedEvals;
 
 export const workerTest = test.extend(
   'setupWorkerValue',
   { scope: 'worker' },
   (_context, { onCleanup }) => {
-    workerFixtureSetupCount++;
-    console.log(`RSTEST_SETUP_WORKER_FIXTURE_SETUP_${workerFixtureSetupCount}`);
+    const setupCount =
+      ((globals.__SETUP_WORKER_FIXTURE_SETUP_COUNT__ as number) ?? 0) + 1;
+    globals.__SETUP_WORKER_FIXTURE_SETUP_COUNT__ = setupCount;
+    console.log(`RSTEST_SETUP_WORKER_FIXTURE_SETUP_${setupCount}`);
     onCleanup(() => {
-      console.log(
-        `RSTEST_SETUP_WORKER_FIXTURE_CLEANUP_${workerFixtureSetupCount}`,
-      );
+      const cleanupCount =
+        ((globals.__SETUP_WORKER_FIXTURE_CLEANUP_COUNT__ as number) ?? 0) + 1;
+      globals.__SETUP_WORKER_FIXTURE_CLEANUP_COUNT__ = cleanupCount;
+      console.log(`RSTEST_SETUP_WORKER_FIXTURE_CLEANUP_${cleanupCount}`);
     });
     return 'setup-worker';
   },

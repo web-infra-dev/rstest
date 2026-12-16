@@ -36,6 +36,7 @@ describe('browser mode - setup files', () => {
     });
     await expectExecSuccess();
     expect(cli.stdout).toContain('should have setup file executed');
+    expect(cli.stdout).not.toContain('RSTEST_SETUP_TOP_LEVEL_RUN_2');
   });
 
   it('reruns parallel setup files in watch mode', async () => {
@@ -107,9 +108,14 @@ describe('browser mode - setup files', () => {
     expect(cli.stdout).toContain('RSTEST_SHARED_EVALS_1');
     expect(cli.stdout).toContain('RSTEST_VIRTUAL_SHARED_EVALS_1');
     expect(cli.stdout).not.toContain('RSTEST_SHARED_EVALS_2');
-    expect(cli.stdout).toContain('RSTEST_SETUP_WORKER_FIXTURE_SETUP_1');
-    expect(cli.stdout).toContain('RSTEST_SETUP_WORKER_FIXTURE_CLEANUP_1');
+    expect(
+      cli.stdout.match(/RSTEST_SETUP_WORKER_FIXTURE_SETUP_1/g) ?? [],
+    ).toHaveLength(1);
+    expect(
+      cli.stdout.match(/RSTEST_SETUP_WORKER_FIXTURE_CLEANUP_1/g) ?? [],
+    ).toHaveLength(1);
     expect(cli.stdout).not.toContain('RSTEST_SETUP_WORKER_FIXTURE_SETUP_2');
+    expect(cli.stdout).not.toContain('RSTEST_SETUP_WORKER_FIXTURE_CLEANUP_2');
   });
 
   it('re-evaluates setup files on later files after a setup failure under isolate: false', async () => {
@@ -173,9 +179,14 @@ workerTest('runs setup in a newly added watch file', ({ setupWorkerValue }) => {
       expect(cli.stdout).toContain('RSTEST_VIRTUAL_SETUP_RUN_3');
       expect(cli.stdout).toContain('RSTEST_SHARED_EVALS_1');
       expect(cli.stdout).not.toContain('RSTEST_SHARED_EVALS_2');
-      expect(cli.stdout).toContain('RSTEST_SETUP_WORKER_FIXTURE_SETUP_1');
-      expect(cli.stdout).toContain('RSTEST_SETUP_WORKER_FIXTURE_CLEANUP_1');
+      expect(
+        cli.stdout.match(/RSTEST_SETUP_WORKER_FIXTURE_SETUP_1/g) ?? [],
+      ).toHaveLength(1);
+      expect(
+        cli.stdout.match(/RSTEST_SETUP_WORKER_FIXTURE_CLEANUP_1/g) ?? [],
+      ).toHaveLength(1);
       expect(cli.stdout).not.toContain('RSTEST_SETUP_WORKER_FIXTURE_SETUP_2');
+      expect(cli.stdout).not.toContain('RSTEST_SETUP_WORKER_FIXTURE_CLEANUP_2');
 
       cli.resetStd();
       fs.update(
