@@ -11,7 +11,10 @@ import {
   syncNodeProjects,
 } from './projectPlan';
 import { prepareRsbuild } from '../build/rsbuild';
-import { getUserRstestConfigPluginProjects } from '../config/modifyRstestConfig';
+import {
+  getUserRstestConfigPluginProjects,
+  hasUserRstestConfigPlugins,
+} from '../config/modifyRstestConfig';
 import type { Rstest } from '../rstest';
 import {
   createSetupFileState,
@@ -103,7 +106,17 @@ export async function createTestPlanner(
 
   const getPlan = (): ProjectPlan => projectPlanState.getPlan();
 
-  const plan = await resolveRunnableProjects();
+  // A config hook can exclude files with invalid comments. Without one, a
+  // one-off node run can validate the initial entries and skip a second scan.
+  const canValidateOnFirstPass =
+    !isWatchMode &&
+    !context.normalizedConfig.shard &&
+    browserProjects.length === 0 &&
+    !hasUserRstestConfigPlugins(nodeProjects);
+
+  const plan = await resolveRunnableProjects({
+    strictEnvironmentComments: canValidateOnFirstPass,
+  });
 
   // The Rsbuild project set: the planned node subset, plus any excluded node
   // project that may still add tests via `modifyRstestConfig` (or every

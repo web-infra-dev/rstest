@@ -104,6 +104,40 @@ describe('createTestPlanner cold-start gate', () => {
     expect(planner.nodeBuild).toBeDefined();
   });
 
+  it('keeps the initial file list for a node run without plugins', async () => {
+    const context = createContext(tempRoot, [{ name: 'node-a' }]);
+    const planner = await createTestPlanner(context, {
+      browserProjects: [],
+      nodeProjects: context.projects,
+      isWatchMode: false,
+    });
+
+    const { onRsbuildConfigResolved } = prepareRsbuildSpy.mock.calls[0]![0]!;
+    writeFileSync(join(tempRoot, 'b.test.ts'), 'export {};\n');
+    await onRsbuildConfigResolved!();
+
+    expect(await planner.globTestEntries()).toEqual([
+      join(tempRoot, 'a.test.ts'),
+    ]);
+  });
+
+  it('rejects invalid environment comments before starting Rsbuild without plugins', async () => {
+    writeFileSync(
+      join(tempRoot, 'a.test.ts'),
+      '// @rstest-environment custom\n',
+    );
+    const context = createContext(tempRoot, [{ name: 'node-a' }]);
+
+    await expect(
+      createTestPlanner(context, {
+        browserProjects: [],
+        nodeProjects: context.projects,
+        isWatchMode: false,
+      }),
+    ).rejects.toThrow('Unsupported test environment "custom"');
+    expect(prepareRsbuildSpy).not.toHaveBeenCalled();
+  });
+
   it('prepares watch environments hidden by the initial file filter', async () => {
     writeFileSync(
       join(tempRoot, 'dom.test.ts'),
