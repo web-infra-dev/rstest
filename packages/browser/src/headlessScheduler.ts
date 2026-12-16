@@ -628,7 +628,7 @@ export const createHeadlessScheduler = async ({
           `No browser dev server for project "${file.projectName}" (test file: ${file.testPath}).`,
         );
       }
-      await page.goto(`http://localhost:${projectServer.port}/runner.html`, {
+      await page.goto(`${projectServer.origin}/runner.html`, {
         waitUntil: 'load',
       });
 

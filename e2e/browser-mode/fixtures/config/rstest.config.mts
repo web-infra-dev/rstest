@@ -3,6 +3,32 @@ import { defineConfig } from '@rstest/core';
 import type { RstestExposeAPI } from '@rstest/core';
 import { BROWSER_PORTS, BROWSER_TEST_TIMEOUT } from '../ports';
 
+const e2eServerHost = process.env.RSTEST_E2E_SERVER_HOST;
+
+const createServerHostPlugin = ({
+  host,
+  enforcePost,
+}: {
+  host: string;
+  enforcePost: boolean;
+}): RsbuildPlugin => ({
+  name: enforcePost ? 'post-server-host' : 'e2e-server-host',
+  ...(enforcePost ? { enforce: 'post' } : {}),
+  setup(api) {
+    if (api.context.callerName !== 'rstest') {
+      return;
+    }
+
+    api.modifyRsbuildConfig({
+      order: enforcePost ? 'post' : 'default',
+      handler(config) {
+        config.server ??= {};
+        config.server.host = host;
+      },
+    });
+  },
+});
+
 const modifyBrowserRstestConfigPlugin = (): RsbuildPlugin => ({
   name: 'modify-browser-rstest-config',
   setup(api) {
@@ -32,6 +58,10 @@ const modifyBrowserRstestConfigPlugin = (): RsbuildPlugin => ({
       config.source ??= {};
       config.source.define = {
         ...config.source.define,
+        __EXPECTED_SERVER_HOST__: JSON.stringify(
+          process.env.RSTEST_E2E_EXPECTED_SERVER_HOST ??
+            (process.env.RSTEST_E2E_SERVER_HOST || null),
+        ),
         __GET_RSTEST_CONFIG_BROWSER_ENABLED__: JSON.stringify(
           rstestConfig?.browser?.enabled,
         ),
@@ -48,7 +78,9 @@ export default defineConfig({
     enabled: true,
     provider: 'playwright',
     headless: true,
-    port: BROWSER_PORTS.config,
+    port: process.env.RSTEST_E2E_SERVER_PORT
+      ? Number(process.env.RSTEST_E2E_SERVER_PORT)
+      : BROWSER_PORTS.config,
   },
   include: ['./*.test.ts', './git/*.test.ts'],
   testTimeout: BROWSER_TEST_TIMEOUT,
@@ -59,7 +91,19 @@ export default defineConfig({
     },
   },
   globals: true,
-  plugins: [modifyBrowserRstestConfigPlugin()],
+  plugins: [
+    modifyBrowserRstestConfigPlugin(),
+    ...(e2eServerHost !== undefined
+      ? [
+          createServerHostPlugin({
+            host: e2eServerHost,
+            enforcePost: Boolean(
+              process.env.RSTEST_E2E_SERVER_HOST_ENFORCE_POST,
+            ),
+          }),
+        ]
+      : []),
+  ],
   source: {
     define: {
       __TEST_DEFINE__: JSON.stringify('define-value'),

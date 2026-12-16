@@ -931,12 +931,9 @@ export const runBrowserController = async (
   let currentUpdateSnapshot = initialSnapshotUpdate;
 
   const projectRunnerUrls = Object.fromEntries(
-    [...runtime.projectServers].map(([name, server]) => [
-      name,
-      `http://localhost:${server.port}`,
-    ]),
+    [...runtime.projectServers].map(([name, server]) => [name, server.origin]),
   );
-  const containerRunnerUrl = `http://localhost:${runtime.containerServer.port}`;
+  const containerRunnerUrl = runtime.containerServer.origin;
   const hostOptions: BrowserHostConfig = {
     rootPath: normalize(context.rootPath),
     projects: projectRuntimeConfigs.map(toWireRow),
@@ -2203,7 +2200,7 @@ export const listBrowserTests = async (
     );
 
     // Navigate to this project's runner page
-    await page.goto(`http://localhost:${server.port}/runner.html`, {
+    await page.goto(`${server.origin}/runner.html`, {
       waitUntil: 'load',
     });
 
