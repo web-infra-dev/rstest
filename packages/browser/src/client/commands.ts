@@ -42,7 +42,6 @@ export type InferBrowserCommands<T extends Record<string, unknown>> = {
 
 type CommandScopeReaders = {
   getCurrentTask: () => CurrentTaskInfo | undefined;
-  getEnclosingNonCaseTask: () => CurrentTaskInfo | undefined;
   isRunningConcurrentTests: () => boolean;
 };
 
@@ -91,16 +90,10 @@ const getCommandTarget = (): {
 };
 
 const resolveInvocationScopeId = (testPath: string): string => {
-  if (scopeReaders) {
-    if (!scopeReaders.isRunningConcurrentTests()) {
-      const current = scopeReaders.getCurrentTask();
-      if (current?.taskId) {
-        return current.taskId;
-      }
-    }
-    const enclosing = scopeReaders.getEnclosingNonCaseTask();
-    if (enclosing?.taskId) {
-      return enclosing.taskId;
+  if (scopeReaders && !scopeReaders.isRunningConcurrentTests()) {
+    const current = scopeReaders.getCurrentTask();
+    if (current?.taskId) {
+      return current.taskId;
     }
   }
   return getFileTaskId(testPath);

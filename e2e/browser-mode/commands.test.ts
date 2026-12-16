@@ -32,6 +32,7 @@ describe('browser mode - custom host commands', () => {
       });
       await expectExecSuccess();
       expect(cli.stdout).toContain('COMMAND_CLEANUP:file-top-level');
+      expect(cli.stdout).toContain('COMMAND_CLEANUP:file-concurrent-a');
     }
   });
 

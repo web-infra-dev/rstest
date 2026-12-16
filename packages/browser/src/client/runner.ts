@@ -979,14 +979,6 @@ const run = async () => {
         setCommandScopeReaders({
           getCurrentTask: () =>
             taskContext.getCurrent() ?? taskStack[taskStack.length - 1],
-          getEnclosingNonCaseTask: () => {
-            for (let index = taskStack.length - 1; index >= 0; index--) {
-              if (taskStack[index]!.taskType !== 'case') {
-                return taskStack[index];
-              }
-            }
-            return undefined;
-          },
           isRunningConcurrentTests: () =>
             runtime.runner.isRunningConcurrentTests(),
         });
