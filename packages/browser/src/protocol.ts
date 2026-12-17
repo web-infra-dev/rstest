@@ -56,17 +56,11 @@ export const DISPATCH_METHOD_RPC = 'rpc';
 
 /**
  * Property names disallowed as custom command names because they collide with
- * Promise/thenable checks, JSON serialization, ESM interop, or `Object.prototype`.
+ * Promise/thenable checks, JSON serialization, or `Object.prototype`.
  */
 export const RESERVED_BROWSER_COMMAND_NAMES: ReadonlySet<string> = new Set([
   'then',
-  'catch',
-  'finally',
   'toJSON',
-  '__esModule',
-  'constructor',
-  'prototype',
-  '__proto__',
   ...Object.getOwnPropertyNames(Object.prototype),
 ]);
 

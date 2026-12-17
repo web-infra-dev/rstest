@@ -191,7 +191,7 @@ declare module '@rstest/browser' {
 ## Serialization and runtime rules
 
 - **JSON serialization**: Command arguments and return values are transmitted as standard JSON values (and `undefined` for `void` commands). Encode binary values (such as `Buffer` from `screenshot()` or `fs.readFile()`) as base64 strings or arrays when returning them to the browser.
-- **Reserved names**: Command names cannot be empty or collide with Promise/prototype properties (`then`, `catch`, `finally`, `toJSON`, `__esModule`, `constructor`, `prototype`, `__proto__`, `toString`, etc.).
+- **Reserved names**: Command names cannot be empty or collide with `then`, `toJSON`, or `Object.prototype` properties (`constructor`, `__proto__`, `toString`, `valueOf`, etc.).
 - **Project isolation**: Commands are scoped per project and resolved using host-authoritative project identity. Calling a command configured on another project rejects with an unknown-command error.
 - **Test collection (`rstest list`)**: Calling `commands.*` while tests are being collected (such as at module top-level during `rstest list`) throws immediately to prevent side effects during collection. Commands called inside `test()` callbacks do not run during `rstest list`.
 - **No built-in file writes or raw browser CDP**: Rstest does not expose built-in `readFile`/`writeFile` commands or browser-side CDP proxies by default; expose only the narrow host operations your tests need.

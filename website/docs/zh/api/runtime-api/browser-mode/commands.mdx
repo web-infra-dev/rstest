@@ -191,7 +191,7 @@ declare module '@rstest/browser' {
 ## 序列化与运行时规则
 
 - **JSON 序列化**：命令参数与返回值按标准 JSON 序列化传输（`void` 命令返回 `undefined`）。如果需要向浏览器返回二进制数据（如 `screenshot()` 或 `fs.readFile()` 返回的 `Buffer`），请在宿主侧转为 base64 字符串或数组后再返回。
-- **保留名限制**：命令名不能为空，也不能与 Promise 或 `Object.prototype` 上的属性冲突（如 `then`、`catch`、`finally`、`toJSON`、`__esModule`、`constructor`、`prototype`、`__proto__`、`toString` 等）。
+- **保留名限制**：命令名不能为空，也不能与 `then`、`toJSON` 或 `Object.prototype` 上的属性冲突（如 `constructor`、`__proto__`、`toString`、`valueOf` 等）。
 - **项目级隔离**：命令按项目隔离，项目归属完全由宿主进程判定（不信任浏览器端传入的项目名）。调用其他项目的命令会抛出未知命令错误。
 - **测试收集（`rstest list`）**：在测试收集阶段调用 `commands.*`（例如写在文件顶层）会直接抛错，避免执行 `rstest list` 时触发宿主副作用；写在 `test()` 回调内的命令在 `rstest list` 期间不会执行。
 - **默认不内置文件读写与原始 CDP 入口**：Rstest 默认不会向浏览器暴露通用的 `readFile`/`writeFile` 命令或直接操作 CDP 的入口，只开放你在配置中显式声明的命令。
