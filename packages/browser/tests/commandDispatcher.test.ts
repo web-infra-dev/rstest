@@ -89,7 +89,7 @@ describe('createBrowserCommandHandler', () => {
       method: 'invoke',
       args: {
         name: 'inspect',
-        args: ['ok', 42],
+        argsJson: JSON.stringify(['ok', 42]),
         testPath: '/workspace/alpha/a.test.ts',
         projectName: 'alpha',
         instanceName: 'desktop',
@@ -102,16 +102,18 @@ describe('createBrowserCommandHandler', () => {
     } satisfies BrowserDispatchRequest);
 
     expect(result).toEqual({
-      meta: {
-        projectName: 'alpha',
-        projectRoot: '/workspace/alpha',
-        instanceName: 'desktop',
-        browserName: 'chromium',
-        testPath: '/workspace/alpha/a.test.ts',
-        headless: true,
-        providerName: 'playwright',
-      },
-      args: ['ok', 42],
+      valueJson: JSON.stringify({
+        meta: {
+          projectName: 'alpha',
+          projectRoot: '/workspace/alpha',
+          instanceName: 'desktop',
+          browserName: 'chromium',
+          testPath: '/workspace/alpha/a.test.ts',
+          headless: true,
+          providerName: 'playwright',
+        },
+        args: ['ok', 42],
+      }),
     });
 
     // Spoofing payload.projectName='alpha' from beta target must stay isolated to beta.
@@ -122,7 +124,7 @@ describe('createBrowserCommandHandler', () => {
         method: 'invoke',
         args: {
           name: 'inspect',
-          args: [],
+          argsJson: '[]',
           testPath: '/workspace/alpha/b.test.ts',
           projectName: 'alpha',
         },
@@ -142,7 +144,7 @@ describe('createBrowserCommandHandler', () => {
         method: 'invoke',
         args: {
           name: 'toString',
-          args: [],
+          argsJson: '[]',
           testPath: '/workspace/alpha/a.test.ts',
           projectName: 'alpha',
         },
@@ -165,5 +167,70 @@ describe('createBrowserCommandHandler', () => {
         },
       }),
     ).rejects.toThrow(/Unsupported browser command dispatch method/);
+  });
+
+  it('normalizes command args and results with standard JSON and omits valueJson for void', async () => {
+    const row = makeRow({
+      name: 'alpha',
+      commands: {
+        echoEdgeCases(_ctx, payload: Record<string, unknown>) {
+          return {
+            hasOwnProto: Object.hasOwn(payload, '__proto__'),
+            date: new Date('2026-01-02T03:04:05.000Z'),
+            protoObj: JSON.parse('{"__proto__":{"ok":true}}'),
+          };
+        },
+        noop() {},
+      },
+    });
+    const handler = createBrowserCommandHandler({
+      resolveRow: () => row,
+      resolveProvider: () => createFakeProvider(),
+      resolvePages: () => ({ runnerPage: fakePage }),
+      timeoutFallbackMs: 5_000,
+    });
+
+    const edgeResult = (await handler({
+      requestId: 'req-json',
+      namespace: DISPATCH_NAMESPACE_COMMANDS,
+      method: 'invoke',
+      args: {
+        name: 'echoEdgeCases',
+        argsJson: '[{"__proto__":{"in":1}}]',
+        testPath: '/workspace/alpha/a.test.ts',
+        projectName: 'alpha',
+      },
+      target: {
+        sessionId: 'session-1',
+        projectName: 'alpha',
+      },
+    })) as { valueJson?: string };
+
+    expect(typeof edgeResult.valueJson).toBe('string');
+    const parsed = JSON.parse(edgeResult.valueJson!) as {
+      hasOwnProto: boolean;
+      date: string;
+      protoObj: Record<string, unknown>;
+    };
+    expect(parsed.hasOwnProto).toBe(true);
+    expect(parsed.date).toBe('2026-01-02T03:04:05.000Z');
+    expect(Object.hasOwn(parsed.protoObj, '__proto__')).toBe(true);
+
+    const voidResult = await handler({
+      requestId: 'req-void',
+      namespace: DISPATCH_NAMESPACE_COMMANDS,
+      method: 'invoke',
+      args: {
+        name: 'noop',
+        argsJson: '[]',
+        testPath: '/workspace/alpha/a.test.ts',
+        projectName: 'alpha',
+      },
+      target: {
+        sessionId: 'session-1',
+        projectName: 'alpha',
+      },
+    });
+    expect(voidResult).toEqual({});
   });
 });

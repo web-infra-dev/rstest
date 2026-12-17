@@ -671,6 +671,68 @@ describe('mergeRstestConfig', () => {
     });
     expect(merged.browser!.commands!.overrideMe).toBe(nextOverride);
   });
+
+  it('should preserve reserved Object.prototype command keys and merge null-prototype command maps', () => {
+    const ctorFn = () => 'ctor';
+    const toStringFn = () => 'str';
+    const protoFn = () => 'proto';
+    const baseFn = () => 'base';
+    const nullProtoCommands = Object.assign(Object.create(null), {
+      fromNullProto: () => 'null-proto',
+    });
+
+    const withReserved = withDefaultConfig({
+      browser: {
+        enabled: true,
+        provider: 'playwright',
+        commands: Object.defineProperty(
+          {
+            constructor: ctorFn,
+            toString: toStringFn,
+          },
+          '__proto__',
+          {
+            value: protoFn,
+            enumerable: true,
+            configurable: true,
+            writable: true,
+          },
+        ),
+      },
+    });
+    expect(Object.hasOwn(withReserved.browser.commands!, 'constructor')).toBe(
+      true,
+    );
+    expect(Object.hasOwn(withReserved.browser.commands!, 'toString')).toBe(
+      true,
+    );
+    expect(Object.hasOwn(withReserved.browser.commands!, '__proto__')).toBe(
+      true,
+    );
+    expect(Object.getPrototypeOf(withReserved.browser.commands)).toBe(
+      Object.prototype,
+    );
+
+    const mergedNullProto = mergeRstestConfig(
+      {
+        browser: {
+          enabled: true,
+          provider: 'playwright',
+          commands: { base: baseFn },
+        },
+      },
+      {
+        browser: {
+          provider: 'playwright',
+          commands: nullProtoCommands,
+        },
+      },
+    );
+    expect(mergedNullProto.browser!.commands).toEqual({
+      base: baseFn,
+      fromNullProto: nullProtoCommands.fromNullProto,
+    });
+  });
 });
 
 describe('withDefaultConfig browser normalization', () => {

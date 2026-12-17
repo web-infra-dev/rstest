@@ -169,6 +169,9 @@ type PwContext = BrowserCommandContext<{
 }>;
 
 const cdpSessions = new WeakMap<Page, CDPSession>();
+const FIXTURES = {
+  data: 'fixtures/data.json',
+} as const;
 
 export const myCommands = {
   async screenshotElementBase64(ctx: PwContext, selector: string) {
@@ -189,8 +192,8 @@ export const myCommands = {
     cdpSessions.set(page, cdp);
     await cdp.send('Emulation.setCPUThrottlingRate', { rate });
   },
-  async readFixture(ctx: PwContext, relativePath: string) {
-    return fs.readFile(path.resolve(ctx.projectRoot, relativePath), 'utf-8');
+  async readFixture(ctx: PwContext, name: keyof typeof FIXTURES) {
+    return fs.readFile(path.join(ctx.projectRoot, FIXTURES[name]), 'utf-8');
   },
 } satisfies Record<string, BrowserCommand<PwContext>>;
 ```
@@ -202,6 +205,8 @@ Playwright's `context.newCDPSession()` is Chromium-only and rejects on Firefox a
 ## TypeScript typing
 
 `@rstest/core` and `@rstest/browser` do not import or re-export Playwright types. Import Playwright types directly from `'playwright'` in your config or command module, just like with [`browser.providerOptions`](/config/test/browser#provideroptions).
+
+The generic parameter on `BrowserCommandContext<THandles>` and `BrowserCommandProvider<THandles>` is a user-supplied type annotation rather than a runtime check. In particular, type `root` as `Page | FrameLocator` (not `Page` alone) so commands stay compatible with both headless and headed modes.
 
 ### InferBrowserCommands
 
@@ -221,9 +226,9 @@ import { commands } from '@rstest/browser';
 import { expect, test } from '@rstest/core';
 
 test('reads fixture with inferred types', async () => {
-  // Parameter `(relativePath: string)` and return type `Promise<string>`
+  // Parameter `(name: 'data')` and return type `Promise<string>`
   // are inferred automatically from `myCommands.readFixture`.
-  const content = await commands.readFixture('fixtures/data.json');
+  const content = await commands.readFixture('data');
   expect(content).toContain('ok');
 });
 ```

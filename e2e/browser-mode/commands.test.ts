@@ -19,7 +19,7 @@ describe('browser mode - custom host commands', () => {
   it('runs custom host commands end-to-end in headless Chromium', async () => {
     const { expectExecSuccess, cli } = await runBrowserCli('commands');
     await expectExecSuccess();
-    expect(cli.stdout).toContain('Tests 6 passed');
+    expect(cli.stdout).toContain('Tests 7 passed');
   });
 
   it('isolates browser.commands per project in multi-project runs', async () => {
@@ -39,7 +39,7 @@ describe('browser mode - custom host commands', () => {
       ],
     });
     await expectExecSuccess();
-    expect(cli.stdout).toContain('Tests 6 passed');
+    expect(cli.stdout).toContain('Tests 7 passed');
   });
 
   it('lists tests using commands cleanly and fails fast on top-level command calls during collect', async () => {
@@ -77,19 +77,29 @@ describe('browser mode - custom host commands', () => {
       selfManagedChannel: true,
     });
     try {
-      await cli.waitForStdout('Tests 6 passed');
+      await cli.waitForStdout('Tests 7 passed');
       await cli.waitForStdout('Waiting for file changes...');
       cli.resetStd();
       fs.update(
         join(target, 'tests/commands.test.ts'),
         (source) => `${source}\n// trigger commands watch rerun\n`,
       );
-      await cli.waitForStdout('Tests 6 passed');
+      await cli.waitForStdout('Tests 7 passed');
       await cli.waitForStdout('Waiting for file changes...');
     } finally {
       await killCliProcessTree(cli);
       await deleteFixtureTarget(fs, target);
     }
+  });
+
+  it('rejects reserved Object.prototype command names during CLI startup', async () => {
+    const { expectExecFailed, cli } = await runBrowserCli('commands', {
+      args: ['--config', 'rstest.reserved.config.mts'],
+    });
+    await expectExecFailed();
+    expect(cli.log).toContain(
+      'browser.commands key "constructor" is reserved and cannot be used as a command name.',
+    );
   });
 
   it.skipIf(!shouldRunHeadedBrowserTests)(
@@ -99,7 +109,7 @@ describe('browser mode - custom host commands', () => {
         args: ['--browser.headless', 'false'],
       });
       await expectExecSuccess();
-      expect(cli.stdout).toContain('Tests 6 passed');
+      expect(cli.stdout).toContain('Tests 7 passed');
     },
   );
 });

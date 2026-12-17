@@ -90,4 +90,27 @@ export const testCommands = {
   async readProjectFile(ctx: PwCommandContext, relativePath: string) {
     return fs.readFile(path.resolve(ctx.projectRoot, relativePath), 'utf-8');
   },
+
+  throwEmptyError(_ctx: PwCommandContext) {
+    throw new Error();
+  },
+
+  noopVoid(_ctx: PwCommandContext): void {},
+
+  jsonEdgeCases(
+    _ctx: PwCommandContext,
+    inputDate: unknown,
+    protoPayload: Record<string, unknown>,
+  ) {
+    return {
+      receivedDateType: typeof inputDate,
+      receivedDate: inputDate,
+      receivedOwnProto: Object.hasOwn(protoPayload, '__proto__'),
+      outputDate: new Date('2026-01-02T03:04:05.000Z'),
+      outputProto: JSON.parse('{"__proto__":{"tag":"preserved"}}') as Record<
+        string,
+        unknown
+      >,
+    };
+  },
 } satisfies Record<string, BrowserCommand<PwCommandContext>>;

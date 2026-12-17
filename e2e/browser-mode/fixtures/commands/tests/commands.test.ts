@@ -95,4 +95,24 @@ describe('custom browser commands', () => {
       /Unknown browser command "missingCommand"/,
     );
   });
+
+  test('rejects empty-message errors and normalizes JSON consistently across headed and headless', async () => {
+    await expect(commands.throwEmptyError()).rejects.toThrow();
+    expect(await commands.noopVoid()).toBeUndefined();
+
+    const inputProto = JSON.parse('{"__proto__":{"in":"ok"}}') as Record<
+      string,
+      unknown
+    >;
+    const result = await commands.jsonEdgeCases(
+      new Date('2026-06-07T08:09:10.000Z'),
+      inputProto,
+    );
+    expect(result.receivedDateType).toBe('string');
+    expect(result.receivedDate).toBe('2026-06-07T08:09:10.000Z');
+    expect(result.receivedOwnProto).toBe(true);
+    expect(typeof result.outputDate).toBe('string');
+    expect(result.outputDate).toBe('2026-01-02T03:04:05.000Z');
+    expect(Object.hasOwn(result.outputProto, '__proto__')).toBe(true);
+  });
 });

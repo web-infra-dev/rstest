@@ -1,6 +1,7 @@
 import {
   type BrowserDispatchRequest,
   type CommandDispatchInvokeArgs,
+  type CommandDispatchInvokeResult,
   DISPATCH_NAMESPACE_COMMANDS,
   RESERVED_BROWSER_COMMAND_NAMES,
 } from '../protocol';
@@ -117,7 +118,7 @@ const invokeBrowserCommand = async (
     method: 'invoke',
     args: {
       name,
-      args,
+      argsJson: JSON.stringify(args),
       testPath,
       projectName,
       ...(instanceName === undefined ? {} : { instanceName }),
@@ -128,13 +129,17 @@ const invokeBrowserCommand = async (
     },
   };
 
-  return dispatchRpc<unknown>({
+  const response = await dispatchRpc<CommandDispatchInvokeResult>({
     requestId,
     request,
     timeoutMs: rpcTimeout,
     staleMessage: `Stale browser command request ignored: ${name}`,
     timeoutMessage: `Browser command timeout after ${rpcTimeout / 1000}s: ${name}`,
   });
+
+  return response?.valueJson === undefined
+    ? undefined
+    : (JSON.parse(response.valueJson) as unknown);
 };
 
 /**

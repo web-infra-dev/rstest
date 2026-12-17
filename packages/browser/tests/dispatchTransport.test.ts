@@ -294,4 +294,76 @@ describe('dispatch transport', () => {
       spy.mockRestore();
     }
   });
+
+  it.each([
+    {
+      name: 'top-level',
+      setup: () => {
+        const win: any = {
+          __rstest_dispatch_rpc__: rstest.fn(
+            async (req: { requestId: string }) => ({
+              requestId: req.requestId,
+              error: '',
+            }),
+          ),
+        };
+        win.parent = win;
+        rstest.stubGlobal('window', win);
+      },
+    },
+    {
+      name: 'iframe',
+      setup: () => {
+        const listeners = new Map<string, (event: MessageEvent) => void>();
+        rstest.stubGlobal('window', {
+          addEventListener: (
+            type: string,
+            handler: (event: MessageEvent) => void,
+          ) => {
+            listeners.set(type, handler);
+          },
+          removeEventListener: (type: string) => {
+            listeners.delete(type);
+          },
+          parent: {
+            postMessage: rstest.fn((envelope: any) => {
+              const requestId = envelope.payload.message.payload.requestId;
+              queueMicrotask(() => {
+                listeners.get('message')?.({
+                  data: {
+                    type: DISPATCH_RESPONSE_TYPE,
+                    payload: { requestId, error: '' },
+                  },
+                } as MessageEvent);
+              });
+            }),
+          },
+        });
+      },
+    },
+  ])(
+    'rejects empty-string error responses on $name transport instead of resolving undefined',
+    async ({ name, setup }) => {
+      setup();
+      const { dispatchRpc, disposeDispatchTransport } = await loadModule();
+      try {
+        await expect(
+          dispatchRpc({
+            requestId: `empty-err-${name}`,
+            request: {
+              requestId: `empty-err-${name}`,
+              namespace: DISPATCH_NAMESPACE_RUNNER,
+              method: 'file-ready',
+              args: undefined,
+            },
+            timeoutMs: 1_000,
+            timeoutMessage: 'timeout',
+            staleMessage: 'stale',
+          }),
+        ).rejects.toBeInstanceOf(Error);
+      } finally {
+        disposeDispatchTransport();
+      }
+    },
+  );
 });

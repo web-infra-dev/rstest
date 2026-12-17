@@ -1,6 +1,19 @@
 import type { BrowserCommandProvider } from '@rstest/core';
-import type { Frame, Locator, Page } from 'playwright';
+import type {
+  BrowserContext,
+  Frame,
+  FrameLocator,
+  Locator,
+  Page,
+} from 'playwright';
 import { getRunnerFrame } from './dispatchBrowserRpc';
+
+type PlaywrightCommandProvider = BrowserCommandProvider<{
+  page: Page;
+  context: BrowserContext;
+  root: Page | FrameLocator;
+  frame: () => Promise<Frame>;
+}>;
 
 const getHeadedContentFrame = async (
   iframe: Locator,
@@ -38,7 +51,7 @@ export const createPlaywrightCommandProvider = async ({
   testPath: string;
   projectName: string;
   timeoutFallbackMs: number;
-}): Promise<BrowserCommandProvider> => {
+}): Promise<PlaywrightCommandProvider> => {
   if (runnerPage) {
     return {
       name: 'playwright',

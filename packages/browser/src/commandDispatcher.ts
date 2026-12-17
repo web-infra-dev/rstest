@@ -4,6 +4,7 @@ import type {
   BrowserDispatchRequest,
   BrowserProjectRuntime,
   CommandDispatchInvokeArgs,
+  CommandDispatchInvokeResult,
 } from './protocol';
 import type {
   BrowserProviderImplementation,
@@ -13,19 +14,36 @@ import type {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
 
-const validateInvokeArgs = (value: unknown): CommandDispatchInvokeArgs => {
+type ParsedInvokePayload = Omit<CommandDispatchInvokeArgs, 'argsJson'> & {
+  args: unknown[];
+};
+
+const validateInvokeArgs = (value: unknown): ParsedInvokePayload => {
   if (!isRecord(value)) {
     throw new Error(
       'Invalid browser command request: payload must be an object.',
     );
   }
-  const { name, args, testPath, projectName, instanceName } = value;
+  const { name, argsJson, testPath, projectName, instanceName } = value;
   if (typeof name !== 'string' || name.length === 0) {
     throw new Error(
       'Invalid browser command request: name must be a non-empty string.',
     );
   }
-  if (!Array.isArray(args)) {
+  if (typeof argsJson !== 'string') {
+    throw new Error(
+      'Invalid browser command request: argsJson must be a JSON string.',
+    );
+  }
+  let parsedArgs: unknown;
+  try {
+    parsedArgs = JSON.parse(argsJson);
+  } catch {
+    throw new Error(
+      'Invalid browser command request: argsJson must be valid JSON.',
+    );
+  }
+  if (!Array.isArray(parsedArgs)) {
     throw new Error('Invalid browser command request: args must be an array.');
   }
   if (typeof testPath !== 'string' || testPath.length === 0) {
@@ -45,7 +63,7 @@ const validateInvokeArgs = (value: unknown): CommandDispatchInvokeArgs => {
   }
   return {
     name,
-    args,
+    args: parsedArgs,
     testPath,
     projectName,
     ...(instanceName === undefined ? {} : { instanceName }),
@@ -141,6 +159,13 @@ export const createBrowserCommandHandler = ({
       provider,
     };
 
-    return command(ctx, ...payload.args);
+    const result = await command(ctx, ...payload.args);
+    if (result === undefined) {
+      return {} satisfies CommandDispatchInvokeResult;
+    }
+    const valueJson = JSON.stringify(result);
+    return (
+      valueJson === undefined ? {} : { valueJson }
+    ) satisfies CommandDispatchInvokeResult;
   };
 };

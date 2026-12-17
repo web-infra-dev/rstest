@@ -66,10 +66,16 @@ export const RESERVED_BROWSER_COMMAND_NAMES: ReadonlySet<string> = new Set([
 
 export type CommandDispatchInvokeArgs = {
   name: string;
-  args: unknown[];
+  /** Standard JSON-encoded argument tuple so headless and headed transports match. */
+  argsJson: string;
   testPath: string;
   projectName: string;
   instanceName?: string;
+};
+
+export type CommandDispatchInvokeResult = {
+  /** Standard JSON-encoded return value; omitted when the command resolves to `undefined`. */
+  valueJson?: string;
 };
 
 type SerializedRuntimeConfig = BrowserRuntimeConfig;
