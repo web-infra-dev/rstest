@@ -186,9 +186,9 @@ const isCommandsRecord = (value: unknown): value is Record<string, unknown> => {
 };
 
 const mergeBrowserCommands = (
-  base: Record<string, unknown> | undefined,
-  override: Record<string, unknown> | undefined,
-): Record<string, unknown> | undefined => {
+  base: BrowserModeConfig['commands'],
+  override: BrowserModeConfig['commands'],
+): BrowserModeConfig['commands'] => {
   if (override === undefined) {
     return base;
   }
@@ -214,7 +214,7 @@ const mergeBrowserCommands = (
     copyEntries(base);
   }
   copyEntries(override);
-  return merged;
+  return merged as BrowserModeConfig['commands'];
 };
 
 const omitBrowserCommands = (browser: BrowserModeConfig): BrowserModeConfig => {
@@ -252,12 +252,11 @@ export const mergeRstestConfig = (...configs: RstestConfig[]): RstestConfig => {
         omitBrowserCommands(config.browser),
       );
       const mergedCommands = mergeBrowserCommands(
-        result.browser?.commands as Record<string, unknown> | undefined,
-        config.browser.commands as Record<string, unknown> | undefined,
+        result.browser?.commands,
+        config.browser.commands,
       );
       if (mergedBrowser && mergedCommands !== undefined) {
-        mergedBrowser.commands =
-          mergedCommands as BrowserModeConfig['commands'];
+        mergedBrowser.commands = mergedCommands;
       }
       merged.browser = mergedBrowser;
     } else if (result.browser) {

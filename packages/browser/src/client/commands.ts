@@ -177,4 +177,4 @@ export const commands: BrowserCommands = new Proxy(
       };
     },
   },
-) as BrowserCommands;
+);

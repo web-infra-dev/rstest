@@ -159,13 +159,9 @@ export const createBrowserCommandHandler = ({
       provider,
     };
 
-    const result = await command(ctx, ...payload.args);
-    if (result === undefined) {
-      return {} satisfies CommandDispatchInvokeResult;
-    }
-    const valueJson = JSON.stringify(result);
-    return (
-      valueJson === undefined ? {} : { valueJson }
-    ) satisfies CommandDispatchInvokeResult;
+    const valueJson = JSON.stringify(await command(ctx, ...payload.args));
+    const response: CommandDispatchInvokeResult =
+      valueJson === undefined ? {} : { valueJson };
+    return response;
   };
 };
