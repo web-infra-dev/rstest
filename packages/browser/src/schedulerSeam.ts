@@ -62,7 +62,7 @@ export type HeadlessLaneResult = {
   testTime: number;
   rawCoverage?: unknown[];
   runScope: (
-    testPaths: string[],
+    files: TestFileInfo[],
     updateSnapshot: SnapshotUpdateState,
   ) => Promise<unknown[]>;
   close?: () => Promise<void>;
@@ -157,12 +157,7 @@ export async function sequenceBrowserFiles(
 
   const ordered = await Promise.all(
     Array.from(filesByProject, ([projectName, projectFiles]) =>
-      applyTestSequencer(
-        projectFiles,
-        (file) => file.testPath,
-        sequencer,
-        projectName,
-      ),
+      applyTestSequencer(projectFiles, sequencer, projectName),
     ),
   );
   return ordered.flat();

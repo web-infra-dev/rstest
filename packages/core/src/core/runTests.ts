@@ -63,14 +63,7 @@ export async function runTests(context: Rstest): Promise<void> {
   // 4. Watch: both executors signal through `onInvalidate` and every signal is
   //    one queued cycle + finalize, so node rebuilds, browser rebuilds, and CLI
   //    shortcuts all run through the same loop.
-  const { coverage, sequence } = context.normalizedConfig;
-  if (
-    sequence.sequencer !== undefined &&
-    typeof sequence.sequencer !== 'function'
-  ) {
-    throw new Error('`sequence.sequencer` must be a function.');
-  }
-  cleanCoverageReports(coverage);
+  cleanCoverageReports(context.normalizedConfig.coverage);
 
   if (context.relatedRerunReason === 'forceRerunTrigger') {
     logger.log(`${color.yellow(getForceRerunTriggerMessage(context))}\n`);
@@ -111,6 +104,7 @@ export async function runTests(context: Rstest): Promise<void> {
     }
   }
 
+  const { coverage } = context.normalizedConfig;
   const { rootPath, snapshotManager } = context;
 
   const traceController = createTraceController({

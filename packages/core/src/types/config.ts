@@ -165,6 +165,21 @@ export type NormalizedOutputConfig = Partial<
   distPath: { root: string };
 };
 
+export type RuntimeSequence = {
+  /**
+   * Run hooks within each suite sequentially (`stack` or `list`) or in parallel.
+   * `stack` reverses afterEach, afterAll, and returned cleanup order.
+   * Parallel hook groups are limited by maxConcurrency.
+   * @default 'stack'
+   */
+  hooks?: 'stack' | 'list' | 'parallel';
+  /**
+   * Run setup files in declaration order or concurrently before loading each test file.
+   * @default 'list'
+   */
+  setupFiles?: 'list' | 'parallel';
+};
+
 export type ProjectConfig = Omit<
   RstestConfig,
   | 'projects'
@@ -183,7 +198,7 @@ export type ProjectConfig = Omit<
   | 'sequence'
 > & {
   output?: Omit<RstestOutputConfig, 'distPath'>;
-  sequence?: Omit<NonNullable<RstestConfig['sequence']>, 'sequencer'>;
+  sequence?: RuntimeSequence;
 };
 
 /**
@@ -651,19 +666,7 @@ export interface RstestConfig {
    * Control hook, setup file and test file execution order.
    * @default { hooks: 'stack', setupFiles: 'list' }
    */
-  sequence?: {
-    /**
-     * Run hooks within each suite sequentially (`stack` or `list`) or in parallel.
-     * `stack` reverses afterEach, afterAll, and returned cleanup order.
-     * Parallel hook groups are limited by maxConcurrency.
-     * @default 'stack'
-     */
-    hooks?: 'stack' | 'list' | 'parallel';
-    /**
-     * Run setup files in declaration order or concurrently before loading each test file.
-     * @default 'list'
-     */
-    setupFiles?: 'list' | 'parallel';
+  sequence?: RuntimeSequence & {
     /** Customize the scheduling order of test files. Root config only. */
     sequencer?: TestSequencer;
   };
@@ -896,8 +899,7 @@ export type NormalizedConfig = Required<
   >
 > &
   Partial<Pick<RstestConfig, OptionalKeys>> & {
-    sequence: Required<NonNullable<ProjectConfig['sequence']>> &
-      Pick<NonNullable<RstestConfig['sequence']>, 'sequencer'>;
+    sequence: Required<RuntimeSequence> & RstestConfig['sequence'];
     shard?: ShardConfig;
     pool: RstestPoolOptions;
     testEnvironment: EnvironmentWithOptions;

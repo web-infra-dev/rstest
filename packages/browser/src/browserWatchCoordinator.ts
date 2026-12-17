@@ -1,3 +1,4 @@
+import type { TestSequencer } from '@rstest/core';
 import {
   color,
   type ExecutorCycleOutcome,
@@ -20,6 +21,7 @@ import {
   groupRowsByProject,
   type HeadedLaneResult,
   type HeadlessLaneResult,
+  sequenceBrowserFiles,
 } from './schedulerSeam';
 import { createSerialTaskQueue } from './serialTaskQueue';
 import {
@@ -28,6 +30,16 @@ import {
   planWatchRerun,
 } from './watchRerunPlanner';
 import type { RequestedTestPaths, WatchSignals } from './watchSignals';
+
+const retainCurrentFiles = (
+  ordered: TestFileInfo[],
+  current: TestFileInfo[],
+): TestFileInfo[] => {
+  const key = (file: TestFileInfo) =>
+    reporterFileKey(file.projectName, getTestPathKey(file.testPath));
+  const byKey = new Map(current.map((file) => [key(file), file]));
+  return ordered.flatMap((file) => byKey.get(key(file)) ?? []);
+};
 
 type BuildRerunOutcome = (options: {
   rerunTestPaths: string[];
@@ -40,6 +52,7 @@ type BuildRerunOutcome = (options: {
 type BrowserWatchCoordinatorDeps = {
   watchState: BrowserRuntime['watchState'];
   watchSignals: WatchSignals;
+  sequencer?: TestSequencer;
   headlessLane?: HeadlessLaneResult;
   headlessRows: readonly BrowserProjectRuntime[];
   headedLanes: readonly HeadedLaneResult[];
@@ -73,6 +86,7 @@ type BrowserWatchCoordinatorDeps = {
 export const createBrowserWatchCoordinator = ({
   watchState,
   watchSignals,
+  sequencer,
   headlessLane,
   headlessRows,
   headedLanes,
@@ -161,9 +175,10 @@ export const createBrowserWatchCoordinator = ({
     const cycleScope = pendingCycleScopes.shift();
     const targets = cycleScope?.targets;
     const testNamePatterns = cycleScope?.testNamePatterns;
-    const headlessPaths: string[] = [];
-    const headedPathsByContainer = new Map<string, string[]>(
-      headedLanes.map((lane) => [lane.containerId, []]),
+    const filesToSequence = sequencer ? new Set<TestFileInfo>() : undefined;
+    const headlessKeys = new Set<string>();
+    const headedFiles = new Map<string, Set<TestFileInfo>>(
+      headedLanes.map((lane) => [lane.containerId, new Set()]),
     );
     const selectedFiles: SelectedTestFile[] = [];
     const executedFileKeys = new Set<string>();
@@ -183,12 +198,12 @@ export const createBrowserWatchCoordinator = ({
       );
 
       if (target === 'all' && headlessLane) {
-        let hasHeadlessMatch = false;
         for (const file of matchingFiles) {
           if (!headlessRowsByProject.has(file.projectName)) {
             continue;
           }
-          hasHeadlessMatch = true;
+          headlessKeys.add(key);
+          filesToSequence?.add(file);
           for (const expanded of expandToRows([file], headlessRowsByProject)) {
             selectedFiles.push(
               toSelectedTestFile(file.testPath, expanded.row.reportedName),
@@ -197,9 +212,6 @@ export const createBrowserWatchCoordinator = ({
               reporterFileKey(expanded.row.reportedName, file.testPath),
             );
           }
-        }
-        if (hasHeadlessMatch) {
-          headlessPaths.push(testPath);
         }
       }
 
@@ -213,7 +225,8 @@ export const createBrowserWatchCoordinator = ({
         if (!match) {
           continue;
         }
-        headedPathsByContainer.get(lane.containerId)!.push(testPath);
+        filesToSequence?.add(match);
+        headedFiles.get(lane.containerId)!.add(match);
         selectedFiles.push(
           toSelectedTestFile(match.testPath, lane.row.reportedName),
         );
@@ -224,8 +237,9 @@ export const createBrowserWatchCoordinator = ({
     }
 
     return {
-      headlessPaths,
-      headedPathsByContainer,
+      filesToSequence,
+      headlessKeys,
+      headedFiles,
       testNamePatterns,
       selectedFiles,
       executedFileKeys,
@@ -370,8 +384,9 @@ export const createBrowserWatchCoordinator = ({
       // triggers landing while `onSelected` or execution is pending bind to
       // their own queued cycle instead of mutating this one.
       const {
-        headlessPaths,
-        headedPathsByContainer,
+        filesToSequence,
+        headlessKeys,
+        headedFiles,
         testNamePatterns,
         selectedFiles,
         executedFileKeys,
@@ -395,16 +410,35 @@ export const createBrowserWatchCoordinator = ({
       try {
         await watchState.awaitFailureScreenshotCleanups?.();
 
+        // A project can span several browser instances. All of them must see
+        // the same order, even when the sequencer is stateful.
+        const ordered =
+          sequencer && filesToSequence
+            ? await sequenceBrowserFiles([...filesToSequence], sequencer)
+            : undefined;
+
         const laneTasks: Promise<unknown[]>[] = [];
-        if (headlessLane && headlessPaths.length > 0) {
-          laneTasks.push(headlessLane.runScope(headlessPaths, updateSnapshot));
+        if (headlessLane && headlessKeys.size) {
+          // A rebuild can delete files while a reporter or the sequencer is pending.
+          const current = watchState.lastTestFiles.filter(
+            (file) =>
+              headlessRowsByProject.has(file.projectName) &&
+              headlessKeys.has(getTestPathKey(file.testPath)),
+          );
+          const files = ordered
+            ? retainCurrentFiles(ordered, current)
+            : current;
+          laneTasks.push(headlessLane.runScope(files, updateSnapshot));
         }
         for (const lane of headedLanes) {
-          const lanePaths = headedPathsByContainer.get(lane.containerId)!;
-          if (lanePaths.length > 0) {
+          const files = headedFiles.get(lane.containerId)!;
+          if (files.size) {
+            const queue = ordered
+              ? ordered.filter((file) => files.has(file))
+              : [...files];
             laneTasks.push(
               lane.runScope(
-                lanePaths,
+                queue.map((file) => file.testPath),
                 updateSnapshot,
                 testNamePatterns?.get(lane.containerId),
               ),

@@ -71,22 +71,24 @@ export default defineConfig({
 
 <ApiMeta addedVersion="1.0.0" />
 
-- **类型：** `TestSequencer`
+- **类型：** `(testPaths: string[], context: { projectName: string }) => string[] | Promise<string[]>`
 - **默认值：** `undefined`
 
-在 Rstest 根配置中设置此选项，可自定义 Node Mode 和 Browser Mode 中测试文件的调度顺序。回调接收按默认顺序排列的测试文件绝对路径，以及包含项目名称（`projectName`）的上下文对象。可以直接返回路径数组，也可以返回 Promise。每个路径必须恰好返回一次。
+在根配置中设置 `sequence.sequencer`，可自定义测试文件的调度顺序。筛选和分片完成后，Rstest 会对每个有选中文件的项目调用一次回调，传入按默认顺序排列的文件绝对路径。返回的数组必须包含所有传入的路径，且每个路径只能出现一次。
 
-此顺序在各个 Node 执行环境或浏览器实例内生效。使用多个 worker 时，文件可以按不同的顺序完成。Rstest 会先应用文件过滤和分片，再调用回调。
-
-可以在配置中直接定义回调，也可以从 ESM 或 TypeScript 模块导入。
+例如，可以优先调度冒烟测试，同时保留各组内的[默认顺序](/config/test/pool#测试文件调度)。
 
 ```ts filename="rstest.config.ts"
 import { defineConfig, type TestSequencer } from '@rstest/core';
 
+const priority = (path: string) => (path.endsWith('.smoke.test.ts') ? 0 : 1);
+
 const sequencer: TestSequencer = (paths) =>
-  paths.sort((a, b) => a.localeCompare(b));
+  paths.sort((a, b) => priority(a) - priority(b));
 
 export default defineConfig({
   sequence: { sequencer },
 });
 ```
+
+在监听模式下，回调只会收到本次重新运行选中的文件。在 Browser Mode 中，同一项目的所有浏览器实例共用同一顺序。使用多个 worker 时，文件的完成顺序可能与调度顺序不同。

@@ -1,3 +1,12 @@
+import type { TestSequencer } from '../../types';
+import { sequenceKey } from './resultsCache';
+
+type TestEntry = { testPath: string; size?: number };
+type SequenceHint = { duration?: number; failed?: boolean };
+export type SequenceHints = Map<string, SequenceHint>;
+
+const EMPTY_HINT: SequenceHint = {};
+
 /**
  * Perf-first test-file ordering. Pure and deterministic: given the same
  * entries and hints it always produces the same order, and it never mutates
@@ -11,15 +20,7 @@
  *      which minimizes worker tail idle for the FIFO pool.
  *   4. `testPath.localeCompare` as the final tie-break for full determinism.
  */
-
-import type { TestSequencer } from '../../types';
-
-type SequenceHint = { duration?: number; failed?: boolean };
-export type SequenceHints = Map<string, SequenceHint>;
-
-const EMPTY_HINT: SequenceHint = {};
-
-export const sortTestEntries = <T extends { testPath: string; size?: number }>(
+export const sortTestEntries = <T extends TestEntry>(
   entries: T[],
   hints: SequenceHints,
   getKey: (testPath: string) => string,
@@ -54,52 +55,53 @@ export const sortTestEntries = <T extends { testPath: string; size?: number }>(
   return decorated.map((d) => d.entry);
 };
 
-export async function applyTestSequencer<T extends object>(
+export const sequenceTestEntries = async <T extends TestEntry>(
   entries: T[],
-  getPath: (entry: T) => string,
+  options: {
+    projectName: string;
+    rootPath: string;
+    hints: SequenceHints;
+    sequencer?: TestSequencer;
+  },
+): Promise<T[]> => {
+  const { projectName, rootPath, hints, sequencer } = options;
+  const sorted = sortTestEntries(entries, hints, (testPath) =>
+    sequenceKey(projectName, rootPath, testPath),
+  );
+  return sequencer
+    ? applyTestSequencer(sorted, sequencer, projectName)
+    : sorted;
+};
+
+export const applyTestSequencer = async <T extends { testPath: string }>(
+  entries: T[],
   sequencer: TestSequencer,
   projectName: string,
-): Promise<T[]> {
-  if (entries.length === 0) {
-    return entries;
-  }
+): Promise<T[]> => {
+  if (!entries.length) return entries;
 
-  const paths = entries.map(getPath);
-  const remaining = new Map(
-    paths.map((path, index) => [path, entries[index]!]),
-  );
-  let ordered: unknown;
-  try {
-    ordered = await sequencer(paths, { projectName });
-  } catch (error) {
+  const remaining = new Map(entries.map((entry) => [entry.testPath, entry]));
+  const paths = await sequencer([...remaining.keys()], { projectName });
+  if (!Array.isArray(paths) || paths.length !== entries.length) {
     throw new Error(
-      `\`sequence.sequencer\` failed for project "${projectName}".`,
-      {
-        cause: error,
-      },
+      `\`sequence.sequencer\` must return all ${entries.length} test file paths for project "${projectName}".`,
     );
   }
 
-  const invalidOrder = `Project "${projectName}": \`sequence.sequencer\` must return each selected test file path exactly once.`;
-  if (!Array.isArray(ordered) || ordered.length !== entries.length) {
-    throw new Error(invalidOrder);
-  }
-
-  const result: T[] = [];
-  for (const path of ordered) {
-    const entry = typeof path === 'string' ? remaining.get(path) : undefined;
-    if (entry === undefined) {
+  // Iterating also visits holes in a sparse array. A skipped path would silently drop a test.
+  const ordered: T[] = [];
+  for (const path of paths) {
+    const entry = remaining.get(path);
+    if (!entry) {
       throw new Error(
-        typeof path === 'string'
-          ? `${invalidOrder} Unexpected path: ${path}`
-          : invalidOrder,
+        `\`sequence.sequencer\` returned an unknown or repeated test file path for project "${projectName}": ${String(path)}`,
       );
     }
     remaining.delete(path);
-    result.push(entry);
+    ordered.push(entry);
   }
-  return result;
-}
+  return ordered;
+};
 
 /**
  * File-level `--onlyFailures` selection for a single project. Pure and

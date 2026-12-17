@@ -181,11 +181,7 @@ describe('createHeadedScheduler', () => {
       createHeadedScheduler({
         context: {
           rootPath: '/project',
-          normalizedConfig: {
-            bail,
-            name: 'browser',
-            sequence: { hooks: 'stack', setupFiles: 'list' },
-          },
+          normalizedConfig: { bail, name: 'browser' },
           snapshotManager: new SnapshotManager({ updateSnapshot: 'none' }),
           stateManager: { getCountOfFailedTests: () => failedCount },
         },

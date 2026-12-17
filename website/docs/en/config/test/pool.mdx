@@ -70,6 +70,8 @@ Node pools prioritize files that failed on the previous run, then files without 
 
 Rstest saves these results in `node_modules/.cache/.rstest-results/results.json` and updates them after full runs. Test files should not depend on their execution order, which can change as timings are updated.
 
+Use [`sequence.sequencer`](/config/test/sequence#sequencesequencer) to customize this order.
+
 ## Pool types
 
 `forks` and `threads` run tests in child processes and worker threads, respectively. `vmForks` and `vmThreads` reuse those workers while creating a fresh `vm.Context` for each file.

@@ -4,6 +4,7 @@ import type {
   EnvironmentName,
   NormalizedConfig,
   RstestPoolType,
+  RuntimeSequence,
 } from './config';
 import type { InternalContext, InternalProjectContext } from './core';
 import type { KnownCoverageStructure } from './coverage';
@@ -101,7 +102,7 @@ export type RuntimeConfig = Pick<
   | 'includeTaskLocation'
   | 'silent'
 > & {
-  sequence: Omit<NormalizedConfig['sequence'], 'sequencer'>;
+  sequence: Required<RuntimeSequence>;
 };
 
 /**

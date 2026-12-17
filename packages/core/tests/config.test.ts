@@ -65,13 +65,30 @@ describe('mergeRstestConfig', () => {
     },
   );
 
+  it('rejects a non-callable sequencer in JavaScript config', () => {
+    expect(
+      () =>
+        new Rstest(
+          { cwd: process.cwd(), command: 'run', projects: [] },
+          // @ts-expect-error JavaScript configs can supply an invalid module export.
+          { sequence: { sequencer: {} } },
+        ),
+    ).toThrow('`sequence.sequencer` must be a function');
+  });
+
   it('replaces a sequencer while preserving the other sequence options', () => {
     const first = (paths: string[]) => paths;
     const second = (paths: string[]) => paths.reverse();
     const config = mergeRstestConfig(
       { sequence: { hooks: 'list', sequencer: first } },
       { sequence: { sequencer: second } },
-      { sequence: { setupFiles: 'parallel' } },
+      {
+        sequence: {
+          hooks: undefined,
+          setupFiles: 'parallel',
+          sequencer: undefined,
+        },
+      },
     );
 
     expect(config.sequence).toEqual({

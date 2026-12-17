@@ -195,6 +195,11 @@ export class Rstest implements InternalContext {
       throw new Error('Test sharding is not supported in watch mode.');
     }
 
+    const { sequencer } = rstestConfig.sequence;
+    if (sequencer !== undefined && typeof sequencer !== 'function') {
+      throw new Error('`sequence.sequencer` must be a function.');
+    }
+
     // Node's setTimeout limit in milliseconds.
     const MAX_TIMEOUT_MS = 2_147_483_647;
     if (

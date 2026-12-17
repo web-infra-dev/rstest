@@ -1108,6 +1108,7 @@ describe('prepareRsbuild', () => {
   });
 
   it('should expose merged global and project config snapshots', async () => {
+    const sequencer = (paths: string[]) => paths.reverse();
     const getterIncludes = new Map<string, string[]>();
     const getterOutput = new Map<
       string,
@@ -1121,6 +1122,7 @@ describe('prepareRsbuild', () => {
         onlyFailures: boolean | undefined;
         passWithNoTests: boolean | undefined;
         performance: unknown;
+        sequence: ResolvedRstestConfig['sequence'];
         shard: { count: number; index: number } | undefined;
         silent: boolean | 'passed-only' | undefined;
         teardownTimeout: number | undefined;
@@ -1154,6 +1156,7 @@ describe('prepareRsbuild', () => {
           onlyFailures: configSnapshot?.onlyFailures,
           passWithNoTests: configSnapshot?.passWithNoTests,
           performance: configSnapshot?.performance,
+          sequence: configSnapshot?.sequence,
           shard: configSnapshot?.shard,
           silent: configSnapshot?.silent,
           teardownTimeout: configSnapshot?.teardownTimeout,
@@ -1174,6 +1177,7 @@ describe('prepareRsbuild', () => {
       environmentName: 'project-a',
       normalizedConfig: {
         include: ['original-a'],
+        sequence: { hooks: 'list', setupFiles: 'parallel' },
         forceRerunTriggers: ['project-a.config.ts'],
         onlyFailures: false,
         plugins: [createModifyRstestConfigPlugin('from-project-a')],
@@ -1197,6 +1201,7 @@ describe('prepareRsbuild', () => {
       environmentName: 'project-b',
       normalizedConfig: {
         include: ['original-b'],
+        sequence: { hooks: 'stack', setupFiles: 'list' },
         forceRerunTriggers: ['project-b.config.ts'],
         onlyFailures: false,
         plugins: [createModifyRstestConfigPlugin('from-project-b')],
@@ -1225,7 +1230,7 @@ describe('prepareRsbuild', () => {
         forceRerunTriggers: ['root.config.ts'],
         include: ['global-original'],
         onlyFailures: true,
-        sequence: { hooks: 'stack', setupFiles: 'list' },
+        sequence: { hooks: 'stack', setupFiles: 'list', sequencer },
         passWithNoTests: true,
         performance: { buildCache: false },
         shard: { count: 2, index: 1 },
@@ -1259,6 +1264,7 @@ describe('prepareRsbuild', () => {
       onlyFailures: true,
       passWithNoTests: true,
       performance: undefined,
+      sequence: { hooks: 'list', setupFiles: 'parallel', sequencer },
       shard: { count: 2, index: 1 },
       silent: false,
       teardownTimeout: 500,
@@ -1269,6 +1275,7 @@ describe('prepareRsbuild', () => {
       onlyFailures: true,
       passWithNoTests: true,
       performance: undefined,
+      sequence: { hooks: 'stack', setupFiles: 'list', sequencer },
       shard: { count: 2, index: 1 },
       silent: true,
       teardownTimeout: 500,

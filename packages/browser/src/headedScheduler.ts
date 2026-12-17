@@ -3,7 +3,6 @@ import type {
   RawTestFileResult,
 } from '@rstest/core/internal/browser';
 import {
-  applyTestSequencer,
   color,
   createDeferred,
   createFileCleanupTimeoutResult,
@@ -52,10 +51,7 @@ type HeadedSchedulerContext = Pick<
   'rootPath' | 'snapshotManager'
 > & {
   stateManager: Pick<InternalContext['stateManager'], 'getCountOfFailedTests'>;
-  normalizedConfig: Pick<
-    InternalContext['normalizedConfig'],
-    'bail' | 'name' | 'sequence'
-  >;
+  normalizedConfig: Pick<InternalContext['normalizedConfig'], 'bail' | 'name'>;
 };
 
 type HeadedSchedulerDeps = {
@@ -857,18 +853,7 @@ export const createHeadedScheduler = async ({
       currentTestFiles,
       testNamePatterns,
     );
-    const { sequencer } = context.normalizedConfig.sequence;
-    await runCycleFiles(
-      sequencer
-        ? await applyTestSequencer(
-            cycleScope,
-            (entry) => entry.file.testPath,
-            sequencer,
-            headedRow.name,
-          )
-        : cycleScope,
-      generation,
-    );
+    await runCycleFiles(cycleScope, generation);
     return rawCoverage;
   };
 
