@@ -77,9 +77,8 @@ const createTestRsbuildServer = (
     isWatchMode: false,
   });
 
-const poolTestEnvironmentModules: Array<
-  ReadonlyMap<string, TestEnvironmentModuleReference> | undefined
-> = [];
+let collectedEnvironmentModule: TestEnvironmentModuleReference | undefined;
+let poolCreateCount = 0;
 let poolCollectError: Error | undefined;
 let poolCloseCount = 0;
 
@@ -148,15 +147,8 @@ rs.mock('../../src/core/browser/loader', () => {
 });
 
 rs.mock('../../src/pool', () => ({
-  createPool: async ({
-    testEnvironmentModules,
-  }: {
-    testEnvironmentModules?: ReadonlyMap<
-      string,
-      TestEnvironmentModuleReference
-    >;
-  }) => {
-    poolTestEnvironmentModules.push(testEnvironmentModules);
+  createPool: async () => {
+    poolCreateCount += 1;
     return {
       close: async () => {
         poolCloseCount += 1;
@@ -164,11 +156,13 @@ rs.mock('../../src/pool', () => ({
       collectTests: async ({
         entries,
         project,
+        testEnvironmentModule,
       }: Parameters<
         Awaited<
           ReturnType<typeof import('../../src/pool').createPool>
         >['collectTests']
       >[0]) => {
+        collectedEnvironmentModule = testEnvironmentModule;
         if (poolCollectError) {
           throw poolCollectError;
         }
@@ -220,7 +214,8 @@ describe('prepareRsbuild', () => {
     browserExecutorLoads.length = 0;
     browserDiscoveryBoots.length = 0;
     validateBrowserConfigCalls = 0;
-    poolTestEnvironmentModules.length = 0;
+    collectedEnvironmentModule = undefined;
+    poolCreateCount = 0;
     poolCloseCount = 0;
   });
 
@@ -1038,15 +1033,12 @@ describe('prepareRsbuild', () => {
       const result = await listTests(context, {});
       await result.close();
 
-      const dependency = poolTestEnvironmentModules
-        .at(-1)
-        ?.get(context.projects[0]!.environmentName);
-      expect(dependency).toMatchObject({
+      expect(collectedEnvironmentModule).toMatchObject({
         name: 'jsdom',
         packageName: 'jsdom',
         resolvedPath: realpathSync(join(packageRoot, 'index.js')),
       });
-      expect(dependency?.bundlePath).toBeUndefined();
+      expect(collectedEnvironmentModule?.bundlePath).toBeUndefined();
     });
   });
 
@@ -1074,9 +1066,7 @@ describe('prepareRsbuild', () => {
       const { list } = result;
       expect(list).toEqual([]);
 
-      // The plan resolves the zero-entry project out, so no pool is created
-      // at all — not even one with an empty environment-module map.
-      expect(poolTestEnvironmentModules).toHaveLength(0);
+      expect(poolCreateCount).toBe(0);
     });
   });
 
