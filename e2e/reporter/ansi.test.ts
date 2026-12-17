@@ -1,6 +1,5 @@
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { stripVTControlCharacters } from 'node:util';
 import { describe, expect, it } from '@rstest/core';
 import { runRstestCli } from '../scripts';
 
@@ -14,9 +13,7 @@ const vtControlSequenceRegex = new RegExp(
 );
 
 describe('ansi', () => {
-  it('only highlights FAIL and the code frame in CI', async ({
-    onTestFinished,
-  }) => {
+  it('only highlights FAIL in CI', async ({ onTestFinished }) => {
     const { cli, expectExecFailed } = await runRstestCli({
       command: 'rstest',
       args: ['run', 'agent-md/index.test.ts'],
@@ -36,16 +33,11 @@ describe('ansi', () => {
     expect(cli.stdout).toContain('::error');
     expect(cli.stdout).not.toContain(escapeChar);
     expect(cli.stderr).toContain('- 3\n+ 2');
-    const lines = cli.stderr.split('\n');
-    const isFrame = (line: string) =>
-      /^\s*>?\s*\d*\s*\|/.test(stripVTControlCharacters(line));
-    expect(
-      lines.find((line) => isFrame(line) && line.includes('expect')),
-    ).toContain(escapeChar);
-    const otherLines = lines.filter((line) => !isFrame(line)).join('\n');
+    expect(cli.stderr).toContain('> 5 |     expect(1 + 1).toBe(3);');
+    expect(cli.stderr).toMatch(/\n\s+\|\s+\^/);
     const fail = `${escapeChar}[31mFAIL${escapeChar}[39m`;
-    expect(otherLines).toContain(`${fail}  agent-md/index.test.ts`);
-    expect(otherLines.replace(fail, 'FAIL')).not.toContain(escapeChar);
+    expect(cli.stderr).toContain(`${fail}  agent-md/index.test.ts`);
+    expect(cli.stderr.replace(fail, 'FAIL')).not.toContain(escapeChar);
   });
 
   it.for([true, false])(

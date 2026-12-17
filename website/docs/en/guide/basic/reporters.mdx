@@ -28,7 +28,7 @@ Configure reporters via `--reporters=<name>` (`--reporter` alias, repeatable) on
 
 ### Default reporter
 
-Displays test run status, failures, and a summary. Interactive terminals use full color. In CI, only `FAIL` and the line numbers and pointers in code frames are highlighted. Piped output outside CI is plain text.
+Displays test run status, failures, and a summary. Interactive terminals use full color. In CI, only `FAIL` is highlighted. Code frames use `>` and `^` to mark the failing line and column. Piped output outside CI is plain text.
 
 When Rstest detects an AI agent, it disables colors and live progress even in a TTY. Set `NO_COLOR=1` or `FORCE_COLOR=0` to disable all highlighting, or `FORCE_COLOR=1` to enable full color. Color settings do not affect live progress.
 

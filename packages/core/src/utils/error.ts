@@ -9,13 +9,7 @@ import { type CodeFrameWindow, generateCodeFrame } from './codeFrame';
 import { globalApis } from './constants';
 import { walkErrorTree } from './errorTree';
 import { isRelativePath } from './helper';
-import {
-  color,
-  failureColor,
-  formatErrorText,
-  isDebug,
-  logger,
-} from './logger';
+import { color, formatErrorText, isDebug, logger } from './logger';
 import { getAggregateErrors } from './isError';
 import { formatTestPath } from './testFiles';
 
@@ -241,7 +235,7 @@ export const renderFrameCodeFrame = (
 };
 
 function printCodeFrame(frame: StackFrame) {
-  const result = renderFrameCodeFrame(frame, failureColor);
+  const result = renderFrameCodeFrame(frame, color);
   if (!result) return;
   logger.stderr(result);
   logger.stderr('');

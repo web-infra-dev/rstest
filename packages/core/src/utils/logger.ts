@@ -47,8 +47,7 @@ export const color: ReturnType<typeof createColors> = createColors(
   resolveColorEnabled(process.env),
 );
 
-// Worker-generated diffs use the regular palette. Only the host highlights
-// the failure label and source location in otherwise plain CI logs.
+// Keep the FAIL label visible in CI without enabling colors in worker diffs.
 export const failureColor: ReturnType<typeof createColors> = createColors(
   resolveColorEnabled(process.env, hostColorDefault),
 );
