@@ -12,26 +12,8 @@ import {
 } from './dispatchTransport';
 
 /**
- * Augment this interface via `declare module '@rstest/browser'` to add type
- * definitions for custom commands configured in `browser.commands`.
- *
- * When commands live in a dedicated file (using
- * `satisfies Record<string, BrowserCommand<PwContext>>`, not a widened
- * `: Record<string, BrowserCommand>` annotation), extend with
- * {@link InferBrowserCommands} instead of duplicating signatures manually.
- * Include a top-level `import type` so TypeScript treats the `.d.ts` file as
- * an augmentation rather than replacing `@rstest/browser`.
- *
- * @example
- * ```ts
- * // test/env.d.ts
- * import type { InferBrowserCommands } from '@rstest/browser';
- * import type { myCommands } from './commands';
- *
- * declare module '@rstest/browser' {
- *   interface BrowserCommands extends InferBrowserCommands<typeof myCommands> {}
- * }
- * ```
+ * Augment via `declare module '@rstest/browser'` to type custom `browser.commands`.
+ * Use {@link InferBrowserCommands} to derive signatures from a host command map.
  *
  * @see https://rstest.rs/api/runtime-api/browser-mode/commands
  */
@@ -39,16 +21,13 @@ import {
 export interface BrowserCommands {}
 
 /**
- * Derive client-side {@link BrowserCommands} method signatures from a host
- * `browser.commands` object by stripping the leading `ctx` parameter and
- * wrapping return types in `Promise`.
- *
- * Define the host object with `satisfies Record<string, BrowserCommand<...>>`
- * (rather than `: Record<string, BrowserCommand>`) so individual command names
- * and parameter types are preserved.
+ * Derive client {@link BrowserCommands} signatures from a host command map
+ * (defined with `satisfies Record<string, BrowserCommand<...>>`) by stripping
+ * the leading `ctx` parameter and wrapping return types in `Promise`.
  *
  * @example
  * ```ts
+ * // Include a top-level import so TS treats this file as an augmentation.
  * import type { InferBrowserCommands } from '@rstest/browser';
  * import type { myCommands } from './commands';
  *
@@ -145,12 +124,8 @@ const invokeBrowserCommand = async (
 /**
  * Invoke custom host-side commands configured in `browser.commands`.
  *
- * Arguments and return values are JSON-serialized (encode binary data such as
- * `Buffer` as base64 on the host). Calling `commands.*` during test collection
- * (for example, at module top-level during `rstest list`) throws immediately.
- * Tests within the same file share the same Playwright `Page` and
- * `BrowserContext`; restore mutated browser state via `onTestFinished` or
- * `afterEach`.
+ * Arguments and return values are JSON-serialized; calling `commands.*` during
+ * test collection (e.g. `rstest list`) throws immediately.
  *
  * @see https://rstest.rs/api/runtime-api/browser-mode/commands
  */

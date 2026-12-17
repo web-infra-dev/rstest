@@ -29,14 +29,11 @@ type BrowserCommandProviderHandleOverrides<THandles> = {
   >;
 
 /**
- * Provider-owned runtime handles exposed on {@link BrowserCommandContext.provider}.
+ * Provider-owned runtime handles on {@link BrowserCommandContext.provider}.
  *
- * `@rstest/core` keeps provider handle types opaque (`unknown`) so it carries
- * no dependency on Playwright. Pass narrowed handle types via `THandles` (or
- * `BrowserCommandContext<THandles>`) using imports from `'playwright'`.
- * `THandles` is a user-supplied type annotation (not runtime-checked); narrow
- * `root` as `Page | FrameLocator` rather than `Page` alone so commands stay
- * valid in both headless and headed modes.
+ * Handle types default to `unknown` so `@rstest/core` does not depend on
+ * Playwright. Pass narrowed types via `THandles` (user-supplied annotation,
+ * not runtime-checked).
  *
  * @example
  * ```ts
@@ -65,40 +62,33 @@ export type BrowserCommandProvider<
     never
   >,
 > = {
-  /** Name of the active browser provider (`'playwright'`). */
   readonly name: BrowserProvider;
   /**
    * Playwright `Page` for page-level APIs (`emulateMedia`, routing, input, CDP).
-   * In headed Browser UI mode `page` is the outer UI container — use `root` for
-   * test DOM queries and `await frame()` for test document evaluation. Avoid
-   * calling `page.goto()` or `page.close()`. Tests in a file share the same
-   * `Page` and `BrowserContext`; restore mutated state via `onTestFinished` or
-   * `afterEach`. Narrow with `import type { Page } from 'playwright'`.
+   * In headed mode this is the outer UI container — use `root` for DOM queries
+   * and `await frame()` for document evaluation; avoid `page.goto()` or
+   * `page.close()`. Narrow with `import type { Page } from 'playwright'`.
    */
   readonly page: [THandles] extends [{ readonly page: infer TPage }]
     ? TPage
     : unknown;
   /**
    * Playwright `BrowserContext` for permissions, cookies, storage, and
-   * `newCDPSession`. Shared across tests in the same file; restore mutations
-   * via `onTestFinished` or `afterEach`. Narrow with
-   * `import type { BrowserContext } from 'playwright'`.
+   * `newCDPSession`. Narrow with `import type { BrowserContext } from 'playwright'`.
    */
   readonly context: [THandles] extends [{ readonly context: infer TContext }]
     ? TContext
     : unknown;
   /**
-   * Unified selector root (`Page | FrameLocator`) across headless (top-level
-   * page) and headed (UI iframe) runs. Use `root` instead of `iframe`, and
-   * narrow as `Page | FrameLocator` (not `Page` alone) so commands work in both
-   * modes. Narrow with `import type { FrameLocator, Page } from 'playwright'`.
+   * Unified selector root across headless (`Page`) and headed (`FrameLocator`)
+   * runs. Narrow as `Page | FrameLocator`, not `Page` alone.
    */
   readonly root: [THandles] extends [{ readonly root: infer TRoot }]
     ? TRoot
     : unknown;
   /**
-   * Async getter returning the Playwright `Frame` hosting the current test
-   * document. Narrow with `import type { Frame } from 'playwright'`.
+   * Returns the Playwright `Frame` hosting the current test document. Narrow
+   * with `import type { Frame } from 'playwright'`.
    */
   readonly frame: [THandles] extends [{ readonly frame: infer TFrame }]
     ? TFrame
@@ -106,12 +96,9 @@ export type BrowserCommandProvider<
 };
 
 /**
- * Host-side execution context passed as the first argument to every custom
- * command configured in `browser.commands`.
- *
- * Tests within the same file share the same Playwright `Page` and
- * `BrowserContext`; restore mutated browser state via `onTestFinished` or
- * `afterEach`.
+ * Host-side execution context passed as the first argument to custom commands
+ * in `browser.commands`. Tests within a file share the same `Page` and
+ * `BrowserContext`; restore mutated state via `onTestFinished` or `afterEach`.
  *
  * @see https://rstest.rs/api/runtime-api/browser-mode/commands
  */
@@ -122,39 +109,22 @@ export type BrowserCommandContext<
     never
   >,
 > = {
-  /** Name of the project that owns the running test file. */
   readonly projectName: string;
-  /** Absolute root path of the project that owns the running test file. */
   readonly projectRoot: string;
-  /**
-   * Effective browser instance name (`browser.instances[].name`, or
-   * `browserName` when `name` is omitted).
-   */
+  /** Effective instance name (`browser.instances[].name`, or `browserName`). */
   readonly instanceName: string;
-  /** Active browser engine name. */
   readonly browserName: BrowserName;
-  /** Absolute path of the currently executing test file. */
   readonly testPath: string;
-  /** Whether the active browser instance is running headless. */
   readonly headless: boolean;
-  /**
-   * Active browser provider runtime handles (`{ name, page, context, root, frame }`
-   * for Playwright). See {@link BrowserCommandProvider} for narrowing with
-   * types imported from `'playwright'`.
-   */
+  /** Provider handles (`{ name, page, context, root, frame }` for Playwright). */
   readonly provider: BrowserCommandProvider<TProviderHandles>;
 };
 
 /**
- * A host-side Node command callable from browser tests via
- * `import { commands } from '@rstest/browser'`.
+ * Host-side Node command callable via `import { commands } from '@rstest/browser'`.
  *
- * Arguments and return values are transmitted as standard JSON values (and
- * `undefined` for `void` commands); encode binary values such as `Buffer` as
- * base64 strings before returning them. Use
- * `satisfies Record<string, BrowserCommand<PwContext>>` when defining a
- * standalone command object so `InferBrowserCommands<typeof myCommands>` keeps
- * exact per-command signatures.
+ * Arguments and return values are JSON-serialized (encode `Buffer` as base64);
+ * `void` commands resolve to `undefined`.
  *
  * @see https://rstest.rs/api/runtime-api/browser-mode/commands
  */
@@ -163,8 +133,7 @@ export type BrowserCommand<
   TArgs extends readonly unknown[] = readonly unknown[],
   TResult = unknown,
 > = {
-  // Method syntax allows narrowed `BrowserCommandContext<THandles>` commands
-  // to stay assignable under `strictFunctionTypes`.
+  // Method syntax keeps narrowed `BrowserCommandContext<THandles>` assignable under `strictFunctionTypes`.
   invoke(ctx: TContext, ...args: TArgs): MaybePromise<TResult>;
 }['invoke'];
 
