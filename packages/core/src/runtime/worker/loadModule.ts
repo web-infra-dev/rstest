@@ -33,7 +33,9 @@ import { getVmExternalModules } from './vm/externalModulesLoader';
 import { createVmTimersLoader } from './vm/timers';
 import { isError } from '../../utils/isError';
 
-const CJS_WRAPPER_PREFIX = "'use strict';return function(){\n";
+// Parentheses encourage V8 to eagerly compile the immediately invoked wrapper.
+// Replacing the space after return keeps the coverage offset unchanged.
+const CJS_WRAPPER_PREFIX = "'use strict';return(function(){\n";
 export const wrapperLength: number = CJS_WRAPPER_PREFIX.length;
 
 const getAssetName = (
@@ -297,7 +299,7 @@ export const loadModule = ({
     vmParentModule.require = context.require;
   }
 
-  const code = `${CJS_WRAPPER_PREFIX}${codeContent}\n}`;
+  const code = `${CJS_WRAPPER_PREFIX}${codeContent}\n})`;
 
   const params = Object.keys(context);
   const cached = cacheCompilation ? compilationCache.get(distPath) : undefined;
