@@ -1,3 +1,4 @@
+import type { BrowserCommandProvider } from '@rstest/core';
 import type { Page } from 'playwright';
 import type {
   BrowserProviderImplementation,
@@ -37,7 +38,7 @@ export const playwrightProviderImplementation: BrowserProviderImplementation = {
     containerPage,
     runnerPage,
     ...input
-  }): ReturnType<BrowserProviderImplementation['createCommandProvider']> {
+  }): Promise<BrowserCommandProvider> {
     return createPlaywrightCommandProvider({
       ...input,
       containerPage: containerPage as Page | undefined,

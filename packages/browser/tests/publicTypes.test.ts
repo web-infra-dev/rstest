@@ -31,7 +31,6 @@ const consumerSource = `
   import type { BrowserCommand, BrowserCommandContext } from '@rstest/core';
   import {
     commands,
-    createCommandsClient,
     type BrowserElementExpect,
     type InferBrowserCommands,
     type Locator,
@@ -91,8 +90,8 @@ const consumerSource = `
   };
 
   export async function verifyScopedClients() {
-    const clientA = createCommandsClient<ProjectACommands>();
-    const clientB = createCommandsClient<ProjectBCommands>();
+    const clientA = commands as unknown as InferBrowserCommands<ProjectACommands>;
+    const clientB = commands as unknown as InferBrowserCommands<ProjectBCommands>;
 
     const seededA: { id: string } = await clientA.seed('admin');
     const resultA: string = await clientA.onlyA();
@@ -241,7 +240,6 @@ describe('@rstest/browser public types', () => {
           `
             import {
               commands,
-              createCommandsClient,
               type InferBrowserCommands,
             } from '@rstest/browser';
             declare module '@rstest/browser' {
@@ -254,7 +252,7 @@ describe('@rstest/browser public types', () => {
               count(ctx: unknown): number;
             };
             export type Derived = InferBrowserCommands<ScopedHost>;
-            export const scoped = createCommandsClient<ScopedHost>();
+            export const scoped = commands as unknown as Derived;
             export const run = async () => {
               const pong: string = await commands.ping('hi');
               const value: string = await scoped.read('k');

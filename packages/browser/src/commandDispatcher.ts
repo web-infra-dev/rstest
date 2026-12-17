@@ -100,8 +100,7 @@ export const createBrowserCommandHandler = ({
     }
 
     const command =
-      row.commands &&
-      Object.prototype.hasOwnProperty.call(row.commands, payload.name)
+      row.commands && Object.hasOwn(row.commands, payload.name)
         ? row.commands[payload.name]
         : undefined;
     if (typeof command !== 'function') {

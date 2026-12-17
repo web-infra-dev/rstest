@@ -158,40 +158,9 @@ Playwright's `context.newCDPSession()` is Chromium-only and rejects on Firefox a
 
 `@rstest/core` and `@rstest/browser` do not import or re-export Playwright types. Import Playwright types directly from `'playwright'` in your config or command module, just like with [`browser.providerOptions`](/config/test/browser#provideroptions).
 
-### createCommandsClient
-
-<ApiMeta addedVersion="1.0.0" />
-
-- **Type:**
-
-```ts
-function createCommandsClient<
-  T extends Record<string, unknown>,
->(): InferBrowserCommands<T>;
-```
-
-Creates a typed client handle for calling custom commands without global `declare module '@rstest/browser'` augmentation. This is recommended for multi-project setups where different projects expose different commands (or reuse the same command name with different signatures), and preserves IDE Go-to-Definition back to your command definitions:
-
-```ts filename="test/hostClient.ts"
-import { createCommandsClient } from '@rstest/browser';
-import type { myCommands } from './commands';
-
-export const hostCommands = createCommandsClient<typeof myCommands>();
-```
-
-```ts filename="example.browser.test.ts"
-import { expect, test } from '@rstest/core';
-import { hostCommands } from './test/hostClient';
-
-test('reads fixture via typed client', async () => {
-  const content = await hostCommands.readFixture('fixtures/data.json');
-  expect(content).toContain('ok');
-});
-```
-
 ### BrowserCommands and InferBrowserCommands
 
-If you prefer calling the shared `commands` export directly in a single-project setup, extend `BrowserCommands` with `InferBrowserCommands` so signatures stay synchronized with your host command object:
+Extend `BrowserCommands` via module augmentation so `commands.*` gets full autocomplete and type checking. When your commands live in a dedicated file (such as `test/commands.ts`), use `InferBrowserCommands` to derive client signatures automatically instead of maintaining a manual copy:
 
 - **Type:**
 
@@ -208,7 +177,7 @@ type InferBrowserCommands<T extends Record<string, unknown>> = {
 };
 ```
 
-`InferBrowserCommands` strips the leading `ctx` parameter and wraps synchronous returns in `Promise`.
+`InferBrowserCommands` strips the leading `ctx` parameter and wraps synchronous return types in `Promise`.
 
 ```ts filename="test/env.d.ts"
 import type { InferBrowserCommands } from '@rstest/browser';

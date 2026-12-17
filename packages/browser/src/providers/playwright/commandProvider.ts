@@ -1,5 +1,5 @@
 import type { BrowserCommandProvider } from '@rstest/core';
-import type { Frame, FrameLocator, Locator, Page } from 'playwright';
+import type { Frame, Locator, Page } from 'playwright';
 import { getRunnerFrame } from './dispatchBrowserRpc';
 
 const getHeadedContentFrame = async (
@@ -39,34 +39,30 @@ export const createPlaywrightCommandProvider = async ({
   projectName: string;
   timeoutFallbackMs: number;
 }): Promise<BrowserCommandProvider> => {
-  const targetPage = runnerPage ?? containerPage;
-  if (!targetPage) {
+  if (runnerPage) {
+    return {
+      name: 'playwright',
+      page: runnerPage,
+      context: runnerPage.context(),
+      root: runnerPage,
+      frame: async () => runnerPage.mainFrame(),
+    };
+  }
+  if (!containerPage) {
     throw new Error('Browser page is not initialized for browser command.');
   }
 
-  let root: Page | FrameLocator;
-  let frame: () => Promise<Frame>;
-
-  if (runnerPage) {
-    root = runnerPage;
-    frame = async () => runnerPage.mainFrame();
-  } else {
-    const headedRunner = await getRunnerFrame(
-      targetPage,
-      testPath,
-      projectName,
-      Math.max(0, timeoutFallbackMs),
-    );
-    root = headedRunner.frame;
-    frame = () =>
-      getHeadedContentFrame(headedRunner.iframe, testPath, projectName);
-  }
-
+  const { frame: root, iframe } = await getRunnerFrame(
+    containerPage,
+    testPath,
+    projectName,
+    Math.max(0, timeoutFallbackMs),
+  );
   return {
     name: 'playwright',
-    page: targetPage,
-    context: targetPage.context(),
+    page: containerPage,
+    context: containerPage.context(),
     root,
-    frame,
+    frame: () => getHeadedContentFrame(iframe, testPath, projectName),
   };
 };

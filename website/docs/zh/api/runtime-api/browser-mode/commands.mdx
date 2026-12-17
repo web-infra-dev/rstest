@@ -1,6 +1,6 @@
 ---
 title: Commands
-description: 在 Browser Mode 测试中通过 BrowserCommandContext、Playwright 句柄与 TypeScript 类型调用宿主侧自定义 Node.js 命令。
+description: 在 Browser Mode 测试中通过 BrowserCommandContext、Playwright 实例与 TypeScript 类型调用宿主侧自定义 Node.js 命令。
 overviewHeaders: [2, 3]
 ---
 
@@ -10,7 +10,7 @@ import { ApiMeta } from '@components/ApiMeta';
 
 <ApiMeta addedVersion="1.0.0" />
 
-`commands` 允许 Browser Mode 测试调用在 [`browser.commands`](/config/test/browser#commands) 中注册的自定义 Node.js 函数。命令在宿主进程中执行，可直接访问 Node.js API 与当前浏览器 provider 句柄；浏览器测试通过 `commands` 上的异步方法调用。
+`commands` 允许 Browser Mode 测试调用在 [`browser.commands`](/config/test/browser#commands) 中注册的自定义 Node.js 函数。命令在 Node.js 宿主进程中执行，可以直接使用 Node.js API 和当前浏览器 provider 提供的对象；浏览器测试通过 `commands` 上的异步方法发起调用。
 
 - **类型：** `BrowserCommands`
 
@@ -71,12 +71,12 @@ test('respects reduced motion', async ({ onTestFinished }) => {
 ```
 
 :::tip
-同一测试文件内的测试共享同一个 Playwright `Page` 和 `BrowserContext`。修改浏览器状态后，请配合 `onTestFinished`、`afterEach` 或可复用的 `test.extend(..., (_ctx, { onCleanup }) => ...)` fixture 还原，避免状态泄漏到后续测试。
+同一个测试文件里的用例共用同一个 Playwright `Page` 和 `BrowserContext`。如果命令修改了浏览器状态，请通过 `onTestFinished`、`afterEach` 或可复用的 `test.extend(..., (_ctx, { onCleanup }) => ...)` fixture 及时还原，避免影响后续测试。
 :::
 
 ## BrowserCommandContext
 
-每个命令都会收到 `BrowserCommandContext` 作为第一个参数。顶层字段与 provider 和浏览器引擎无关，provider 专属句柄统一放在 `ctx.provider` 下。
+每个命令都会收到 `BrowserCommandContext` 作为第一个参数。顶层字段与 provider 和浏览器引擎无关，各 provider 专属的对象与方法统一放在 `ctx.provider` 下。
 
 - **类型：**
 
@@ -99,25 +99,25 @@ type BrowserCommandContext<
 };
 ```
 
-- `projectName`：当前测试文件所属项目的宿主侧权威名称。
-- `projectRoot`：所属项目的绝对根目录路径。
+- `projectName`：当前测试文件所属项目的名称（由宿主进程确定，不受浏览器传参影响）。
+- `projectRoot`：所属项目根目录的绝对路径。
 - `instanceName`：当前浏览器实例名称（`browser.instances[].name`，未指定时默认等于 `browserName`）。
 - `browserName`：当前浏览器引擎（`'chromium' | 'firefox' | 'webkit'`）。
-- `testPath`：当前执行测试文件的绝对路径。
+- `testPath`：当前正在运行的测试文件的绝对路径。
 - `headless`：当前浏览器实例是否以 headless 模式运行。
-- `provider`：当前 provider 句柄对象，包含 `{ name }` 及 provider 提供的运行时句柄。
+- `provider`：当前 provider 对象，包含 `{ name }` 以及该 provider 暴露的运行时实例与方法。
 
-## Playwright provider 句柄
+## Playwright provider 对象
 
 当 `provider: 'playwright'` 时，`ctx.provider` 提供以下属性：
 
-| 属性      | 类型                   | 说明                                                                                      |
-| --------- | ---------------------- | ----------------------------------------------------------------------------------------- |
-| `name`    | `'playwright'`         | 当前 provider 名称。                                                                      |
-| `page`    | `Page`                 | Playwright `Page`，用于页面级 API（`emulateMedia`、路由拦截、键鼠输入、挂载 CDP 等）。    |
-| `context` | `BrowserContext`       | Playwright `BrowserContext`，用于权限、Cookie、存储与 `newCDPSession`。                   |
-| `root`    | `Page \| FrameLocator` | 统一的选择器根节点，同时适配 headless（顶层页面）与 headed（UI iframe）模式下的元素查询。 |
-| `frame()` | `() => Promise<Frame>` | 异步获取承载当前测试文档的 Playwright `Frame`。                                           |
+| 属性      | 类型                   | 说明                                                                                                  |
+| --------- | ---------------------- | ----------------------------------------------------------------------------------------------------- |
+| `name`    | `'playwright'`         | 当前 provider 名称。                                                                                  |
+| `page`    | `Page`                 | Playwright `Page`，用于页面级 API（`emulateMedia`、请求拦截、键鼠输入、创建 CDP session 等）。        |
+| `context` | `BrowserContext`       | Playwright `BrowserContext`，用于权限、Cookie、存储与 `newCDPSession`。                               |
+| `root`    | `Page \| FrameLocator` | 统一的元素查询入口，在 headless（顶层页面）和 headed（UI iframe）模式下都能直接定位测试页面内的元素。 |
+| `frame()` | `() => Promise<Frame>` | 异步获取当前测试页面所在的 Playwright `Frame`。                                                       |
 
 ### 使用 Playwright API 与 Node.js 模块
 
@@ -151,47 +151,16 @@ export const myCommands = {
 ```
 
 :::note
-Playwright 的 `context.newCDPSession()` 仅支持 Chromium，在 Firefox 和 WebKit 上会抛错。请避免在命令中调用 `page.goto()` 或关闭 `ctx.provider.page`，否则会导致浏览器测试运行器跳转或中断。
+Playwright 的 `context.newCDPSession()` 仅支持 Chromium，在 Firefox 和 WebKit 上会抛错。请避免在命令中调用 `page.goto()` 或关闭 `ctx.provider.page`，否则会导致测试页面跳转或 runner 中断。
 :::
 
 ## TypeScript 类型标注
 
-`@rstest/core` 与 `@rstest/browser` 不引入也不重导出 Playwright 类型。请在配置文件或命令模块中直接从 `'playwright'` 导入所需类型，方式与 [`browser.providerOptions`](/config/test/browser#provideroptions) 一致。
-
-### createCommandsClient
-
-<ApiMeta addedVersion="1.0.0" />
-
-- **类型：**
-
-```ts
-function createCommandsClient<
-  T extends Record<string, unknown>,
->(): InferBrowserCommands<T>;
-```
-
-创建一个带完整类型推断的客户端代理，无需全局 `declare module '@rstest/browser'` 声明合并。特别适合多项目场景（不同项目暴露不同命令，或同名命令签名不同），并支持 IDE 直接跳转到宿主侧命令定义：
-
-```ts filename="test/hostClient.ts"
-import { createCommandsClient } from '@rstest/browser';
-import type { myCommands } from './commands';
-
-export const hostCommands = createCommandsClient<typeof myCommands>();
-```
-
-```ts filename="example.browser.test.ts"
-import { expect, test } from '@rstest/core';
-import { hostCommands } from './test/hostClient';
-
-test('reads fixture via typed client', async () => {
-  const content = await hostCommands.readFixture('fixtures/data.json');
-  expect(content).toContain('ok');
-});
-```
+`@rstest/core` 和 `@rstest/browser` 不依赖也不重导出 Playwright 类型。请在配置文件或命令模块中直接从 `'playwright'` 导入所需类型，方式与 [`browser.providerOptions`](/config/test/browser#provideroptions) 一致。
 
 ### BrowserCommands and InferBrowserCommands
 
-在单项目场景下，如果你希望直接调用共享的 `commands` 导出，可以通过 `InferBrowserCommands` 扩展 `BrowserCommands`，让客户端签名与宿主命令对象保持同步：
+通过 `declare module` 扩展 `BrowserCommands` 后，调用 `commands.*` 时即可获得完整的代码补全与类型检查。如果把命令拆到单独的文件（例如 `test/commands.ts`）中，可以用 `InferBrowserCommands` 直接从命令对象推导浏览器侧调用签名，不必手动维护两份类型：
 
 - **类型：**
 
@@ -221,8 +190,8 @@ declare module '@rstest/browser' {
 
 ## 序列化与运行时规则
 
-- **JSON 序列化**：命令参数与返回值按标准 JSON 值传输（`void` 命令返回 `undefined`）。如需向浏览器返回二进制数据（如 `screenshot()` 或 `fs.readFile()` 得到的 `Buffer`），请在宿主侧转为 base64 字符串或数组返回。
-- **保留名限制**：命令名不能为空，且不能与 Promise 或原型属性冲突（如 `then`、`catch`、`finally`、`toJSON`、`__esModule`、`constructor`、`prototype`、`__proto__`、`toString` 等）。
-- **项目级隔离**：命令按项目隔离，且由宿主侧权威项目身份解析。跨项目调用未在当前项目配置的命令会抛出未知命令错误。
-- **测试收集（`rstest list`）**：在测试收集阶段调用 `commands.*`（例如在模块顶层调用）会立即抛错，防止 `rstest list` 产生副作用；位于 `test()` 回调内的命令在 `rstest list` 时不会执行。
-- **默认不内置文件写入与原始 CDP 代理**：Rstest 默认不向浏览器暴露通用的 `readFile`/`writeFile` 或浏览器侧 CDP 代理，仅暴露你在配置中明确声明的宿主命令。
+- **JSON 序列化**：命令参数与返回值按标准 JSON 序列化传输（`void` 命令返回 `undefined`）。如果需要向浏览器返回二进制数据（如 `screenshot()` 或 `fs.readFile()` 返回的 `Buffer`），请在宿主侧转为 base64 字符串或数组后再返回。
+- **保留名限制**：命令名不能为空，也不能与 Promise 或 `Object.prototype` 上的属性冲突（如 `then`、`catch`、`finally`、`toJSON`、`__esModule`、`constructor`、`prototype`、`__proto__`、`toString` 等）。
+- **项目级隔离**：命令按项目隔离，项目归属完全由宿主进程判定（不信任浏览器端传入的项目名）。调用其他项目的命令会抛出未知命令错误。
+- **测试收集（`rstest list`）**：在测试收集阶段调用 `commands.*`（例如写在文件顶层）会直接抛错，避免执行 `rstest list` 时触发宿主副作用；写在 `test()` 回调内的命令在 `rstest list` 期间不会执行。
+- **默认不内置文件读写与原始 CDP 入口**：Rstest 默认不会向浏览器暴露通用的 `readFile`/`writeFile` 命令或直接操作 CDP 的入口，只开放你在配置中显式声明的命令。

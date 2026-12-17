@@ -1053,6 +1053,22 @@ export const runBrowserController = async (
     return {};
   };
 
+  const resolveProviderImplementation = (
+    projectName: string,
+    testPath: string,
+  ): BrowserProviderImplementation => {
+    const provider = resolveProviderForTestPath({
+      testPath,
+      projectName,
+      browserProjects: browserProviderProjects,
+    });
+    const implementation = implementationByProvider.get(provider);
+    if (!implementation) {
+      throw new Error(`Browser provider implementation not found: ${provider}`);
+    }
+    return implementation;
+  };
+
   const dispatchBrowserRpcRequest = async ({
     request,
     target,
@@ -1069,15 +1085,10 @@ export const runBrowserController = async (
         : 0;
     const screenshotDeadline =
       screenshotTimeout > 0 ? Date.now() + screenshotTimeout : undefined;
-    const provider = resolveProviderForTestPath({
-      testPath: request.testPath,
-      projectName: request.projectName,
-      browserProjects: browserProviderProjects,
-    });
-    const implementation = implementationByProvider.get(provider);
-    if (!implementation) {
-      throw new Error(`Browser provider implementation not found: ${provider}`);
-    }
+    const implementation = resolveProviderImplementation(
+      request.projectName,
+      request.testPath,
+    );
 
     const screenshotProject =
       request.kind === 'screenshot'
@@ -1312,20 +1323,7 @@ export const runBrowserController = async (
           projectName,
           instanceName: instanceName ?? browserName,
         }) ?? projectRuntimeConfigs.find((row) => row.name === projectName),
-      resolveProvider: (projectName, testPath) => {
-        const provider = resolveProviderForTestPath({
-          testPath,
-          projectName,
-          browserProjects: browserProviderProjects,
-        });
-        const implementation = implementationByProvider.get(provider);
-        if (!implementation) {
-          throw new Error(
-            `Browser provider implementation not found: ${provider}`,
-          );
-        }
-        return implementation;
-      },
+      resolveProvider: resolveProviderImplementation,
       resolvePages: resolveDispatchPages,
       timeoutFallbackMs: maxTestTimeoutForRpc,
     }),

@@ -16,7 +16,6 @@ import { ApiMeta } from '@components/ApiMeta';
 - [`BrowserPage`](/api/runtime-api/browser-mode/locator#browserpage): Type definition for `page`
 - [`setTestIdAttribute`](/api/runtime-api/browser-mode/locator#settestidattribute): Configures the attribute name used by `getByTestId()`
 - [`commands`](/api/runtime-api/browser-mode/commands) <ApiMeta sup addedVersion="1.0.0" />: Proxy for invoking custom host-side commands configured in [`browser.commands`](/config/test/browser#commands)
-- [`createCommandsClient`](/api/runtime-api/browser-mode/commands#createcommandsclient) <ApiMeta sup addedVersion="1.0.0" />: Creates a typed client proxy for calling `browser.commands` without global `BrowserCommands` module augmentation
 
 `@rstest/browser` also exports option, command, and assertion types such as `BrowserCommands` <ApiMeta sup addedVersion="1.0.0" />, `InferBrowserCommands` <ApiMeta sup addedVersion="1.0.0" />, `BrowserElementExpect` <ApiMeta sup addedVersion="1.0.0" />, `ToMatchScreenshotOptions` <ApiMeta sup addedVersion="1.0.0" />, `LocatorClickOptions`, `LocatorGetByRoleOptions`, and `BrowserKeyboard`.
 

@@ -116,13 +116,3 @@ export const commands: Record<string, (...args: never[]) => Promise<unknown>> =
       };
     },
   });
-
-/**
- * Create a typed client proxy for calling custom host commands configured in
- * `browser.commands`, without relying on global `BrowserCommands` module
- * augmentation. Ideal for multi-project setups where different projects expose
- * different commands.
- */
-export const createCommandsClient = <
-  T extends Record<string, unknown>,
->(): InferBrowserCommands<T> => commands as unknown as InferBrowserCommands<T>;
