@@ -358,6 +358,7 @@ const createBundleEntrySource = async (
 
 export type BuildTestEnvironmentModuleOptions = {
   bundleId: number;
+  compileCacheDir?: string;
   projectRoot: string;
   reference: TestEnvironmentModuleReference;
   tempRoot: string;
@@ -485,11 +486,13 @@ const shouldPrebundle = async ({
 export const prepareTestEnvironmentModules = async ({
   projects,
   rootPath,
+  compileCacheDir,
   buildModule = buildTestEnvironmentModuleInChild,
   onPrebundle,
 }: {
   projects: InternalProjectContext[];
   rootPath: string;
+  compileCacheDir?: string;
   onPrebundle?: (name: string, elapsed: number) => void;
   buildModule?: (
     options: BuildTestEnvironmentModuleOptions,
@@ -564,6 +567,7 @@ export const prepareTestEnvironmentModules = async ({
         bundlePathPromise = buildModule(
           {
             bundleId: bundlePaths.size,
+            compileCacheDir: name === 'jsdom' ? compileCacheDir : undefined,
             projectRoot: project.rootPath,
             reference,
             tempRoot,
@@ -598,9 +602,8 @@ export const prepareTestEnvironmentModules = async ({
       }
     }
 
-    // The pool keeps this Map for its entire lifetime. Replace its contents
-    // only after every next reference is ready so a failed watch-plan refresh
-    // leaves the previous runnable plan intact.
+    // Replace the map contents only after every reference is ready so a
+    // failed watch-plan refresh leaves the previous runnable plan intact.
     modules.clear();
     for (const [environmentName, reference] of nextModules) {
       modules.set(environmentName, reference);

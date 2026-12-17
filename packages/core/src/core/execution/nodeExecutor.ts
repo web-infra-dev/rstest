@@ -292,6 +292,7 @@ export function createNodeExecutor(
       modules: prepareTestEnvironmentModules({
         projects,
         rootPath,
+        compileCacheDir: pool.compileCacheDir,
         onPrebundle: timer.recordPrebundle,
       }),
       server: createRsbuildServer({

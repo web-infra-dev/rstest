@@ -35,6 +35,7 @@ it.each([
   rs.stubEnv(key, '1');
   const pool = new Pool(options);
   try {
+    expect(pool.compileCacheDir).toBeUndefined();
     expect(createPoolWorker).not.toHaveBeenCalled();
     await pool.runTest(task());
     expect(rs.mocked(createPoolWorker).mock.calls[0]![3]).toBeUndefined();
@@ -52,6 +53,7 @@ describe.skipIf(typeof nodeModule.flushCompileCache !== 'function')(
         expect(createPoolWorker).toHaveBeenCalledOnce();
         const directory = rs.mocked(createPoolWorker).mock.calls[0]![3];
         expect(directory).toBeTruthy();
+        expect(pool.compileCacheDir).toBe(directory);
         await pool.runTest(task());
         expect(createPoolWorker).toHaveBeenCalledOnce();
         await pool.runTest(task());

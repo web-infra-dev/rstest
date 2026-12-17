@@ -65,56 +65,59 @@ const collectNodeTests = async ({
     confirm: context.packageInstallerConfirm,
   });
   const pool = await createPool({ context });
-  // A signal can arrive before collection returns its close handle. Node's
-  // default signal exit bypasses the pool's process exit cleanup.
-  const disposeSignals = registerFatalSignalExit(context, {
-    interrupt: async () => pool.interrupt(),
-    release: pool.close,
-  });
-  const closePool = () => pool.close().finally(disposeSignals);
-
   // The prebundle runs in a child process and `createRsbuildServer` does not
   // await the first compile, so build them together.
-  const { server, testEnvironmentModules } =
-    await settleServerAndTestEnvironmentModules({
-      modules: prepareTestEnvironmentModules({
-        projects: nodeProjects,
-        rootPath: context.rootPath,
-      }),
-      server: createRsbuildServer({
-        globTestSourceEntries,
-        globalSetupFiles: setupFileState.globalSetupFiles,
-        isWatchMode: false,
-        inspectedConfig: {
-          ...context.normalizedConfig,
-          projects: nodeProjects.map((p) => p.normalizedConfig),
-        },
-        setupFiles: setupFileState.setupFiles,
-        rsbuildInstance,
-      }),
-    }).catch(async (error) => {
-      await closePool();
-      throw error;
-    });
-  const { getRsbuildStats, closeServer } = server;
+  const resources = settleServerAndTestEnvironmentModules({
+    modules: prepareTestEnvironmentModules({
+      projects: nodeProjects,
+      rootPath: context.rootPath,
+      compileCacheDir: pool.compileCacheDir,
+    }),
+    server: createRsbuildServer({
+      globTestSourceEntries,
+      globalSetupFiles: setupFileState.globalSetupFiles,
+      isWatchMode: false,
+      inspectedConfig: {
+        ...context.normalizedConfig,
+        projects: nodeProjects.map((p) => p.normalizedConfig),
+      },
+      setupFiles: setupFileState.setupFiles,
+      rsbuildInstance,
+    }),
+  });
 
-  const closeResources = async (): Promise<void> => {
-    try {
-      await closeServer();
-    } finally {
+  // A signal may arrive while the child is still preparing jsdom. Share one
+  // teardown with normal collection and let the child finish before removing
+  // the pool cache, otherwise it can recreate the directory after shutdown.
+  let closePromise: Promise<void> | undefined;
+  const closeResources = () =>
+    (closePromise ??= (async () => {
+      const prepared = await resources.catch(() => undefined);
       try {
-        await closePool();
+        await prepared?.server.closeServer();
       } finally {
-        await testEnvironmentModules.cleanup();
+        try {
+          await pool.close();
+        } finally {
+          disposeSignals();
+          await prepared?.testEnvironmentModules.cleanup();
+        }
       }
-    }
-  };
+    })());
+  const disposeSignals = registerFatalSignalExit(context, {
+    interrupt: async () => pool.interrupt(),
+    release: closeResources,
+  });
 
   try {
+    const {
+      server: { getRsbuildStats },
+      testEnvironmentModules,
+    } = await resources;
     const updateSnapshot = context.snapshotManager.options.updateSnapshot;
 
     const returns = await Promise.all(
-      nodeProjects.map(async (project) => {
+      (closePromise ? [] : nodeProjects).map(async (project) => {
         const {
           entries,
           setupEntries,
@@ -191,9 +194,7 @@ const collectNodeTests = async ({
         const resource = returns.find((r) => r.assetNames.includes(name));
         return (await resource?.getSourceMaps([name]))?.[name];
       },
-      close: async () => {
-        await closeResources();
-      },
+      close: closeResources,
     };
   } catch (error) {
     await closeResources();

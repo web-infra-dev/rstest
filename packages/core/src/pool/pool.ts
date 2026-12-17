@@ -62,6 +62,10 @@ export class Pool {
   private isClosed = false;
   private closePromise: Promise<void> | undefined;
 
+  get compileCacheDir(): string | undefined {
+    return this.compileCache?.directory;
+  }
+
   get closing(): boolean {
     return this.isClosing;
   }
@@ -211,7 +215,7 @@ export class Pool {
       workerKind,
       this.options,
       workerId,
-      this.compileCache?.directory,
+      this.compileCacheDir,
     );
     const runner = new PoolRunner(worker, {
       workerId,

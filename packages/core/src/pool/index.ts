@@ -394,6 +394,7 @@ export const createPool = async ({
 }: {
   context: InternalContext;
 }): Promise<{
+  readonly compileCacheDir: string | undefined;
   runTests: (
     params: PoolDispatchParams & {
       /** When provided, coverage data is passed to this callback immediately for caller-owned merging. */
@@ -504,6 +505,7 @@ export const createPool = async ({
   const captureBundleCoverage = isBundleCoverageDebugEnabled();
 
   return {
+    compileCacheDir: pool.compileCacheDir,
     runTests: async ({
       testEnvironmentModule,
       entries,
