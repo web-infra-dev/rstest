@@ -1,5 +1,30 @@
-import { describe, expect, it } from '@rstest/core';
+import { describe, expect, it, rs } from '@rstest/core';
 import { resolveColorEnabled } from '../../src/utils/logger';
+
+describe('isDebug', () => {
+  it.each([
+    ['other,RSTEST', true],
+    ['rsbuild', true],
+    ['builder', true],
+    ['*', true],
+    ['rstest:bundle-coverage', false],
+    ['', false],
+  ] as const)(
+    'uses DEBUG=%s at module initialization',
+    async (debug, enabled) => {
+      rs.stubEnv('DEBUG', debug);
+      try {
+        rs.resetModules();
+        const logger = await import('../../src/utils/logger');
+        expect(logger.isDebug).toBe(enabled);
+        rs.stubEnv('DEBUG', enabled ? '' : 'rstest');
+        expect(logger.isDebug).toBe(enabled);
+      } finally {
+        rs.unstubAllEnvs();
+      }
+    },
+  );
+});
 
 describe('resolveColorEnabled', () => {
   it.each([

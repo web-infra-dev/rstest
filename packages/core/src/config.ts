@@ -22,6 +22,7 @@ import {
   formatRootStr,
   getOutputDistPathRoot,
   getTempRstestOutputDirGlob,
+  isDebug,
   isPlainObject,
   logger,
   normalizeBuildCache,
@@ -63,7 +64,7 @@ export async function loadConfig({
     loader: configLoader,
   });
 
-  if (!result.filePath) {
+  if (isDebug && !result.filePath) {
     logger.debug('no rstest config file found');
   }
 

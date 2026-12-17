@@ -14,6 +14,8 @@ Enable debug mode with the `DEBUG=rstest` environment variable (comma-separated 
 DEBUG=rstest pnpm test
 ```
 
+Rstest reads `DEBUG` at startup. To change debug mode while watching files, restart Rstest.
+
 In debug mode, Rstest:
 
 - Writes temporary test build outputs to disk

@@ -14,6 +14,8 @@ import { Prompt } from '@rspress/core/theme';
 DEBUG=rstest pnpm test
 ```
 
+Rstest 在启动时读取 `DEBUG`。在 watch 模式下切换调试模式需要重启 Rstest。
+
 在调试模式下，Rstest 会：
 
 - 将测试临时构建产物输出到磁盘

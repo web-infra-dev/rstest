@@ -6,6 +6,7 @@ import {
   createDeferred,
   createFileCleanupTimeoutResult,
   FIXTURE_CLEANUP_TIMEOUT_MS,
+  isDebug,
   logger,
   toError,
 } from '@rstest/core/internal/browser';
@@ -200,7 +201,7 @@ export const createHeadlessScheduler = async ({
   const dispatchRouter = createDispatchRouter({
     isRunTokenStale: (runToken) => runLifecycle.isTokenStale(runToken),
     onStale: (request) => {
-      if (request.namespace === DISPATCH_NAMESPACE_RUNNER) {
+      if (isDebug && request.namespace === DISPATCH_NAMESPACE_RUNNER) {
         logger.debug(
           `[Headless] Dropped stale message "${request.method}" for ${request.target?.testFile ?? 'unknown'}`,
         );

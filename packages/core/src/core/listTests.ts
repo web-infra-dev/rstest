@@ -22,7 +22,7 @@ import {
   validateBrowserRunConfig,
 } from './browser/loader';
 import { ensureTestEnvironmentDependencies } from './environment/envDependencies';
-import { createRsbuildServer } from './build/rsbuild';
+import { createRsbuildServer, getInspectedConfig } from './build/rsbuild';
 import {
   isBrowserProject,
   isNodeProject,
@@ -75,10 +75,7 @@ const collectNodeTests = async ({
         globTestSourceEntries,
         globalSetupFiles: setupFileState.globalSetupFiles,
         isWatchMode: false,
-        inspectedConfig: {
-          ...context.normalizedConfig,
-          projects: nodeProjects.map((p) => p.normalizedConfig),
-        },
+        inspectedConfig: getInspectedConfig(context, nodeProjects),
         setupFiles: setupFileState.setupFiles,
         rsbuildInstance,
       }),

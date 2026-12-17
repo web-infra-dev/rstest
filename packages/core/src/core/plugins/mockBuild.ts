@@ -1,6 +1,6 @@
 import type { ModifyRspackConfigUtils, Rspack } from '@rsbuild/core';
 import pathe from 'pathe';
-import { castArray, logger } from '../../utils';
+import { castArray, isDebug, logger } from '../../utils';
 import { RSTEST_API_GLOBAL_KEY } from '../../utils/constants';
 
 type RspackInstance = ModifyRspackConfigUtils['rspack'];
@@ -58,9 +58,11 @@ class WebMockChunkInstallGuardPlugin {
         if (patched === code) {
           // A chunk-install runtime that matches no known loop header means
           // rspack changed the generated text and the guard silently lapsed.
-          logger.debug(
-            `${PLUGIN_NAME}: chunk-install runtime matched no known loop header; late chunk installs may clobber mocked modules`,
-          );
+          if (isDebug) {
+            logger.debug(
+              `${PLUGIN_NAME}: chunk-install runtime matched no known loop header; late chunk installs may clobber mocked modules`,
+            );
+          }
           return;
         }
         source.source = Buffer.from(patched, 'utf-8');

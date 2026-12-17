@@ -200,8 +200,6 @@ export const notifyReportersOnTestRunEnd = async ({
   }
 };
 
-const isLifecycleDebugEnabled = isDebug();
-
 type LifecycleStepOptions = {
   slowAfter?: number;
   slowMessage?: string;
@@ -222,7 +220,7 @@ export const runLifecycleStep = async <T>(
       }, slowAfter ?? 1000)
     : undefined;
 
-  if (!isLifecycleDebugEnabled) {
+  if (!isDebug) {
     try {
       const result = await fn();
       if (didShowSlowMessage && slowDoneMessage) {
