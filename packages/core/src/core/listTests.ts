@@ -27,6 +27,7 @@ import {
   isBrowserProject,
   isNodeProject,
 } from './environment/isBrowserProject';
+import { registerFatalSignalExit } from './execution/signalExit';
 import { createTestPlanner, type TestPlanner } from './execution/planner';
 import type { Rstest } from './rstest';
 import {
@@ -63,6 +64,15 @@ const collectNodeTests = async ({
   await ensureTestEnvironmentDependencies(nodeProjects, context.rootPath, {
     confirm: context.packageInstallerConfirm,
   });
+  const pool = await createPool({ context });
+  // A signal can arrive before collection returns its close handle. Node's
+  // default signal exit bypasses the pool's process exit cleanup.
+  const disposeSignals = registerFatalSignalExit(context, {
+    interrupt: async () => pool.interrupt(),
+    release: pool.close,
+  });
+  const closePool = () => pool.close().finally(disposeSignals);
+
   // The prebundle runs in a child process and `createRsbuildServer` does not
   // await the first compile, so build them together.
   const { server, testEnvironmentModules } =
@@ -82,16 +92,18 @@ const collectNodeTests = async ({
         setupFiles: setupFileState.setupFiles,
         rsbuildInstance,
       }),
+    }).catch(async (error) => {
+      await closePool();
+      throw error;
     });
   const { getRsbuildStats, closeServer } = server;
 
-  let pool: Awaited<ReturnType<typeof createPool>> | undefined;
   const closeResources = async (): Promise<void> => {
     try {
       await closeServer();
     } finally {
       try {
-        await pool?.close();
+        await closePool();
       } finally {
         await testEnvironmentModules.cleanup();
       }
@@ -99,11 +111,6 @@ const collectNodeTests = async ({
   };
 
   try {
-    pool = await createPool({
-      context,
-      testEnvironmentModules: testEnvironmentModules.modules,
-    });
-    const activePool = pool;
     const updateSnapshot = context.snapshotManager.options.updateSnapshot;
 
     const returns = await Promise.all(
@@ -154,7 +161,10 @@ const collectNodeTests = async ({
           }
         }
 
-        const list = await activePool.collectTests({
+        const list = await pool.collectTests({
+          testEnvironmentModule: testEnvironmentModules.modules.get(
+            project.environmentName,
+          ),
           entries,
           assetNames,
           setupEntries,

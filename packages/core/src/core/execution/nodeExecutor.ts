@@ -227,7 +227,9 @@ export function createNodeExecutor(
         }) => Promise<RsbuildStats>;
         closeServer: () => Promise<void>;
         pool: Awaited<ReturnType<typeof createPool>>;
-        cleanupTestEnvironmentModules: () => Promise<void>;
+        testEnvironmentModules: Awaited<
+          ReturnType<typeof prepareTestEnvironmentModules>
+        >;
       }
     | undefined;
   // In-flight guard: in watch mode the dev server's first compile fires
@@ -278,6 +280,7 @@ export function createNodeExecutor(
   > => {
     const { nodeProjectsToRun: projects, entriesCache } = getPlan();
     await validateRunDependencies();
+    const pool = await createPool({ context });
     // The prebundle runs in a child process and `createRsbuildServer` does not
     // await the first compile, so build them together. Watch projects stay
     // prepared even before they have entries: adding a matching file must reuse
@@ -303,6 +306,9 @@ export function createNodeExecutor(
         rsbuildInstance,
         onCompileFailed: (hint) => notifyCompileFailed?.(hint),
       }),
+    }).catch(async (error) => {
+      await pool.close();
+      throw error;
     });
 
     try {
@@ -311,21 +317,16 @@ export function createNodeExecutor(
         [],
       );
 
-      const pool = await createPool({
-        context,
-        testEnvironmentModules: testEnvironmentModules.modules,
-      });
-
       runResources = {
         getRsbuildStats,
         closeServer,
         pool,
-        cleanupTestEnvironmentModules: testEnvironmentModules.cleanup,
+        testEnvironmentModules,
       };
       return runResources;
     } catch (error) {
       try {
-        await closeServer();
+        await Promise.all([pool.close(), closeServer()]);
       } finally {
         await testEnvironmentModules.cleanup();
       }
@@ -349,7 +350,8 @@ export function createNodeExecutor(
       pendingBuildTime = undefined;
     }
     const cycleStart = Date.now();
-    const { getRsbuildStats, pool } = await ensureRunResources();
+    const { getRsbuildStats, pool, testEnvironmentModules } =
+      await ensureRunResources();
     const { nodeProjectsToRun: projects } = getPlan();
 
     let testStart: number | undefined;
@@ -545,6 +547,9 @@ export function createNodeExecutor(
             currentEntries.push(...sortedEntries);
             const { results, testResults, bundleCoverage } =
               await pool.runTests({
+                testEnvironmentModule: testEnvironmentModules.modules.get(
+                  p.environmentName,
+                ),
                 entries: sortedEntries,
                 assetNames,
                 getSourceMaps,
@@ -856,7 +861,7 @@ export function createNodeExecutor(
         try {
           await resources.closeServer();
         } finally {
-          await resources.cleanupTestEnvironmentModules();
+          await resources.testEnvironmentModules.cleanup();
         }
       }
     }

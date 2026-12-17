@@ -1,16 +1,18 @@
 import type { PoolWorker } from '../poolWorker';
-import type { PoolOptions, PoolTask } from '../types';
+import type { PoolOptions, PoolWorkerKind } from '../types';
 import { ForksPoolWorker } from './forksPoolWorker';
 import { ThreadsPoolWorker } from './threadsPoolWorker';
 
 export function createPoolWorker(
-  task: PoolTask,
+  worker: PoolWorkerKind,
   options: PoolOptions,
   workerId: number,
+  compileCacheDir?: string,
 ): PoolWorker {
   // Project env is applied by `setupEnv` after startup so bootstrap-sensitive variables are not interpreted by Node.
-  const env = { NODE_ENV: 'test', ...process.env };
-  switch (task.worker) {
+  const env: NodeJS.ProcessEnv = { NODE_ENV: 'test', ...process.env };
+  if (compileCacheDir) env.NODE_COMPILE_CACHE = compileCacheDir;
+  switch (worker) {
     case 'forks':
     case 'vmForks': {
       return new ForksPoolWorker({
@@ -24,7 +26,7 @@ export function createPoolWorker(
     case 'threads':
     case 'vmThreads': {
       return new ThreadsPoolWorker({
-        name: `${task.worker}-${workerId}`,
+        name: `${worker}-${workerId}`,
         filename: options.workerEntry,
         env,
         execArgv: options.execArgv,
@@ -32,7 +34,7 @@ export function createPoolWorker(
       });
     }
     default: {
-      const _exhaustive: never = task.worker;
+      const _exhaustive: never = worker;
       throw new Error(`Unknown pool worker: ${String(_exhaustive)}`);
     }
   }

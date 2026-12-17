@@ -117,6 +117,7 @@ const getNodeExecArgv = () => {
 
 /** Shared parameter type for `runTests` and `collectTests`. */
 type PoolDispatchParams = {
+  testEnvironmentModule?: TestEnvironmentModuleReference;
   entries: EntryInfo[];
   assetNames: string[];
   getAssetFiles: (names: string[]) => Promise<Record<string, Buffer>>;
@@ -390,10 +391,8 @@ const workerErrorToResult = (
 
 export const createPool = async ({
   context,
-  testEnvironmentModules,
 }: {
   context: InternalContext;
-  testEnvironmentModules?: ReadonlyMap<string, TestEnvironmentModuleReference>;
 }): Promise<{
   runTests: (
     params: PoolDispatchParams & {
@@ -464,7 +463,14 @@ export const createPool = async ({
     ? getVmWorkerCacheLimit(memoryLimit)
     : undefined;
 
+  const { coverage } = context.normalizedConfig;
+  // Deserialized bytecode can lose the precise source positions V8 coverage needs.
+  const v8Coverage = coverage?.enabled && coverage.provider === 'v8';
   const pool = new Pool({
+    prewarm:
+      !v8Coverage && (workerKind === 'forks' || workerKind === 'threads')
+        ? workerKind
+        : undefined,
     workerEntry: resolve(__dirname, './worker.js'),
     // VM pools amortize worker startup while recreating the VM realm for every
     // file, so host worker reuse is independent of the user's isolate setting.
@@ -499,6 +505,7 @@ export const createPool = async ({
 
   return {
     runTests: async ({
+      testEnvironmentModule,
       entries,
       assetNames,
       getAssetFiles,
@@ -571,9 +578,7 @@ export const createPool = async ({
                 rpcMethods,
                 getKnownCoverageStructures,
                 traceSpan,
-                testEnvironmentModule: testEnvironmentModules?.get(
-                  project.environmentName,
-                ),
+                testEnvironmentModule,
                 buildId,
                 workerCacheLimit,
                 captureBundleCoverage,
@@ -678,6 +683,7 @@ export const createPool = async ({
       };
     },
     collectTests: async ({
+      testEnvironmentModule,
       entries,
       assetNames,
       getAssetFiles,
@@ -723,9 +729,7 @@ export const createPool = async ({
             rpcMethods,
             // `collect` does not participate in tracing.
             traceSpan: noopTraceSpan,
-            testEnvironmentModule: testEnvironmentModules?.get(
-              project.environmentName,
-            ),
+            testEnvironmentModule,
             workerCacheLimit,
           });
 
