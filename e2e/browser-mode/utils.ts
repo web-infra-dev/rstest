@@ -33,6 +33,7 @@ const useGithubActionsChrome = (fixtureName?: string): boolean =>
 /** Fixtures that declare the channel per chromium entry (mixed browser sets). */
 const SELF_MANAGED_CHANNEL_FIXTURES = new Set([
   'viewport',
+  'commands',
   'multi-browser',
   'hybrid-headed',
   'launch-cap',

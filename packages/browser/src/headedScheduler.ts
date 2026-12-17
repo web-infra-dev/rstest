@@ -610,6 +610,7 @@ export const createHeadedScheduler = async ({
           ...request.target,
           sessionId: undefined,
           projectName: headedRow.name,
+          instanceName: headedRow.instanceName,
         },
       });
       if (!isTerminal) {

@@ -596,8 +596,9 @@ export const createHeadlessScheduler = async ({
             target: {
               ...request.target,
               sessionId: session.id,
-              testFile: request.target?.testFile ?? file.testPath,
+              testFile: request.target?.testFile ?? activeFile.testPath,
               projectName: file.projectName,
+              instanceName: file.row.instanceName,
             },
           });
         },

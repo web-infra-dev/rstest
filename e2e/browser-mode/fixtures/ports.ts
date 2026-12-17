@@ -75,6 +75,8 @@ export const BROWSER_PORTS = {
   'browser-global-setup-empty-watch': 5296,
   'browser-federation-global-setup': 5298,
   'browser-federation-global-setup-remote': 5300,
+  commands: 5316,
+  'commands-watch': 5318,
 } as const;
 
 const browserPortValues = Object.values(BROWSER_PORTS);

@@ -40,6 +40,7 @@ import {
   type TestResult,
 } from '@rstest/core/internal/browser';
 import { basename, dirname, join, normalize } from 'pathe';
+import { createBrowserCommandHandler } from './commandDispatcher';
 import { assertPathWithinRoot } from './hostSecurity';
 import { getTestPathKey } from './pathUtils';
 import {
@@ -92,6 +93,7 @@ import type {
 import {
   DISPATCH_MESSAGE_TYPE,
   DISPATCH_NAMESPACE_BROWSER,
+  DISPATCH_NAMESPACE_COMMANDS,
   getFileTaskId,
   NO_RPC_TIMEOUT,
   toWireRow,
@@ -1053,6 +1055,22 @@ export const runBrowserController = async (
     return {};
   };
 
+  const resolveProviderImplementation = (
+    projectName: string,
+    testPath: string,
+  ): BrowserProviderImplementation => {
+    const provider = resolveProviderForTestPath({
+      testPath,
+      projectName,
+      browserProjects: browserProviderProjects,
+    });
+    const implementation = implementationByProvider.get(provider);
+    if (!implementation) {
+      throw new Error(`Browser provider implementation not found: ${provider}`);
+    }
+    return implementation;
+  };
+
   const dispatchBrowserRpcRequest = async ({
     request,
     target,
@@ -1069,15 +1087,10 @@ export const runBrowserController = async (
         : 0;
     const screenshotDeadline =
       screenshotTimeout > 0 ? Date.now() + screenshotTimeout : undefined;
-    const provider = resolveProviderForTestPath({
-      testPath: request.testPath,
-      projectName: request.projectName,
-      browserProjects: browserProviderProjects,
-    });
-    const implementation = implementationByProvider.get(provider);
-    if (!implementation) {
-      throw new Error(`Browser provider implementation not found: ${provider}`);
-    }
+    const implementation = resolveProviderImplementation(
+      request.projectName,
+      request.testPath,
+    );
 
     const screenshotProject =
       request.kind === 'screenshot'
@@ -1302,6 +1315,20 @@ export const runBrowserController = async (
         runId: dispatchRequest.runId,
       });
     },
+  );
+
+  runtime.dispatchHandlers.set(
+    DISPATCH_NAMESPACE_COMMANDS,
+    createBrowserCommandHandler({
+      resolveRow: (projectName, instanceName) =>
+        rowOf({
+          projectName,
+          instanceName: instanceName ?? browserName,
+        }) ?? projectRuntimeConfigs.find((row) => row.name === projectName),
+      resolveProvider: resolveProviderImplementation,
+      resolvePages: resolveDispatchPages,
+      timeoutFallbackMs: maxTestTimeoutForRpc,
+    }),
   );
 
   // Each headed scheduler registers its own per-container options under its
