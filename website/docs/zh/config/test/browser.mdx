@@ -52,51 +52,6 @@ type BrowserModeConfig = {
   commands?: Record<string, BrowserCommand>;
 };
 
-type BrowserCommandProvider<
-  THandles extends {
-    readonly name?: never;
-    readonly page?: unknown;
-    readonly context?: unknown;
-    readonly root?: unknown;
-    readonly frame?: () => Promise<unknown>;
-  } & Record<
-    Exclude<keyof THandles, 'page' | 'context' | 'root' | 'frame'>,
-    never
-  > = Record<never, never>,
-> = {
-  readonly name: 'playwright';
-} & Omit<
-  {
-    readonly page: unknown;
-    readonly context: unknown;
-    readonly root: unknown;
-    readonly frame: () => Promise<unknown>;
-  },
-  keyof THandles
-> &
-  Readonly<THandles>;
-
-type BrowserCommandContext<
-  TProviderHandles extends {
-    readonly name?: never;
-    readonly page?: unknown;
-    readonly context?: unknown;
-    readonly root?: unknown;
-    readonly frame?: () => Promise<unknown>;
-  } & Record<
-    Exclude<keyof TProviderHandles, 'page' | 'context' | 'root' | 'frame'>,
-    never
-  > = Record<never, never>,
-> = {
-  readonly projectName: string;
-  readonly projectRoot: string;
-  readonly instanceName: string;
-  readonly browserName: BrowserName;
-  readonly testPath: string;
-  readonly headless: boolean;
-  readonly provider: BrowserCommandProvider<TProviderHandles>;
-};
-
 type BrowserCommand<
   TContext extends BrowserCommandContext = BrowserCommandContext,
   TArgs extends readonly unknown[] = readonly unknown[],
@@ -525,7 +480,7 @@ export default defineConfig({
 
 注册在 Node.js 宿主进程中执行的自定义命令，浏览器测试可通过 `import { commands } from '@rstest/browser'` 调用。适合需要宿主侧能力的场景，例如调用 Playwright `Page` / `BrowserContext` API（`emulateMedia`、权限、Cookie、CDP session）、读取本地 fixture 文件或初始化测试数据。
 
-每个命令的第一个参数都是 `BrowserCommandContext`，其余参数由浏览器测试调用时传入。关于 `BrowserCommandContext`、`ctx.provider` 下的 Playwright 对象、JSON 序列化规则以及 TypeScript 类型标注，详见 [Browser Mode 自定义命令](/api/runtime-api/browser-mode/commands)。
+每个命令的第一个参数都是 [`BrowserCommandContext`](/api/runtime-api/browser-mode/commands#browsercommandcontext)，其余参数由浏览器测试调用时传入。关于 `ctx.provider` 下的 Playwright 对象、JSON 序列化规则以及 TypeScript 类型标注，详见 [Browser Mode 自定义命令](/api/runtime-api/browser-mode/commands)。
 
 ```ts filename="rstest.config.ts"
 import { defineConfig, type BrowserCommandContext } from '@rstest/core';

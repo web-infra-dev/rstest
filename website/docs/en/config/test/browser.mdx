@@ -52,51 +52,6 @@ type BrowserModeConfig = {
   commands?: Record<string, BrowserCommand>;
 };
 
-type BrowserCommandProvider<
-  THandles extends {
-    readonly name?: never;
-    readonly page?: unknown;
-    readonly context?: unknown;
-    readonly root?: unknown;
-    readonly frame?: () => Promise<unknown>;
-  } & Record<
-    Exclude<keyof THandles, 'page' | 'context' | 'root' | 'frame'>,
-    never
-  > = Record<never, never>,
-> = {
-  readonly name: 'playwright';
-} & Omit<
-  {
-    readonly page: unknown;
-    readonly context: unknown;
-    readonly root: unknown;
-    readonly frame: () => Promise<unknown>;
-  },
-  keyof THandles
-> &
-  Readonly<THandles>;
-
-type BrowserCommandContext<
-  TProviderHandles extends {
-    readonly name?: never;
-    readonly page?: unknown;
-    readonly context?: unknown;
-    readonly root?: unknown;
-    readonly frame?: () => Promise<unknown>;
-  } & Record<
-    Exclude<keyof TProviderHandles, 'page' | 'context' | 'root' | 'frame'>,
-    never
-  > = Record<never, never>,
-> = {
-  readonly projectName: string;
-  readonly projectRoot: string;
-  readonly instanceName: string;
-  readonly browserName: BrowserName;
-  readonly testPath: string;
-  readonly headless: boolean;
-  readonly provider: BrowserCommandProvider<TProviderHandles>;
-};
-
 type BrowserCommand<
   TContext extends BrowserCommandContext = BrowserCommandContext,
   TArgs extends readonly unknown[] = readonly unknown[],
@@ -525,7 +480,7 @@ export default defineConfig({
 
 Custom host-side Node.js functions callable from browser tests via `import { commands } from '@rstest/browser'`. Use custom commands when a test needs capabilities that only exist in the host process, such as Playwright `Page`/`BrowserContext` APIs (`emulateMedia`, permissions, cookies, CDP sessions), reading fixtures from disk, or seeding test state.
 
-Each command receives a `BrowserCommandContext` as its first argument followed by the arguments passed from the browser test. See [Browser Mode commands](/api/runtime-api/browser-mode/commands) for `BrowserCommandContext`, `ctx.provider` Playwright handles, JSON serialization, and TypeScript typing.
+Each command receives a [`BrowserCommandContext`](/api/runtime-api/browser-mode/commands#browsercommandcontext) as its first argument followed by the arguments passed from the browser test. See [Browser Mode commands](/api/runtime-api/browser-mode/commands) for `ctx.provider` Playwright handles, JSON serialization, and TypeScript typing.
 
 ```ts filename="rstest.config.ts"
 import { defineConfig, type BrowserCommandContext } from '@rstest/core';

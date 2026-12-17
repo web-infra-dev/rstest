@@ -81,42 +81,15 @@ test('respects reduced motion', async ({ onTestFinished }) => {
 - **类型：**
 
 ```ts
-type BrowserCommandProvider<
-  THandles extends {
-    readonly name?: never;
-    readonly page?: unknown;
-    readonly context?: unknown;
-    readonly root?: unknown;
-    readonly frame?: () => Promise<unknown>;
-  } & Record<
-    Exclude<keyof THandles, 'page' | 'context' | 'root' | 'frame'>,
-    never
-  > = Record<never, never>,
-> = {
+type BrowserCommandProvider<THandles = {}> = {
   readonly name: 'playwright';
-} & Omit<
-  {
-    readonly page: unknown;
-    readonly context: unknown;
-    readonly root: unknown;
-    readonly frame: () => Promise<unknown>;
-  },
-  keyof THandles
-> &
-  Readonly<THandles>;
+  readonly page: unknown;
+  readonly context: unknown;
+  readonly root: unknown;
+  readonly frame: () => Promise<unknown>;
+};
 
-type BrowserCommandContext<
-  TProviderHandles extends {
-    readonly name?: never;
-    readonly page?: unknown;
-    readonly context?: unknown;
-    readonly root?: unknown;
-    readonly frame?: () => Promise<unknown>;
-  } & Record<
-    Exclude<keyof TProviderHandles, 'page' | 'context' | 'root' | 'frame'>,
-    never
-  > = Record<never, never>,
-> = {
+type BrowserCommandContext<TProviderHandles = {}> = {
   readonly projectName: string;
   readonly projectRoot: string;
   readonly instanceName: string;
@@ -126,6 +99,8 @@ type BrowserCommandContext<
   readonly provider: BrowserCommandProvider<TProviderHandles>;
 };
 ```
+
+`ctx.provider` 里的 `page`、`context`、`root`、`frame` 默认类型都是 `unknown`。如果需要类型提示，可以传入从 `'playwright'` 导入的具体类型，例如 `BrowserCommandContext<{ page: Page; root: Page | FrameLocator }>`。
 
 - `projectName`：当前测试文件所属项目的名称（由宿主进程确定，不受浏览器传参影响）。
 - `projectRoot`：所属项目根目录的绝对路径。

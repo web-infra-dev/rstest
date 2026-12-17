@@ -81,42 +81,15 @@ Every command receives a `BrowserCommandContext` as its first argument. Top-leve
 - **Type:**
 
 ```ts
-type BrowserCommandProvider<
-  THandles extends {
-    readonly name?: never;
-    readonly page?: unknown;
-    readonly context?: unknown;
-    readonly root?: unknown;
-    readonly frame?: () => Promise<unknown>;
-  } & Record<
-    Exclude<keyof THandles, 'page' | 'context' | 'root' | 'frame'>,
-    never
-  > = Record<never, never>,
-> = {
+type BrowserCommandProvider<THandles = {}> = {
   readonly name: 'playwright';
-} & Omit<
-  {
-    readonly page: unknown;
-    readonly context: unknown;
-    readonly root: unknown;
-    readonly frame: () => Promise<unknown>;
-  },
-  keyof THandles
-> &
-  Readonly<THandles>;
+  readonly page: unknown;
+  readonly context: unknown;
+  readonly root: unknown;
+  readonly frame: () => Promise<unknown>;
+};
 
-type BrowserCommandContext<
-  TProviderHandles extends {
-    readonly name?: never;
-    readonly page?: unknown;
-    readonly context?: unknown;
-    readonly root?: unknown;
-    readonly frame?: () => Promise<unknown>;
-  } & Record<
-    Exclude<keyof TProviderHandles, 'page' | 'context' | 'root' | 'frame'>,
-    never
-  > = Record<never, never>,
-> = {
+type BrowserCommandContext<TProviderHandles = {}> = {
   readonly projectName: string;
   readonly projectRoot: string;
   readonly instanceName: string;
@@ -126,6 +99,8 @@ type BrowserCommandContext<
   readonly provider: BrowserCommandProvider<TProviderHandles>;
 };
 ```
+
+`page`, `context`, `root`, and `frame` on `ctx.provider` default to `unknown`. To get type completion, pass the Playwright types you use via the generic parameter, for example `BrowserCommandContext<{ page: Page; root: Page | FrameLocator }>`.
 
 - `projectName`: Host-authoritative name of the project owning the running test file.
 - `projectRoot`: Absolute root directory of the owning project.
