@@ -16,6 +16,7 @@ import type {
   ProjectConfig,
   ResolvedRstestConfig,
   RstestConfig,
+  TestSequencer,
 } from './types';
 
 export { loadConfig, mergeProjectConfig, mergeRstestConfig } from './config';
@@ -38,6 +39,7 @@ export type {
   RsbuildPlugin,
   RstestConfig,
   RstestExposeAPI,
+  TestSequencer,
 };
 
 export type RstestConfigAsyncFn = () => Promise<RstestConfig>;

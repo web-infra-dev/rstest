@@ -1,5 +1,6 @@
-import { describe, expect, it } from '@rstest/core';
+import { describe, expect, it, type TestSequencer } from '@rstest/core';
 import {
+  applyTestSequencer,
   filterFailedEntries,
   type SequenceHints,
   sortTestEntries,
@@ -181,5 +182,44 @@ describe('filterFailedEntries', () => {
     // original relative order kept (c before a); sorting happens separately
     expect(result.entries.map((e) => e.testPath)).toEqual(['c', 'a']);
     expect(entries).toEqual(snapshot);
+  });
+});
+
+describe('applyTestSequencer', () => {
+  const entries = [{ testPath: '/foo.test.ts' }, { testPath: '/bar.test.ts' }];
+  const sequence = (sequencer: TestSequencer) =>
+    applyTestSequencer(entries, (entry) => entry.testPath, sequencer, 'unit');
+
+  it('passes the project name and preserves entries when sorting paths in place', async () => {
+    const ordered = await sequence(async (paths, { projectName }) => {
+      expect(projectName).toBe('unit');
+      expect(paths).toEqual(['/foo.test.ts', '/bar.test.ts']);
+      return paths.reverse();
+    });
+
+    expect(ordered[0]).toBe(entries[1]);
+    expect(ordered[1]).toBe(entries[0]);
+    expect(entries[0]?.testPath).toBe('/foo.test.ts');
+  });
+
+  it.each(
+    [
+      ['/foo.test.ts'],
+      ['/foo.test.ts', '/foo.test.ts'],
+      ['/foo.test.ts', '/unknown.test.ts'],
+      Array<string>(2),
+    ].map((paths) => ({ paths })),
+  )('rejects invalid paths $paths', async ({ paths }) => {
+    await expect(sequence(() => paths)).rejects.toThrow(
+      'must return each selected test file path exactly once',
+    );
+  });
+
+  it('preserves the cause of a rejected callback', async () => {
+    const error = new Error('timings unavailable');
+    await expect(sequence(() => Promise.reject(error))).rejects.toMatchObject({
+      message: '`sequence.sequencer` failed for project "unit".',
+      cause: error,
+    });
   });
 });

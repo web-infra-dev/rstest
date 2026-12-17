@@ -1,3 +1,4 @@
+import type { TestSequencer } from '@rstest/core';
 import type {
   InternalContext,
   RawTestFileResult,
@@ -51,6 +52,7 @@ import {
   type HeadlessLaneResult,
   makeSkippedFileResult,
   type ScheduledTestFile,
+  sequenceBrowserFiles,
 } from './schedulerSeam';
 import type { WatchSignals } from './watchSignals';
 
@@ -58,7 +60,10 @@ type HeadlessSchedulerContext = Pick<
   InternalContext,
   'command' | 'rootPath' | 'snapshotManager' | 'stateManager'
 > & {
-  normalizedConfig: Pick<InternalContext['normalizedConfig'], 'bail' | 'pool'>;
+  normalizedConfig: Pick<
+    InternalContext['normalizedConfig'],
+    'bail' | 'pool' | 'sequence'
+  >;
 };
 
 type HeadlessSchedulerDeps = {
@@ -707,6 +712,7 @@ export const createHeadlessScheduler = async ({
   const runFilesWithPool = async (
     files: TestFileInfo[],
     updateSnapshot: SnapshotUpdateState = hostOptions.snapshot.updateSnapshot,
+    sequencer?: TestSequencer,
   ): Promise<unknown[]> => {
     const rawCoverage: unknown[] = [];
     if (files.length === 0) {
@@ -723,6 +729,23 @@ export const createHeadlessScheduler = async ({
       contexts: new Set<BrowserProviderContext>(),
       coverageCollectors: new Set<() => Promise<void>>(),
     }));
+
+    if (sequencer) {
+      try {
+        const ordered = await Promise.race([
+          sequenceBrowserFiles(files, sequencer),
+          run.cancelSignal,
+        ]);
+        if (!ordered || run.cancelled) {
+          runLifecycle.clearIfActive(run);
+          return rawCoverage;
+        }
+        files = ordered;
+      } catch (error) {
+        runLifecycle.clearIfActive(run);
+        throw error;
+      }
+    }
 
     // Launch groups whose browser is already open go first, so a capped watch
     // pool reuses them before evicting them. `expandToRows` keeps each group
@@ -902,14 +925,13 @@ export const createHeadlessScheduler = async ({
     const pathSet = new Set(
       testPaths.map((testPath) => getTestPathKey(testPath)),
     );
-    return runFilesWithPool(
-      watchState.lastTestFiles.filter(
-        (file) =>
-          rowsByProject.has(file.projectName) &&
-          pathSet.has(getTestPathKey(file.testPath)),
-      ),
-      updateSnapshot,
+    const files = watchState.lastTestFiles.filter(
+      (file) =>
+        rowsByProject.has(file.projectName) &&
+        pathSet.has(getTestPathKey(file.testPath)),
     );
+    const { sequencer } = context.normalizedConfig.sequence;
+    return runFilesWithPool(files, updateSnapshot, sequencer);
   };
 
   const closeHeadlessLane = !isWatchMode

@@ -1,13 +1,15 @@
 ---
-description: Configure the execution order of lifecycle hooks and setup files.
+description: Configure the execution order of lifecycle hooks, setup files, and test files.
 ---
+
+import { ApiMeta } from '@components/ApiMeta';
 
 # sequence
 
-- **Type:** `{ hooks?: 'stack' | 'list' | 'parallel'; setupFiles?: 'list' | 'parallel' }`
+- **Type:** `{ hooks?: 'stack' | 'list' | 'parallel'; setupFiles?: 'list' | 'parallel'; sequencer?: TestSequencer }`
 - **Default:** `{ hooks: 'stack', setupFiles: 'list' }`
 
-Configure the execution order of Rstest lifecycle hooks and setup files.
+Configure execution order in Rstest.
 
 ## sequence.hooks
 
@@ -62,5 +64,29 @@ export default defineConfig({
   sequence: {
     setupFiles: 'parallel',
   },
+});
+```
+
+## sequence.sequencer
+
+<ApiMeta addedVersion="1.0.0" />
+
+- **Type:** `TestSequencer`
+- **Default:** `undefined`
+
+Set this option in the root Rstest config to customize how test files are queued in Node Mode and Browser Mode. The callback receives the selected absolute paths in their default order and a context object with the project name (`projectName`). Return every path exactly once, either directly or in a promise.
+
+The order applies within each Node execution environment or browser instance. With multiple workers, files may finish in a different order. File filters and sharding select the files before the callback runs.
+
+Define the callback inline or import it from an ESM or TypeScript module in your config.
+
+```ts filename="rstest.config.ts"
+import { defineConfig, type TestSequencer } from '@rstest/core';
+
+const sequencer: TestSequencer = (paths) =>
+  paths.sort((a, b) => a.localeCompare(b));
+
+export default defineConfig({
+  sequence: { sequencer },
 });
 ```

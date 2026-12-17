@@ -1225,6 +1225,7 @@ describe('prepareRsbuild', () => {
         forceRerunTriggers: ['root.config.ts'],
         include: ['global-original'],
         onlyFailures: true,
+        sequence: { hooks: 'stack', setupFiles: 'list' },
         passWithNoTests: true,
         performance: { buildCache: false },
         shard: { count: 2, index: 1 },
@@ -1360,6 +1361,7 @@ describe('prepareRsbuild', () => {
       originalConfig: {},
       normalizedConfig: {
         forceRerunTriggers: [],
+        sequence: { hooks: 'stack', setupFiles: 'list' },
         output: { distPath: { root: TEMP_RSTEST_OUTPUT_DIR } },
         pool: { execArgv: [], type: 'forks' },
       },

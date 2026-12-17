@@ -65,6 +65,22 @@ describe('mergeRstestConfig', () => {
     },
   );
 
+  it('replaces a sequencer while preserving the other sequence options', () => {
+    const first = (paths: string[]) => paths;
+    const second = (paths: string[]) => paths.reverse();
+    const config = mergeRstestConfig(
+      { sequence: { hooks: 'list', sequencer: first } },
+      { sequence: { sequencer: second } },
+      { sequence: { setupFiles: 'parallel' } },
+    );
+
+    expect(config.sequence).toEqual({
+      hooks: 'list',
+      setupFiles: 'parallel',
+      sequencer: second,
+    });
+  });
+
   it('should handle globalSetup array conversion', () => {
     const merged = withDefaultConfig({
       globalSetup: './single-global-setup.ts',

@@ -207,6 +207,13 @@ export const mergeRstestConfig = (...configs: RstestConfig[]): RstestConfig => {
     merged.forceRerunTriggers =
       config.forceRerunTriggers ?? merged.forceRerunTriggers;
     merged.reporters = config.reporters ?? merged.reporters;
+    // Rsbuild composes functions, but a sequencer replaces the previous one.
+    if (config.sequence?.sequencer !== undefined) {
+      merged.sequence = {
+        ...merged.sequence,
+        sequencer: config.sequence.sequencer,
+      };
+    }
     if (merged.coverage) {
       merged.coverage.reporters =
         config.coverage?.reporters ?? merged.coverage?.reporters;

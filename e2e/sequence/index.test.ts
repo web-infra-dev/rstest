@@ -299,3 +299,59 @@ describe('perf-first test sequencing', () => {
     expect(readFileSync(cacheFile, 'utf-8')).toBe(before);
   }, 90_000);
 });
+
+describe('sequence.sequencer', () => {
+  const configArgs = ['--config', 'rstest.sequencer.config.mts'];
+
+  for (const loader of ['native', 'jiti']) {
+    it(`loads a TypeScript sequencer through the ${loader} config loader`, async ({
+      onTestFinished,
+    }) => {
+      const run = await runOnce(onTestFinished, undefined, [
+        ...configArgs,
+        '--config-loader',
+        loader,
+      ]);
+      await run.expectExecSuccess();
+      expect(seqOrder(run.cli.stdout)).toEqual(['alpha', 'beta', 'gamma']);
+    });
+  }
+
+  it('fails the run if the sequencer drops a selected file', async ({
+    onTestFinished,
+  }) => {
+    const { cli } = await runOnce(
+      onTestFinished,
+      { SEQ_DROP: '1' },
+      configArgs,
+    );
+    await cli.exec;
+    expect(cli.exec.exitCode).toBe(1);
+    expect(cli.stderr).toContain(
+      'must return each selected test file path exactly once',
+    );
+    expect(seqOrder(cli.stdout)).toEqual([]);
+  });
+
+  for (const { modulePath, error } of [
+    { modulePath: './missing-sequencer.mts', error: 'missing-sequencer.mts' },
+    {
+      modulePath: './rstest.timing.config.mts',
+      error: '`sequence.sequencer` must be a function',
+    },
+  ]) {
+    it(`reports an invalid sequencer module (${modulePath})`, async ({
+      onTestFinished,
+    }) => {
+      const { cli } = await runOnce(
+        onTestFinished,
+        { SEQ_MODULE: modulePath },
+        configArgs,
+      );
+      await cli.exec;
+      expect(cli.exec.exitCode).toBe(1);
+      expect(cli.stderr).toContain(error);
+      expect(seqOrder(cli.stdout)).toEqual([]);
+    });
+  }
+});

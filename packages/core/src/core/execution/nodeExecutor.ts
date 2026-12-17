@@ -43,7 +43,11 @@ import {
   prepareTestEnvironmentModules,
   settleServerAndTestEnvironmentModules,
 } from '../environment/testEnvironmentModule';
-import { type SequenceHints, sortTestEntries } from './testSequencer';
+import {
+  applyTestSequencer,
+  type SequenceHints,
+  sortTestEntries,
+} from './testSequencer';
 
 type RsbuildStats = Awaited<
   ReturnType<Awaited<ReturnType<typeof createRsbuildServer>>['getRsbuildStats']>
@@ -536,11 +540,21 @@ export function createNodeExecutor(
               }
             }
 
-            const sortedEntries = sortTestEntries(
+            let sortedEntries = sortTestEntries(
               selectedEntries,
               sequenceHints,
               (testPath) => sequenceKey(p.name, rootPath, testPath),
             );
+
+            const { sequencer } = context.normalizedConfig.sequence;
+            if (sequencer) {
+              sortedEntries = await applyTestSequencer(
+                sortedEntries,
+                (entry) => entry.testPath,
+                sequencer,
+                p.name,
+              );
+            }
 
             currentEntries.push(...sortedEntries);
             const { results, testResults, bundleCoverage } =

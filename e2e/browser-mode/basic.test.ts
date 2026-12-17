@@ -93,6 +93,34 @@ describe('browser mode - basic', () => {
     },
   );
 
+  for (const headless of [true, false]) {
+    it.runIf(headless || shouldRunHeadedBrowserTests)(
+      `sequences files on initial run and watch rerun (headless: ${headless})`,
+      async () => {
+        const { cli, expectExecSuccess } = await runBrowserWatchCli('basic', {
+          args: [
+            '-c',
+            'rstest.sequencer.config.mts',
+            `--browser.headless=${headless}`,
+            '--pool.maxWorkers=1',
+          ],
+        });
+
+        const ready = 'Waiting for file changes...';
+        const expected = ['SEQUENCER:events.test.ts', 'SEQUENCER:dom.test.ts'];
+        await cli.waitForStdout(ready);
+        expect(cli.stdout.match(/SEQUENCER:\w+\.test\.ts/g)).toEqual(expected);
+
+        cli.resetStd();
+        cli.exec.process!.stdin!.write('a');
+        await cli.waitForStdout(ready);
+        expect(cli.stdout.match(/SEQUENCER:\w+\.test\.ts/g)).toEqual(expected);
+        cli.exec.process!.stdin!.write('q');
+        await expectExecSuccess();
+      },
+    );
+  }
+
   it('keeps worker fixtures alive across non-isolated browser files', async () => {
     const { expectExecSuccess, cli } = await runBrowserCli('basic', {
       args: [

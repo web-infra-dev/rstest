@@ -128,6 +128,10 @@ const forbiddenModifyRstestConfigPaths: ForbiddenModifyRstestConfigPath[] = [
     get: (config) => config.forceRerunTriggers,
   },
   {
+    path: 'sequence.sequencer',
+    get: (config) => config.sequence?.sequencer,
+  },
+  {
     path: 'shard',
     get: (config) => config.shard,
   },
@@ -591,6 +595,12 @@ const createRstestExposeAPI = (
           ...project.normalizedConfig.forceRerunTriggers,
         ]),
       ),
+      ...(context.normalizedConfig.sequence.sequencer && {
+        sequence: {
+          ...project.normalizedConfig.sequence,
+          sequencer: context.normalizedConfig.sequence.sequencer,
+        },
+      }),
       shard: context.normalizedConfig.shard,
       output: {
         ...project.normalizedConfig.output,

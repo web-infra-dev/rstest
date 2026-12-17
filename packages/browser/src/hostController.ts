@@ -130,6 +130,7 @@ import {
   type BrowserWatchSession,
   type DispatchLanes,
   type DispatchPageResolver,
+  sequenceBrowserFiles,
 } from './schedulerSeam';
 import { cleanupWatchRuntime, watchContext } from './watchRuntime';
 import { createWatchSignals } from './watchSignals';
@@ -905,11 +906,16 @@ export const runBrowserController = async (
   }
   let runStartFailure: Error | undefined;
   try {
+    const { sequencer } = context.normalizedConfig.sequence;
+    if (sequencer) {
+      allTestFiles = await sequenceBrowserFiles(allTestFiles, sequencer);
+      signal?.throwIfAborted();
+    }
     runStartFailure = await options?.onSelected?.(
       expandSelectedFiles(allTestFiles),
     );
   } catch (error) {
-    await destroyBrowserRuntime(runtime);
+    await closeRuntime();
     throw error;
   }
   // A reporter failure aborted the run: core already recorded it, so this

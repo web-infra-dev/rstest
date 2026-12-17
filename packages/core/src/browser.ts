@@ -33,6 +33,7 @@ export type {
 export { browserIgnoredRuntimeConfigKeys } from './core/execution/executorCapabilities';
 // Single core-owned RuntimeConfig projection (node inherit / browser static)
 export { projectRuntimeConfig } from './core/execution/runtimeConfigProjection';
+export { applyTestSequencer } from './core/execution/testSequencer';
 export { CompileFailedError } from './core/build/rsbuild';
 // Shared runner-event pump so the browser host feeds stateManager and fans out
 // to reporters through the same implementation as the node pool.

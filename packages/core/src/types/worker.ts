@@ -90,7 +90,6 @@ export type RuntimeConfig = Pick<
   | 'federation'
   | 'isolate'
   | 'hookTimeout'
-  | 'sequence'
   | 'coverage'
   | 'snapshotFormat'
   | 'expect'
@@ -101,7 +100,9 @@ export type RuntimeConfig = Pick<
   | 'chaiConfig'
   | 'includeTaskLocation'
   | 'silent'
->;
+> & {
+  sequence: Omit<NormalizedConfig['sequence'], 'sequencer'>;
+};
 
 /**
  * The browser-mode wire projection of {@link RuntimeConfig}. Node-only fields

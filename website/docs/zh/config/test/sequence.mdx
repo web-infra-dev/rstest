@@ -1,13 +1,15 @@
 ---
-description: 配置生命周期 Hook 和 setup 文件的执行顺序。
+description: 配置生命周期 Hook、setup 文件和测试文件的执行顺序。
 ---
+
+import { ApiMeta } from '@components/ApiMeta';
 
 # sequence
 
-- **类型：** `{ hooks?: 'stack' | 'list' | 'parallel'; setupFiles?: 'list' | 'parallel' }`
+- **类型：** `{ hooks?: 'stack' | 'list' | 'parallel'; setupFiles?: 'list' | 'parallel'; sequencer?: TestSequencer }`
 - **默认值：** `{ hooks: 'stack', setupFiles: 'list' }`
 
-配置 Rstest 生命周期 Hook 和 setup 文件的执行顺序。
+配置 Rstest 的执行顺序。
 
 ## sequence.hooks
 
@@ -62,5 +64,29 @@ export default defineConfig({
   sequence: {
     setupFiles: 'parallel',
   },
+});
+```
+
+## sequence.sequencer
+
+<ApiMeta addedVersion="1.0.0" />
+
+- **类型：** `TestSequencer`
+- **默认值：** `undefined`
+
+在 Rstest 根配置中设置此选项，可自定义 Node Mode 和 Browser Mode 中测试文件的调度顺序。回调接收按默认顺序排列的测试文件绝对路径，以及包含项目名称（`projectName`）的上下文对象。可以直接返回路径数组，也可以返回 Promise。每个路径必须恰好返回一次。
+
+此顺序在各个 Node 执行环境或浏览器实例内生效。使用多个 worker 时，文件可以按不同的顺序完成。Rstest 会先应用文件过滤和分片，再调用回调。
+
+可以在配置中直接定义回调，也可以从 ESM 或 TypeScript 模块导入。
+
+```ts filename="rstest.config.ts"
+import { defineConfig, type TestSequencer } from '@rstest/core';
+
+const sequencer: TestSequencer = (paths) =>
+  paths.sort((a, b) => a.localeCompare(b));
+
+export default defineConfig({
+  sequence: { sequencer },
 });
 ```

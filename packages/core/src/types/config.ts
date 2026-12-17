@@ -43,7 +43,7 @@ export type RstestExposeAPI = {
    * be used to dynamically add or remove Rstest projects, switch Browser Mode,
    * modify Browser Mode launch options, modify the project name, or modify
    * global options such as reporters, pool, isolate, coverage, update,
-   * output.distPath, or plugins.
+   * output.distPath, sequence.sequencer, or plugins.
    */
   modifyRstestConfig: (callback: ModifyRstestConfigCallback) => void;
 };
@@ -180,8 +180,10 @@ export type ProjectConfig = Omit<
   | 'update'
   | 'passWithNoTests'
   | 'output'
+  | 'sequence'
 > & {
   output?: Omit<RstestOutputConfig, 'distPath'>;
+  sequence?: Omit<NonNullable<RstestConfig['sequence']>, 'sequencer'>;
 };
 
 /**
@@ -424,6 +426,15 @@ export type EnvironmentWithOptions = {
   prebundle?: TestEnvironmentPrebundle;
 };
 
+/**
+ * Reorders the selected absolute test file paths for a project.
+ * Return each path exactly once.
+ */
+export type TestSequencer = (
+  testPaths: string[],
+  context: { projectName: string },
+) => MaybePromise<string[]>;
+
 export interface RstestConfig {
   /**
    * Extend configuration from adapters
@@ -637,7 +648,7 @@ export interface RstestConfig {
   hookTimeout?: number;
 
   /**
-   * Control hook and setup file execution order.
+   * Control hook, setup file and test file execution order.
    * @default { hooks: 'stack', setupFiles: 'list' }
    */
   sequence?: {
@@ -653,6 +664,8 @@ export interface RstestConfig {
      * @default 'list'
      */
     setupFiles?: 'list' | 'parallel';
+    /** Customize the scheduling order of test files. Root config only. */
+    sequencer?: TestSequencer;
   };
 
   /**
@@ -883,7 +896,8 @@ export type NormalizedConfig = Required<
   >
 > &
   Partial<Pick<RstestConfig, OptionalKeys>> & {
-    sequence: Required<NonNullable<RstestConfig['sequence']>>;
+    sequence: Required<NonNullable<ProjectConfig['sequence']>> &
+      Pick<NonNullable<RstestConfig['sequence']>, 'sequencer'>;
     shard?: ShardConfig;
     pool: RstestPoolOptions;
     testEnvironment: EnvironmentWithOptions;

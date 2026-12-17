@@ -12,6 +12,8 @@
  *   4. `testPath.localeCompare` as the final tie-break for full determinism.
  */
 
+import type { TestSequencer } from '../../types';
+
 type SequenceHint = { duration?: number; failed?: boolean };
 export type SequenceHints = Map<string, SequenceHint>;
 
@@ -51,6 +53,53 @@ export const sortTestEntries = <T extends { testPath: string; size?: number }>(
 
   return decorated.map((d) => d.entry);
 };
+
+export async function applyTestSequencer<T extends object>(
+  entries: T[],
+  getPath: (entry: T) => string,
+  sequencer: TestSequencer,
+  projectName: string,
+): Promise<T[]> {
+  if (entries.length === 0) {
+    return entries;
+  }
+
+  const paths = entries.map(getPath);
+  const remaining = new Map(
+    paths.map((path, index) => [path, entries[index]!]),
+  );
+  let ordered: unknown;
+  try {
+    ordered = await sequencer(paths, { projectName });
+  } catch (error) {
+    throw new Error(
+      `\`sequence.sequencer\` failed for project "${projectName}".`,
+      {
+        cause: error,
+      },
+    );
+  }
+
+  const invalidOrder = `Project "${projectName}": \`sequence.sequencer\` must return each selected test file path exactly once.`;
+  if (!Array.isArray(ordered) || ordered.length !== entries.length) {
+    throw new Error(invalidOrder);
+  }
+
+  const result: T[] = [];
+  for (const path of ordered) {
+    const entry = typeof path === 'string' ? remaining.get(path) : undefined;
+    if (entry === undefined) {
+      throw new Error(
+        typeof path === 'string'
+          ? `${invalidOrder} Unexpected path: ${path}`
+          : invalidOrder,
+      );
+    }
+    remaining.delete(path);
+    result.push(entry);
+  }
+  return result;
+}
 
 /**
  * File-level `--onlyFailures` selection for a single project. Pure and
