@@ -104,6 +104,8 @@ it.for(['forks', 'threads'] as const)(
       ],
       unsetEnv: [
         'NODE_COMPILE_CACHE',
+        'NODE_COMPILE_CACHE_READONLY',
+        'NODE_COMPILE_CACHE_PORTABLE',
         'NODE_DISABLE_COMPILE_CACHE',
         'NODE_V8_COVERAGE',
       ],
@@ -131,10 +133,17 @@ it.for(['forks', 'threads'] as const)(
     assert.ok(probe && worker);
     expect(probe.pid).not.toBe(worker.pid);
     expect(probe.directory).toBe(worker.directory);
-    if (typeof nodeModule.flushCompileCache === 'function') {
+    const [major = 0, minor = 0] = process.versions.node.split('.').map(Number);
+    const supportsReadOnly = major > 26 || (major === 26 && minor >= 8);
+    if (
+      typeof nodeModule.flushCompileCache === 'function' &&
+      (pool === 'forks' || supportsReadOnly)
+    ) {
       assert.ok(probe.directory);
       expect(probe.directory).toContain('rstest-worker-');
       expect(fs.existsSync(path.dirname(probe.directory))).toBe(false);
+    } else {
+      expect(probe.directory).toBeUndefined();
     }
   },
 );
@@ -157,6 +166,8 @@ it.skipIf(process.platform === 'win32').for(['run', 'list'])(
       ],
       unsetEnv: [
         'NODE_COMPILE_CACHE',
+        'NODE_COMPILE_CACHE_READONLY',
+        'NODE_COMPILE_CACHE_PORTABLE',
         'NODE_DISABLE_COMPILE_CACHE',
         'NODE_V8_COVERAGE',
       ],

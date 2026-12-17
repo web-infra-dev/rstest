@@ -4,13 +4,23 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isBun, isDeno } from '../utils/helper';
 
-export function createWorkerCompileCache():
-  { directory: string; cleanup: () => void } | undefined {
+export function createWorkerCompileCache(
+  pool: 'forks' | 'threads',
+):
+  | { directory: string; readOnlyReuse: boolean; cleanup: () => void }
+  | undefined {
+  const [major = 0, minor = 0] = process.versions.node.split('.').map(Number);
+  const readOnlyReuse = major > 26 || (major === 26 && minor >= 8);
+  // Terminating a thread still flushes its cache. Avoid competing writes
+  // from isolated workers on Node versions without read-only cache support.
   if (
     isBun() ||
     isDeno ||
     typeof nodeModule.flushCompileCache !== 'function' ||
+    (pool === 'threads' && !readOnlyReuse) ||
     process.env.NODE_COMPILE_CACHE !== undefined ||
+    process.env.NODE_COMPILE_CACHE_READONLY !== undefined ||
+    process.env.NODE_COMPILE_CACHE_PORTABLE !== undefined ||
     process.env.NODE_DISABLE_COMPILE_CACHE !== undefined ||
     process.env.NODE_V8_COVERAGE
   ) {
@@ -34,5 +44,5 @@ export function createWorkerCompileCache():
     }
   };
   process.once('exit', cleanup);
-  return { directory, cleanup };
+  return { directory, readOnlyReuse, cleanup };
 }

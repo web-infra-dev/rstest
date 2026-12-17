@@ -75,7 +75,7 @@ export class Pool {
     this.minWorkers = Math.max(options.minWorkers, 0);
     this.ceiling = options.maxWorkers;
     if (options.isolate && options.prewarm) {
-      this.compileCache = createWorkerCompileCache();
+      this.compileCache = createWorkerCompileCache(options.prewarm);
       if (this.compileCache) {
         // Isolated runners never enter the idle reuse queue. Their first task
         // supplies the project environment, so no affinity keys are needed.
@@ -209,6 +209,7 @@ export class Pool {
     workerKind: PoolWorkerKind,
     environmentKey: string,
     reuseKey: string,
+    readOnlyCache = false,
   ): PoolRunner {
     const workerId = this.acquireWorkerId();
     const worker = createPoolWorker(
@@ -216,6 +217,7 @@ export class Pool {
       this.options,
       workerId,
       this.compileCacheDir,
+      readOnlyCache,
     );
     const runner = new PoolRunner(worker, {
       workerId,
@@ -308,7 +310,12 @@ export class Pool {
       // child dies before its start acknowledgement.
       const runner =
         this.prewarmed ??
-        this.createRunner(task.worker, environmentKey, reuseKey);
+        this.createRunner(
+          task.worker,
+          environmentKey,
+          reuseKey,
+          this.compileCache?.readOnlyReuse,
+        );
       this.prewarmed = undefined;
       this.claimEpochs.set(runner, this.epoch);
       this.activeRunners.add(runner);

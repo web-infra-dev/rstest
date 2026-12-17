@@ -8,10 +8,14 @@ export function createPoolWorker(
   options: PoolOptions,
   workerId: number,
   compileCacheDir?: string,
+  readOnlyCache = false,
 ): PoolWorker {
   // Project env is applied by `setupEnv` after startup so bootstrap-sensitive variables are not interpreted by Node.
   const env: NodeJS.ProcessEnv = { NODE_ENV: 'test', ...process.env };
-  if (compileCacheDir) env.NODE_COMPILE_CACHE = compileCacheDir;
+  if (compileCacheDir) {
+    env.NODE_COMPILE_CACHE = compileCacheDir;
+    if (readOnlyCache) env.NODE_COMPILE_CACHE_READONLY = '1';
+  }
   switch (worker) {
     case 'forks':
     case 'vmForks': {

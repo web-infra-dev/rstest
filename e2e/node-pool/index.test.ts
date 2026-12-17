@@ -230,7 +230,7 @@ describe('node pool e2e', () => {
   });
 
   it.for(['forks', 'threads'] as const)(
-    'shares and removes the isolated %s compile cache for run and list',
+    'manages the isolated %s compile cache for run and list and preserves user caches',
     async (pool, { onTestFinished }) => {
       const dir = mkdtempSync(join(tmpdir(), 'rstest-compile-cache-'));
       onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
@@ -240,6 +240,8 @@ describe('node pool e2e', () => {
         onTestFinished,
         unsetEnv: [
           'NODE_COMPILE_CACHE',
+          'NODE_COMPILE_CACHE_READONLY',
+          'NODE_COMPILE_CACHE_PORTABLE',
           'NODE_DISABLE_COMPILE_CACHE',
           'NODE_V8_COVERAGE',
         ],

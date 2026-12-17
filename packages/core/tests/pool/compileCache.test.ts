@@ -14,10 +14,16 @@ const options = {
   prewarm: 'forks',
 } as const;
 
+const cacheSettings = [
+  'NODE_COMPILE_CACHE',
+  'NODE_COMPILE_CACHE_READONLY',
+  'NODE_COMPILE_CACHE_PORTABLE',
+  'NODE_DISABLE_COMPILE_CACHE',
+  'NODE_V8_COVERAGE',
+];
+
 beforeEach(() => {
-  rs.stubEnv('NODE_COMPILE_CACHE', undefined);
-  rs.stubEnv('NODE_DISABLE_COMPILE_CACHE', undefined);
-  rs.stubEnv('NODE_V8_COVERAGE', undefined);
+  for (const key of cacheSettings) rs.stubEnv(key, undefined);
   rs.mocked(createPoolWorker)
     .mockClear()
     .mockImplementation(() => new ControlledWorker(true));
@@ -27,22 +33,21 @@ afterEach(() => {
   rs.unstubAllEnvs();
 });
 
-it.each([
-  'NODE_COMPILE_CACHE',
-  'NODE_DISABLE_COMPILE_CACHE',
-  'NODE_V8_COVERAGE',
-])('leaves worker startup alone when %s is set', async (key) => {
-  rs.stubEnv(key, '1');
-  const pool = new Pool(options);
-  try {
-    expect(pool.compileCacheDir).toBeUndefined();
-    expect(createPoolWorker).not.toHaveBeenCalled();
-    await pool.runTest(task());
-    expect(rs.mocked(createPoolWorker).mock.calls[0]![3]).toBeUndefined();
-  } finally {
-    await pool.close();
-  }
-});
+it.each(cacheSettings)(
+  'leaves worker startup alone when %s is set',
+  async (key) => {
+    rs.stubEnv(key, '1');
+    const pool = new Pool(options);
+    try {
+      expect(pool.compileCacheDir).toBeUndefined();
+      expect(createPoolWorker).not.toHaveBeenCalled();
+      await pool.runTest(task());
+      expect(rs.mocked(createPoolWorker).mock.calls[0]![3]).toBeUndefined();
+    } finally {
+      await pool.close();
+    }
+  },
+);
 
 describe.skipIf(typeof nodeModule.flushCompileCache !== 'function')(
   'isolated worker warmup',

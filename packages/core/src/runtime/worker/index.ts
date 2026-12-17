@@ -105,6 +105,7 @@ const handleStart = (request: Extract<WorkerRequest, { type: 'start' }>) => {
   if (request.compileCache) {
     // Don't pass the pool's temporary directory to subprocesses spawned by tests.
     delete process.env.NODE_COMPILE_CACHE;
+    delete process.env.NODE_COMPILE_CACHE_READONLY;
     if (request.compileCache === 'prime') {
       // Publish the loaded entry before the other workers start, not at exit.
       process.getBuiltinModule('node:module').flushCompileCache();
