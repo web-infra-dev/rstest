@@ -25,6 +25,24 @@ describe('Expect Poll API', () => {
       .toBeTruthy();
   });
 
+  it('should allow handling a failed poll with catch', async () => {
+    const error = await expect
+      .poll(() => false, { timeout: 10 })
+      .toBe(true)
+      .catch((error: Error) => error);
+
+    expect(error).toHaveProperty('message', 'Matcher did not succeed in 10ms');
+  });
+
+  it('should allow awaiting a poll through finally', async () => {
+    const onFinally = rs.fn();
+    await expect
+      .poll(() => true)
+      .toBe(true)
+      .finally(onFinally);
+    expect(onFinally).toHaveBeenCalledTimes(1);
+  });
+
   it('should advance fake timers between checks', async () => {
     rs.useFakeTimers();
     try {

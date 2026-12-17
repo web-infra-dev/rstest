@@ -15,6 +15,7 @@ import type {
 } from '../../types/coverage';
 import {
   color,
+  isDebug,
   logger,
   toError,
   toSelectedTestFile,
@@ -31,7 +32,11 @@ import {
 import { applyOnlyFailuresSelection } from './onlyFailures';
 import type { ProjectPlan } from './projectPlan';
 import type { RunTimer } from './runTimer';
-import { CompileFailedError, createRsbuildServer } from '../build/rsbuild';
+import {
+  CompileFailedError,
+  createRsbuildServer,
+  getInspectedConfig,
+} from '../build/rsbuild';
 import {
   readResultsCache,
   sequenceKey,
@@ -296,10 +301,7 @@ export function createNodeExecutor(
         onPrebundle: timer.recordPrebundle,
       }),
       server: createRsbuildServer({
-        inspectedConfig: {
-          ...context.normalizedConfig,
-          projects: projects.map((p) => p.normalizedConfig),
-        },
+        inspectedConfig: getInspectedConfig(context, projects),
         isWatchMode,
         globTestSourceEntries,
         setupFiles: setupFileState.setupFiles,
@@ -455,33 +457,29 @@ export function createNodeExecutor(
 
         currentDeletedEntries.push(...deletedEntries);
 
-        let finalEntries: EntryInfo[] = entries;
-        if (mode === 'on-demand') {
-          if (
-            shouldRunGlobalSetup(p, entries.length, globalSetupEntries.length)
-          ) {
-            // No entry of this project has run under a successful setup yet,
-            // so the cycle that runs setup covers the whole project.
-            finalEntries = entries;
+        // The first cycle that runs global setup covers the whole project.
+        const onlyAffected =
+          mode === 'on-demand' &&
+          !shouldRunGlobalSetup(p, entries.length, globalSetupEntries.length);
+        const finalEntries = onlyAffected ? affectedEntries : entries;
+
+        if (isDebug && onlyAffected) {
+          if (affectedEntries.length === 0) {
+            logger.debug(
+              color.yellow(
+                `No test files need re-run in project(${p.environmentName}).`,
+              ),
+            );
           } else {
-            if (affectedEntries.length === 0) {
-              logger.debug(
-                color.yellow(
-                  `No test files need re-run in project(${p.environmentName}).`,
-                ),
-              );
-            } else {
-              logger.debug(
-                color.yellow(
-                  `Test files to re-run in project(${p.environmentName}):\n`,
-                ) +
-                  affectedEntries.map((e) => e.testPath).join('\n') +
-                  '\n',
-              );
-            }
-            finalEntries = affectedEntries;
+            logger.debug(
+              color.yellow(
+                `Test files to re-run in project(${p.environmentName}):\n`,
+              ) +
+                affectedEntries.map((e) => e.testPath).join('\n') +
+                '\n',
+            );
           }
-        } else {
+        } else if (isDebug && mode !== 'on-demand') {
           logger.debug(
             color.yellow(
               fileFilters?.length

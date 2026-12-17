@@ -54,6 +54,7 @@ rs.mock('../../src/core/build/rsbuild', () => ({
       this.error = error;
     }
   },
+  getInspectedConfig: () => undefined,
   createRsbuildServer: async () => ({
     getRsbuildStats: (options: { environmentName: string }) =>
       getRsbuildStatsImpl(options),

@@ -446,6 +446,17 @@ describe('rstest utility scoped cleanup', () => {
     rs.unstubAllEnvs();
   });
 
+  it('shares scoped global stubs between numeric and string keys', async () => {
+    const rs = await createUtilities();
+    const outer = rs.stubGlobal(42, 'outer');
+    const inner = rs.stubGlobal('42', 'inner');
+
+    outer[Symbol.dispose]();
+    expect(Reflect.get(globalThis, 42)).toBe('inner');
+    inner[Symbol.dispose]();
+    expect(Object.hasOwn(globalThis, '42')).toBe(false);
+  });
+
   it('ignores stale scoped global disposables after unstubAllGlobals', async () => {
     const rs = await createUtilities();
 

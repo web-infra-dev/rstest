@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { dirname as nativeDirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import vm, { type SourceTextModule } from 'node:vm';
 import path from 'pathe';
@@ -281,9 +282,12 @@ export const loadModule = async ({
         // @ts-expect-error Internal hook injected by RstestPlugin.
         meta[RSTEST_IMPORT_META_RESOLVE_HOOK] =
           createImportMetaResolve(vmContext);
-        meta.url = pathToFileURL(
+        const metaUrl = pathToFileURL(
           distPath === runtimeDistPath ? distPath : testPath,
-        ).toString();
+        );
+        meta.url = metaUrl.toString();
+        meta.filename = fileURLToPath(metaUrl);
+        meta.dirname = nativeDirname(meta.filename);
         // @ts-expect-error
         meta[RSTEST_DYNAMIC_IMPORT_HOOK] = defineRstestDynamicImport({
           assetFiles,

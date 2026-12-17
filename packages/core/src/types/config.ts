@@ -1,7 +1,7 @@
 import type { RsbuildConfig } from '@rsbuild/core';
 import type { SnapshotStateOptions } from '@vitest/snapshot';
 import type { config } from 'chai';
-import type { BrowserInstanceConfig } from './browser';
+import type { BrowserCommand, BrowserInstanceConfig } from './browser';
 import type { CoverageOptions, NormalizedCoverageOptions } from './coverage';
 import type {
   BuiltInReporterNames,
@@ -374,6 +374,21 @@ export type BrowserModeConfig = {
   providerOptions?: Record<string, unknown>;
   /** Global defaults and path settings for Browser Mode screenshot assertions. */
   expect?: BrowserExpectConfig;
+  /**
+   * Custom host-side Node commands callable from browser tests via
+   * `import { commands } from '@rstest/browser'`.
+   *
+   * Each command receives a {@link BrowserCommandContext} as its first
+   * argument followed by JSON-serializable arguments passed from the browser
+   * test. Under Playwright, `ctx.provider` exposes
+   * `{ name, page, context, root, frame }` (see {@link BrowserCommandProvider}).
+   * Command names cannot be empty or collide with `then`, `toJSON`, or
+   * `Object.prototype` properties.
+   *
+   * @default undefined
+   * @see https://rstest.rs/api/runtime-api/browser-mode/commands
+   */
+  commands?: Record<string, BrowserCommand>;
 };
 
 type SnapshotFormat = Omit<
@@ -847,7 +862,8 @@ type OptionalKeys =
   | 'resolveSnapshotPath'
   | 'extends';
 
-type OptionalBrowserKeys = 'instances' | 'port' | 'viewport' | 'expect';
+type OptionalBrowserKeys =
+  'instances' | 'port' | 'viewport' | 'expect' | 'commands';
 
 // `instances` holds the raw user value; only `resolveBrowserInstances` resolves it.
 export type NormalizedBrowserModeConfig = Required<

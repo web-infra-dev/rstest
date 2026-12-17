@@ -164,7 +164,7 @@ async function printErrorWithoutCause(
     });
     if (
       !stackFrames.length &&
-      !(error.fullStack || isDebug()) &&
+      !(error.fullStack || isDebug) &&
       !error.stack.endsWith(error.message)
     ) {
       const fullStackFrames = await parseErrorStacktrace({
@@ -313,7 +313,7 @@ const splitMethodFromFile = (frame: StackFrame): StackFrame => {
 export async function parseErrorStacktrace({
   stack,
   getSourcemap,
-  fullStack = isDebug(),
+  fullStack = isDebug,
   ignore = stackIgnores,
 }: {
   fullStack?: boolean;

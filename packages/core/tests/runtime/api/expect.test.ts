@@ -798,6 +798,20 @@ describe('expect.element timeout', () => {
     expect(getTimeout()).toBeLessThan(200);
   });
 
+  it('reports an unused poll without starting it', () => {
+    const currentTest = fakeTest('unused poll');
+    const localExpect = createExpect({
+      getWorkerState: () => ({ runtimeConfig: {} }) as WorkerState,
+      getCurrentTest: () => currentTest,
+    });
+    const callback = rs.fn();
+
+    void localExpect.poll(callback).toBe(true);
+
+    expect(currentTest.onFinished[0]).toThrow('was not awaited');
+    expect(callback).not.toHaveBeenCalled();
+  });
+
   it('caps an implicit poll timeout at the remaining test timeout', async () => {
     setRealTimers();
     const localExpect = createExpect({

@@ -9,7 +9,7 @@ import {
   resolveBrowserInstances,
   type RuntimeConfig,
 } from '@rstest/core/internal/browser';
-import type { BrowserName } from './protocol';
+import { type BrowserName, RESERVED_BROWSER_COMMAND_NAMES } from './protocol';
 import { resolveBrowserViewportPreset } from './viewportPresets';
 
 type BrowserProjectConfig =
@@ -123,6 +123,38 @@ const validateViewport = (viewport: unknown): void => {
   throw new Error(
     'browser.viewport must be either a preset id or { width, height }.',
   );
+};
+
+const isPlainCommandsRecord = (
+  value: unknown,
+): value is Record<string, unknown> => {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+};
+
+const validateCommands = (commands: unknown): void => {
+  if (commands === undefined) {
+    return;
+  }
+  if (!isPlainCommandsRecord(commands)) {
+    throw new Error('browser.commands must be a plain object.');
+  }
+  for (const [name, handler] of Object.entries(commands)) {
+    if (!name.trim()) {
+      throw new Error('browser.commands keys must be non-empty strings.');
+    }
+    if (RESERVED_BROWSER_COMMAND_NAMES.has(name)) {
+      throw new Error(
+        `browser.commands key ${JSON.stringify(name)} is reserved and cannot be used as a command name.`,
+      );
+    }
+    if (typeof handler !== 'function') {
+      throw new Error(`browser.commands.${name} must be a function.`);
+    }
+  }
 };
 
 type BrowserConfigRow = {
@@ -278,6 +310,8 @@ export const validateBrowserConfig = (context: InternalContext): void => {
     if (!isObject(browser.providerOptions)) {
       throw new Error('browser.providerOptions must be a plain object.');
     }
+
+    validateCommands(browser.commands);
 
     validateViewport(browser.viewport);
 

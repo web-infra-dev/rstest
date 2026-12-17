@@ -186,7 +186,6 @@ export const prepareRsbuild = async ({
   const projects = targetProjects?.length
     ? targetProjects
     : context.projects.filter(isNodeProject);
-  const debugMode = isDebug();
 
   const updateSetupFileMaps = () => {
     const setupFileProjects = getSetupFileProjects?.() ?? {
@@ -201,9 +200,9 @@ export const prepareRsbuild = async ({
     }
   };
 
-  RsbuildLogger.level = debugMode ? 'verbose' : 'error';
+  RsbuildLogger.level = isDebug ? 'verbose' : 'error';
 
-  const writeToDisk = analysisOnly ? false : dev.writeToDisk || debugMode;
+  const writeToDisk = analysisOnly ? false : dev.writeToDisk || isDebug;
   const enableCacheControl = !analysisOnly && !isolate;
   const rsbuildInstance = await createRsbuild({
     callerName: 'rstest',
@@ -478,6 +477,21 @@ export class CompileFailedError extends Error {
   }
 }
 
+type InspectedConfig = InternalContext['normalizedConfig'] & {
+  projects: NormalizedProjectConfig[];
+};
+
+export const getInspectedConfig = (
+  context: InternalContext,
+  projects: InternalProjectContext[],
+): InspectedConfig | undefined => {
+  if (!isDebug) return;
+  return {
+    ...context.normalizedConfig,
+    projects: projects.map((project) => project.normalizedConfig),
+  };
+};
+
 export const createRsbuildServer = async ({
   globTestSourceEntries,
   setupFiles,
@@ -490,9 +504,7 @@ export const createRsbuildServer = async ({
   isWatchMode: boolean;
   onCompileFailed?: (hint: { isFirstCompile: boolean }) => void;
   rsbuildInstance: RsbuildInstance;
-  inspectedConfig?: InternalContext['normalizedConfig'] & {
-    projects: NormalizedProjectConfig[];
-  };
+  inspectedConfig?: InspectedConfig;
   globTestSourceEntries: (name: string) => Promise<Record<string, string>>;
   setupFiles: Record<string, Record<string, string>>;
   globalSetupFiles: Record<string, Record<string, string>>;
@@ -560,7 +572,7 @@ export const createRsbuildServer = async ({
   });
 
   try {
-    if (isDebug() && inspectedConfig) {
+    if (inspectedConfig) {
       await rsbuildInstance.inspectConfig({
         writeToDisk: true,
         extraConfigs: {

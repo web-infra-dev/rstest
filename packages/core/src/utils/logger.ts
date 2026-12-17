@@ -17,16 +17,11 @@ import { type Logger, logger as rslog } from 'rslog';
 import { determineAgent } from './agent/detectAgent';
 import { isTTY } from './helper';
 
-export const isDebug = (): boolean => {
-  if (!process.env.DEBUG) {
-    return false;
-  }
-
-  const values = process.env.DEBUG.toLocaleLowerCase().split(',');
-  return ['rstest', 'rsbuild', 'builder', '*'].some((key) =>
-    values.includes(key),
-  );
-};
+const debugKeys = ['rstest', 'rsbuild', 'builder', '*'];
+export const isDebug: boolean =
+  process.env.DEBUG?.toLowerCase()
+    .split(',')
+    .some((value) => debugKeys.includes(value)) ?? false;
 
 const hostColorDefault = isColorSupported && !determineAgent().isAgent;
 
@@ -47,7 +42,7 @@ export const color: ReturnType<typeof createColors> = createColors(
   resolveColorEnabled(process.env),
 );
 
-if (isDebug()) {
+if (isDebug) {
   rslog.level = 'verbose';
 }
 
@@ -72,7 +67,7 @@ rslog.override({
 
 export const clearScreen = (force = false): void => {
   if (!isTTY('stdout')) return;
-  if (!isDebug() || force) {
+  if (!isDebug || force) {
     // clear screen
     console.log('\x1Bc');
   }

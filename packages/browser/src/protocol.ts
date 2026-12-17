@@ -1,4 +1,8 @@
-import type { BrowserExpectConfig, BrowserInstanceConfig } from '@rstest/core';
+import type {
+  BrowserCommand,
+  BrowserExpectConfig,
+  BrowserInstanceConfig,
+} from '@rstest/core';
 import type {
   BrowserViewport,
   BrowserName,
@@ -45,9 +49,34 @@ export const NO_RPC_TIMEOUT = -1;
 
 export const DISPATCH_NAMESPACE_RUNNER = 'runner';
 export const DISPATCH_NAMESPACE_BROWSER = 'browser';
+export const DISPATCH_NAMESPACE_COMMANDS = 'commands';
 export const DISPATCH_NAMESPACE_FILE_CLEANUP = 'file-cleanup';
 export const DISPATCH_NAMESPACE_SNAPSHOT = 'snapshot';
 export const DISPATCH_METHOD_RPC = 'rpc';
+
+/**
+ * Property names disallowed as custom command names because they collide with
+ * Promise/thenable checks, JSON serialization, or `Object.prototype`.
+ */
+export const RESERVED_BROWSER_COMMAND_NAMES: ReadonlySet<string> = new Set([
+  'then',
+  'toJSON',
+  ...Object.getOwnPropertyNames(Object.prototype),
+]);
+
+export type CommandDispatchInvokeArgs = {
+  name: string;
+  /** Standard JSON-encoded argument tuple so headless and headed transports match. */
+  argsJson: string;
+  testPath: string;
+  projectName: string;
+  instanceName?: string;
+};
+
+export type CommandDispatchInvokeResult = {
+  /** Standard JSON-encoded return value; omitted when the command resolves to `undefined`. */
+  valueJson?: string;
+};
 
 type SerializedRuntimeConfig = BrowserRuntimeConfig;
 
@@ -101,18 +130,24 @@ export type BrowserProjectRuntime = {
    * browser, so everything that serializes a row goes through `toWireRow`.
    */
   providerOptions: Record<string, unknown>;
+  /**
+   * Host-only custom browser commands configured on the project. Functions
+   * never cross to the browser, so `toWireRow` strips this field.
+   */
+  commands?: Record<string, BrowserCommand>;
   /** Which launched browser this row runs on (see `BrowserRuntime.browsers`). */
   launchKey: string;
 };
 
-/** Only the host needs provider options and the screenshot cleanup policy. */
+/** Only the host needs provider options, commands, and the screenshot cleanup policy. */
 export type BrowserProjectWireRow = Omit<
   BrowserProjectRuntime,
-  'providerOptions' | 'screenshotFailures'
+  'providerOptions' | 'screenshotFailures' | 'commands'
 > & { screenshotFailures: boolean };
 
 export const toWireRow = ({
   providerOptions: _providerOptions,
+  commands: _commands,
   screenshotFailures,
   ...wire
 }: BrowserProjectRuntime): BrowserProjectWireRow => ({
@@ -368,6 +403,7 @@ export type BrowserDispatchRequest = {
     testFile?: string;
     sessionId?: string;
     projectName?: string;
+    instanceName?: string;
   };
 };
 
