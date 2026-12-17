@@ -11,10 +11,56 @@ import {
 } from './dispatchTransport';
 
 /**
- * Derive client-side `BrowserCommands` method signatures from a host
- * `browser.commands` object so parameter and return types stay in sync.
+ * Augment this interface via `declare module '@rstest/browser'` to add type
+ * definitions for custom commands configured in `browser.commands`.
+ *
+ * When commands live in a dedicated file (using
+ * `satisfies Record<string, BrowserCommand<PwContext>>`, not a widened
+ * `: Record<string, BrowserCommand>` annotation), extend with
+ * {@link InferBrowserCommands} instead of duplicating signatures manually.
+ * Include a top-level `import type` so TypeScript treats the `.d.ts` file as
+ * an augmentation rather than replacing `@rstest/browser`.
+ *
+ * @example
+ * ```ts
+ * // test/env.d.ts
+ * import type { InferBrowserCommands } from '@rstest/browser';
+ * import type { myCommands } from './commands';
+ *
+ * declare module '@rstest/browser' {
+ *   interface BrowserCommands extends InferBrowserCommands<typeof myCommands> {}
+ * }
+ * ```
+ *
+ * @see https://rstest.rs/api/runtime-api/browser-mode/commands
  */
-export type InferBrowserCommands<T extends Record<string, unknown>> = {
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
+export interface BrowserCommands {}
+
+/**
+ * Derive client-side {@link BrowserCommands} method signatures from a host
+ * `browser.commands` object by stripping the leading `ctx` parameter and
+ * wrapping return types in `Promise`.
+ *
+ * Define the host object with `satisfies Record<string, BrowserCommand<...>>`
+ * (rather than `: Record<string, BrowserCommand>`) so individual command names
+ * and parameter types are preserved.
+ *
+ * @example
+ * ```ts
+ * import type { InferBrowserCommands } from '@rstest/browser';
+ * import type { myCommands } from './commands';
+ *
+ * declare module '@rstest/browser' {
+ *   interface BrowserCommands extends InferBrowserCommands<typeof myCommands> {}
+ * }
+ * ```
+ *
+ * @see https://rstest.rs/api/runtime-api/browser-mode/commands#inferbrowsercommands
+ */
+export type InferBrowserCommands<
+  T extends Record<string, (...args: never[]) => unknown>,
+> = {
   [K in keyof T]: T[K] extends (
     ctx: never,
     ...args: infer TArgs
@@ -93,9 +139,19 @@ const invokeBrowserCommand = async (
 
 /**
  * Invoke custom host-side commands configured in `browser.commands`.
+ *
+ * Arguments and return values are JSON-serialized (encode binary data such as
+ * `Buffer` as base64 on the host). Calling `commands.*` during test collection
+ * (for example, at module top-level during `rstest list`) throws immediately.
+ * Tests within the same file share the same Playwright `Page` and
+ * `BrowserContext`; restore mutated browser state via `onTestFinished` or
+ * `afterEach`.
+ *
+ * @see https://rstest.rs/api/runtime-api/browser-mode/commands
  */
-export const commands: Record<string, (...args: never[]) => Promise<unknown>> =
-  new Proxy(Object.create(null) as Record<string, never>, {
+export const commands: BrowserCommands = new Proxy(
+  Object.create(null) as Record<string, never>,
+  {
     get(_target, prop) {
       if (
         typeof prop !== 'string' ||
@@ -115,4 +171,5 @@ export const commands: Record<string, (...args: never[]) => Promise<unknown>> =
         return invokeBrowserCommand(prop, args);
       };
     },
-  });
+  },
+) as BrowserCommands;

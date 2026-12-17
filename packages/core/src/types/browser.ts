@@ -22,7 +22,7 @@ import type { TraceEvent } from '../utils/trace';
  *
  * @example
  * ```ts
- * import type { BrowserCommandContext } from '@rstest/core';
+ * import type { BrowserCommand, BrowserCommandContext } from '@rstest/core';
  * import type { BrowserContext, Frame, FrameLocator, Page } from 'playwright';
  *
  * type PwContext = BrowserCommandContext<{
@@ -31,38 +31,85 @@ import type { TraceEvent } from '../utils/trace';
  *   root: Page | FrameLocator;
  *   frame: () => Promise<Frame>;
  * }>;
+ *
+ * export const myCommands = {
+ *   async emulateMedia(ctx: PwContext, reducedMotion: 'reduce' | 'no-preference') {
+ *     await ctx.provider.page.emulateMedia({ reducedMotion });
+ *   },
+ * } satisfies Record<string, BrowserCommand<PwContext>>;
  * ```
  *
  * @see https://rstest.rs/api/runtime-api/browser-mode/commands
  */
 export type BrowserCommandProvider<
-  THandles extends object = Record<never, never>,
+  THandles extends {
+    readonly name?: never;
+    readonly page?: unknown;
+    readonly context?: unknown;
+    readonly root?: unknown;
+    readonly frame?: () => Promise<unknown>;
+  } & Record<
+    Exclude<keyof THandles, 'page' | 'context' | 'root' | 'frame'>,
+    never
+  > = Record<never, never>,
 > = {
   /** Name of the active browser provider (`'playwright'`). */
   readonly name: BrowserProvider;
 } & Omit<
   {
-    /** Playwright `Page` for page-level APIs (`emulateMedia`, routing, input, CDP). Narrow with `import type { Page } from 'playwright'`. */
+    /**
+     * Playwright `Page` for page-level APIs (`emulateMedia`, routing, input, CDP).
+     * In headed Browser UI mode `page` is the outer UI container — use `root` for
+     * test DOM queries and `await frame()` for test document evaluation. Avoid
+     * calling `page.goto()` or `page.close()`. Tests in a file share the same
+     * `Page` and `BrowserContext`; restore mutated state via `onTestFinished` or
+     * `afterEach`. Narrow with `import type { Page } from 'playwright'`.
+     */
     readonly page: unknown;
-    /** Playwright `BrowserContext` for permissions, cookies, storage, and `newCDPSession`. Narrow with `import type { BrowserContext } from 'playwright'`. */
+    /**
+     * Playwright `BrowserContext` for permissions, cookies, storage, and
+     * `newCDPSession`. Shared across tests in the same file; restore mutations
+     * via `onTestFinished` or `afterEach`. Narrow with
+     * `import type { BrowserContext } from 'playwright'`.
+     */
     readonly context: unknown;
-    /** Unified selector root (`Page | FrameLocator`) across headless (top-level page) and headed (UI iframe) runs. Use `root` instead of `iframe`. Narrow with `import type { FrameLocator, Page } from 'playwright'`. */
+    /**
+     * Unified selector root (`Page | FrameLocator`) across headless (top-level
+     * page) and headed (UI iframe) runs. Use `root` instead of `iframe`. Narrow
+     * with `import type { FrameLocator, Page } from 'playwright'`.
+     */
     readonly root: unknown;
-    /** Async getter returning the Playwright `Frame` hosting the current test document. Narrow with `import type { Frame } from 'playwright'`. */
+    /**
+     * Async getter returning the Playwright `Frame` hosting the current test
+     * document. Narrow with `import type { Frame } from 'playwright'`.
+     */
     readonly frame: () => Promise<unknown>;
   },
   keyof THandles
 > &
-  THandles;
+  Readonly<THandles>;
 
 /**
  * Host-side execution context passed as the first argument to every custom
  * command configured in `browser.commands`.
  *
+ * Tests within the same file share the same Playwright `Page` and
+ * `BrowserContext`; restore mutated browser state via `onTestFinished` or
+ * `afterEach`.
+ *
  * @see https://rstest.rs/api/runtime-api/browser-mode/commands
  */
 export type BrowserCommandContext<
-  TProviderHandles extends object = Record<never, never>,
+  TProviderHandles extends {
+    readonly name?: never;
+    readonly page?: unknown;
+    readonly context?: unknown;
+    readonly root?: unknown;
+    readonly frame?: () => Promise<unknown>;
+  } & Record<
+    Exclude<keyof TProviderHandles, 'page' | 'context' | 'root' | 'frame'>,
+    never
+  > = Record<never, never>,
 > = {
   /** Name of the project that owns the running test file. */
   readonly projectName: string;
@@ -81,7 +128,7 @@ export type BrowserCommandContext<
   readonly headless: boolean;
   /**
    * Active browser provider runtime handles (`{ name, page, context, root, frame }`
-   * for Playwright). Narrow via `BrowserCommandContext<{ page: Page }>` using
+   * for Playwright). See {@link BrowserCommandProvider} for narrowing with
    * types imported from `'playwright'`.
    */
   readonly provider: BrowserCommandProvider<TProviderHandles>;
@@ -90,9 +137,18 @@ export type BrowserCommandContext<
 /**
  * A host-side Node command callable from browser tests via
  * `import { commands } from '@rstest/browser'`.
+ *
+ * Arguments and return values are transmitted as standard JSON values (and
+ * `undefined` for `void` commands); encode binary values such as `Buffer` as
+ * base64 strings before returning them. Use
+ * `satisfies Record<string, BrowserCommand<PwContext>>` when defining a
+ * standalone command object so `InferBrowserCommands<typeof myCommands>` keeps
+ * exact per-command signatures.
+ *
+ * @see https://rstest.rs/api/runtime-api/browser-mode/commands
  */
 export type BrowserCommand<
-  TContext extends BrowserCommandContext<object> = BrowserCommandContext,
+  TContext extends BrowserCommandContext = BrowserCommandContext,
   TArgs extends readonly unknown[] = readonly unknown[],
   TResult = unknown,
 > = {

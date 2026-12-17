@@ -313,6 +313,12 @@ describe('public types and built-in reporter options', () => {
           },
         },
       };
+      // @ts-expect-error unknown provider handle key (Vitest-style iframe) is rejected
+      export type InvalidIframeContext = BrowserCommandContext<{ iframe: unknown }>;
+      // @ts-expect-error frame must be an async getter () => Promise<...>
+      export type InvalidFrameContext = BrowserCommandContext<{ frame: string }>;
+      // @ts-expect-error provider name cannot be overridden in THandles
+      export type InvalidNameContext = BrowserCommandContext<{ name: 'other' }>;
       // @ts-expect-error InlineProjectConfig requires name
       export const invalidInlineProject: InlineProjectConfig = {
         root: './apps/web',

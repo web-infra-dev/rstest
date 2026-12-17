@@ -52,7 +52,18 @@ type BrowserModeConfig = {
   commands?: Record<string, BrowserCommand>;
 };
 
-type BrowserCommandProvider<THandles extends object = Record<never, never>> = {
+type BrowserCommandProvider<
+  THandles extends {
+    readonly name?: never;
+    readonly page?: unknown;
+    readonly context?: unknown;
+    readonly root?: unknown;
+    readonly frame?: () => Promise<unknown>;
+  } & Record<
+    Exclude<keyof THandles, 'page' | 'context' | 'root' | 'frame'>,
+    never
+  > = Record<never, never>,
+> = {
   readonly name: 'playwright';
 } & Omit<
   {
@@ -63,10 +74,19 @@ type BrowserCommandProvider<THandles extends object = Record<never, never>> = {
   },
   keyof THandles
 > &
-  THandles;
+  Readonly<THandles>;
 
 type BrowserCommandContext<
-  TProviderHandles extends object = Record<never, never>,
+  TProviderHandles extends {
+    readonly name?: never;
+    readonly page?: unknown;
+    readonly context?: unknown;
+    readonly root?: unknown;
+    readonly frame?: () => Promise<unknown>;
+  } & Record<
+    Exclude<keyof TProviderHandles, 'page' | 'context' | 'root' | 'frame'>,
+    never
+  > = Record<never, never>,
 > = {
   readonly projectName: string;
   readonly projectRoot: string;
@@ -78,7 +98,7 @@ type BrowserCommandContext<
 };
 
 type BrowserCommand<
-  TContext extends BrowserCommandContext<object> = BrowserCommandContext,
+  TContext extends BrowserCommandContext = BrowserCommandContext,
   TArgs extends readonly unknown[] = readonly unknown[],
   TResult = unknown,
 > = (ctx: TContext, ...args: TArgs) => TResult | Promise<TResult>;

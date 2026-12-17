@@ -79,6 +79,9 @@ const consumerSource = `
     return { echoed, echoedWithCount, bundled, pong, manual };
   }
 
+  // @ts-expect-error InferBrowserCommands rejects non-callable entries
+  export type InvalidInferredCommands = InferBrowserCommands<{ notFn: number }>;
+
   type ProjectACommands = {
     seed: (ctx: BrowserCommandContext, role: 'admin') => Promise<{ id: string }>;
     onlyA: (ctx: BrowserCommandContext) => Promise<string>;

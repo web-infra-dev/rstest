@@ -81,7 +81,18 @@ test('respects reduced motion', async ({ onTestFinished }) => {
 - **类型：**
 
 ```ts
-type BrowserCommandProvider<THandles extends object = Record<never, never>> = {
+type BrowserCommandProvider<
+  THandles extends {
+    readonly name?: never;
+    readonly page?: unknown;
+    readonly context?: unknown;
+    readonly root?: unknown;
+    readonly frame?: () => Promise<unknown>;
+  } & Record<
+    Exclude<keyof THandles, 'page' | 'context' | 'root' | 'frame'>,
+    never
+  > = Record<never, never>,
+> = {
   readonly name: 'playwright';
 } & Omit<
   {
@@ -92,10 +103,19 @@ type BrowserCommandProvider<THandles extends object = Record<never, never>> = {
   },
   keyof THandles
 > &
-  THandles;
+  Readonly<THandles>;
 
 type BrowserCommandContext<
-  TProviderHandles extends object = Record<never, never>,
+  TProviderHandles extends {
+    readonly name?: never;
+    readonly page?: unknown;
+    readonly context?: unknown;
+    readonly root?: unknown;
+    readonly frame?: () => Promise<unknown>;
+  } & Record<
+    Exclude<keyof TProviderHandles, 'page' | 'context' | 'root' | 'frame'>,
+    never
+  > = Record<never, never>,
 > = {
   readonly projectName: string;
   readonly projectRoot: string;
@@ -133,7 +153,13 @@ type BrowserCommandContext<
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { BrowserCommand, BrowserCommandContext } from '@rstest/core';
-import type { BrowserContext, Frame, FrameLocator, Page } from 'playwright';
+import type {
+  BrowserContext,
+  CDPSession,
+  Frame,
+  FrameLocator,
+  Page,
+} from 'playwright';
 
 type PwContext = BrowserCommandContext<{
   page: Page;
@@ -142,15 +168,26 @@ type PwContext = BrowserCommandContext<{
   frame: () => Promise<Frame>;
 }>;
 
+const cdpSessions = new WeakMap<Page, CDPSession>();
+
 export const myCommands = {
   async screenshotElementBase64(ctx: PwContext, selector: string) {
     const buffer = await ctx.provider.root.locator(selector).screenshot();
     return buffer.toString('base64');
   },
   async throttleCpu(ctx: PwContext, rate: number) {
-    const cdp = await ctx.provider.context.newCDPSession(ctx.provider.page);
+    const { page, context } = ctx.provider;
+    if (rate <= 1) {
+      const existing = cdpSessions.get(page);
+      if (existing) {
+        cdpSessions.delete(page);
+        await existing.detach();
+      }
+      return;
+    }
+    const cdp = cdpSessions.get(page) ?? (await context.newCDPSession(page));
+    cdpSessions.set(page, cdp);
     await cdp.send('Emulation.setCPUThrottlingRate', { rate });
-    await cdp.detach();
   },
   async readFixture(ctx: PwContext, relativePath: string) {
     return fs.readFile(path.resolve(ctx.projectRoot, relativePath), 'utf-8');
