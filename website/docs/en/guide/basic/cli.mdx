@@ -27,6 +27,7 @@ Commands:
   init [project]            Initialize rstest configuration
 
 Options:
+  --color                   Force color output (use --no-color to disable)
   -h, --help                Display this message
   -v, --version             Display version number
 ```
@@ -303,7 +304,15 @@ npx rstest init browser --yes
 
 ## CLI options
 
-Rstest CLI options are registered per command rather than shared globally across every command.
+### Color output
+
+All commands accept `--color` to force color output and `--no-color` to disable it. These flags override `NO_COLOR`, `FORCE_COLOR`, and automatic color detection. They do not change the selected reporter or progress display.
+
+For tools launched by the CLI, `--color` sets `FORCE_COLOR=1` and clears `NO_COLOR`. The `--no-color` flag sets `NO_COLOR=1` and clears `FORCE_COLOR`.
+
+```bash
+npx rstest run --no-color > test.log 2>&1
+```
 
 ### Test commands
 

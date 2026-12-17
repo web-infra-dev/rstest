@@ -12,6 +12,7 @@
  * This convention helps distinguish between normal operations
  * and important alerts that require attention.
  */
+import { stripVTControlCharacters } from 'node:util';
 import { createColors, isColorSupported } from 'picocolors';
 import { type Logger, logger as rslog } from 'rslog';
 import { determineAgent } from './agent/detectAgent';
@@ -25,10 +26,15 @@ export const isDebug: boolean =
 
 const hostColorDefault = isColorSupported && !determineAgent().isAgent;
 
+let cliColor: boolean | undefined;
+
 export function resolveColorEnabled(
   env: Readonly<Record<string, string | undefined>>,
   fallback: boolean = hostColorDefault,
 ): boolean {
+  if (cliColor !== undefined) {
+    return cliColor;
+  }
   if (env.NO_COLOR) {
     return false;
   }
@@ -91,5 +97,30 @@ const logger: Logger & { stderr: (message: string, ...args: any[]) => void } = {
     console.error(message, ...args);
   },
 };
+
+export function setCliColor(enabled: boolean): void {
+  cliColor = enabled;
+  Object.assign(color, createColors(enabled));
+
+  // Rsbuild and rslog read the process environment independently of picocolors.
+  if (enabled) {
+    delete process.env.NO_COLOR;
+    process.env.FORCE_COLOR = '1';
+  } else {
+    delete process.env.FORCE_COLOR;
+    process.env.NO_COLOR = '1';
+    // Browser assertions and replayed reports can already contain ANSI styling.
+    logger.greet = rslog.log;
+    logger.log = (message, ...args) =>
+      rslog.log(
+        typeof message === 'string'
+          ? stripVTControlCharacters(message)
+          : message,
+        ...args,
+      );
+    logger.stderr = (message, ...args) =>
+      console.error(stripVTControlCharacters(message), ...args);
+  }
+}
 
 export { logger };

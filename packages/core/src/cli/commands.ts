@@ -9,7 +9,7 @@ import {
   formatError,
   isTTY,
 } from '../utils';
-import { flushOutputStreams, logger } from '../utils/logger';
+import { flushOutputStreams, logger, setCliColor } from '../utils/logger';
 import { isRelatedRun } from '../core/execution/buildRunner';
 import type { PackageInstallerConfirm } from '../utils/packageInstaller';
 import { setHostExitCode } from './exitCode';
@@ -596,6 +596,11 @@ const normalizeMixedCliOptions = (cli: CAC): void => {
       ...options,
       run: false,
     });
+    if (run && parsed.options.color !== undefined) {
+      const { color: flag } = parsed.options;
+      setCliColor(Array.isArray(flag) ? flag.at(-1) : flag);
+      delete parsed.options.color;
+    }
     validateWildcardOptions(parsed.options as Record<string, unknown>);
     validateRequiredDotOptionValues(cli);
     if (run) {
@@ -785,6 +790,7 @@ const runWatch = async ({
 
 export function createCli(): CAC {
   const cli = cac('rstest');
+  cli.option('--color', 'Force color output (use --no-color to disable)');
 
   // Internal parser-helper wildcards, hidden from every command's help.
   const hiddenHelpPrefixes = ['--source.*', '--dev.*', '--output.*'];

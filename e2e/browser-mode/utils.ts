@@ -203,6 +203,8 @@ export const runBrowserCli = async (
     command?: 'run' | 'list';
     args?: string[];
     env?: Record<string, string>;
+    unsetEnv?: string[];
+    stripAnsi?: boolean;
   },
 ) => {
   const args = extra?.args || [];
@@ -212,6 +214,8 @@ export const runBrowserCli = async (
   const result = await runRstestCli({
     command: 'rstest',
     args: [extra?.command ?? 'run', ...args],
+    unsetEnv: extra?.unsetEnv,
+    stripAnsi: extra?.stripAnsi,
     options: {
       nodeOptions: {
         cwd: join(__dirname, 'fixtures', fixtureName),

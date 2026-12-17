@@ -20,11 +20,6 @@ type InternalListedTest = {
   type: 'file' | 'suite' | 'case';
 };
 
-const SummaryProjectLabel = color.gray('Projects'.padStart(11));
-const SummaryTestFileLabel = color.gray('Test Files'.padStart(11));
-const SummarySuiteLabel = color.gray('Suites'.padStart(11));
-const SummaryTestLabel = color.gray('Tests'.padStart(11));
-
 const getListSummaryCounts = (tests: InternalListedTest[]) => {
   const projects = new Set<string>();
   const files = new Set<string>();
@@ -70,23 +65,26 @@ const printListSummary = ({
 }) => {
   const counts = getListSummaryCounts(tests);
 
+  const writeCount = (label: string, count: number) => {
+    write(
+      `${color.gray(label.padStart(11))} ${color.bold(`${count} matched`)}`,
+    );
+  };
+
   write('');
-
   if (showProject) {
-    write(`${SummaryProjectLabel} ${color.bold(`${counts.projects} matched`)}`);
+    writeCount('Projects', counts.projects);
   }
-
-  write(`${SummaryTestFileLabel} ${color.bold(`${counts.files} matched`)}`);
+  writeCount('Test Files', counts.files);
 
   if (filesOnly) {
     return;
   }
 
   if (includeSuites) {
-    write(`${SummarySuiteLabel} ${color.bold(`${counts.suites} matched`)}`);
+    writeCount('Suites', counts.suites);
   }
-
-  write(`${SummaryTestLabel} ${color.bold(`${counts.testCases} matched`)}`);
+  writeCount('Tests', counts.testCases);
 };
 
 const createListSummaryPayload = ({
