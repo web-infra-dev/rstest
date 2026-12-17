@@ -158,26 +158,9 @@ Playwright 的 `context.newCDPSession()` 仅支持 Chromium，在 Firefox 和 We
 
 `@rstest/core` 和 `@rstest/browser` 不依赖也不重导出 Playwright 类型。请在配置文件或命令模块中直接从 `'playwright'` 导入所需类型，方式与 [`browser.providerOptions`](/config/test/browser#provideroptions) 一致。
 
-### BrowserCommands and InferBrowserCommands
+### InferBrowserCommands
 
-通过 `declare module` 扩展 `BrowserCommands` 后，调用 `commands.*` 时即可获得完整的代码补全与类型检查。如果把命令拆到单独的文件（例如 `test/commands.ts`）中，可以用 `InferBrowserCommands` 直接从命令对象推导浏览器侧调用签名，不必手动维护两份类型：
-
-- **类型：**
-
-```ts
-interface BrowserCommands {}
-
-type InferBrowserCommands<T extends Record<string, unknown>> = {
-  [K in keyof T]: T[K] extends (
-    ctx: never,
-    ...args: infer TArgs
-  ) => infer TResult
-    ? (...args: TArgs) => Promise<Awaited<TResult>>
-    : never;
-};
-```
-
-`InferBrowserCommands` 会去掉首参 `ctx`，并将同步返回值统一包装为 `Promise`。
+如果把命令单独定义在独立文件（如上面的 `test/commands.ts`）中，可以用 `InferBrowserCommands` 直接从命令对象推导出 `BrowserCommands`，不必手动维护两份声明。它会自动去掉首参 `ctx`，并将返回值类型统一包成 `Promise`：
 
 ```ts filename="test/env.d.ts"
 import type { InferBrowserCommands } from '@rstest/browser';
@@ -186,6 +169,17 @@ import type { myCommands } from './commands';
 declare module '@rstest/browser' {
   interface BrowserCommands extends InferBrowserCommands<typeof myCommands> {}
 }
+```
+
+```ts filename="example.browser.test.ts"
+import { commands } from '@rstest/browser';
+import { expect, test } from '@rstest/core';
+
+test('reads fixture with inferred types', async () => {
+  // 参数 (relativePath: string) 和返回值 Promise<string> 都会从 myCommands.readFixture 自动推导
+  const content = await commands.readFixture('fixtures/data.json');
+  expect(content).toContain('ok');
+});
 ```
 
 ## 序列化与运行时规则

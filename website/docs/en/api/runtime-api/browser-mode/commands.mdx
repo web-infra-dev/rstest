@@ -158,26 +158,9 @@ Playwright's `context.newCDPSession()` is Chromium-only and rejects on Firefox a
 
 `@rstest/core` and `@rstest/browser` do not import or re-export Playwright types. Import Playwright types directly from `'playwright'` in your config or command module, just like with [`browser.providerOptions`](/config/test/browser#provideroptions).
 
-### BrowserCommands and InferBrowserCommands
+### InferBrowserCommands
 
-Extend `BrowserCommands` via module augmentation so `commands.*` gets full autocomplete and type checking. When your commands live in a dedicated file (such as `test/commands.ts`), use `InferBrowserCommands` to derive client signatures automatically instead of maintaining a manual copy:
-
-- **Type:**
-
-```ts
-interface BrowserCommands {}
-
-type InferBrowserCommands<T extends Record<string, unknown>> = {
-  [K in keyof T]: T[K] extends (
-    ctx: never,
-    ...args: infer TArgs
-  ) => infer TResult
-    ? (...args: TArgs) => Promise<Awaited<TResult>>
-    : never;
-};
-```
-
-`InferBrowserCommands` strips the leading `ctx` parameter and wraps synchronous return types in `Promise`.
+When your commands are defined in a separate file (such as `test/commands.ts` above), use `InferBrowserCommands` to derive `BrowserCommands` automatically instead of maintaining a manual copy. It strips the leading `ctx` parameter and wraps return types in `Promise`:
 
 ```ts filename="test/env.d.ts"
 import type { InferBrowserCommands } from '@rstest/browser';
@@ -186,6 +169,18 @@ import type { myCommands } from './commands';
 declare module '@rstest/browser' {
   interface BrowserCommands extends InferBrowserCommands<typeof myCommands> {}
 }
+```
+
+```ts filename="example.browser.test.ts"
+import { commands } from '@rstest/browser';
+import { expect, test } from '@rstest/core';
+
+test('reads fixture with inferred types', async () => {
+  // Parameter `(relativePath: string)` and return type `Promise<string>`
+  // are inferred automatically from `myCommands.readFixture`.
+  const content = await commands.readFixture('fixtures/data.json');
+  expect(content).toContain('ok');
+});
 ```
 
 ## Serialization and runtime rules
