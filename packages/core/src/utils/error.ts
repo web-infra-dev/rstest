@@ -9,7 +9,13 @@ import { type CodeFrameWindow, generateCodeFrame } from './codeFrame';
 import { globalApis } from './constants';
 import { walkErrorTree } from './errorTree';
 import { isRelativePath } from './helper';
-import { color, isDebug, logger } from './logger';
+import {
+  color,
+  failureColor,
+  formatErrorText,
+  isDebug,
+  logger,
+} from './logger';
 import { getAggregateErrors } from './isError';
 import { formatTestPath } from './testFiles';
 
@@ -148,11 +154,13 @@ async function printErrorWithoutCause(
   }
 
   logger.stderr(
-    `${color.red(label)}${color.red(color.bold(errorName))}${color.red(`: ${error.message}`)}\n`,
+    formatErrorText(
+      `${color.red(label)}${color.red(color.bold(errorName))}${color.red(`: ${error.message}`)}\n`,
+    ),
   );
 
   if (error.diff) {
-    logger.stderr(error.diff);
+    logger.stderr(formatErrorText(error.diff));
     logger.stderr('');
   }
 
@@ -233,7 +241,7 @@ export const renderFrameCodeFrame = (
 };
 
 function printCodeFrame(frame: StackFrame) {
-  const result = renderFrameCodeFrame(frame, color);
+  const result = renderFrameCodeFrame(frame, failureColor);
   if (!result) return;
   logger.stderr(result);
   logger.stderr('');

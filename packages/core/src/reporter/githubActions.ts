@@ -11,7 +11,7 @@ import type {
   TestResult,
   TestRunEndPayload,
 } from '../types';
-import { logger, prettyTime, TEST_DELIMITER } from '../utils';
+import { formatErrorText, logger, prettyTime, TEST_DELIMITER } from '../utils';
 import { formatStack } from '../utils/error';
 import { walkErrorTree } from '../utils/errorTree';
 import { detectPackageManagerAgent } from '../utils/packageInstaller';
@@ -145,7 +145,7 @@ export class GithubActionsReporter {
           }
 
           logs.push(
-            `::${type} file=${this.onWritePath?.(file) || file},line=${line},col=${column},title=${escapeProperty(title)}::${escapeData(message)}`,
+            `::${type} file=${this.onWritePath?.(file) || file},line=${line},col=${column},title=${escapeProperty(title)}::${escapeData(formatErrorText(message))}`,
           );
         }
       }

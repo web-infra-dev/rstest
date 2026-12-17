@@ -12,6 +12,7 @@
  * This convention helps distinguish between normal operations
  * and important alerts that require attention.
  */
+import { stripVTControlCharacters } from 'node:util';
 import { createColors, isColorSupported } from 'picocolors';
 import { type Logger, logger as rslog } from 'rslog';
 import { determineAgent } from './agent/detectAgent';
@@ -23,11 +24,15 @@ export const isDebug: boolean =
     .split(',')
     .some((value) => debugKeys.includes(value)) ?? false;
 
-const hostColorDefault = isColorSupported && !determineAgent().isAgent;
+const isCI = Boolean(process.env.CI);
+const hostColorDefault =
+  isColorSupported &&
+  (isCI || Boolean(process.stdout?.isTTY)) &&
+  !determineAgent().isAgent;
 
 export function resolveColorEnabled(
   env: Readonly<Record<string, string | undefined>>,
-  fallback: boolean = hostColorDefault,
+  fallback: boolean = hostColorDefault && !isCI,
 ): boolean {
   if (env.NO_COLOR) {
     return false;
@@ -41,6 +46,16 @@ export function resolveColorEnabled(
 export const color: ReturnType<typeof createColors> = createColors(
   resolveColorEnabled(process.env),
 );
+
+// Worker-generated diffs use the regular palette. Only the host highlights
+// the failure label and source location in otherwise plain CI logs.
+export const failureColor: ReturnType<typeof createColors> = createColors(
+  resolveColorEnabled(process.env, hostColorDefault),
+);
+
+// Browser assertions and replayed reports can already contain ANSI sequences.
+export const formatErrorText = (text: string): string =>
+  color.isColorSupported ? text : stripVTControlCharacters(text);
 
 if (isDebug) {
   rslog.level = 'verbose';
