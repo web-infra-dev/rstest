@@ -379,7 +379,13 @@ export type BrowserModeConfig = {
    * `import { commands } from '@rstest/browser'`.
    *
    * Each command receives a {@link BrowserCommandContext} as its first
-   * argument followed by any arguments passed from the browser test.
+   * argument followed by any arguments passed from the browser test. Under
+   * Playwright, `ctx.provider` exposes `{ name, page, context, root, frame }`;
+   * narrow `ctx` with `BrowserCommandContext<{ page: Page }>` using types from
+   * `'playwright'`.
+   *
+   * @default undefined
+   * @see https://rstest.rs/api/runtime-api/browser-mode/commands
    */
   commands?: Record<string, BrowserCommand>;
 };

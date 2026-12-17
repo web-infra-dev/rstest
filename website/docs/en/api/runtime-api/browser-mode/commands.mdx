@@ -81,13 +81,21 @@ Every command receives a `BrowserCommandContext` as its first argument. Top-leve
 - **Type:**
 
 ```ts
-type BrowserCommandProvider<THandles extends object = Record<string, unknown>> =
+type BrowserCommandProvider<THandles extends object = Record<never, never>> = {
+  readonly name: 'playwright';
+} & Omit<
   {
-    readonly name: 'playwright';
-  } & THandles;
+    readonly page: unknown;
+    readonly context: unknown;
+    readonly root: unknown;
+    readonly frame: () => Promise<unknown>;
+  },
+  keyof THandles
+> &
+  THandles;
 
 type BrowserCommandContext<
-  TProviderHandles extends object = Record<string, unknown>,
+  TProviderHandles extends object = Record<never, never>,
 > = {
   readonly projectName: string;
   readonly projectRoot: string;

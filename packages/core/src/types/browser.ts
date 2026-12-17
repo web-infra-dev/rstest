@@ -16,23 +16,53 @@ import type { TraceEvent } from '../utils/trace';
 /**
  * Provider-owned runtime handles exposed on {@link BrowserCommandContext.provider}.
  *
- * `@rstest/core` intentionally keeps provider handle types opaque so it carries
- * no dependency on Playwright or other browser providers. Import provider types
- * in your config or command module and pass them via `THandles`.
+ * `@rstest/core` keeps provider handle types opaque (`unknown`) so it carries
+ * no dependency on Playwright. Pass narrowed handle types via `THandles` (or
+ * `BrowserCommandContext<THandles>`) using imports from `'playwright'`.
+ *
+ * @example
+ * ```ts
+ * import type { BrowserCommandContext } from '@rstest/core';
+ * import type { BrowserContext, Frame, FrameLocator, Page } from 'playwright';
+ *
+ * type PwContext = BrowserCommandContext<{
+ *   page: Page;
+ *   context: BrowserContext;
+ *   root: Page | FrameLocator;
+ *   frame: () => Promise<Frame>;
+ * }>;
+ * ```
+ *
+ * @see https://rstest.rs/api/runtime-api/browser-mode/commands
  */
 export type BrowserCommandProvider<
-  THandles extends object = Record<string, unknown>,
+  THandles extends object = Record<never, never>,
 > = {
-  /** Name of the active browser provider (for example, `'playwright'`). */
+  /** Name of the active browser provider (`'playwright'`). */
   readonly name: BrowserProvider;
-} & THandles;
+} & Omit<
+  {
+    /** Playwright `Page` for page-level APIs (`emulateMedia`, routing, input, CDP). Narrow with `import type { Page } from 'playwright'`. */
+    readonly page: unknown;
+    /** Playwright `BrowserContext` for permissions, cookies, storage, and `newCDPSession`. Narrow with `import type { BrowserContext } from 'playwright'`. */
+    readonly context: unknown;
+    /** Unified selector root (`Page | FrameLocator`) across headless (top-level page) and headed (UI iframe) runs. Use `root` instead of `iframe`. Narrow with `import type { FrameLocator, Page } from 'playwright'`. */
+    readonly root: unknown;
+    /** Async getter returning the Playwright `Frame` hosting the current test document. Narrow with `import type { Frame } from 'playwright'`. */
+    readonly frame: () => Promise<unknown>;
+  },
+  keyof THandles
+> &
+  THandles;
 
 /**
  * Host-side execution context passed as the first argument to every custom
  * command configured in `browser.commands`.
+ *
+ * @see https://rstest.rs/api/runtime-api/browser-mode/commands
  */
 export type BrowserCommandContext<
-  TProviderHandles extends object = Record<string, unknown>,
+  TProviderHandles extends object = Record<never, never>,
 > = {
   /** Name of the project that owns the running test file. */
   readonly projectName: string;
@@ -50,11 +80,9 @@ export type BrowserCommandContext<
   /** Whether the active browser instance is running headless. */
   readonly headless: boolean;
   /**
-   * Active browser provider runtime handles.
-   *
-   * Import provider types (such as `Page` or `BrowserContext` from
-   * `'playwright'`) in your config or command module and narrow via
-   * `BrowserCommandContext<{ page: Page }>`.
+   * Active browser provider runtime handles (`{ name, page, context, root, frame }`
+   * for Playwright). Narrow via `BrowserCommandContext<{ page: Page }>` using
+   * types imported from `'playwright'`.
    */
   readonly provider: BrowserCommandProvider<TProviderHandles>;
 };

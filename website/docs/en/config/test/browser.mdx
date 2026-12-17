@@ -52,13 +52,21 @@ type BrowserModeConfig = {
   commands?: Record<string, BrowserCommand>;
 };
 
-type BrowserCommandProvider<THandles extends object = Record<string, unknown>> =
+type BrowserCommandProvider<THandles extends object = Record<never, never>> = {
+  readonly name: 'playwright';
+} & Omit<
   {
-    readonly name: 'playwright';
-  } & THandles;
+    readonly page: unknown;
+    readonly context: unknown;
+    readonly root: unknown;
+    readonly frame: () => Promise<unknown>;
+  },
+  keyof THandles
+> &
+  THandles;
 
 type BrowserCommandContext<
-  TProviderHandles extends object = Record<string, unknown>,
+  TProviderHandles extends object = Record<never, never>,
 > = {
   readonly projectName: string;
   readonly projectRoot: string;
@@ -500,7 +508,7 @@ Custom host-side Node.js functions callable from browser tests via `import { com
 Each command receives a `BrowserCommandContext` as its first argument followed by the arguments passed from the browser test. See [Browser Mode commands](/api/runtime-api/browser-mode/commands) for `BrowserCommandContext`, `ctx.provider` Playwright handles, JSON serialization, and TypeScript typing.
 
 ```ts filename="rstest.config.ts"
-import { defineConfig } from '@rstest/core';
+import { defineConfig, type BrowserCommandContext } from '@rstest/core';
 import type { Page } from 'playwright';
 
 export default defineConfig({
@@ -509,11 +517,10 @@ export default defineConfig({
     provider: 'playwright',
     commands: {
       async emulateReducedMotion(
-        ctx,
+        ctx: BrowserCommandContext<{ page: Page }>,
         reducedMotion: 'reduce' | 'no-preference',
       ) {
-        const page = ctx.provider.page as Page;
-        await page.emulateMedia({ reducedMotion });
+        await ctx.provider.page.emulateMedia({ reducedMotion });
       },
     },
   },

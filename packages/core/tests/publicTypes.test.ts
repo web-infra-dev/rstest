@@ -260,10 +260,17 @@ describe('public types and built-in reporter options', () => {
       export const typedCommandProvider: BrowserCommandProvider<{ page: FakePage }> = {
         name: 'playwright',
         page: { emulateMedia: async () => {} },
+        context: {},
+        root: {},
+        frame: async () => ({}),
       };
       export const typedCommands = {
         async emulate(ctx: TypedPwCtx, mode: 'reduce' | 'no-preference') {
           await ctx.provider.page.emulateMedia({ reducedMotion: mode });
+          // Remaining Playwright handles stay discoverable on partially narrowed contexts
+          void ctx.provider.context;
+          void ctx.provider.root;
+          void ctx.provider.frame;
         },
         ping(ctx: BrowserCommandContext) {
           return ctx.projectName;
@@ -277,11 +284,18 @@ describe('public types and built-in reporter options', () => {
             ...typedCommands,
             inlineCommand(ctx, file: string) {
               const rawPage = ctx.provider.page;
+              const rawContext = ctx.provider.context;
+              const rawRoot = ctx.provider.root;
+              const rawFrame = ctx.provider.frame;
+              // @ts-expect-error Vitest-style iframe handle does not exist; use root
+              void ctx.provider.iframe;
+              // @ts-expect-error browser-specific cdp helper is not exposed on ctx.provider
+              void ctx.provider.cdp;
               return {
                 root: ctx.projectRoot,
                 file,
                 provider: ctx.provider.name,
-                hasPage: Boolean(rawPage),
+                hasHandles: Boolean(rawPage && rawContext && rawRoot && rawFrame),
               };
             },
           },
