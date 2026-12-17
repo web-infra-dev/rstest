@@ -1,6 +1,6 @@
 ---
 title: Commands
-description: 在 Browser Mode 测试中通过 BrowserCommandContext、Playwright 实例与 TypeScript 类型调用宿主侧自定义 Node.js 命令。
+description: 在 Browser Mode 测试中调用 Node.js 进程内的自定义命令，访问 Playwright API 与本地文件，并获得完整的 TypeScript 类型支持。
 overviewHeaders: [2, 3]
 ---
 
@@ -10,7 +10,7 @@ import { ApiMeta } from '@components/ApiMeta';
 
 <ApiMeta addedVersion="1.0.0" />
 
-`commands` 允许 Browser Mode 测试调用在 [`browser.commands`](/config/test/browser#commands) 中注册的自定义 Node.js 函数。命令在 Node.js 宿主进程中执行，可以直接使用 Node.js API 和当前浏览器 provider 提供的对象；浏览器测试通过 `commands` 上的异步方法发起调用。
+通过 `commands`，可以在 Browser Mode 测试里调用 [`browser.commands`](/config/test/browser#commands) 中注册的 Node.js 函数。这些函数运行在 Node.js 进程中，可以直接调用 Node.js API 和当前 provider 提供的对象，浏览器端则以异步方法的方式调用它们。
 
 - **类型：** `BrowserCommands`
 
@@ -76,7 +76,7 @@ test('respects reduced motion', async ({ onTestFinished }) => {
 
 ## BrowserCommandContext
 
-每个命令都会收到 `BrowserCommandContext` 作为第一个参数。顶层字段与 provider 和浏览器引擎无关，各 provider 专属的对象与方法统一放在 `ctx.provider` 下。
+每个命令的第一个参数都是 `BrowserCommandContext`。顶层字段不区分 provider 和浏览器引擎，各 provider 提供的实例与方法统一放在 `ctx.provider` 下。
 
 - **类型：**
 
@@ -102,90 +102,58 @@ type BrowserCommandContext<TProviderHandles = {}> = {
 
 `ctx.provider` 里的 `page`、`context`、`root`、`frame` 默认类型都是 `unknown`。如果需要类型提示，可以传入从 `'playwright'` 导入的具体类型，例如 `BrowserCommandContext<{ page: Page; root: Page | FrameLocator }>`。
 
-- `projectName`：当前测试文件所属项目的名称（由宿主进程确定，不受浏览器传参影响）。
+- `projectName`：当前测试文件所属项目的名称。
 - `projectRoot`：所属项目根目录的绝对路径。
 - `instanceName`：当前浏览器实例名称（`browser.instances[].name`，未指定时默认等于 `browserName`）。
 - `browserName`：当前浏览器引擎（`'chromium' | 'firefox' | 'webkit'`）。
 - `testPath`：当前正在运行的测试文件的绝对路径。
 - `headless`：当前浏览器实例是否以 headless 模式运行。
-- `provider`：当前 provider 对象，包含 `{ name }` 以及该 provider 暴露的运行时实例与方法。
+- `provider`：当前 provider 对象，包含 `{ name }` 以及该 provider 提供的实例与方法。
 
-## Playwright provider 对象
+### ctx.provider
 
-当 `provider: 'playwright'` 时，`ctx.provider` 提供以下属性：
+- **类型：** `BrowserCommandProvider`
 
-| 属性      | 类型                   | 说明                                                                                                  |
-| --------- | ---------------------- | ----------------------------------------------------------------------------------------------------- |
-| `name`    | `'playwright'`         | 当前 provider 名称。                                                                                  |
-| `page`    | `Page`                 | Playwright `Page`，用于页面级 API（`emulateMedia`、请求拦截、键鼠输入、创建 CDP session 等）。        |
-| `context` | `BrowserContext`       | Playwright `BrowserContext`，用于权限、Cookie、存储与 `newCDPSession`。                               |
-| `root`    | `Page \| FrameLocator` | 统一的元素查询入口，在 headless（顶层页面）和 headed（UI iframe）模式下都能直接定位测试页面内的元素。 |
-| `frame()` | `() => Promise<Frame>` | 异步获取当前测试页面所在的 Playwright `Frame`。                                                       |
+当 `provider: 'playwright'` 时，`ctx.provider` 包含以下 Playwright 属性：
 
-### 使用 Playwright API 与 Node.js 模块
-
-```ts filename="test/commands.ts"
-import fs from 'node:fs/promises';
-import path from 'node:path';
-import type { BrowserCommand, BrowserCommandContext } from '@rstest/core';
-import type {
-  BrowserContext,
-  CDPSession,
-  Frame,
-  FrameLocator,
-  Page,
-} from 'playwright';
-
-type PwContext = BrowserCommandContext<{
-  page: Page;
-  context: BrowserContext;
-  root: Page | FrameLocator;
-  frame: () => Promise<Frame>;
-}>;
-
-const cdpSessions = new WeakMap<Page, CDPSession>();
-const FIXTURES = {
-  data: 'fixtures/data.json',
-} as const;
-
-export const myCommands = {
-  async screenshotElementBase64(ctx: PwContext, selector: string) {
-    const buffer = await ctx.provider.root.locator(selector).screenshot();
-    return buffer.toString('base64');
-  },
-  async throttleCpu(ctx: PwContext, rate: number) {
-    const { page, context } = ctx.provider;
-    if (rate <= 1) {
-      const existing = cdpSessions.get(page);
-      if (existing) {
-        cdpSessions.delete(page);
-        await existing.detach();
-      }
-      return;
-    }
-    const cdp = cdpSessions.get(page) ?? (await context.newCDPSession(page));
-    cdpSessions.set(page, cdp);
-    await cdp.send('Emulation.setCPUThrottlingRate', { rate });
-  },
-  async readFixture(ctx: PwContext, name: keyof typeof FIXTURES) {
-    return fs.readFile(path.join(ctx.projectRoot, FIXTURES[name]), 'utf-8');
-  },
-} satisfies Record<string, BrowserCommand<PwContext>>;
-```
+- `name`（`'playwright'`）：当前 provider 名称。
+- `page`（`Page`）：Playwright `Page`，用于页面级操作（`emulateMedia`、请求拦截、键鼠输入、创建 CDP session 等）。
+- `context`（`BrowserContext`）：Playwright `BrowserContext`，用于管理权限、Cookie、本地存储，以及调用 `newCDPSession`。
+- `root`（`Page | FrameLocator`）：统一的元素查询入口，在 headless（顶层页面）和 headed（UI iframe）模式下都能直接定位测试页面内的元素。
+- `frame()`（`() => Promise<Frame>`）：异步获取当前测试页面所在的 Playwright `Frame`。
 
 :::note
 Playwright 的 `context.newCDPSession()` 仅支持 Chromium，在 Firefox 和 WebKit 上会抛错。请避免在命令中调用 `page.goto()` 或关闭 `ctx.provider.page`，否则会导致测试页面跳转或 runner 中断。
 :::
 
-## TypeScript 类型标注
+## TypeScript
 
 `@rstest/core` 和 `@rstest/browser` 不依赖也不重导出 Playwright 类型。请在配置文件或命令模块中直接从 `'playwright'` 导入所需类型，方式与 [`browser.providerOptions`](/config/test/browser#provideroptions) 一致。
 
-`BrowserCommandContext<THandles>` 与 `BrowserCommandProvider<THandles>` 上的泛型参数仅用于由调用方声明 provider 成员类型，不做运行时校验。请将 `root` 标注为 `Page | FrameLocator`（不要只标 `Page`），以保证命令在 headless 与 headed 模式下行为一致。
+`BrowserCommandContext<THandles>` 和 `BrowserCommandProvider<THandles>` 的泛型参数只作用于编译期类型声明，不会在运行时校验。标注 `root` 时请写 `Page | FrameLocator`（不要只写 `Page`），避免用到仅 headless 下才存在的 `Page` 方法。
 
 ### InferBrowserCommands
 
-如果把命令单独定义在独立文件（如上面的 `test/commands.ts`）中，可以用 `InferBrowserCommands` 直接从命令对象推导出 `BrowserCommands`，不必手动维护两份声明。它会自动去掉首参 `ctx`，并将返回值类型统一包成 `Promise`：
+如果命令定义在独立文件中，可以用 `InferBrowserCommands` 直接推导出 `BrowserCommands`，不必手动维护两份类型。它会自动去掉第一个参数 `ctx`，并将返回值统一包装为 `Promise`：
+
+```ts filename="test/commands.ts"
+import type { BrowserCommand, BrowserCommandContext } from '@rstest/core';
+import type { Page } from 'playwright';
+
+type PwContext = BrowserCommandContext<{ page: Page }>;
+
+export const myCommands = {
+  async emulateReducedMotion(
+    ctx: PwContext,
+    reducedMotion: 'reduce' | 'no-preference',
+  ) {
+    await ctx.provider.page.emulateMedia({ reducedMotion });
+  },
+  getProjectName(ctx: PwContext) {
+    return ctx.projectName;
+  },
+} satisfies Record<string, BrowserCommand<PwContext>>;
+```
 
 ```ts filename="test/env.d.ts"
 import type { InferBrowserCommands } from '@rstest/browser';
@@ -200,17 +168,108 @@ declare module '@rstest/browser' {
 import { commands } from '@rstest/browser';
 import { expect, test } from '@rstest/core';
 
-test('reads fixture with inferred types', async () => {
-  // 参数 (name: 'data') 和返回值 Promise<string> 都会从 myCommands.readFixture 自动推导
-  const content = await commands.readFixture('data');
-  expect(content).toContain('ok');
+test('calls commands with inferred types', async () => {
+  // 返回值类型 Promise<string> 会从 myCommands.getProjectName 自动推导
+  expect(await commands.getProjectName()).toBe('rstest');
 });
 ```
 
-## 序列化与运行时规则
+## 常见示例
 
-- **JSON 序列化**：命令参数与返回值按标准 JSON 序列化传输（`void` 命令返回 `undefined`）。如果需要向浏览器返回二进制数据（如 `screenshot()` 或 `fs.readFile()` 返回的 `Buffer`），请在宿主侧转为 base64 字符串或数组后再返回。
+Rstest 默认不内置通用文件读写或 CDP 封装，你可以按需通过 `browser.commands` 编写 Node.js 侧能力。下面演示几个常见场景。
+
+### 使用 Playwright CDP
+
+在 Chromium 下，可以直接通过 `ctx.provider.context.newCDPSession(ctx.provider.page)` 创建 CDP session：
+
+```ts filename="rstest.config.ts"
+import { defineConfig, type BrowserCommandContext } from '@rstest/core';
+import type { BrowserContext, CDPSession, Page } from 'playwright';
+
+type CdpContext = BrowserCommandContext<{
+  page: Page;
+  context: BrowserContext;
+}>;
+
+const cdpSessions = new WeakMap<Page, CDPSession>();
+
+export default defineConfig({
+  browser: {
+    enabled: true,
+    provider: 'playwright',
+    commands: {
+      async throttleCpu(ctx: CdpContext, rate: number) {
+        const { page, context } = ctx.provider;
+        if (rate <= 1) {
+          const existing = cdpSessions.get(page);
+          cdpSessions.delete(page);
+          await existing?.detach();
+          return;
+        }
+        const cdp =
+          cdpSessions.get(page) ?? (await context.newCDPSession(page));
+        cdpSessions.set(page, cdp);
+        await cdp.send('Emulation.setCPUThrottlingRate', { rate });
+      },
+    },
+  },
+});
+```
+
+### 读取本地文件
+
+结合 `ctx.projectRoot` 与 `node:fs/promises` 读取本地测试文件，并用白名单限定可访问的路径：
+
+```ts filename="rstest.config.ts"
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { defineConfig } from '@rstest/core';
+
+const FIXTURES = {
+  data: 'fixtures/data.json',
+} as const;
+
+export default defineConfig({
+  browser: {
+    enabled: true,
+    provider: 'playwright',
+    commands: {
+      async readFixture(ctx, name: keyof typeof FIXTURES) {
+        return fs.readFile(path.join(ctx.projectRoot, FIXTURES[name]), 'utf-8');
+      },
+    },
+  },
+});
+```
+
+### 返回二进制数据
+
+通过 `ctx.provider.root` 查询元素可以同时兼容 headless 与 headed 模式；返回 `Buffer` 等二进制数据时，先转为 base64 字符串再通过 JSON 传回浏览器：
+
+```ts filename="rstest.config.ts"
+import { defineConfig, type BrowserCommandContext } from '@rstest/core';
+import type { FrameLocator, Page } from 'playwright';
+
+type RootContext = BrowserCommandContext<{ root: Page | FrameLocator }>;
+
+export default defineConfig({
+  browser: {
+    enabled: true,
+    provider: 'playwright',
+    commands: {
+      async screenshotElementBase64(ctx: RootContext, selector: string) {
+        const buffer = await ctx.provider.root.locator(selector).screenshot();
+        return buffer.toString('base64');
+      },
+    },
+  },
+});
+```
+
+## 使用约束
+
+- **JSON 序列化**：命令参数与返回值按标准 JSON 序列化传输（`void` 命令返回 `undefined`）。如果需要向浏览器返回二进制数据（如 `screenshot()` 或 `fs.readFile()` 返回的 `Buffer`），请在命令中转为 base64 字符串或数组后再返回。
 - **保留名限制**：命令名不能为空，也不能与 `then`、`toJSON` 或 `Object.prototype` 上的属性冲突（如 `constructor`、`__proto__`、`toString`、`valueOf` 等）。
-- **项目级隔离**：命令按项目隔离，项目归属完全由宿主进程判定（不信任浏览器端传入的项目名）。调用其他项目的命令会抛出未知命令错误。
-- **测试收集（`rstest list`）**：在测试收集阶段调用 `commands.*`（例如写在文件顶层）会直接抛错，避免执行 `rstest list` 时触发宿主副作用；写在 `test()` 回调内的命令在 `rstest list` 期间不会执行。
-- **默认不内置文件读写与原始 CDP 入口**：Rstest 默认不会向浏览器暴露通用的 `readFile`/`writeFile` 命令或直接操作 CDP 的入口，只开放你在配置中显式声明的命令。
+- **项目级隔离**：命令按项目隔离，项目归属由 Node.js 进程直接判定，不信任浏览器端传入的项目名。调用其他项目的命令会抛出未知命令错误。
+- **测试收集（`rstest list`）**：在测试收集阶段调用 `commands.*`（例如写在文件顶层）会直接抛错，避免执行 `rstest list` 时意外触发 Node.js 侧操作；写在 `test()` 回调内的命令在 `rstest list` 期间不会执行。
+- **不内置文件读写与 CDP 命令**：Rstest 默认不提供通用的 `readFile`/`writeFile` 或 CDP 命令，浏览器测试只能调用你在配置中显式声明的命令。
