@@ -147,7 +147,7 @@ function __rstest_clean_browser_module_cache__(moduleIds) {
         extractSourceMap: true,
       });
 
-      if (isDebug()) {
+      if (isDebug) {
         logger.log(
           `[rstest:browser] extractSourceMap rule added for: ${this.browserRuntimeDir}`,
         );
@@ -460,7 +460,7 @@ const createBrowserRsbuildDevConfig = (
   };
 } => {
   return {
-    writeToDisk: isDebug(),
+    writeToDisk: isDebug,
     // `enableHmr` is gated to headed watch by `shouldEnableBrowserHmr` — the one
     // path that reuses a page. See that helper for why fresh-page runs (headless,
     // or any one-shot) must not receive HMR pushes.
@@ -1259,7 +1259,9 @@ const handleOpenInEditor = async (
     res.statusCode = 204;
     res.end();
   } catch (error) {
-    logger.debug(`[Browser UI] Failed to open editor: ${String(error)}`);
+    if (isDebug) {
+      logger.debug(`[Browser UI] Failed to open editor: ${String(error)}`);
+    }
     res.statusCode = 500;
     res.end('Failed to open editor');
   }
@@ -1567,9 +1569,11 @@ export const createBrowserRuntime = async ({
       res.end(html);
       return true;
     } catch (error) {
-      logger.debug(
-        `[Browser UI] Failed to fetch container HTML from dev server: ${String(error)}`,
-      );
+      if (isDebug) {
+        logger.debug(
+          `[Browser UI] Failed to fetch container HTML from dev server: ${String(error)}`,
+        );
+      }
       return false;
     }
   };
@@ -1594,9 +1598,11 @@ export const createBrowserRuntime = async ({
       res.end(buffer);
       return true;
     } catch (error) {
-      logger.debug(
-        `[Browser UI] Failed to proxy asset from dev server: ${String(error)}`,
-      );
+      if (isDebug) {
+        logger.debug(
+          `[Browser UI] Failed to proxy asset from dev server: ${String(error)}`,
+        );
+      }
       return false;
     }
   };
@@ -2082,17 +2088,19 @@ export const createBrowserRuntime = async ({
                   entryTestFiles,
                 });
 
-                if (outcome.rerunAll) {
-                  logger.debug(
-                    outcome.reason === 'pre-entry'
-                      ? '[Watch] Pre-entry file changed, re-running all test files of the project'
-                      : '[Watch] Setup file changed, re-running all test files of the project',
-                  );
-                } else {
-                  for (const affectedFile of outcome.affectedTestFiles) {
+                if (isDebug) {
+                  if (outcome.rerunAll) {
                     logger.debug(
-                      `[Watch] Module dependency changed for test: ${affectedFile}`,
+                      outcome.reason === 'pre-entry'
+                        ? '[Watch] Pre-entry file changed, re-running all test files of the project'
+                        : '[Watch] Setup file changed, re-running all test files of the project',
                     );
+                  } else {
+                    for (const affectedFile of outcome.affectedTestFiles) {
+                      logger.debug(
+                        `[Watch] Module dependency changed for test: ${affectedFile}`,
+                      );
+                    }
                   }
                 }
 
@@ -2110,9 +2118,11 @@ export const createBrowserRuntime = async ({
                     project.name,
                     pending,
                   );
-                  logger.debug(
-                    `[Watch] Affected test files: ${outcome.affectedTestFiles.join(', ')}`,
-                  );
+                  if (isDebug) {
+                    logger.debug(
+                      `[Watch] Affected test files: ${outcome.affectedTestFiles.join(', ')}`,
+                    );
+                  }
                 }
               }
 
@@ -2215,7 +2225,7 @@ export const createBrowserRuntime = async ({
         ]);
       })());
 
-    if (isDebug()) {
+    if (isDebug) {
       await rsbuildInstance.inspectConfig({
         writeToDisk: true,
         // The server's own distPath is isolated per project inside the run's
@@ -2350,7 +2360,9 @@ export const createBrowserRuntime = async ({
         wss!.once('error', reject);
       });
       wsPort = (wss.address() as AddressInfo).port;
-      logger.debug(`[Browser UI] WebSocket server started on port ${wsPort}`);
+      if (isDebug) {
+        logger.debug(`[Browser UI] WebSocket server started on port ${wsPort}`);
+      }
     }
 
     let generation;

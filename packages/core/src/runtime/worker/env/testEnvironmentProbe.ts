@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import type { TestEnvironmentModuleReference } from '../../../types';
-import { logger } from '../../../utils';
+import { isDebug, logger } from '../../../utils';
 import type { HappyDOMModule, JSDOMModule } from './utils';
 
 type JSDOMBlobConvert = (globalObject: unknown, wrapper: unknown) => unknown;
@@ -78,7 +78,9 @@ export const probeBundledDependency = (
   // Share successful probes through a marker.
   const markerPath = `${bundlePath}.probe-ok`;
   if (fs.existsSync(markerPath)) {
-    logger.debug('Reusing successful bundled jsdom compatibility probe');
+    if (isDebug) {
+      logger.debug('Reusing successful bundled jsdom compatibility probe');
+    }
     return;
   }
 
@@ -95,6 +97,10 @@ export const probeBundledDependency = (
   try {
     fs.writeFileSync(markerPath, '');
   } catch (error) {
-    logger.debug(`Failed to share bundled jsdom compatibility probe: ${error}`);
+    if (isDebug) {
+      logger.debug(
+        `Failed to share bundled jsdom compatibility probe: ${error}`,
+      );
+    }
   }
 };

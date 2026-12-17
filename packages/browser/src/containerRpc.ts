@@ -1,5 +1,5 @@
 import type { IncomingMessage } from 'node:http';
-import { logger } from '@rstest/core/internal/browser';
+import { isDebug, logger } from '@rstest/core/internal/browser';
 import { type BirpcReturn, createBirpc } from 'birpc';
 import type { WebSocket, WebSocketServer } from 'ws';
 import type {
@@ -156,15 +156,19 @@ class ContainerRpcSession {
     runId: string,
     testNamePattern?: string,
   ): Promise<void> {
-    logger.debug(
-      `[Browser UI] reloadTestFile called, rpc: ${this.rpc ? 'exists' : 'null'}, ws: ${this.ws ? 'exists' : 'null'}`,
-    );
+    if (isDebug) {
+      logger.debug(
+        `[Browser UI] reloadTestFile called, rpc: ${this.rpc ? 'exists' : 'null'}, ws: ${this.ws ? 'exists' : 'null'}`,
+      );
+    }
     if (!this.rpc) {
       throw new Error('Browser UI RPC not available for reloadTestFile');
     }
-    logger.debug(
-      `[Browser UI] Calling reloadTestFile: ${testFile} (run ${runId})`,
-    );
+    if (isDebug) {
+      logger.debug(
+        `[Browser UI] Calling reloadTestFile: ${testFile} (run ${runId})`,
+      );
+    }
     await this.rpc.reloadTestFile(testFile, runId, testNamePattern);
   }
 }
@@ -195,9 +199,11 @@ export class ContainerRpcHub {
   constructor(wss: WebSocketServer) {
     wss.on('connection', (ws: WebSocket, req?: IncomingMessage) => {
       const containerId = parseContainerId(req);
-      logger.debug(
-        `[Browser UI] Container WebSocket connected (containerId: ${containerId ?? '<default>'})`,
-      );
+      if (isDebug) {
+        logger.debug(
+          `[Browser UI] Container WebSocket connected (containerId: ${containerId ?? '<default>'})`,
+        );
+      }
       if (containerId) {
         const session = this.sessions.get(containerId);
         if (session) {

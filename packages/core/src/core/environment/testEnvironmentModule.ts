@@ -17,7 +17,7 @@ import type {
   InternalProjectContext,
   TestEnvironmentModuleReference,
 } from '../../types';
-import { isAdditionalNodeBuiltin, logger } from '../../utils';
+import { isAdditionalNodeBuiltin, isDebug, logger } from '../../utils';
 import { getHostExecArgv } from '../../utils/workers';
 import {
   importMetaHook,
@@ -476,9 +476,11 @@ const shouldPrebundle = async ({
     return true;
   }
 
-  logger.debug(
-    `Skipping automatic prebundle for unsupported ${packageName} major version ${major ?? 'unknown'}; falling back to its native entry.`,
-  );
+  if (isDebug) {
+    logger.debug(
+      `Skipping automatic prebundle for unsupported ${packageName} major version ${major ?? 'unknown'}; falling back to its native entry.`,
+    );
+  }
   return false;
 };
 
@@ -588,7 +590,7 @@ export const prepareTestEnvironmentModules = async ({
       }
 
       reference.bundlePath = await bundlePathPromise;
-      if (reference.bundlePath) {
+      if (isDebug && reference.bundlePath) {
         const size = await stat(reference.bundlePath)
           .then((stats) => stats.size)
           .catch(() => undefined);

@@ -26,8 +26,6 @@ import { castArray, TEMP_RSTEST_OUTPUT_DIR } from '../../src/utils';
 import { decompressSourceMap } from '../../src/utils/assetFiles';
 import { withTempDir } from '../helpers/tempDir';
 
-process.env.DEBUG = 'false';
-
 const rootPath = join(__dirname, '../..');
 
 const createFakeRsbuild = ({
@@ -616,23 +614,17 @@ describe('prepareRsbuild', () => {
   });
 
   it('closes the dev server when config inspection fails', async () => {
-    const debug = process.env.DEBUG;
     const { close, rsbuildInstance } = createFakeRsbuild({
       inspectConfigError: new Error('config inspection failed'),
     });
-    process.env.DEBUG = 'rstest';
 
-    try {
-      await expect(
-        createTestRsbuildServer(rsbuildInstance, {
-          ...withDefaultConfig({ root: rootPath }),
-          projects: [],
-        }),
-      ).rejects.toThrow('config inspection failed');
-      expect(close).toHaveBeenCalledOnce();
-    } finally {
-      process.env.DEBUG = debug;
-    }
+    await expect(
+      createTestRsbuildServer(rsbuildInstance, {
+        ...withDefaultConfig({ root: rootPath }),
+        projects: [],
+      }),
+    ).rejects.toThrow('config inspection failed');
+    expect(close).toHaveBeenCalledOnce();
   });
 
   it('should list browser shard entries after node modifyRstestConfig hooks', async () => {
