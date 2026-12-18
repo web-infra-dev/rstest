@@ -1,17 +1,11 @@
 import fs from 'node:fs';
 import type { TestEnvironmentModuleReference } from '../../../types';
 import { isDebug, logger } from '../../../utils';
-import type { HappyDOMModule, JSDOMModule } from './utils';
-
-type JSDOMBlobConvert = (globalObject: unknown, wrapper: unknown) => unknown;
+import type { JSDOMDependency } from './jsdom';
+import type { HappyDOMModule } from './utils';
 
 export type LoadedTestEnvironmentModule =
-  | {
-      name: 'jsdom';
-      module: JSDOMModule;
-      resolvedPath: string;
-      blobConvert?: JSDOMBlobConvert;
-    }
+  | ({ name: 'jsdom' } & JSDOMDependency)
   | {
       name: 'happy-dom';
       module: HappyDOMModule;
@@ -33,14 +27,14 @@ export const validateBuiltinDependency = (
     // Dynamic imports expose functions as the broad Function type.
     const blobConvert =
       typeof module.__rstestBlobConvert === 'function'
-        ? (module.__rstestBlobConvert as JSDOMBlobConvert)
+        ? (module.__rstestBlobConvert as JSDOMDependency['blobConvert'])
         : undefined;
 
     return {
       name: 'jsdom',
       // The runtime shape is checked above; the cast preserves package types
       // without duplicating every jsdom export in this internal wire adapter.
-      module: module as JSDOMModule,
+      module: module as JSDOMDependency['module'],
       resolvedPath: reference.resolvedPath,
       blobConvert,
     };

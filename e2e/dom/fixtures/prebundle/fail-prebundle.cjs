@@ -2,6 +2,21 @@ const fs = require('node:fs/promises');
 const { syncBuiltinESMExports } = require('node:module');
 const originalWriteFile = fs.writeFile;
 
+// Exercise the forced, out-of-matrix path without another jsdom installation.
+if (process.env.PREBUNDLE_FAILURE === 'probe') {
+  const originalReadFile = fs.readFile;
+  fs.readFile = async function (path, ...args) {
+    const data = await originalReadFile.call(this, path, ...args);
+    if (
+      typeof data === 'string' &&
+      /[/\\]jsdom[/\\]package\.json$/.test(String(path))
+    ) {
+      return JSON.stringify({ ...JSON.parse(data), version: '28.1.0' });
+    }
+    return data;
+  };
+}
+
 const wrapJsdomExport = (data, body) =>
   data.replace(
     "export * from 'jsdom';",
@@ -32,6 +47,16 @@ fs.writeFile = function (path, data, ...args) {
       data += '\nexport const = ;';
     } else if (process.env.PREBUNDLE_FAILURE === 'load') {
       data += '\nthrow new Error("injected prebundle load failure");';
+    } else if (process.env.PREBUNDLE_FAILURE === 'constructor') {
+      data = data.replace(
+        "export * from 'jsdom';",
+        `export { CookieJar, VirtualConsole } from 'jsdom';
+export class JSDOM {
+  constructor() {
+    throw new Error('injected jsdom constructor failure');
+  }
+}`,
+      );
     } else if (process.env.PREBUNDLE_FAILURE === 'probe') {
       data = wrapJsdomExport(
         data,
@@ -40,8 +65,17 @@ fs.writeFile = function (path, data, ...args) {
     } else if (process.env.PREBUNDLE_JSDOM_LOG) {
       data = wrapJsdomExport(
         data,
-        `if (process.env.PREBUNDLE_JSDOM_LOG) { __rstestJsdomFs.appendFileSync(process.env.PREBUNDLE_JSDOM_LOG, JSON.stringify({ pid: process.pid, directory: __rstestNodeModule.getCompileCacheDir?.() }) + "\\n"); }`,
+        `if (process.env.PREBUNDLE_JSDOM_LOG) { __rstestJsdomFs.appendFileSync(process.env.PREBUNDLE_JSDOM_LOG, JSON.stringify({ event: "setup", directory: __rstestNodeModule.getCompileCacheDir?.() }) + "\\n"); }`,
       );
+      data += `
+const flush = __rstestNodeModule.flushCompileCache;
+if (flush) {
+  __rstestNodeModule.flushCompileCache = () => {
+    __rstestJsdomFs.appendFileSync(process.env.PREBUNDLE_JSDOM_LOG, JSON.stringify({ event: 'flush' }) + "\\n");
+    return flush();
+  };
+}
+`;
     }
   }
   return originalWriteFile.call(this, path, data, ...args);

@@ -126,6 +126,8 @@ export type TestEnvironmentModuleReference = {
   resolvedPath: string;
   /** Optional ESM prebundle. Loading falls back to `resolvedPath`. */
   bundlePath?: string;
+  /** Probe jsdom only when forced outside the automatic compatibility matrix. */
+  probeJsdom?: boolean;
 };
 
 export type CurrentTaskInfo = Pick<

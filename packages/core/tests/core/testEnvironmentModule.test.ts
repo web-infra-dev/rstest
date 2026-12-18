@@ -142,6 +142,7 @@ exports.canvasToken = canvas.token;
           packageName: 'jsdom',
           resolvedPath: projectJsdomPath,
         });
+        expect(moduleReference?.probeJsdom).toBeUndefined();
         expect(moduleReference?.bundlePath).toBeTruthy();
         if (!moduleReference?.bundlePath) {
           throw new Error('Expected jsdom to be bundled.');
@@ -586,6 +587,7 @@ exports.canvasInstalled = canvasInstalled;
       try {
         const moduleReference = result.modules.get('jsdom');
         expect(moduleReference?.resolvedPath).toBeTruthy();
+        expect(moduleReference?.probeJsdom).toBeUndefined();
         expect(moduleReference?.bundlePath).toBeTruthy();
         if (!moduleReference?.bundlePath) {
           throw new Error('Expected jsdom to be bundled.');
@@ -751,6 +753,7 @@ export class JSDOM {}`,
       });
 
       try {
+        expect(result.modules.get('jsdom')?.probeJsdom).toBe(true);
         expect(result.modules.get('jsdom')?.bundlePath).toBeTruthy();
       } finally {
         await result.cleanup();

@@ -324,19 +324,16 @@ const createBundleEntrySource = async (
     return `export * from 'jsdom';\n`;
   }
 
-  let blobConverterPath: string;
+  const blobModule = 'jsdom/lib/generated/idl/Blob.js';
   try {
-    blobConverterPath = createRequire(reference.resolvedPath).resolve(
-      'jsdom/lib/generated/idl/Blob',
-    );
+    createRequire(reference.resolvedPath).resolve(blobModule);
   } catch {
     return `export * from 'jsdom';\n`;
   }
 
-  const blobConverterModuleUrl = JSON.stringify(
-    pathToFileURL(blobConverterPath).href,
-  );
-  return `export * from 'jsdom';\nexport { convert as __rstestBlobConvert } from ${blobConverterModuleUrl};\n`;
+  // A file URL creates a second Rspack module with a different Web IDL
+  // registry. Resolve through the same jsdom alias as the DOM constructors.
+  return `export * from 'jsdom';\nexport { convert as __rstestBlobConvert } from '${blobModule}';\n`;
 };
 
 export type BuildTestEnvironmentModuleOptions = {
@@ -438,41 +435,6 @@ const buildTestEnvironmentModuleInChild = (
     });
   });
 
-const shouldPrebundle = async ({
-  name,
-  packageName,
-  project,
-  resolvedPath,
-}: {
-  name: EnvironmentDependencyName;
-  packageName: string;
-  project: InternalProjectContext;
-  resolvedPath: string;
-}): Promise<boolean> => {
-  const option = project.normalizedConfig.testEnvironment.prebundle ?? 'auto';
-  if (option === true) {
-    return true;
-  }
-  if (option === false) {
-    return false;
-  }
-
-  const major = await getPackageMajorVersion({
-    packageName,
-    resolvedPath,
-  });
-  if (major !== undefined && canAutoPrebundle(name, major)) {
-    return true;
-  }
-
-  if (isDebug) {
-    logger.debug(
-      `Skipping automatic prebundle for unsupported ${packageName} major version ${major ?? 'unknown'}; falling back to its native entry.`,
-    );
-  }
-  return false;
-};
-
 export const prepareTestEnvironmentModules = async ({
   projects,
   rootPath,
@@ -538,15 +500,22 @@ export const prepareTestEnvironmentModules = async ({
       };
       nextModules.set(project.environmentName, reference);
 
-      if (
-        !(await shouldPrebundle({
-          name,
-          packageName,
-          project,
-          resolvedPath,
-        }))
-      ) {
+      const option = project.normalizedConfig.testEnvironment.prebundle;
+      if (option === false) {
         continue;
+      }
+      const major = await getPackageMajorVersion({ packageName, resolvedPath });
+      const supported = major !== undefined && canAutoPrebundle(name, major);
+      if (!supported && option !== true) {
+        if (isDebug) {
+          logger.debug(
+            `Skipping automatic prebundle for unsupported ${packageName} major version ${major ?? 'unknown'}; falling back to its native entry.`,
+          );
+        }
+        continue;
+      }
+      if (name === 'jsdom' && !supported) {
+        reference.probeJsdom = true;
       }
 
       const bundleKey = resolvedPath;
@@ -557,7 +526,7 @@ export const prepareTestEnvironmentModules = async ({
         bundlePathPromise = buildModule(
           {
             bundleId: bundlePaths.size,
-            compileCacheDir: name === 'jsdom' ? compileCacheDir : undefined,
+            compileCacheDir: reference.probeJsdom ? compileCacheDir : undefined,
             projectRoot: project.rootPath,
             reference,
             tempRoot,
