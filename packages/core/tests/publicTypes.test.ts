@@ -410,6 +410,36 @@ describe('public types and built-in reporter options', () => {
   });
 
   it.for(moduleResolutions)(
+    'types sync and async test sequencers only at the root under $moduleResolution',
+    async ({ moduleResolution }) => {
+      await emitDeclarations(
+        `
+        import { defineConfig, type ProjectConfig, type TestSequencer } from '@rstest/core';
+
+        const sequencer: TestSequencer = (paths) => paths.sort();
+        export const syncConfig = defineConfig({ sequence: { sequencer } });
+        export const asyncConfig = defineConfig({
+          sequence: {
+            async sequencer(paths, { projectName }) {
+              return projectName === 'unit' ? paths.reverse() : paths;
+            },
+          },
+        });
+
+        export const project: ProjectConfig = {
+          sequence: {
+            hooks: 'list',
+            // @ts-expect-error Only the root config can set a test sequencer.
+            sequencer,
+          },
+        };
+        `,
+        moduleResolution,
+      );
+    },
+  );
+
+  it.for(moduleResolutions)(
     'infers object rows for tagged templates under $moduleResolution',
     async ({ moduleResolution }) => {
       await emitDeclarations(

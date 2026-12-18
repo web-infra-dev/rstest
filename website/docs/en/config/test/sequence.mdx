@@ -1,13 +1,15 @@
 ---
-description: Configure the execution order of lifecycle hooks and setup files.
+description: Configure the execution order of lifecycle hooks, setup files, and test files.
 ---
+
+import { ApiMeta } from '@components/ApiMeta';
 
 # sequence
 
-- **Type:** `{ hooks?: 'stack' | 'list' | 'parallel'; setupFiles?: 'list' | 'parallel' }`
+- **Type:** `{ hooks?: 'stack' | 'list' | 'parallel'; setupFiles?: 'list' | 'parallel'; sequencer?: TestSequencer }`
 - **Default:** `{ hooks: 'stack', setupFiles: 'list' }`
 
-Configure the execution order of Rstest lifecycle hooks and setup files.
+Configure execution order in Rstest.
 
 ## sequence.hooks
 
@@ -64,3 +66,29 @@ export default defineConfig({
   },
 });
 ```
+
+## sequence.sequencer
+
+<ApiMeta addedVersion="1.0.0" />
+
+- **Type:** `(testPaths: string[], context: { projectName: string }) => string[] | Promise<string[]>`
+- **Default:** `undefined`
+
+Set `sequence.sequencer` in the root config to customize the order in which Rstest queues test files. After filtering and sharding, Rstest calls the function once per project with selected files. It passes their absolute paths in the default order. Return every path exactly once.
+
+For example, queue smoke tests first while preserving the [default order](/config/test/pool#test-file-scheduling) within each group.
+
+```ts filename="rstest.config.ts"
+import { defineConfig, type TestSequencer } from '@rstest/core';
+
+const priority = (path: string) => (path.endsWith('.smoke.test.ts') ? 0 : 1);
+
+const sequencer: TestSequencer = (paths) =>
+  paths.sort((a, b) => priority(a) - priority(b));
+
+export default defineConfig({
+  sequence: { sequencer },
+});
+```
+
+In watch mode the callback receives only the files selected for that rerun. In Browser Mode all instances of a project share the same order. With multiple workers, files can finish in a different order.

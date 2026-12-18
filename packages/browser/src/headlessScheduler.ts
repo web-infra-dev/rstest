@@ -73,7 +73,6 @@ type HeadlessSchedulerDeps = {
   /** Multi-lane runs only: the budget shared with headed lanes. */
   fileLimiter?: ConcurrencyLimiter;
   hostOptions: BrowserHostConfig;
-  watchState: BrowserRuntime['watchState'];
   isWatchMode: boolean;
   createDispatchRouter: (
     options?: HostDispatchRouterOptions,
@@ -103,7 +102,6 @@ export const createHeadlessScheduler = async ({
   projectRuntimeConfigs,
   fileLimiter,
   hostOptions,
-  watchState,
   isWatchMode,
   createDispatchRouter,
   handlers: { handleFatal, handleTestFileComplete },
@@ -893,27 +891,6 @@ export const createHeadlessScheduler = async ({
   const rawCoverage = await runFilesWithPool(allTestFiles);
   const testTime = Date.now() - testStart;
 
-  // A queued scope can go stale before its cycle is dequeued — a later trigger
-  // may have rebuilt the file set without one of these files — so a path that
-  // no longer resolves is skipped rather than failing the cycle beside its
-  // still-valid siblings.
-  const runScope = async (
-    testPaths: string[],
-    updateSnapshot: SnapshotUpdateState,
-  ): Promise<unknown[]> => {
-    const pathSet = new Set(
-      testPaths.map((testPath) => getTestPathKey(testPath)),
-    );
-    return runFilesWithPool(
-      watchState.lastTestFiles.filter(
-        (file) =>
-          rowsByProject.has(file.projectName) &&
-          pathSet.has(getTestPathKey(file.testPath)),
-      ),
-      updateSnapshot,
-    );
-  };
-
   const closeHeadlessLane = !isWatchMode
     ? async () => {
         sessionRegistry.clear();
@@ -923,7 +900,7 @@ export const createHeadlessScheduler = async ({
   return {
     testTime,
     rawCoverage,
-    runScope,
+    runScope: runFilesWithPool,
     close: closeHeadlessLane,
   };
 };

@@ -21,7 +21,11 @@ const baseNormalizedConfig = {
   disableConsoleIntercept: false,
   testEnvironment: { name: 'node' },
   hookTimeout: 10000,
-  sequence: { hooks: 'list' },
+  sequence: {
+    hooks: 'list',
+    setupFiles: 'parallel',
+    sequencer: (paths: string[]) => paths,
+  },
   isolate: true,
   coverage: { enabled: false, reporters: [] as unknown[] },
   snapshotFormat: {},
@@ -44,14 +48,14 @@ const makeProject = (
   }) as unknown as InternalProjectContext;
 
 describe('projectRuntimeConfig', () => {
-  it('preserves hook order for node and browser workers', () => {
+  it('only projects runtime sequence options to node and browser workers', () => {
     const project = makeProject();
     expect(
       projectRuntimeConfig(project, { envMode: 'inherit' }).sequence,
-    ).toEqual({ hooks: 'list' });
+    ).toEqual({ hooks: 'list', setupFiles: 'parallel' });
     expect(
       projectRuntimeConfig(project, { envMode: 'static' }).sequence,
-    ).toEqual({ hooks: 'list' });
+    ).toEqual({ hooks: 'list', setupFiles: 'parallel' });
   });
 
   it('preserves repeats for node and browser workers', () => {
