@@ -1,4 +1,6 @@
+import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import nodeModule from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -76,48 +78,123 @@ describe.for(['jsdom', 'happy-dom'])('%s prebundle fallback', (environment) => {
   );
 });
 
-it('probes the jsdom prebundle once during build instead of inside pool workers', async ({
-  onTestFinished,
-}) => {
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rstest-jsdom-probe-'));
-  const logPath = path.join(tempDir, 'jsdom-pids.log');
-  onTestFinished(() => {
-    fs.rmSync(tempDir, { recursive: true, force: true });
-  });
+it.for(['forks', 'threads'] as const)(
+  'probes jsdom once during build and shares the isolated %s cache',
+  async (pool, { onTestFinished }) => {
+    const tempDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'rstest-jsdom-probe-'),
+    );
+    const logPath = path.join(tempDir, 'jsdom.jsonl');
+    onTestFinished(() => {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    });
 
-  const { cli, expectExecSuccess } = await runRstestCli({
-    command: 'rstest',
-    args: [
-      'run',
-      '--config',
-      'rstest.prebundle.config.mts',
-      '--project',
-      'jsdom',
-    ],
-    options: {
-      nodeOptions: {
-        cwd,
-        env: {
-          PREBUNDLE_JSDOM_LOG: logPath,
-          NODE_OPTIONS: `--require=${JSON.stringify(preload)}`,
+    const { cli, expectExecSuccess } = await runRstestCli({
+      command: 'rstest',
+      args: [
+        'run',
+        '--config',
+        'rstest.prebundle.config.mts',
+        '--project',
+        'jsdom',
+        '--pool.type',
+        pool,
+        '--isolate',
+        'true',
+      ],
+      unsetEnv: [
+        'NODE_COMPILE_CACHE',
+        'NODE_COMPILE_CACHE_READONLY',
+        'NODE_COMPILE_CACHE_PORTABLE',
+        'NODE_DISABLE_COMPILE_CACHE',
+        'NODE_V8_COVERAGE',
+      ],
+      options: {
+        nodeOptions: {
+          cwd,
+          env: {
+            PREBUNDLE_JSDOM_LOG: logPath,
+            NODE_OPTIONS: `--require=${JSON.stringify(preload)}`,
+          },
         },
       },
-    },
-    onTestFinished,
-  });
-  await expectExecSuccess();
-  expect(cli.stdout).toContain('Tests 1 passed');
+      onTestFinished,
+    });
+    await expectExecSuccess();
+    expect(cli.stdout).toContain('Tests 1 passed');
 
-  const pids = fs
-    .readFileSync(logPath, 'utf8')
-    .trim()
-    .split('\n')
-    .filter(Boolean);
-  // One JSDOM instantiation in the disposable prebundle child (compatibility probe)
-  // and one in the test worker (test environment setup) — never two in the worker.
-  expect(pids).toHaveLength(2);
-  expect(new Set(pids).size).toBe(2);
-});
+    const setups = fs
+      .readFileSync(logPath, 'utf8')
+      .trim()
+      .split('\n')
+      .map((line): { pid: number; directory?: string } => JSON.parse(line));
+    expect(setups).toHaveLength(2);
+    const [probe, worker] = setups;
+    assert.ok(probe && worker);
+    expect(probe.pid).not.toBe(worker.pid);
+    expect(probe.directory).toBe(worker.directory);
+    const [major = 0, minor = 0] = process.versions.node.split('.').map(Number);
+    const supportsReadOnly = major > 26 || (major === 26 && minor >= 8);
+    if (
+      typeof nodeModule.flushCompileCache === 'function' &&
+      (pool === 'forks' || supportsReadOnly)
+    ) {
+      assert.ok(probe.directory);
+      expect(probe.directory).toContain('rstest-worker-');
+      expect(fs.existsSync(path.dirname(probe.directory))).toBe(false);
+    } else {
+      expect(probe.directory).toBeUndefined();
+    }
+  },
+);
+
+it.skipIf(process.platform === 'win32').for(['run', 'list'])(
+  'cleans up an interrupted jsdom prebundle during %s',
+  async (command, { onTestFinished }) => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rstest-interrupt-'));
+    onTestFinished(() => fs.rmSync(tmp, { recursive: true, force: true }));
+    const { cli, expectExecFailed } = await runRstestCli({
+      command: 'rstest',
+      args: [
+        command,
+        '--config',
+        'rstest.prebundle.config.mts',
+        '--project',
+        'jsdom',
+        '--isolate',
+        'true',
+      ],
+      unsetEnv: [
+        'NODE_COMPILE_CACHE',
+        'NODE_COMPILE_CACHE_READONLY',
+        'NODE_COMPILE_CACHE_PORTABLE',
+        'NODE_DISABLE_COMPILE_CACHE',
+        'NODE_V8_COVERAGE',
+      ],
+      options: {
+        nodeOptions: {
+          cwd,
+          env: {
+            TMPDIR: tmp,
+            PREBUNDLE_FAILURE: 'interrupt',
+            NODE_OPTIONS: `--require=${JSON.stringify(preload)}`,
+          },
+        },
+      },
+      onTestFinished,
+    });
+    await cli.waitForStdout('building jsdom prebundle');
+    const owned = () =>
+      fs.readdirSync(tmp).filter((name) => name.startsWith('rstest-'));
+    if (typeof nodeModule.flushCompileCache === 'function') {
+      expect(owned()).toContainEqual(expect.stringMatching(/^rstest-worker-/));
+    }
+    cli.exec.process!.kill('SIGTERM');
+    await expectExecFailed();
+    expect(cli.exec.process!.exitCode).toBe(143);
+    expect(owned()).toEqual([]);
+  },
+);
 
 it('falls back to native jsdom when the prebundle fails its compatibility probe', async ({
   onTestFinished,
