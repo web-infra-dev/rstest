@@ -1854,7 +1854,7 @@ export const createBrowserRuntime = async ({
                         ]),
                       );
                     },
-                    rspack: (rspackConfig) => {
+                    rspack: (rspackConfig, { environment }) => {
                       rspackConfig.mode = 'development';
                       // Web parameterization of the node mock transform:
                       // RstestPlugin (hoist + path injection), the
@@ -1882,6 +1882,9 @@ export const createBrowserRuntime = async ({
                           usedExports: false,
                           concatenateModules: false,
                         };
+                      } else if (!environment.config.dev.writeToDisk) {
+                        // Each browser project has its own server and fresh memfs.
+                        rspackConfig.output.compareBeforeEmit ??= false;
                       }
                       rspackConfig.plugins = rspackConfig.plugins || [];
                       rspackConfig.plugins.push(

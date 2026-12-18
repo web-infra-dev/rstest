@@ -3231,6 +3231,44 @@ describe('prepareRsbuild', () => {
   });
 
   it.each([
+    ['run', false, undefined, false],
+    ['list', false, undefined, false],
+    ['watch', false, undefined, undefined],
+    ['run', true, undefined, undefined],
+    ['run', false, true, true],
+  ] as const)(
+    'resolves compareBeforeEmit for %s (writeToDisk=%s, override=%s)',
+    async (command, writeToDisk, override, expected) => {
+      const normalizedConfig = withDefaultConfig({
+        root: rootPath,
+        dev: { writeToDisk },
+        tools: { rspack: { output: { compareBeforeEmit: override } } },
+      });
+      const rsbuildInstance = await prepareRsbuild({
+        context: {
+          rootPath,
+          command,
+          normalizedConfig,
+          projects: [
+            {
+              name: 'test',
+              environmentName: 'test',
+              rootPath,
+              normalizedConfig,
+            },
+          ],
+        } as unknown as InternalContext,
+        globTestSourceEntries: async () => ({}),
+      });
+
+      const { origin } = await rsbuildInstance.inspectConfig();
+      expect(origin.bundlerConfigs[0]?.output?.compareBeforeEmit).toBe(
+        expected,
+      );
+    },
+  );
+
+  it.each([
     { command: 'run', nativeWatcher: undefined },
     { command: 'run', nativeWatcher: false },
     { command: 'run', nativeWatcher: true },
