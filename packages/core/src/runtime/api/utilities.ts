@@ -571,7 +571,7 @@ const buildRstestUtilities = async (): Promise<{
     },
     stubGlobal: (name: string | symbol | number, value: any) => {
       const runtimeGlobal = getRuntimeGlobal();
-      const key = typeof name === 'number' ? String(name) : name;
+      const key = typeof name === 'number' ? `${name}` : name;
       const descriptorStack = originalGlobalValues.get(key) ?? [];
       const entry = {
         descriptor: Object.getOwnPropertyDescriptor(runtimeGlobal, key),
