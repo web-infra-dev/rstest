@@ -625,7 +625,8 @@ export const createRsbuildServer = async ({
       const getEntryPath = (file: string) =>
         file.startsWith(outputPath) ? file : getAssetPath(file);
 
-      for (const [entry, data] of Object.entries(manifest.entries)) {
+      for (const entry of Object.keys(manifest.entries)) {
+        const data = manifest.entries[entry]!;
         entryFiles[entry] = [
           ...(data.initial?.js || []),
           ...(data.async?.js || []),
