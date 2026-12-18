@@ -676,7 +676,10 @@ export const createRsbuildServer = async ({
       // Per-asset size lookup for entrypoints that only report asset names.
       // Entrypoint-level `assetsSize`/`assets[].size` are optional in the rspack
       // stats types, but the top-level `assets[].size` is always present.
-      const assetSizes = new Map(assets!.map((a) => [a.name, a.size]));
+      const assetSizes = new Map<string, number>();
+      for (const asset of assets!) {
+        assetSizes.set(asset.name, asset.size);
+      }
 
       for (const entry of Object.keys(entrypoints!)) {
         const e = entrypoints![entry]!;
