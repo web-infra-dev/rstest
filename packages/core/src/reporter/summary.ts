@@ -25,6 +25,7 @@ import type {
 import {
   bgColor,
   color,
+  failureColor,
   formatTestPath,
   logger,
   POINTER,
@@ -243,13 +244,16 @@ export const printSummaryErrorLogs = async ({
     await printError(error, getSourcemap, rootPath);
   }
 
+  const failLabel = color.isColorSupported
+    ? bgColor('bgRed', ' FAIL ')
+    : ` ${failureColor.red('FAIL')} `;
   for (const test of failedTests) {
     const relativePath = test.relativeTestPath;
     const nameStr = test.fullName;
 
     //  FAIL  tests/index.test.ts > suite name > test case name
     logger.stderr(
-      `${bgColor('bgRed', ' FAIL ')} ${prettyTestPath(relativePath)} ${nameStr.length ? `${color.dim(TEST_DELIMITER)} ${nameStr}` : ''}`,
+      `${failLabel} ${prettyTestPath(relativePath)} ${nameStr.length ? `${color.dim(TEST_DELIMITER)} ${nameStr}` : ''}`,
     );
 
     if (test.errors) {

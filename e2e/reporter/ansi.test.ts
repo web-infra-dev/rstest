@@ -13,6 +13,66 @@ const vtControlSequenceRegex = new RegExp(
 );
 
 describe('ansi', () => {
+  it('only highlights FAIL in CI', async ({ onTestFinished }) => {
+    const { cli, expectExecFailed } = await runRstestCli({
+      command: 'rstest',
+      args: ['run', 'agent-md/index.test.ts'],
+      stripAnsi: false,
+      onTestFinished,
+      unsetEnv: ['FORCE_COLOR', 'NO_COLOR'],
+      options: {
+        nodeOptions: {
+          cwd: join(__dirname, 'fixtures'),
+          env: { CI: 'true', GITHUB_ACTIONS: 'true', RSTEST_NO_AGENT: '1' },
+        },
+      },
+    });
+
+    await expectExecFailed();
+    expect(cli.stdout).toContain('Test Files 1 failed');
+    expect(cli.stdout).toContain('::error');
+    expect(cli.stdout).not.toContain(escapeChar);
+    expect(cli.stderr).toContain('- 3\n+ 2');
+    expect(cli.stderr).toContain('> 5 |     expect(1 + 1).toBe(3);');
+    expect(cli.stderr).toMatch(/\n\s+\|\s+\^/);
+    const fail = `${escapeChar}[31mFAIL${escapeChar}[39m`;
+    expect(cli.stderr).toContain(`${fail}  agent-md/index.test.ts`);
+    expect(cli.stderr.replace(fail, 'FAIL')).not.toContain(escapeChar);
+  });
+
+  it.for([true, false])(
+    'uses static TTY output only for agents (agent = %s)',
+    async (agent, { onTestFinished }) => {
+      const { cli, expectExecFailed } = await runRstestCli({
+        command: 'rstest',
+        args: [
+          'run',
+          'agent-md/index.test.ts',
+          '-c',
+          'rstest.tty.config.mts',
+          '--reporter=default',
+        ],
+        stripAnsi: false,
+        onTestFinished,
+        unsetEnv: ['CI', 'FORCE_COLOR', 'RSTEST_NO_AGENT'],
+        options: {
+          nodeOptions: {
+            cwd: join(__dirname, 'fixtures'),
+            env: {
+              NO_COLOR: '1',
+              ...(agent ? { AI_AGENT: 'x' } : { RSTEST_NO_AGENT: '1' }),
+            },
+          },
+        },
+      });
+
+      await expectExecFailed();
+      expect(cli.stdout).toContain('Test Files 1 failed');
+      expect(cli.stdout.includes('RUNS')).toBe(!agent);
+      expect(vtControlSequenceRegex.test(cli.stdout)).toBe(!agent);
+    },
+  );
+
   it.for([
     {
       name: 'colors code frame gutters and pointers without highlighting source',
@@ -22,8 +82,14 @@ describe('ansi', () => {
     },
     {
       name: 'disables ansi output when NO_COLOR is set',
-      env: { NO_COLOR: '1' },
+      env: { NO_COLOR: '1', CI: 'true', RSTEST_NO_AGENT: '1' },
       unsetEnv: ['FORCE_COLOR'],
+      expectAnsi: false,
+    },
+    {
+      name: 'disables all highlighting in CI with FORCE_COLOR=0',
+      env: { FORCE_COLOR: '0', CI: 'true', RSTEST_NO_AGENT: '1' },
+      unsetEnv: ['NO_COLOR'],
       expectAnsi: false,
     },
     {
@@ -37,54 +103,44 @@ describe('ansi', () => {
       env: { RSTEST_NO_AGENT: '1' },
       unsetEnv: ['FORCE_COLOR', 'NO_COLOR', 'CI'],
       expectAnsi: false,
-      skipOnWin32: true,
     },
-  ])(
-    '$name',
-    async (
-      { env, unsetEnv, expectAnsi, skipOnWin32 },
-      { onTestFinished, skip },
-    ) => {
-      if (skipOnWin32 && process.platform === 'win32') {
-        skip();
-      }
-      const { cli } = await runRstestCli({
-        command: 'rstest',
-        args: ['run', 'ansi.test.ts'],
-        stripAnsi: false,
-        onTestFinished,
-        unsetEnv,
-        options: {
-          nodeOptions: {
-            cwd: join(__dirname, 'fixtures'),
-            env,
-          },
+  ])('$name', async ({ env, unsetEnv, expectAnsi }, { onTestFinished }) => {
+    const { cli } = await runRstestCli({
+      command: 'rstest',
+      args: ['run', 'ansi.test.ts', '--reporter=default'],
+      stripAnsi: false,
+      onTestFinished,
+      unsetEnv,
+      options: {
+        nodeOptions: {
+          cwd: join(__dirname, 'fixtures'),
+          env,
         },
-      });
+      },
+    });
 
-      await cli.exec;
-      const output = `${cli.stdout}${cli.stderr}`;
-      expect(cli.exec.process?.exitCode).toBe(1);
-      expect(output).toContain('hi222');
-      expect(output.includes(escapeChar)).toBe(expectAnsi);
-      expect(vtControlSequenceRegex.test(output)).toBe(expectAnsi);
+    await cli.exec;
+    const output = `${cli.stdout}${cli.stderr}`;
+    expect(cli.exec.process?.exitCode).toBe(1);
+    expect(output).toContain('hi222');
+    expect(output.includes(escapeChar)).toBe(expectAnsi);
+    expect(vtControlSequenceRegex.test(output)).toBe(expectAnsi);
 
-      const sourceLine = output
-        .split('\n')
-        .find((line) => line.includes('expect(message).toMatchInlineSnapshot'));
-      expect(sourceLine).toBeDefined();
-      expect(sourceLine).toContain(
-        `expect(message).toMatchInlineSnapshot('"hi222"');`,
-      );
-      if (expectAnsi) {
-        expect(sourceLine).toContain(`${escapeChar}[90m7 |${escapeChar}[39m`);
-        expect(output).toContain(`${escapeChar}[1m^${escapeChar}[22m`);
-      } else {
-        expect(sourceLine).toContain('7 |');
-        expect(output).toMatch(/\n\s+\|\s+\^/);
-      }
-    },
-  );
+    const sourceLine = output
+      .split('\n')
+      .find((line) => line.includes('expect(message).toMatchInlineSnapshot'));
+    expect(sourceLine).toBeDefined();
+    expect(sourceLine).toContain(
+      `expect(message).toMatchInlineSnapshot('"hi222"');`,
+    );
+    if (expectAnsi) {
+      expect(sourceLine).toContain(`${escapeChar}[90m7 |${escapeChar}[39m`);
+      expect(output).toContain(`${escapeChar}[1m^${escapeChar}[22m`);
+    } else {
+      expect(sourceLine).toContain('7 |');
+      expect(output).toMatch(/\n\s+\|\s+\^/);
+    }
+  });
 
   it('keeps diagnostics for directory and invalid stack frame paths', async ({
     onTestFinished,

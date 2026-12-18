@@ -16,6 +16,7 @@ import type {
 import {
   color,
   escapeRegExp,
+  formatErrorText,
   logger,
   prettyTestPath,
   prettyTime,
@@ -262,12 +263,14 @@ export const logCase = (
   const prefix = result.status === 'passed' ? 'Previous failure: ' : '';
   for (const error of errors ?? []) {
     const message = error.message || (error.errors ? 'AggregateError' : '');
-    logger.log(color.red(`    ${prefix}${message}`));
+    logger.log(color.red(formatErrorText(`    ${prefix}${message}`)));
     for (const member of error.errors ?? []) {
       for (const { error: nested, indent, label } of walkErrorTree(member)) {
         logger.log(
           color.red(
-            `      ${indent}${label}${nested.name || 'Error'}: ${nested.message}`,
+            formatErrorText(
+              `      ${indent}${label}${nested.name || 'Error'}: ${nested.message}`,
+            ),
           ),
         );
       }
