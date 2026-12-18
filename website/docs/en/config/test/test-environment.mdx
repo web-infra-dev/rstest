@@ -111,7 +111,7 @@ The prebundle is optional. If your DOM environment behaves differently after ena
 
 The prebundle is used only by the test environment. Imports of `jsdom` or `happy-dom` in your test code and dependencies follow the normal bundling and externalization rules; they do not share the environment's prebundle. DOM constructors from those imports can therefore differ from the test environment's constructors.
 
-Rstest automatically falls back to native loading if it cannot build, load, or validate a prebundle. Validation covers known problem cases, not every API:
+Rstest falls back to native loading if the build or import fails, or if the bundle lacks required exports. For jsdom versions supported by `auto`, Rstest skips the extra DOM and CSS check even with `prebundle: true`. If the bundled jsdom constructor fails before entering `beforeParse`, Rstest retries once with the native package. Once `beforeParse` starts, Rstest propagates errors to avoid running user callbacks or page scripts twice.
 
 - Bundling can change how an environment resolves runtime assets, executable helpers, and optional or native dependencies, even if the bundle imports successfully.
 - For example, jsdom 27 and 28 can resolve an optional CSS implementation differently after bundling, causing `getComputedStyle()` to fail. `auto` uses native loading for these versions. With `prebundle: true`, Rstest probes this known case and falls back if validation fails.
