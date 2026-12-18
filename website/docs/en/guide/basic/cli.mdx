@@ -2,6 +2,8 @@
 description: Rstest comes with a lightweight CLI that includes commands such as rstest watch and rstest run.
 ---
 
+import { ApiMeta } from '@components/ApiMeta';
+
 # CLI
 
 Rstest comes with a lightweight CLI that includes commands such as [rstest watch](#rstest-watch) and [rstest run](#rstest-run).
@@ -305,6 +307,8 @@ npx rstest init browser --yes
 ## CLI options
 
 ### Color output
+
+<ApiMeta addedVersion="1.0.1" />
 
 All commands accept `--color` to force color output and `--no-color` to disable it. These flags override `NO_COLOR`, `FORCE_COLOR`, and automatic color detection. They do not change the selected reporter or progress display.
 

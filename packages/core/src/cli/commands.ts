@@ -9,13 +9,13 @@ import {
   formatError,
   isTTY,
 } from '../utils';
-import { flushOutputStreams, logger, setCliColor } from '../utils/logger';
+import { flushOutputStreams, logger } from '../utils/logger';
 import { isRelatedRun } from '../core/execution/buildRunner';
 import type { PackageInstallerConfirm } from '../utils/packageInstaller';
 import { setHostExitCode } from './exitCode';
 import type { CommonOptions } from './init';
 import { renderListTests, type ListCommandOptions } from './listRenderer';
-import { showRstest } from './prepare';
+import { setCliColor, showRstest } from './prepare';
 
 let cliPrompts: Promise<typeof import('@clack/prompts')> | undefined;
 const cliPackageInstallerConfirm: PackageInstallerConfirm = async (options) => {

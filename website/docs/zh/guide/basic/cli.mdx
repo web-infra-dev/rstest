@@ -2,6 +2,8 @@
 description: Rstest 提供了一个轻量级的命令行工具，包含 rstest watch 和 rstest run 等命令。
 ---
 
+import { ApiMeta } from '@components/ApiMeta';
+
 # 命令行工具
 
 Rstest 提供了一个轻量级的命令行工具，包含 [rstest watch](#rstest-watch) 和 [rstest run](#rstest-run) 等命令。
@@ -305,6 +307,8 @@ npx rstest init browser --yes
 ## CLI 选项
 
 ### 输出颜色
+
+<ApiMeta addedVersion="1.0.1" />
 
 所有命令都支持用 `--color` 强制开启彩色输出，或用 `--no-color` 关闭颜色。这两个参数优先于 `NO_COLOR`、`FORCE_COLOR` 和自动颜色检测，不影响 Reporter 的选择或进度显示方式。
 
