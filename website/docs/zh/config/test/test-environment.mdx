@@ -92,7 +92,7 @@ Rstest 可以在 worker 加载测试环境前对其进行预打包。当大量�
 - `true`：强制预打包选中的内置环境。
 - `false`：关闭预打包，使用原生方式加载环境。
 
-当前 `'auto'` 模式支持预打包的版本范围为 jsdom 15–26、29–30 以及 happy-dom 20–21。其他大版本默认走原生加载，除非显式设置 `prebundle: true`。
+自动预打包支持 jsdom 15–26、29–30、`31.0.x` 到 `31.3.x` 的稳定版本，以及 happy-dom 20–21。jsdom 31 的新次版本在通过兼容性验证前默认使用原生加载。对于上述范围以外的版本，可以显式设置 `prebundle: true` 尝试预打包。
 
 ```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';

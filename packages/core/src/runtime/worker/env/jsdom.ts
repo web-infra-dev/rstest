@@ -38,8 +38,9 @@ export type JSDOMDependency = {
   blobConvert?: (globalObject: unknown, wrapper: unknown) => unknown;
 };
 
-type JSDOMBlobUtils = {
-  implForWrapper: (wrapper: unknown) => JSDOMBlobImpl | undefined;
+type JSDOMBlobModule = {
+  is: (value: unknown) => boolean;
+  convert: (globalObject: unknown, wrapper: unknown) => JSDOMBlobImpl;
 };
 
 type VirtualConsoleForwarder =
@@ -283,13 +284,6 @@ function installJSDOMObjectURL(
   bundledBlobConvert?: (globalObject: unknown, wrapper: unknown) => unknown,
 ): () => void {
   const implSymbol = Object.getOwnPropertySymbols(new window.Blob())[0];
-  const nativeImplForWrapper = implSymbol
-    ? undefined
-    : (
-        createRequire(resolvedPath)(
-          'jsdom/lib/generated/idl/utils',
-        ) as JSDOMBlobUtils
-      ).implForWrapper;
   const getImpl = implSymbol
     ? (blob: NodeBlob | Blob | MediaSource) =>
         (blob as unknown as Record<symbol, JSDOMBlobImpl>)[implSymbol]
@@ -301,7 +295,14 @@ function installJSDOMObjectURL(
             // Node Blob values belong to a different implementation.
           }
         }
-        return nativeImplForWrapper?.(blob);
+        // jsdom 31.3 removed idl/utils.js. The Blob interface works across
+        // both layouts and can also unwrap a separately imported native Blob.
+        const nativeBlob: JSDOMBlobModule = createRequire(resolvedPath)(
+          'jsdom/lib/generated/idl/Blob.js',
+        );
+        return nativeBlob.is(blob)
+          ? nativeBlob.convert(window, blob)
+          : undefined;
       };
   const URLConstructor = window.URL as typeof URL;
   const createDescriptor = Object.getOwnPropertyDescriptor(

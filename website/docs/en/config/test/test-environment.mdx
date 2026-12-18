@@ -92,7 +92,7 @@ The `prebundle` option accepts:
 - `true`: always prebundle the selected built-in environment.
 - `false`: disable the prebundle and load the environment natively.
 
-The current automatic compatibility matrix covers jsdom 15–26 and 29–30, and happy-dom 20–21. Other major versions stay on the native path unless `prebundle: true` is set explicitly.
+In `auto` mode, Rstest can prebundle jsdom 15–26, 29–30 and stable releases from `31.0.x` through `31.3.x`, plus happy-dom 20–21. New jsdom 31 minor releases use native loading until Rstest verifies compatibility. Set `prebundle: true` to try the prebundle with other versions.
 
 ```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
