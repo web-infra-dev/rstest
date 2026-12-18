@@ -42,12 +42,12 @@ export const getTestStatus = (
 
 type TestModeContext = {
   shouldSkipByName?: (test: TestCase) => boolean;
-  suiteHasOnlyDescendants: WeakMap<TestSuite, boolean>;
+  suitesWithOnlyDescendants: WeakSet<TestSuite>;
 };
 
 const collectOnlyTests = (
   tests: Test[],
-  suiteHasOnlyDescendants: WeakMap<TestSuite, boolean>,
+  suitesWithOnlyDescendants: WeakSet<TestSuite>,
   insideSkippedOrTodo = false,
 ): boolean => {
   let hasOnly = false;
@@ -64,10 +64,12 @@ const collectOnlyTests = (
     if (test.type === 'suite') {
       childrenHaveOnly = collectOnlyTests(
         test.tests,
-        suiteHasOnlyDescendants,
+        suitesWithOnlyDescendants,
         isSkippedOrTodo,
       );
-      suiteHasOnlyDescendants.set(test, childrenHaveOnly);
+      if (childrenHaveOnly) {
+        suitesWithOnlyDescendants.add(test);
+      }
     }
 
     if (!isSkippedOrTodo && (test.runMode === 'only' || childrenHaveOnly)) {
@@ -129,8 +131,7 @@ const traverseUpdateTestRunModeWithContext = (
     return;
   }
 
-  const childrenHaveOnly =
-    context.suiteHasOnlyDescendants.get(testSuite) ?? false;
+  const childrenHaveOnly = context.suitesWithOnlyDescendants.has(testSuite);
 
   if (runOnly && testSuite.runMode !== 'only' && !childrenHaveOnly) {
     testSuite.runMode = 'skip';
@@ -210,15 +211,15 @@ export const updateTestModes = (
   tests: Test[],
   testNamePattern?: RegExp | string,
 ): void => {
-  const suiteHasOnlyDescendants = new WeakMap<TestSuite, boolean>();
-  const hasOnly = collectOnlyTests(tests, suiteHasOnlyDescendants);
+  const suitesWithOnlyDescendants = new WeakSet<TestSuite>();
+  const hasOnly = collectOnlyTests(tests, suitesWithOnlyDescendants);
   const shouldSkipByName = createShouldSkipByName(testNamePattern);
 
   for (const test of tests) {
     if (test.type === 'suite') {
       traverseUpdateTestRunModeWithContext(test, 'run', hasOnly, {
         shouldSkipByName,
-        suiteHasOnlyDescendants,
+        suitesWithOnlyDescendants,
       });
     } else if (shouldTestSkip(test, hasOnly, shouldSkipByName)) {
       test.runMode = 'skip';
