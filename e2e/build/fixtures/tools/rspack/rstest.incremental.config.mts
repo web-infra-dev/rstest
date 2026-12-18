@@ -33,6 +33,7 @@ export default defineConfig({
       tools: {
         rspack: {
           incremental: 'safe',
+          output: { compareBeforeEmit: true },
           experiments: { nativeWatcher: false },
           watchOptions: { ignored: /test-temp-.*/ },
           plugins: [reportIncremental],
@@ -46,6 +47,7 @@ export default defineConfig({
         rspack: (config) => {
           config.plugins.push(reportIncremental);
           config.incremental = 'safe';
+          config.output.compareBeforeEmit = true;
           config.experiments ??= {};
           config.experiments.nativeWatcher = false;
           config.watchOptions = { ignored: /test-temp-.*/ };

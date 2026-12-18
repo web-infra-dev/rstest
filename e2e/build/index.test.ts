@@ -102,7 +102,7 @@ describe('test build config', () => {
 
       await expectExecSuccess();
 
-      expect(cli.stdout).toContain('compareBeforeEmit default: true');
+      expect(cli.stdout).toContain('compareBeforeEmit default: false');
       expect(cli.stdout).toContain('incremental default: false');
       expect(cli.stdout).toContain('incremental explicit-object: true');
       expect(cli.stdout).toContain('incremental explicit-callback: true');
@@ -110,6 +110,7 @@ describe('test build config', () => {
         'watch filesystem default: NativeWatchFileSystem',
       );
       for (const project of ['explicit-object', 'explicit-callback']) {
+        expect(cli.stdout).toContain(`compareBeforeEmit ${project}: true`);
         expect(cli.stdout).toContain(
           `watch filesystem ${project}: NodeWatchFileSystem`,
         );
