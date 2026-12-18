@@ -247,3 +247,34 @@ it('falls back to native jsdom when the prebundle fails its compatibility probe'
   expect(cli.log).toContain('injected prebundle probe failure');
   expect(cli.stdout).toContain('Tests 1 passed');
 });
+
+describe('jsdom 31 compatibility', () => {
+  const [major = 0, minor = 0, patch = 0] = process.versions.node
+    .split('.')
+    .map(Number);
+  const supported =
+    major >= 26 ||
+    (major === 24 && minor >= 15) ||
+    (major === 22 && (minor > 22 || (minor === 22 && patch >= 2)));
+
+  it.skipIf(!supported)(
+    'loads the automatic bundle and native jsdom 31',
+    async ({ onTestFinished }) => {
+      const { cli, expectExecSuccess } = await runRstestCli({
+        command: 'rstest',
+        args: ['run'],
+        options: {
+          nodeOptions: {
+            cwd: fileURLToPath(new URL('./fixtures-jsdom-31', import.meta.url)),
+            env: { DEBUG: 'rstest' },
+          },
+        },
+        onTestFinished,
+      });
+      await expectExecSuccess();
+      expect(cli.stdout).toContain('loaded bundled test environment jsdom');
+      expect(cli.log).not.toContain('falling back to its native entry');
+      expect(cli.stdout).toContain('Tests 4 passed');
+    },
+  );
+});
