@@ -19,6 +19,18 @@
   --rstest-on-brand: #012b20;
 }
 
+.rp-doc img.rstest-dark-only {
+  display: none;
+}
+
+.dark .rp-doc img.rstest-light-only {
+  display: none;
+}
+
+.dark .rp-doc img.rstest-dark-only {
+  display: block;
+}
+
 // Homepage-only flat architectural tokens. Scoped to `.rstest-home` so docs
 // pages keep Rspress defaults untouched.
 .rstest-home {

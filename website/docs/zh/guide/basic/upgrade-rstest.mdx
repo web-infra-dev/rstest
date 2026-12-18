@@ -7,30 +7,35 @@ description: 使用 Taze 将项目中的 @rstest/* 及相关 Rsbuild 依赖升�
 使用 [Taze](https://github.com/antfu-collective/taze) 更新 `package.json` 中的 Rstest 相关依赖。
 
 :::info
-Rstest 仍处于 `0.x` 阶段，minor 版本可能包含不兼容变更。跨 minor 版本升级前建议先查看对应的发布说明。
+跨 major 版本升级（例如从 `0.x` 升级至 `1.0`）前，建议先查看对应的[发布说明](https://github.com/web-infra-dev/rstest/releases)了解不兼容变更。
 :::
 
 ## 使用 Taze
 
 ### 使用方法
 
-升级所有包名包含 `rstest` 或 `rsbuild` 的依赖：
+升级当前 major 版本内所有包名包含 `rstest` 或 `rsbuild` 的依赖：
+
+```bash
+npx taze minor --include "/(rstest|rsbuild)/" -w
+```
+
+:::tip 跨 major 版本升级
+如果需要跨 major 版本升级（例如从 `0.x` 升级至 `1.0`），将 `minor` 改为 `major`：
 
 ```bash
 npx taze major --include "/(rstest|rsbuild)/" -w
 ```
 
-:::tip 为什么需要加 `major`
-Rstest 尚未发布 1.0.0，在 SemVer 中 `0.x` 的 minor 升级（如 `0.11` → `0.12`）会被视为破坏性更新。如果不加 `major`，`taze` 默认只会更新同一 minor 范围内的 patch 版本。
 :::
 
 输出示例：
 
 ```bash
-rstest-example - 1 minor
+rstest-example - 1 major
 
   devDependencies
-    @rstest/core    ~14d  ^0.11.0  →  ^0.12.6  ~1d
+    @rstest/core    ~14d  ^0.12.6  →  ^1.0.0  ~1d
 
 ℹ changes written to package.json, run pnpm i to install updates.
 ```
@@ -40,7 +45,7 @@ rstest-example - 1 minor
 如果只想升级 `@rstest` 命名空间下的包，可以缩小 `include` 匹配范围：
 
 ```bash
-npx taze major --include "/@rstest/" -w
+npx taze minor --include "/@rstest/" -w
 ```
 
 ### 选项
@@ -48,13 +53,13 @@ npx taze major --include "/@rstest/" -w
 - 在 monorepo 中递归升级所有子包（`-r`）：
 
 ```bash
-npx taze major --include "/(rstest|rsbuild)/" -w -r
+npx taze minor --include "/(rstest|rsbuild)/" -w -r
 ```
 
 - 升级锁定的版本号（`-l`）：
 
 ```bash
-npx taze major --include "/(rstest|rsbuild)/" -w -l
+npx taze minor --include "/(rstest|rsbuild)/" -w -l
 ```
 
 更多选项详见 [Taze 文档](https://github.com/antfu-collective/taze)。
