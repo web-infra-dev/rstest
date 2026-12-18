@@ -28,7 +28,9 @@ Configure reporters via `--reporters=<name>` (`--reporter` alias, repeatable) on
 
 ### Default reporter
 
-Displays test run status, failures, and a summary in the terminal with colored output.
+Displays test run status, failures, and a summary. Interactive terminals use full color. In CI, only `FAIL` is highlighted. Code frames use `>` and `^` to mark the failing line and column. Piped output outside CI is plain text.
+
+When Rstest detects an AI agent, it disables colors and live progress even in a TTY. Set `NO_COLOR=1` or `FORCE_COLOR=0` to disable all highlighting, or `FORCE_COLOR=1` to enable full color. Color settings do not affect live progress.
 
 **Output example:**
 
@@ -64,7 +66,7 @@ Updates a live status footer at the bottom of the terminal every second with act
    Duration 30s
 ```
 
-**Non-TTY environments (CI, piped output, AI agents)**
+**Static progress (CI, piped output, AI agents)**
 
 Emits a progress log whenever there has been no console output for 30 seconds, including cases running longer than 10 seconds. Progress logging stops after 20 reports (~10 minutes of idle time) so truly stuck runs still trigger CI timeouts:
 

@@ -571,20 +571,21 @@ const buildRstestUtilities = async (): Promise<{
     },
     stubGlobal: (name: string | symbol | number, value: any) => {
       const runtimeGlobal = getRuntimeGlobal();
-      const descriptorStack = originalGlobalValues.get(name) ?? [];
+      const key = typeof name === 'number' ? `${name}` : name;
+      const descriptorStack = originalGlobalValues.get(key) ?? [];
       const entry = {
-        descriptor: Object.getOwnPropertyDescriptor(runtimeGlobal, name),
+        descriptor: Object.getOwnPropertyDescriptor(runtimeGlobal, key),
       };
       descriptorStack.push(entry);
-      originalGlobalValues.set(name, descriptorStack);
-      Object.defineProperty(runtimeGlobal, name, {
+      originalGlobalValues.set(key, descriptorStack);
+      Object.defineProperty(runtimeGlobal, key, {
         value,
         writable: true,
         configurable: true,
         enumerable: true,
       });
       return createDisposableRstestUtilities(() =>
-        restoreGlobalValue(name, entry),
+        restoreGlobalValue(key, entry),
       );
     },
     unstubAllGlobals: () => {

@@ -9,7 +9,7 @@ import { type CodeFrameWindow, generateCodeFrame } from './codeFrame';
 import { globalApis } from './constants';
 import { walkErrorTree } from './errorTree';
 import { isRelativePath } from './helper';
-import { color, isDebug, logger } from './logger';
+import { color, formatErrorText, isDebug, logger } from './logger';
 import { getAggregateErrors } from './isError';
 import { formatTestPath } from './testFiles';
 
@@ -148,11 +148,13 @@ async function printErrorWithoutCause(
   }
 
   logger.stderr(
-    `${color.red(label)}${color.red(color.bold(errorName))}${color.red(`: ${error.message}`)}\n`,
+    formatErrorText(
+      `${color.red(label)}${color.red(color.bold(errorName))}${color.red(`: ${error.message}`)}\n`,
+    ),
   );
 
   if (error.diff) {
-    logger.stderr(error.diff);
+    logger.stderr(formatErrorText(error.diff));
     logger.stderr('');
   }
 
@@ -164,7 +166,7 @@ async function printErrorWithoutCause(
     });
     if (
       !stackFrames.length &&
-      !(error.fullStack || isDebug()) &&
+      !(error.fullStack || isDebug) &&
       !error.stack.endsWith(error.message)
     ) {
       const fullStackFrames = await parseErrorStacktrace({
@@ -313,7 +315,7 @@ const splitMethodFromFile = (frame: StackFrame): StackFrame => {
 export async function parseErrorStacktrace({
   stack,
   getSourcemap,
-  fullStack = isDebug(),
+  fullStack = isDebug,
   ignore = stackIgnores,
 }: {
   fullStack?: boolean;

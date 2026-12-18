@@ -1,4 +1,5 @@
 import type { SnapshotUpdateState } from '@vitest/snapshot';
+import type { BrowserProvider } from '../utils/constants';
 import type {
   BrowserExpectConfig,
   BrowserModeConfig,
@@ -9,7 +10,132 @@ import type { InternalProjectContext } from './core';
 import type { RawCoverageResolveOptions } from './coverage';
 import type { GetSourcemap, SourceMapInput } from './reporter';
 import type { TestFileResult, TestResult } from './testSuite';
+import type { MaybePromise } from './utils';
 import type { TraceEvent } from '../utils/trace';
+
+type BrowserCommandProviderDefaultHandles = {
+  readonly page: unknown;
+  readonly context: unknown;
+  readonly root: unknown;
+  readonly frame: () => Promise<unknown>;
+};
+
+type BrowserCommandProviderHandleOverrides<THandles> = {
+  readonly name?: never;
+} & Partial<BrowserCommandProviderDefaultHandles> &
+  Record<
+    Exclude<keyof THandles, keyof BrowserCommandProviderDefaultHandles>,
+    never
+  >;
+
+/**
+ * Provider-owned runtime handles on {@link BrowserCommandContext.provider}.
+ *
+ * Handle types default to `unknown` so `@rstest/core` does not depend on
+ * Playwright. Pass narrowed types via `THandles` (user-supplied annotation,
+ * not runtime-checked).
+ *
+ * @example
+ * ```ts
+ * import type { BrowserCommand, BrowserCommandContext } from '@rstest/core';
+ * import type { BrowserContext, Frame, FrameLocator, Page } from 'playwright';
+ *
+ * type PwContext = BrowserCommandContext<{
+ *   page: Page;
+ *   context: BrowserContext;
+ *   root: Page | FrameLocator;
+ *   frame: () => Promise<Frame>;
+ * }>;
+ *
+ * export const myCommands = {
+ *   async emulateMedia(ctx: PwContext, reducedMotion: 'reduce' | 'no-preference') {
+ *     await ctx.provider.page.emulateMedia({ reducedMotion });
+ *   },
+ * } satisfies Record<string, BrowserCommand<PwContext>>;
+ * ```
+ *
+ * @see https://rstest.rs/api/runtime-api/browser-mode/commands
+ */
+export type BrowserCommandProvider<
+  THandles extends BrowserCommandProviderHandleOverrides<THandles> = Record<
+    never,
+    never
+  >,
+> = {
+  readonly name: BrowserProvider;
+  /**
+   * Playwright `Page` for page-level APIs (`emulateMedia`, routing, input, CDP).
+   * In headed mode this is the outer UI container — use `root` for DOM queries
+   * and `await frame()` for document evaluation; avoid `page.goto()` or
+   * `page.close()`. Narrow with `import type { Page } from 'playwright'`.
+   */
+  readonly page: [THandles] extends [{ readonly page: infer TPage }]
+    ? TPage
+    : unknown;
+  /**
+   * Playwright `BrowserContext` for permissions, cookies, storage, and
+   * `newCDPSession`. Narrow with `import type { BrowserContext } from 'playwright'`.
+   */
+  readonly context: [THandles] extends [{ readonly context: infer TContext }]
+    ? TContext
+    : unknown;
+  /**
+   * Unified selector root across headless (`Page`) and headed (`FrameLocator`)
+   * runs. Narrow as `Page | FrameLocator`, not `Page` alone.
+   */
+  readonly root: [THandles] extends [{ readonly root: infer TRoot }]
+    ? TRoot
+    : unknown;
+  /**
+   * Returns the Playwright `Frame` hosting the current test document. Narrow
+   * with `import type { Frame } from 'playwright'`.
+   */
+  readonly frame: [THandles] extends [{ readonly frame: infer TFrame }]
+    ? TFrame
+    : () => Promise<unknown>;
+};
+
+/**
+ * Host-side execution context passed as the first argument to custom commands
+ * in `browser.commands`. Tests within a file share the same `Page` and
+ * `BrowserContext`; restore mutated state via `onTestFinished` or `afterEach`.
+ *
+ * @see https://rstest.rs/api/runtime-api/browser-mode/commands
+ */
+export type BrowserCommandContext<
+  TProviderHandles extends
+    BrowserCommandProviderHandleOverrides<TProviderHandles> = Record<
+    never,
+    never
+  >,
+> = {
+  readonly projectName: string;
+  readonly projectRoot: string;
+  /** Effective instance name (`browser.instances[].name`, or `browserName`). */
+  readonly instanceName: string;
+  readonly browserName: BrowserName;
+  readonly testPath: string;
+  readonly headless: boolean;
+  /** Provider handles (`{ name, page, context, root, frame }` for Playwright). */
+  readonly provider: BrowserCommandProvider<TProviderHandles>;
+};
+
+/**
+ * Host-side Node command callable via `import { commands } from '@rstest/browser'`.
+ *
+ * Arguments and return values are JSON-serialized (encode `Buffer` as base64);
+ * `void` commands resolve to `undefined`.
+ *
+ * @see https://rstest.rs/api/runtime-api/browser-mode/commands
+ */
+export type BrowserCommand<
+  TContext extends BrowserCommandContext = BrowserCommandContext,
+  TArgs extends readonly unknown[] = readonly unknown[],
+  TResult = unknown,
+> = {
+  // Method syntax keeps narrowed `BrowserCommandContext<THandles>` assignable under `strictFunctionTypes`.
+  invoke(ctx: TContext, ...args: TArgs): MaybePromise<TResult>;
+}['invoke'];
 
 /**
  * One browser instance inside `browser.instances`: a browser plus its

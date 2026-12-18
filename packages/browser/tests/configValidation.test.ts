@@ -281,6 +281,75 @@ describe('browser config validation errors', () => {
     );
   });
 
+  it('validates browser.commands shape, handler types, and reserved keys', () => {
+    const nullProtoCommands = Object.assign(Object.create(null), {
+      ping: () => 'pong',
+    });
+    expect(() =>
+      validateBrowserConfig(
+        makeContext([
+          makeProject('p', {
+            enabled: true,
+            commands: { ping: () => 'pong' },
+          }),
+          makeProject('q', {
+            enabled: true,
+            commands: nullProtoCommands,
+          }),
+        ]),
+      ),
+    ).not.toThrow();
+
+    class CustomCommands {}
+    for (const invalid of ['bad', ['fn'], null, new CustomCommands()]) {
+      expect(() =>
+        validateBrowserConfig(
+          makeContext([
+            makeProject('p', {
+              enabled: true,
+              commands: invalid,
+            }),
+          ]),
+        ),
+      ).toThrow(/browser\.commands must be a plain object/);
+    }
+
+    expect(() =>
+      validateBrowserConfig(
+        makeContext([
+          makeProject('p', {
+            enabled: true,
+            commands: { notAFunction: 42 },
+          }),
+        ]),
+      ),
+    ).toThrow(/browser\.commands\.notAFunction must be a function/);
+
+    for (const reserved of ['then', 'constructor', 'toString', 'toJSON']) {
+      expect(() =>
+        validateBrowserConfig(
+          makeContext([
+            makeProject('p', {
+              enabled: true,
+              commands: { [reserved]: () => {} },
+            }),
+          ]),
+        ),
+      ).toThrow(/is reserved and cannot be used as a command name/);
+    }
+
+    expect(() =>
+      validateBrowserConfig(
+        makeContext([
+          makeProject('p', {
+            enabled: true,
+            commands: { '   ': () => {} },
+          }),
+        ]),
+      ),
+    ).toThrow(/browser\.commands keys must be non-empty strings/);
+  });
+
   it('rejects project-name collisions with multi-browser labels even when filtered to one browser', () => {
     const colliding = makeProject('web (chromium)', { enabled: false });
     const unfiltered = makeContext([

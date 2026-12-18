@@ -1,7 +1,7 @@
 import { pathToFileURL } from 'node:url';
 import type { TestEnvironmentModuleFallback } from '../../../pool/protocol';
 import type { TestEnvironmentModuleReference } from '../../../types';
-import { logger } from '../../../utils';
+import { isDebug, logger } from '../../../utils';
 import { finalizeDynamicImport } from '../resolveDynamicImport';
 import {
   type LoadedTestEnvironmentModule,
@@ -33,13 +33,19 @@ const loadModule = async (
         await importModule(reference.bundlePath),
       );
       probeBundledDependency(loaded, reference.bundlePath);
-      logger.debug(`loaded bundled test environment ${reference.packageName}`);
+      if (isDebug) {
+        logger.debug(
+          `loaded bundled test environment ${reference.packageName}`,
+        );
+      }
       return loaded;
     } catch (error) {
       const reason = String(error);
-      logger.debug(
-        `Failed to load bundled test environment ${reference.packageName}; falling back to its native entry: ${reason}`,
-      );
+      if (isDebug) {
+        logger.debug(
+          `Failed to load bundled test environment ${reference.packageName}; falling back to its native entry: ${reason}`,
+        );
+      }
       onFallback?.({
         packageName: reference.packageName,
         bundlePath: reference.bundlePath,

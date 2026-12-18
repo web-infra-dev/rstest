@@ -4,6 +4,7 @@ import deepmerge from 'deepmerge';
 import { isAbsolute, resolve } from 'pathe';
 import { isCI } from 'std-env';
 import type {
+  BrowserModeConfig,
   BuiltInReporterNames,
   ExtendConfig,
   InternalNormalizedBrowserModeConfig,
@@ -22,6 +23,7 @@ import {
   formatRootStr,
   getOutputDistPathRoot,
   getTempRstestOutputDirGlob,
+  isDebug,
   isPlainObject,
   logger,
   normalizeBuildCache,
@@ -63,7 +65,7 @@ export async function loadConfig({
     loader: configLoader,
   });
 
-  if (!result.filePath) {
+  if (isDebug && !result.filePath) {
     logger.debug('no rstest config file found');
   }
 
@@ -176,20 +178,68 @@ export const mergeProjectConfig = (
   return mergeRstestConfig(...configs) as ProjectConfig;
 };
 
+const isCommandsRecord = (value: unknown): value is Record<string, unknown> => {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+};
+
+const mergeBrowserCommands = (
+  base: BrowserModeConfig['commands'],
+  override: BrowserModeConfig['commands'],
+): BrowserModeConfig['commands'] => {
+  if (override === undefined) {
+    return base;
+  }
+  if (!isCommandsRecord(override)) {
+    return override;
+  }
+  // Shallow-merge own enumerable keys via Object.defineProperty instead of
+  // `deepmerge` so reserved names like `constructor` / `toString` / `__proto__`
+  // survive to browser config validation and `Object.create(null)` maps merge
+  // consistently with plain objects.
+  const merged: Record<string, unknown> = {};
+  const copyEntries = (source: Record<string, unknown>) => {
+    for (const [key, value] of Object.entries(source)) {
+      Object.defineProperty(merged, key, {
+        value,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    }
+  };
+  if (isCommandsRecord(base)) {
+    copyEntries(base);
+  }
+  copyEntries(override);
+  return merged as BrowserModeConfig['commands'];
+};
+
+const omitBrowserCommands = (browser: BrowserModeConfig): BrowserModeConfig => {
+  const { commands: _commands, ...rest } = browser;
+  return rest;
+};
+
 export const mergeRstestConfig = (...configs: RstestConfig[]): RstestConfig => {
   const rsbuild: typeof import('@rsbuild/core') = require('@rsbuild/core');
   return configs.reduce<RstestConfig>((result, config) => {
-    const merged = rsbuild.mergeRsbuildConfig(result, {
-      ...config,
-      // Plain-merged below instead of via mergeRsbuildConfig; see plainDeepMerge.
-      browser: undefined,
-      exclude: Array.isArray(config.exclude)
-        ? {
-            patterns: config.exclude,
-            override: false,
-          }
-        : config.exclude,
-    });
+    const merged: RstestConfig = rsbuild.mergeRsbuildConfig(
+      { ...result, browser: undefined },
+      {
+        ...config,
+        // Plain-merged below instead of via mergeRsbuildConfig; see plainDeepMerge.
+        browser: undefined,
+        exclude: Array.isArray(config.exclude)
+          ? {
+              patterns: config.exclude,
+              override: false,
+            }
+          : config.exclude,
+      },
+    );
 
     if (!Array.isArray(config.exclude) && config.exclude?.override) {
       merged.exclude = {
@@ -198,8 +248,20 @@ export const mergeRstestConfig = (...configs: RstestConfig[]): RstestConfig => {
     }
 
     if (config.browser) {
-      // An absent base resolves to `override`, so undefined result.browser is fine.
-      merged.browser = plainDeepMerge(result.browser, config.browser);
+      const mergedBrowser = plainDeepMerge(
+        result.browser ? omitBrowserCommands(result.browser) : undefined,
+        omitBrowserCommands(config.browser),
+      );
+      const mergedCommands = mergeBrowserCommands(
+        result.browser?.commands,
+        config.browser.commands,
+      );
+      if (mergedBrowser && mergedCommands !== undefined) {
+        mergedBrowser.commands = mergedCommands;
+      }
+      merged.browser = mergedBrowser;
+    } else if (result.browser) {
+      merged.browser = result.browser;
     }
 
     // The following configurations need overrides
@@ -425,6 +487,9 @@ export const withDefaultConfig = (
     ...(merged.browser?.expect === undefined
       ? {}
       : { expect: merged.browser.expect }),
+    ...(merged.browser?.commands === undefined
+      ? {}
+      : { commands: merged.browser.commands }),
     // Raw user-layer values: only `@rstest/browser` resolves them.
     ...rawBrowserFields(config.browser),
   };

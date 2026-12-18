@@ -96,6 +96,10 @@ const forbiddenModifyRstestConfigPaths: ForbiddenModifyRstestConfigPath[] = [
     get: (config) => config.browser?.providerOptions,
   },
   {
+    path: 'browser.commands',
+    get: (config) => config.browser?.commands,
+  },
+  {
     path: 'name',
     get: (config) => config.name,
   },

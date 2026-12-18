@@ -20,6 +20,7 @@ export default defineConfig({
     '../../../expect/test/toHaveProperty.test.ts',
     '../../../test-api/each.test.ts',
     '../../../spy/fn.test.ts',
+    '../../../spy/stubGlobal.test.ts',
   ],
   testTimeout: BROWSER_TEST_TIMEOUT,
 });

@@ -22,11 +22,12 @@ import {
   validateBrowserRunConfig,
 } from './browser/loader';
 import { ensureTestEnvironmentDependencies } from './environment/envDependencies';
-import { createRsbuildServer } from './build/rsbuild';
+import { createRsbuildServer, getInspectedConfig } from './build/rsbuild';
 import {
   isBrowserProject,
   isNodeProject,
 } from './environment/isBrowserProject';
+import { registerFatalSignalExit } from './execution/signalExit';
 import { createTestPlanner, type TestPlanner } from './execution/planner';
 import type { Rstest } from './rstest';
 import {
@@ -63,51 +64,57 @@ const collectNodeTests = async ({
   await ensureTestEnvironmentDependencies(nodeProjects, context.rootPath, {
     confirm: context.packageInstallerConfirm,
   });
+  const pool = await createPool({ context });
   // The prebundle runs in a child process and `createRsbuildServer` does not
   // await the first compile, so build them together.
-  const { server, testEnvironmentModules } =
-    await settleServerAndTestEnvironmentModules({
-      modules: prepareTestEnvironmentModules({
-        projects: nodeProjects,
-        rootPath: context.rootPath,
-      }),
-      server: createRsbuildServer({
-        globTestSourceEntries,
-        globalSetupFiles: setupFileState.globalSetupFiles,
-        isWatchMode: false,
-        inspectedConfig: {
-          ...context.normalizedConfig,
-          projects: nodeProjects.map((p) => p.normalizedConfig),
-        },
-        setupFiles: setupFileState.setupFiles,
-        rsbuildInstance,
-      }),
-    });
-  const { getRsbuildStats, closeServer } = server;
+  const resources = settleServerAndTestEnvironmentModules({
+    modules: prepareTestEnvironmentModules({
+      projects: nodeProjects,
+      rootPath: context.rootPath,
+      compileCacheDir: pool.compileCacheDir,
+    }),
+    server: createRsbuildServer({
+      globTestSourceEntries,
+      globalSetupFiles: setupFileState.globalSetupFiles,
+      isWatchMode: false,
+      inspectedConfig: getInspectedConfig(context, nodeProjects),
+      setupFiles: setupFileState.setupFiles,
+      rsbuildInstance,
+    }),
+  });
 
-  let pool: Awaited<ReturnType<typeof createPool>> | undefined;
-  const closeResources = async (): Promise<void> => {
-    try {
-      await closeServer();
-    } finally {
+  // A signal may arrive while the child is still preparing jsdom. Share one
+  // teardown with normal collection and let the child finish before removing
+  // the pool cache, otherwise it can recreate the directory after shutdown.
+  let closePromise: Promise<void> | undefined;
+  const closeResources = () =>
+    (closePromise ??= (async () => {
+      const prepared = await resources.catch(() => undefined);
       try {
-        await pool?.close();
+        await prepared?.server.closeServer();
       } finally {
-        await testEnvironmentModules.cleanup();
+        try {
+          await pool.close();
+        } finally {
+          disposeSignals();
+          await prepared?.testEnvironmentModules.cleanup();
+        }
       }
-    }
-  };
+    })());
+  const disposeSignals = registerFatalSignalExit(context, {
+    interrupt: async () => pool.interrupt(),
+    release: closeResources,
+  });
 
   try {
-    pool = await createPool({
-      context,
-      testEnvironmentModules: testEnvironmentModules.modules,
-    });
-    const activePool = pool;
+    const {
+      server: { getRsbuildStats },
+      testEnvironmentModules,
+    } = await resources;
     const updateSnapshot = context.snapshotManager.options.updateSnapshot;
 
     const returns = await Promise.all(
-      nodeProjects.map(async (project) => {
+      (closePromise ? [] : nodeProjects).map(async (project) => {
         const {
           entries,
           setupEntries,
@@ -154,7 +161,10 @@ const collectNodeTests = async ({
           }
         }
 
-        const list = await activePool.collectTests({
+        const list = await pool.collectTests({
+          testEnvironmentModule: testEnvironmentModules.modules.get(
+            project.environmentName,
+          ),
           entries,
           assetNames,
           setupEntries,
@@ -181,9 +191,7 @@ const collectNodeTests = async ({
         const resource = returns.find((r) => r.assetNames.includes(name));
         return (await resource?.getSourceMaps([name]))?.[name];
       },
-      close: async () => {
-        await closeResources();
-      },
+      close: closeResources,
     };
   } catch (error) {
     await closeResources();

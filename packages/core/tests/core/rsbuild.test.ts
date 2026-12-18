@@ -26,8 +26,6 @@ import { castArray, TEMP_RSTEST_OUTPUT_DIR } from '../../src/utils';
 import { decompressSourceMap } from '../../src/utils/assetFiles';
 import { withTempDir } from '../helpers/tempDir';
 
-process.env.DEBUG = 'false';
-
 const rootPath = join(__dirname, '../..');
 
 const createFakeRsbuild = ({
@@ -77,9 +75,8 @@ const createTestRsbuildServer = (
     isWatchMode: false,
   });
 
-const poolTestEnvironmentModules: Array<
-  ReadonlyMap<string, TestEnvironmentModuleReference> | undefined
-> = [];
+let collectedEnvironmentModule: TestEnvironmentModuleReference | undefined;
+let poolCreateCount = 0;
 let poolCollectError: Error | undefined;
 let poolCloseCount = 0;
 
@@ -148,15 +145,8 @@ rs.mock('../../src/core/browser/loader', () => {
 });
 
 rs.mock('../../src/pool', () => ({
-  createPool: async ({
-    testEnvironmentModules,
-  }: {
-    testEnvironmentModules?: ReadonlyMap<
-      string,
-      TestEnvironmentModuleReference
-    >;
-  }) => {
-    poolTestEnvironmentModules.push(testEnvironmentModules);
+  createPool: async () => {
+    poolCreateCount += 1;
     return {
       close: async () => {
         poolCloseCount += 1;
@@ -164,11 +154,13 @@ rs.mock('../../src/pool', () => ({
       collectTests: async ({
         entries,
         project,
+        testEnvironmentModule,
       }: Parameters<
         Awaited<
           ReturnType<typeof import('../../src/pool').createPool>
         >['collectTests']
       >[0]) => {
+        collectedEnvironmentModule = testEnvironmentModule;
         if (poolCollectError) {
           throw poolCollectError;
         }
@@ -220,7 +212,8 @@ describe('prepareRsbuild', () => {
     browserExecutorLoads.length = 0;
     browserDiscoveryBoots.length = 0;
     validateBrowserConfigCalls = 0;
-    poolTestEnvironmentModules.length = 0;
+    collectedEnvironmentModule = undefined;
+    poolCreateCount = 0;
     poolCloseCount = 0;
   });
 
@@ -616,23 +609,17 @@ describe('prepareRsbuild', () => {
   });
 
   it('closes the dev server when config inspection fails', async () => {
-    const debug = process.env.DEBUG;
     const { close, rsbuildInstance } = createFakeRsbuild({
       inspectConfigError: new Error('config inspection failed'),
     });
-    process.env.DEBUG = 'rstest';
 
-    try {
-      await expect(
-        createTestRsbuildServer(rsbuildInstance, {
-          ...withDefaultConfig({ root: rootPath }),
-          projects: [],
-        }),
-      ).rejects.toThrow('config inspection failed');
-      expect(close).toHaveBeenCalledOnce();
-    } finally {
-      process.env.DEBUG = debug;
-    }
+    await expect(
+      createTestRsbuildServer(rsbuildInstance, {
+        ...withDefaultConfig({ root: rootPath }),
+        projects: [],
+      }),
+    ).rejects.toThrow('config inspection failed');
+    expect(close).toHaveBeenCalledOnce();
   });
 
   it('should list browser shard entries after node modifyRstestConfig hooks', async () => {
@@ -1038,15 +1025,12 @@ describe('prepareRsbuild', () => {
       const result = await listTests(context, {});
       await result.close();
 
-      const dependency = poolTestEnvironmentModules
-        .at(-1)
-        ?.get(context.projects[0]!.environmentName);
-      expect(dependency).toMatchObject({
+      expect(collectedEnvironmentModule).toMatchObject({
         name: 'jsdom',
         packageName: 'jsdom',
         resolvedPath: realpathSync(join(packageRoot, 'index.js')),
       });
-      expect(dependency?.bundlePath).toBeUndefined();
+      expect(collectedEnvironmentModule?.bundlePath).toBeUndefined();
     });
   });
 
@@ -1074,9 +1058,7 @@ describe('prepareRsbuild', () => {
       const { list } = result;
       expect(list).toEqual([]);
 
-      // The plan resolves the zero-entry project out, so no pool is created
-      // at all — not even one with an empty environment-module map.
-      expect(poolTestEnvironmentModules).toHaveLength(0);
+      expect(poolCreateCount).toBe(0);
     });
   });
 
@@ -3749,6 +3731,14 @@ describe('prepareRsbuild', () => {
         name: 'projects',
         modify: (config: Record<string, unknown>) => {
           config.projects = [];
+        },
+      },
+      {
+        name: 'browser.commands',
+        modify: (config: Record<string, unknown>) => {
+          (config.browser as Record<string, unknown>).commands = {
+            addedByPlugin: () => 'nope',
+          };
         },
       },
     ];

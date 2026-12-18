@@ -38,7 +38,10 @@ describe('published declarations', () => {
         ),
       );
 
-    expect(indexDts).not.toMatch(/from\s+['"]@rstest\/core['"]/);
+    const stripComments = (dts: string) =>
+      dts.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/[^\n]*/gm, '');
+
+    expect(stripComments(indexDts)).not.toMatch(/from\s+['"]@rstest\/core['"]/);
     expect(apiDts).toMatch(
       /^import type \{[^}]+\} from ['"]@rstest\/core['"];/m,
     );

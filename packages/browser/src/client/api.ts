@@ -11,6 +11,11 @@ import type {
 import type { ToMatchScreenshotOptions } from './augmentExpect';
 import type { BrowserElementExpect } from './augmentExpect';
 import { callBrowserRpc } from './browserRpc';
+import {
+  type BrowserCommands,
+  commands,
+  type InferBrowserCommands,
+} from './commands';
 import { isDomElement } from './elementLocator';
 import {
   getLocatorIr,
@@ -424,4 +429,5 @@ export type {
   BrowserKeyboardPressOptions,
   BrowserKeyboardTabOptions,
 } from './keyboard';
-export { Locator, page, setTestIdAttribute };
+export type { BrowserCommands, InferBrowserCommands };
+export { commands, Locator, page, setTestIdAttribute };

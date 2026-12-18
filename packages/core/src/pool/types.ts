@@ -25,6 +25,7 @@ export type PoolTask = {
 
 export type PoolOptions = {
   workerEntry: string;
+  prewarm?: 'forks' | 'threads';
   maxWorkers: number;
   minWorkers: number;
   isolate: boolean;

@@ -1,5 +1,8 @@
 import type { RsbuildPlugin } from '@rsbuild/core';
 import type {
+  BrowserCommand,
+  BrowserCommandContext,
+  BrowserCommandProvider,
   BrowserInstanceConfig,
   BrowserExpectConfig,
   BrowserName,
@@ -23,6 +26,9 @@ export { loadConfig, mergeProjectConfig, mergeRstestConfig } from './config';
 export * from './runtime/api/public';
 
 export type {
+  BrowserCommand,
+  BrowserCommandContext,
+  BrowserCommandProvider,
   BrowserInstanceConfig,
   BrowserExpectConfig,
   BrowserName,

@@ -49,7 +49,14 @@ type BrowserModeConfig = {
   /** @default [{ browserName: 'chromium' }] */
   instances?: BrowserInstanceConfig[];
   expect?: BrowserExpectConfig;
+  commands?: Record<string, BrowserCommand>;
 };
+
+type BrowserCommand<
+  TContext extends BrowserCommandContext = BrowserCommandContext,
+  TArgs extends readonly unknown[] = readonly unknown[],
+  TResult = unknown,
+> = (ctx: TContext, ...args: TArgs) => TResult | Promise<TResult>;
 
 type BrowserExpectConfig = {
   toMatchScreenshot?: BrowserScreenshotMatcherConfig;
@@ -464,6 +471,39 @@ export default defineConfig({
 });
 ```
 
+### commands
+
+<ApiMeta addedVersion="1.0.0" />
+
+- **Type:** `Record<string, BrowserCommand>`
+- **Default:** `undefined`
+
+Custom host-side Node.js functions callable from browser tests via `import { commands } from '@rstest/browser'`. Use custom commands when a test needs capabilities that only exist in the host process, such as Playwright `Page`/`BrowserContext` APIs (`emulateMedia`, permissions, cookies, CDP sessions), reading fixtures from disk, or seeding test state.
+
+Each command receives a [`BrowserCommandContext`](/api/runtime-api/browser-mode/commands#browsercommandcontext) as its first argument followed by the arguments passed from the browser test. See [Browser Mode commands](/api/runtime-api/browser-mode/commands) for `ctx.provider` Playwright handles, JSON serialization, and TypeScript typing.
+
+```ts filename="rstest.config.ts"
+import { defineConfig, type BrowserCommandContext } from '@rstest/core';
+import type { Page } from 'playwright';
+
+export default defineConfig({
+  browser: {
+    enabled: true,
+    provider: 'playwright',
+    commands: {
+      async emulateReducedMotion(
+        ctx: BrowserCommandContext<{ page: Page }>,
+        reducedMotion: 'reduce' | 'no-preference',
+      ) {
+        await ctx.provider.page.emulateMedia({ reducedMotion });
+      },
+    },
+  },
+});
+```
+
+`BrowserCommand`, `BrowserCommandContext`, and `BrowserCommandProvider` are exported from `@rstest/core`.
+
 ## Launch rules
 
 Each `rstest` run launches one browser process per unique `(provider, browserName, headless, providerOptions.launch)` combination across all Browser Mode projects. Projects with matching launch keys share one browser instance; differing `providerOptions.launch` or `headless` values produce separate launches. Within a project, all browsers share one build and one dev server.
@@ -506,7 +546,7 @@ Reporters are browser-agnostic. When a project configures more than one instance
 
 ## Multi-project config isolation
 
-With `projects` in Browser Mode, each project compiles and runs with its own build config (`plugins`, `include`, framework setup, etc.). Build-scoped options (`provider`, `port`, `strictPort`) remain per-project, while instances, defaults, and per-browser overrides (`instances`, `headless`, `viewport`, `screenshotFailures`, `expect`, `providerOptions`) are owned by each project. See [Projects in browser mode](/guide/basic/projects#projects-in-browser-mode) for a multi-project config example.
+With `projects` in Browser Mode, each project compiles and runs with its own build config (`plugins`, `include`, framework setup, etc.). Build-scoped options (`provider`, `port`, `strictPort`) remain per-project, while instances, defaults, custom commands, and per-browser overrides (`instances`, `headless`, `viewport`, `screenshotFailures`, `expect`, `providerOptions`, `commands`) are owned by each project. See [Projects in browser mode](/guide/basic/projects#projects-in-browser-mode) for a multi-project config example.
 
 ## Mixing with node tests
 

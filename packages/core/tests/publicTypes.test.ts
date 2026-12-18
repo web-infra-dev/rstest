@@ -141,6 +141,9 @@ describe('public types and built-in reporter options', () => {
         registerWorkerCleanup,
         rs,
         test,
+        type BrowserCommand,
+        type BrowserCommandContext,
+        type BrowserCommandProvider,
         type ExpectPollAssertion,
         type FakeTimerInstallOpts,
         type Fixtures,
@@ -252,6 +255,70 @@ describe('public types and built-in reporter options', () => {
       export const projectAllowOnly: ProjectConfig = {
         allowOnly: true,
       };
+      type FakePage = { emulateMedia: (opts: { reducedMotion: string | null }) => Promise<void> };
+      type TypedPwCtx = BrowserCommandContext<{ page: FakePage }>;
+      export const typedCommandProvider: BrowserCommandProvider<{ page: FakePage }> = {
+        name: 'playwright',
+        page: { emulateMedia: async () => {} },
+        context: {},
+        root: {},
+        frame: async () => ({}),
+      };
+      export const typedCommands = {
+        async emulate(ctx: TypedPwCtx, mode: 'reduce' | 'no-preference') {
+          await ctx.provider.page.emulateMedia({ reducedMotion: mode });
+          // Remaining Playwright handles stay discoverable on partially narrowed contexts
+          void ctx.provider.context;
+          void ctx.provider.root;
+          void ctx.provider.frame;
+        },
+        ping(ctx: BrowserCommandContext) {
+          return ctx.projectName;
+        },
+      } satisfies Record<string, BrowserCommand<TypedPwCtx>>;
+      export const browserCommandsConfig = defineConfig({
+        browser: {
+          enabled: true,
+          provider: 'playwright',
+          commands: {
+            ...typedCommands,
+            inlineCommand(ctx, file: string) {
+              const rawPage = ctx.provider.page;
+              const rawContext = ctx.provider.context;
+              const rawRoot = ctx.provider.root;
+              const rawFrame = ctx.provider.frame;
+              // @ts-expect-error Vitest-style iframe handle does not exist; use root
+              void ctx.provider.iframe;
+              // @ts-expect-error browser-specific cdp helper is not exposed on ctx.provider
+              void ctx.provider.cdp;
+              return {
+                root: ctx.projectRoot,
+                file,
+                provider: ctx.provider.name,
+                hasHandles: Boolean(rawPage && rawContext && rawRoot && rawFrame),
+              };
+            },
+          },
+        },
+      });
+      export const invalidBrowserCommandsConfig: RstestConfig = {
+        browser: {
+          enabled: true,
+          provider: 'playwright',
+          commands: {
+            // @ts-expect-error first parameter must be compatible with BrowserCommandContext
+            bad(x: number) {
+              return x;
+            },
+          },
+        },
+      };
+      // @ts-expect-error unknown provider handle key (Vitest-style iframe) is rejected
+      export type InvalidIframeContext = BrowserCommandContext<{ iframe: unknown }>;
+      // @ts-expect-error frame must be an async getter () => Promise<...>
+      export type InvalidFrameContext = BrowserCommandContext<{ frame: string }>;
+      // @ts-expect-error provider name cannot be overridden in THandles
+      export type InvalidNameContext = BrowserCommandContext<{ name: 'other' }>;
       // @ts-expect-error InlineProjectConfig requires name
       export const invalidInlineProject: InlineProjectConfig = {
         root: './apps/web',

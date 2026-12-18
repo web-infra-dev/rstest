@@ -156,11 +156,11 @@ export function createExpectPoll(
               }, timeout);
               check();
             });
-          let awaited = false;
+          let resultPromise: Promise<void> | undefined;
           test.onFinished ??= [];
           test.onFinished.push(() => {
             testFinished = true;
-            if (!awaited) {
+            if (!resultPromise) {
               const negated = util.flag(assertion, 'negate') ? 'not.' : '';
               const assertionString = `expect.poll(assertion).${negated}${String(key)}()`;
               const error = new Error(
@@ -169,12 +169,8 @@ export function createExpectPoll(
               throw copyStackTrace(error, STACK_TRACE_ERROR);
             }
           });
-          let resultPromise: Promise<void> | undefined;
-          // only .then is enough to check awaited, but we type this as `Promise<void>` in global types
-          // so let's follow it
           return {
             then(onFulfilled, onRejected) {
-              awaited = true;
               resultPromise ||= promise();
               return resultPromise.then(onFulfilled, onRejected);
             },

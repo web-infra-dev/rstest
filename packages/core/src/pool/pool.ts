@@ -4,7 +4,8 @@ import type {
   CollectTaskResult,
   TestEnvironmentModuleFallback,
 } from './protocol';
-import type { PoolOptions, PoolTask } from './types';
+import { createWorkerCompileCache } from './compileCache';
+import type { PoolOptions, PoolTask, PoolWorkerKind } from './types';
 import { createPoolWorker } from './workers';
 import { toError } from '../utils/helper';
 
@@ -21,6 +22,8 @@ export const MAX_OOM_ATTEMPTS = 3;
 export class Pool {
   private readonly options: PoolOptions;
   private minWorkers: number;
+  private prewarmed?: PoolRunner;
+  private readonly compileCache?: ReturnType<typeof createWorkerCompileCache>;
   private readonly idleRunners: PoolRunner[] = [];
   private readonly activeRunners = new Set<PoolRunner>();
   /**
@@ -59,6 +62,10 @@ export class Pool {
   private isClosed = false;
   private closePromise: Promise<void> | undefined;
 
+  get compileCacheDir(): string | undefined {
+    return this.compileCache?.directory;
+  }
+
   get closing(): boolean {
     return this.isClosing;
   }
@@ -67,6 +74,16 @@ export class Pool {
     this.options = options;
     this.minWorkers = Math.max(options.minWorkers, 0);
     this.ceiling = options.maxWorkers;
+    if (options.isolate && options.prewarm) {
+      this.compileCache = createWorkerCompileCache(options.prewarm);
+      if (this.compileCache) {
+        // Isolated runners never enter the idle reuse queue. Their first task
+        // supplies the project environment, so no affinity keys are needed.
+        this.prewarmed = this.createRunner(options.prewarm, '', '');
+        // Dispatch observes the same start promise, including startup failures.
+        void this.prewarmed.start('prime').catch(() => undefined);
+      }
+    }
   }
 
   private readonly handleTestEnvironmentFallback = (
@@ -188,6 +205,47 @@ export class Pool {
     });
   }
 
+  private createRunner(
+    workerKind: PoolWorkerKind,
+    environmentKey: string,
+    reuseKey: string,
+    readOnlyCache = false,
+  ): PoolRunner {
+    const workerId = this.acquireWorkerId();
+    const worker = createPoolWorker(
+      workerKind,
+      this.options,
+      workerId,
+      this.compileCacheDir,
+      readOnlyCache,
+    );
+    const runner = new PoolRunner(worker, {
+      workerId,
+      environmentKey,
+      reuseKey,
+      memoryLimit: this.options.memoryLimit,
+      memoryMetric: workerKind === 'forks' ? 'rss' : 'heapUsed',
+      onTestEnvironmentFallback: this.handleTestEnvironmentFallback,
+      onOomKill:
+        workerKind === 'forks' || workerKind === 'vmForks'
+          ? () => {
+              if (
+                !this.isClosing &&
+                this.claimEpochs.get(runner) === this.epoch
+              ) {
+                const liveCount = [...this.activeRunners].filter(
+                  (active) => active === runner || active.worker.hasLiveChild(),
+                ).length;
+                this.ceiling = Math.max(1, Math.floor(liveCount / 2));
+                this.successes = 0;
+                this.epoch++;
+              }
+            }
+          : undefined,
+    });
+    return runner;
+  }
+
   private wakeWaiters(): void {
     while (this.slotWaiters.length > 0 && !this.isClosing && !this.isClosed) {
       const waiter = this.slotWaiters[0]!;
@@ -196,7 +254,6 @@ export class Pool {
         reuseKey,
         options: { environmentKey },
       } = task;
-      const fork = task.worker === 'forks' || task.worker === 'vmForks';
       // Idle workers keep their heaps; the exclusive attempt waits for them to
       // exit like any stopping worker.
       if (exclusive) {
@@ -251,38 +308,24 @@ export class Pool {
 
       // Reserve capacity before startup; dispatch owns release even when the
       // child dies before its start acknowledgement.
-      const workerId = this.acquireWorkerId();
-      const worker = createPoolWorker(task, this.options, workerId);
-      const runner = new PoolRunner(worker, {
-        workerId,
-        environmentKey,
-        reuseKey,
-        memoryLimit: this.options.memoryLimit,
-        memoryMetric: task.worker === 'forks' ? 'rss' : 'heapUsed',
-        onTestEnvironmentFallback: this.handleTestEnvironmentFallback,
-        onOomKill: fork
-          ? () => {
-              if (
-                !this.isClosing &&
-                this.claimEpochs.get(runner) === this.epoch
-              ) {
-                const liveCount = [...this.activeRunners].filter(
-                  (active) => active === runner || active.worker.hasLiveChild(),
-                ).length;
-                this.ceiling = Math.max(1, Math.floor(liveCount / 2));
-                this.successes = 0;
-                this.epoch++;
-              }
-            }
-          : undefined,
-      });
+      const runner =
+        this.prewarmed ??
+        this.createRunner(
+          task.worker,
+          environmentKey,
+          reuseKey,
+          this.compileCache?.readOnlyReuse,
+        );
+      this.prewarmed = undefined;
       this.claimEpochs.set(runner, this.epoch);
       this.activeRunners.add(runner);
       if (exclusive) this.exclusiveRunner = runner;
       this.slotWaiters.shift();
       // Queue start before close can queue stop. Dispatch observes the same
       // promise and retains the runner on startup failure for ordered retry.
-      void runner.start().catch(() => undefined);
+      void runner
+        .start(this.compileCache ? 'reuse' : undefined)
+        .catch(() => undefined);
       waiter.resolve(runner);
     }
   }
@@ -431,6 +474,10 @@ export class Pool {
     if (!this.closePromise) {
       this.closePromise = (async () => {
         this.interrupt();
+        if (this.prewarmed) {
+          this.disposeRunnerInBackground(this.prewarmed, { force: true });
+          this.prewarmed = undefined;
+        }
         const runners = [...this.activeRunners, ...this.idleRunners];
         await Promise.all(
           runners.map((runner) =>
@@ -447,6 +494,7 @@ export class Pool {
         this.idleRunners.length = 0;
         this.activeRunners.clear();
         this.isClosed = true;
+        this.compileCache?.cleanup();
       })();
     }
     await this.closePromise;

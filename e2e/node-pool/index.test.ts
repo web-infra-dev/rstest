@@ -229,6 +229,28 @@ describe('node pool e2e', () => {
     );
   });
 
+  it.for(['forks', 'threads'] as const)(
+    'manages the isolated %s compile cache for run and list and preserves user caches',
+    async (pool, { onTestFinished }) => {
+      const dir = mkdtempSync(join(tmpdir(), 'rstest-compile-cache-'));
+      onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+      const { expectExecSuccess } = await runRstestCli({
+        command: 'node',
+        args: ['worker-compile-cache.mjs', pool, join(dir, 'workers')],
+        onTestFinished,
+        unsetEnv: [
+          'NODE_COMPILE_CACHE',
+          'NODE_COMPILE_CACHE_READONLY',
+          'NODE_COMPILE_CACHE_PORTABLE',
+          'NODE_DISABLE_COMPILE_CACHE',
+          'NODE_V8_COVERAGE',
+        ],
+        options: { nodeOptions: { cwd: join(__dirname, 'fixtures') } },
+      });
+      await expectExecSuccess();
+    },
+  );
+
   it.for(['forks', 'vmForks'] as const)(
     'closes reusable %s workers before finalize runs in non-watch mode',
     async (pool, { onTestFinished }) => {

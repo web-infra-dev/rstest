@@ -75,7 +75,7 @@ const escapeCssAttrValue = (value: string): string => {
     .join('');
 };
 
-const getRunnerFrame = async (
+export const getRunnerFrame = async (
   containerPage: Page,
   testPath: string,
   projectName: string,
