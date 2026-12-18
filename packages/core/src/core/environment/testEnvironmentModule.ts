@@ -31,7 +31,6 @@ import {
   getTestEnvironmentResolutionRoots,
   type EnvironmentDependencyName,
 } from './envDependencies';
-import { getMockRstestPluginOptions } from '../plugins/mockBuild';
 
 type PreparedTestEnvironmentModules = {
   modules: ReadonlyMap<string, TestEnvironmentModuleReference>;
@@ -244,7 +243,9 @@ const createTestEnvironmentBuildConfig = ({
   entry: { environment: entryPath },
   output: {
     path: outputPath,
-    clean: true,
+    // Each bundle gets a fresh directory under the run's temporary root.
+    clean: false,
+    compareBeforeEmit: false,
     filename: 'environment.mjs',
     module: true,
     library: { type: 'module' },
@@ -288,9 +289,11 @@ const createTestEnvironmentBuildConfig = ({
   },
   plugins: [
     new rspack.experiments.RstestPlugin({
-      ...getMockRstestPluginOptions({ rootPath: projectRoot }),
-      // Environment bundles contain no test mocks, so skip the mock-hoist asset scan.
+      // Resolve assets and worker scripts from the original dependency files.
+      injectModulePathName: true,
+      importMetaPathName: true,
       hoistMockModule: false,
+      manualMockRoot: join(projectRoot, '__mocks__'),
       injectDynamicImportOrigin: true,
       injectRequireResolveOrigin: {
         functionName: importMetaHook(RSTEST_REQUIRE_RESOLVE_HOOK),
