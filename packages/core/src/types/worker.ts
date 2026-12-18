@@ -126,7 +126,7 @@ export type TestEnvironmentModuleReference = {
   resolvedPath: string;
   /** Optional ESM prebundle. Loading falls back to `resolvedPath`. */
   bundlePath?: string;
-  /** Forced jsdom prebundles outside the automatic compatibility matrix. */
+  /** Probe jsdom only when forced outside the automatic compatibility matrix. */
   probeJsdom?: boolean;
 };
 
