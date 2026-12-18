@@ -45,6 +45,21 @@ Rstest 是基于 Rspack 的 JavaScript 测试框架，提供兼容 Jest、Vitest
 
 公开迁移 PR 与 CI 记录中的耗时对比：
 
+<WebOnly>
+  <img
+    src="/blog/announcing-1-0/benchmark-real-world.png"
+    alt="社区项目迁移至 Rstest 的实测加速倍数与耗时对比"
+    className="rstest-light-only"
+  />
+  <img
+    src="/blog/announcing-1-0/benchmark-real-world-dark.png"
+    alt="社区项目迁移至 Rstest 的实测加速倍数与耗时对比"
+    className="rstest-dark-only"
+  />
+</WebOnly>
+
+<MdOnly>
+
 | 项目                                                                   | 迁移前               | 测试范围                             | 迁移前耗时 |           Rstest 耗时 |    耗时减少 |
 | ---------------------------------------------------------------------- | -------------------- | ------------------------------------ | ---------: | --------------------: | ----------: |
 | [Redpanda Console](https://github.com/redpanda-data/console/pull/2619) | Vitest v4（`forks`） | 完整集成测试套件，本地热缓存         |   97.81 秒 | 27.49 秒（`threads`） |     **72%** |
@@ -52,7 +67,9 @@ Rstest 是基于 Rspack 的 JavaScript 测试框架，提供兼容 Jest、Vitest
 | [SEED Design](https://github.com/daangn/seed-design/pull/2889)         | Vitest v5（`forks`） | 40 个 Lynx 包、1,846 个测试，CI 记录 |  126.05 秒 |   77.04 秒（`forks`） |  **约 39%** |
 | [Khan Academy Perseus](https://github.com/Khan/perseus/pull/4591)      | Jest v30             | 完整测试套件，本地                   |   56–74 秒 | 约 39 秒（`vmForks`） | **30%–47%** |
 
-以上为各项目实际迁移时的测量或 CI 记录，具体版本与环境见对应链接，不同项目的实际收益会有所差异。
+</MdOnly>
+
+以上为各项目实际迁移时的测量或 CI 记录（[Redpanda Console #2619](https://github.com/redpanda-data/console/pull/2619)、[Geti #7803](https://github.com/open-edge-platform/geti/pull/7803)、[SEED Design #2889](https://github.com/daangn/seed-design/pull/2889)、[Khan Academy Perseus #4591](https://github.com/Khan/perseus/pull/4591)），不同项目的实际收益会有所差异。
 
 除了提速，这些迁移也在实际工程中简化了测试链路：
 
@@ -115,25 +132,29 @@ Rstest 是基于 Rspack 的 JavaScript 测试框架，提供兼容 Jest、Vitest
 
 测试环境同样受益于构建预打包（prebundle）。Rstest 在 worker 加载前将 `jsdom` / `happy-dom` 及其可打包依赖构建为 ESM Bundle，省去运行时逐文件加载。在 100 个文件、1,000 个测试的基准中，`jsdom` 耗时减少 **37.8%**，`happy-dom` 减少 **53.0%**（详见 [Rstest 0.12 发布博客](/blog/announcing-0-12#prebundle)）。
 
-在 [rstackjs/rstest-benchmarks](https://github.com/rstackjs/rstest-benchmarks/actions/runs/49231355588) 的跨框架冷缓存测试中，Rstest 在依赖图复杂、文件数较多的场景下耗时与内存表现突出：
+在 [rstackjs/rstest-benchmarks](https://github.com/rstackjs/rstest-benchmarks/actions/runs/49231355588) 的跨框架冷缓存测试中，Rstest 在依赖图复杂、文件数较多的场景下耗时优势明显：
 
-**执行耗时（冷缓存）**
+<WebOnly>
+  <img
+    src="/blog/announcing-1-0/benchmark-frameworks-time.png"
+    alt="跨框架冷缓存执行耗时对比（Barrel 与 Many files）"
+    className="rstest-light-only"
+  />
+  <img
+    src="/blog/announcing-1-0/benchmark-frameworks-time-dark.png"
+    alt="跨框架冷缓存执行耗时对比（Barrel 与 Many files）"
+    className="rstest-dark-only"
+  />
+</WebOnly>
 
-| 场景          | Jest + SWC | Vitest | Vitest vmForks | Rstest | Rstest vmForks |
-| ------------- | ---------: | -----: | -------------: | -----: | -------------: |
-| Barrel        |      10.5s |  16.4s |          12.4s |  1.57s |      **0.73s** |
-| Module graph  |      4.60s |  9.85s |          5.89s |  3.88s |      **2.07s** |
-| Many files    |      5.14s |  24.6s |          6.77s |  16.1s |      **3.53s** |
-| Backend       |      1.14s |  2.07s |          1.17s |  1.46s |      **1.08s** |
-| React + jsdom |      2.13s |  8.68s |      **2.01s** |  5.27s |          2.49s |
+<MdOnly>
 
-**峰值进程树内存（冷缓存，MiB）**
+| 场景       | Rstest (vmForks) | Jest + SWC | Vitest (vmForks) | Rstest (forks) | Vitest (forks) |
+| ---------- | ---------------: | ---------: | ---------------: | -------------: | -------------: |
+| Barrel     |        **0.73s** |      10.5s |            12.4s |      **1.57s** |          16.4s |
+| Many files |        **3.53s** |      5.14s |            6.77s |      **16.1s** |          24.6s |
 
-| 场景                    | Jest + SWC | Vitest | Vitest vmForks |  Rstest | Rstest vmForks |
-| ----------------------- | ---------: | -----: | -------------: | ------: | -------------: |
-| Barrel                  |      1,102 |    585 |          1,007 | **136** |            162 |
-| Module graph            |        564 |    299 |            617 | **241** |            483 |
-| React + jsdom · browser |          — |    928 |              — | **403** |              — |
+</MdOnly>
 
 完整报告见 [rstest-benchmarks](https://github.com/rstackjs/rstest-benchmarks)。
 
@@ -228,14 +249,30 @@ test('page title', async ({ page }) => {
 
 在执行效率与内存方面，1.0 也有明显提升：
 
-| 场景              | 耗时（0.12.6 → 1.0.0-rc.1） |   耗时变化 | 峰值内存（0.12.6 → 1.0.0-rc.1） |   内存变化 |
-| ----------------- | --------------------------: | ---------: | ------------------------------: | ---------: |
-| Barrel（large）   |           1.89s → **1.42s** | **-24.7%** |           146 MiB → **142 MiB** |      -2.6% |
-| Many files        |         23.81s → **19.71s** | **-17.2%** |           224 MiB → **203 MiB** |  **-9.4%** |
-| Module graph      |           3.55s → **2.97s** | **-16.3%** |           286 MiB → **240 MiB** | **-16.1%** |
-| React + happy-dom |           4.20s → **3.71s** | **-11.7%** |           363 MiB → **310 MiB** | **-14.8%** |
-| React + jsdom     |           7.89s → **7.32s** |  **-7.3%** |           597 MiB → **433 MiB** | **-27.5%** |
-| Vue + jsdom       |           6.43s → **5.99s** |  **-6.8%** |           597 MiB → **408 MiB** | **-31.6%** |
+<WebOnly>
+  <img
+    src="/blog/announcing-1-0/benchmark-v1-upgrade.png"
+    alt="Rstest 0.12.6 到 1.0.0-rc.1 的执行耗时与峰值内存对比"
+    className="rstest-light-only"
+  />
+  <img
+    src="/blog/announcing-1-0/benchmark-v1-upgrade-dark.png"
+    alt="Rstest 0.12.6 到 1.0.0-rc.1 的执行耗时与峰值内存对比"
+    className="rstest-dark-only"
+  />
+</WebOnly>
+
+<MdOnly>
+
+| 场景            | 耗时（0.12.6 → 1.0.0-rc.1） |   耗时变化 | 峰值内存（0.12.6 → 1.0.0-rc.1） |   内存变化 |
+| --------------- | --------------------------: | ---------: | ------------------------------: | ---------: |
+| Barrel（large） |           1.89s → **1.42s** | **-24.7%** |           146 MiB → **142 MiB** |      -2.6% |
+| Many files      |         23.81s → **19.71s** | **-17.2%** |           224 MiB → **203 MiB** |  **-9.4%** |
+| Module graph    |           3.55s → **2.97s** | **-16.3%** |           286 MiB → **240 MiB** | **-16.1%** |
+| React + jsdom   |           7.89s → **7.32s** |  **-7.3%** |           597 MiB → **433 MiB** | **-27.5%** |
+| Vue + jsdom     |           6.43s → **5.99s** |  **-6.8%** |           597 MiB → **408 MiB** | **-31.6%** |
+
+</MdOnly>
 
 完整对比见 [rstest-benchmarks](https://github.com/rstackjs/rstest-benchmarks/actions/runs/50042005390)。
 
