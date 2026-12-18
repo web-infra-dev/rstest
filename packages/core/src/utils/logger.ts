@@ -30,10 +30,20 @@ const hostColorDefault =
   (isCI || Boolean(process.stdout?.isTTY)) &&
   !determineAgent().isAgent;
 
+let colorOverride: boolean | undefined;
+
+export function setColorOverride(enabled: boolean): void {
+  colorOverride = enabled;
+  Object.assign(color, createColors(enabled));
+}
+
 export function resolveColorEnabled(
   env: Readonly<Record<string, string | undefined>>,
   fallback: boolean = hostColorDefault && !isCI,
 ): boolean {
+  if (colorOverride !== undefined) {
+    return colorOverride;
+  }
   if (env.NO_COLOR) {
     return false;
   }

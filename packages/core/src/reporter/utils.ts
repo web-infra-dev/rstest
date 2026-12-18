@@ -213,19 +213,15 @@ export const createUnknownFailure = (): SerializedError => ({
   message: 'Unknown error',
 });
 
-const statusColor: Record<TestResultStatus, (str: string) => string> = {
-  failed: color.red,
-  passed: color.green,
-  todo: color.gray,
-  skipped: color.gray,
-};
+const statusColor = {
+  failed: 'red',
+  passed: 'green',
+  todo: 'gray',
+  skipped: 'gray',
+} as const satisfies Record<TestResultStatus, keyof typeof color>;
 
-const statusColorfulStr: Record<TestResultStatus, string> = {
-  failed: statusColor.failed(statusStr.failed),
-  passed: statusColor.passed(statusStr.passed),
-  todo: statusColor.todo(statusStr.todo),
-  skipped: statusColor.skipped(statusStr.skipped),
-};
+const statusIcon = (status: TestResultStatus): string =>
+  color[statusColor[status]](statusStr[status]);
 
 export const logCase = (
   result: TestResult,
@@ -243,7 +239,7 @@ export const logCase = (
   const icon =
     isSlowCase && result.status === 'passed'
       ? color.yellow(statusStr[result.status])
-      : statusColorfulStr[result.status];
+      : statusIcon(result.status);
   const nameStr = result.fullName;
   const duration =
     typeof result.duration !== 'undefined'
@@ -386,10 +382,10 @@ export const logFileTitle = (
   alwaysShowTime = false,
   showProjectName = false,
 ): void => {
-  let title = ` ${color.bold(statusColorfulStr[test.status])}`;
+  let title = ` ${color.bold(statusIcon(test.status))}`;
 
   if (showProjectName && test.project) {
-    title += ` ${statusColor[test.status](`[${test.project}]`)}`;
+    title += ` ${color[statusColor[test.status]](`[${test.project}]`)}`;
   }
 
   title += ` ${prettyTestPath(relativePath)}`;

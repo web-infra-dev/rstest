@@ -15,7 +15,7 @@ import type { PackageInstallerConfirm } from '../utils/packageInstaller';
 import { setHostExitCode } from './exitCode';
 import type { CommonOptions } from './init';
 import { renderListTests, type ListCommandOptions } from './listRenderer';
-import { showRstest } from './prepare';
+import { setCliColor, showRstest } from './prepare';
 
 let cliPrompts: Promise<typeof import('@clack/prompts')> | undefined;
 const cliPackageInstallerConfirm: PackageInstallerConfirm = async (options) => {
@@ -596,6 +596,11 @@ const normalizeMixedCliOptions = (cli: CAC): void => {
       ...options,
       run: false,
     });
+    if (run && parsed.options.color !== undefined) {
+      const { color: flag } = parsed.options;
+      setCliColor(Array.isArray(flag) ? flag.at(-1) : flag);
+      delete parsed.options.color;
+    }
     validateWildcardOptions(parsed.options as Record<string, unknown>);
     validateRequiredDotOptionValues(cli);
     if (run) {
@@ -785,6 +790,7 @@ const runWatch = async ({
 
 export function createCli(): CAC {
   const cli = cac('rstest');
+  cli.option('--color', 'Force color output (use --no-color to disable)');
 
   // Internal parser-helper wildcards, hidden from every command's help.
   const hiddenHelpPrefixes = ['--source.*', '--dev.*', '--output.*'];

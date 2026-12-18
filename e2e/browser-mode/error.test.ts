@@ -89,6 +89,19 @@ describe('browser mode - error handling', () => {
     expect(output).not.toContain('Unhandled Reporter Error');
   });
 
+  it('removes colors from browser assertion diffs with --no-color', async () => {
+    const { cli, expectExecFailed } = await runBrowserCli('error', {
+      args: ['--no-color', 'tests/assertionError.test.ts'],
+      env: { RSTEST_NO_AGENT: '1', FORCE_COLOR: '1' },
+      unsetEnv: ['NO_COLOR'],
+      stripAnsi: false,
+    });
+
+    await expectExecFailed();
+    expect(cli.stderr).toContain('- 2\n+ 1');
+    expect(cli.stdout + cli.stderr).not.toContain('\u001b');
+  });
+
   it('should handle runtime, assertion, and timeout errors', async () => {
     const { expectExecFailed, cli } = await runBrowserCli('error', {
       args: [
