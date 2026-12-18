@@ -64,6 +64,28 @@ describe('test build config', () => {
     },
   );
 
+  it('skips output comparisons for a single in-memory project', async ({
+    onTestFinished,
+  }) => {
+    const { cli, expectExecSuccess } = await runRstestCli({
+      command: 'rstest',
+      args: [
+        'run',
+        '--config',
+        'rstest.incremental.config.mts',
+        '--project',
+        'default',
+      ],
+      onTestFinished,
+      options: {
+        nodeOptions: { cwd: join(__dirname, 'fixtures/tools/rspack') },
+      },
+    });
+
+    await expectExecSuccess();
+    expect(cli.stdout).toContain('compareBeforeEmit default: false');
+  });
+
   it.for(['run', 'list'] as const)(
     'applies Node compiler defaults and explicit overrides for %s',
     async (command, { onTestFinished }) => {
@@ -80,6 +102,7 @@ describe('test build config', () => {
 
       await expectExecSuccess();
 
+      expect(cli.stdout).toContain('compareBeforeEmit default: true');
       expect(cli.stdout).toContain('incremental default: false');
       expect(cli.stdout).toContain('incremental explicit-object: true');
       expect(cli.stdout).toContain('incremental explicit-callback: true');

@@ -5,7 +5,8 @@ import baseConfig from './rstest.config.mts';
 const reportIncremental = {
   apply(compiler: Rspack.Compiler) {
     compiler.hooks.beforeCompile.tap('report-incremental', () => {
-      const { name, incremental } = compiler.options;
+      const { name, incremental, output } = compiler.options;
+      console.log(`compareBeforeEmit ${name}: ${output.compareBeforeEmit}`);
       console.log(
         `incremental ${name}: ${Boolean(incremental && incremental.buildModuleGraph)}`,
       );

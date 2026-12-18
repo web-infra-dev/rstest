@@ -132,13 +132,11 @@ export const pluginBasic: (context: InternalContext) => RsbuildPlugin = (
             },
           },
           tools: {
-            rspack: (config, { isProd, rspack }) => {
+            rspack: (config, { isProd, rspack, environment }) => {
+              const oneShot =
+                context.command === 'run' || context.command === 'list';
               // Browser globalSetup uses a one-shot Node compiler even in watch mode.
-              if (
-                context.command === 'run' ||
-                context.command === 'list' ||
-                isBrowserProject(project)
-              ) {
+              if (oneShot || isBrowserProject(project)) {
                 config.incremental ??= false;
               }
 
@@ -148,6 +146,16 @@ export const pluginBasic: (context: InternalContext) => RsbuildPlugin = (
               config.mode = isProd ? 'production' : 'development';
               config.output ??= {};
               config.output.iife = false;
+              // A fresh memfs has no previous assets to compare. Multiple
+              // compilers share the same filesystem and may see each other's writes.
+              if (
+                oneShot &&
+                context.projects.length === 1 &&
+                !isBrowserProject(project) &&
+                !environment.config.dev.writeToDisk
+              ) {
+                config.output.compareBeforeEmit ??= false;
+              }
               if (federation) {
                 // Module Federation's Node preset makes chunk loading fs-based
                 // (`readFileVm`), but the bundle's assets only exist in the
