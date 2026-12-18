@@ -151,7 +151,6 @@ export const pluginBasic: (context: InternalContext) => RsbuildPlugin = (
               if (
                 oneShot &&
                 context.projects.length === 1 &&
-                !isBrowserProject(project) &&
                 !environment.config.dev.writeToDisk
               ) {
                 config.output.compareBeforeEmit ??= false;
