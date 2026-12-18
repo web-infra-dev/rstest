@@ -32,15 +32,18 @@ _2026 年 12 月 18 日_
 
 我们很高兴地宣布 Rstest 1.0 正式发布！
 
-Rstest 是基于 Rspack 的高性能 JavaScript 测试框架，支持从单元测试、浏览器组件测试到 Module Federation（模块联邦）和 Playwright E2E 测试。在公开的迁移实践中，Redpanda Console 的完整集成测试套件耗时减少约 **72%**，Khan Academy Perseus 相比 Jest 减少 **30%–47%**。配合构建配置复用，Rstest 让项目以更少的配置获得更快的测试反馈。
+Rstest 是基于 Rspack 的 JavaScript 测试框架，提供兼容 Jest、Vitest 的常用 API，开箱支持 TypeScript、ESM 与 CJS。随着 1.0 发布，核心测试能力、JavaScript API 和 Reporter 契约正式进入稳定阶段。
 
-Rstest 提供兼容 Jest、Vitest 的常用测试 API，以及开箱即用的 TypeScript、ESM 和 CJS 支持。随着 1.0 发布，核心测试能力、JavaScript API 和 Reporter 契约正式进入稳定阶段。
+- **更快、更省内存**：把依赖分析与环境预打包前移到构建阶段。Redpanda Console 集成测试耗时减少 **72%**，Khan Academy Perseus 相比 Jest 减少 **30%–47%**（[实际项目](#real-world-adoption) · [性能对比](#rspack-powered-execution)）。
+- **复用已有构建配置**：通过适配器直接继承 Rsbuild、Rslib、Rspack 或自定义工具链配置，减少重复维护（[配置复用](#reuse-build-config)）。
+- **覆盖完整测试链路**：同一套配置覆盖 Node.js、DOM、真实浏览器组件测试、Module Federation 与 Playwright E2E（[测试场景](#from-unit-to-e2e)）。
+- **1.0 稳定化与提速减内存**：稳定 Reporter 契约与 JavaScript API，相比 0.12.6 多项典型场景耗时再降 7%–25%，jsdom 峰值内存降幅超 27%（[迈向稳定的 1.0](#towards-stable-1-0)）。
 
 ## 从实际项目走向 1.0 \{#real-world-adoption}
 
-目前，Rstest 核心包 `@rstest/core` 的 [npm 周下载量](https://api.npmjs.org/downloads/point/2026-12-07:2026-12-13/%40rstest%2Fcore)已超过 **36 万次**。除了 Rspack、Rsbuild 和 Rslib 等 Rstack 项目，SWC、Redpanda Console、Geti、Daangn SEED Design、Khan Academy Perseus 和 Physical AI Studio 等社区项目也已采用 Rstest，覆盖组件测试、应用集成测试、设计系统与开发工具等场景。
+目前 `@rstest/core` 的 [npm 周下载量](https://api.npmjs.org/downloads/point/2026-12-07:2026-12-13/%40rstest%2Fcore)已超过 **36 万次**。除 Rspack、Rsbuild、Rslib 等 Rstack 项目外，SWC、Redpanda Console、Geti、Daangn SEED Design、Khan Academy Perseus 和 Physical AI Studio 等社区项目也已采用 Rstest。
 
-更快的测试反馈是这些项目获得的直接收益。在公开的迁移 PR 和 CI 记录中，各项目记录了使用 Rstest 前后的测试耗时：
+公开迁移 PR 与 CI 记录中的耗时对比：
 
 | 项目                                                                   | 迁移前               | 测试范围                             | 迁移前耗时 |           Rstest 耗时 |    耗时减少 |
 | ---------------------------------------------------------------------- | -------------------- | ------------------------------------ | ---------: | --------------------: | ----------: |
@@ -51,9 +54,11 @@ Rstest 提供兼容 Jest、Vitest 的常用测试 API，以及开箱即用的 Ty
 
 以上为各项目实际迁移时的测量或 CI 记录，具体版本与环境见对应链接，不同项目的实际收益会有所差异。
 
-除了缩短测试耗时，这些迁移也展现了 Rstest 在实际工程中的更多价值。Redpanda Console 使用 Rstest 覆盖集成测试、Module Federation 远程模块测试和 Playwright E2E 测试，并纳入 CI；Daangn SEED Design 迁移 40 个 Lynx 包后统一复用了 `pluginReactLynx` 编译插件，移除了此前适配 Vitest 的临时补丁；Physical AI Studio（[PR #1298](https://github.com/open-edge-platform/physical-ai-studio/pull/1298)）则在复用 Rsbuild 配置的同时移除了测试侧的 Vite 依赖。
+除了提速，这些迁移也在实际工程中简化了测试链路：
 
-从提升测试反馈速度，到支持更复杂的工程验证，这些社区项目的实践不仅验证了 Rstest 在不同场景下的可用性，也为 Rstest 走向 1.0 提供了真实项目的使用基础。
+- **Redpanda Console**：用 Rstest 覆盖集成测试、Module Federation 远程模块测试与 Playwright E2E，并纳入 CI。
+- **Daangn SEED Design**：40 个 Lynx 包统一复用 `pluginReactLynx` 编译插件，移除了此前适配 Vitest 的临时补丁。
+- **Physical AI Studio**（[PR #1298](https://github.com/open-edge-platform/physical-ai-studio/pull/1298)）：复用 Rsbuild 构建配置，移除了测试侧的 Vite 依赖。
 
 ## 为什么要做 Rstest \{#why-rstest}
 
@@ -65,9 +70,7 @@ Rstest 提供兼容 Jest、Vitest 的常用测试 API，以及开箱即用的 Ty
 
 ## 基于 Rspack 构建的测试执行 \{#rspack-powered-execution}
 
-Rstest 采用基于 Bundle 的测试执行模型：以测试文件为入口，通过 Rsbuild 组织构建，由 Rspack 分析模块依赖、编译代码并生成测试产物，最后交由测试运行时执行。
-
-这种方式将模块处理交给构建器，使测试能够直接利用 Rspack 成熟的依赖分析和构建优化能力。在执行测试之前，Rspack 可以基于依赖图识别和优化测试所需的模块，减少不必要的代码处理与加载。
+Rstest 采用基于 Bundle 的测试执行模型：以测试文件为入口，通过 Rsbuild 组织构建，由 Rspack 分析依赖图、编译并优化测试产物，最后交由测试运行时执行。模块处理前移到构建阶段后，测试可以直接复用 Rspack 的构建优化，减少运行时加载开销。
 
 <img
   src="/blog/announcing-1-0/execution-model.png"
@@ -80,9 +83,7 @@ Rstest 采用基于 Bundle 的测试执行模型：以测试文件为入口，�
   className="rstest-dark-only"
 />
 
-统一导出入口（barrel file）就是一个典型场景。一个测试可能只使用入口导出的某个函数，但这个入口还重导出了大量其他模块。在满足无副作用等条件时，Rspack 可以跳过未使用的依赖分支，避免不必要的模块解析和转换；tree-shaking 则进一步移除测试产物中的无用代码，减少运行时需要加载和执行的代码量。
-
-包含 3,233 个模块的 barrel 导入基准：
+统一导出入口（barrel file）是典型受益场景。当测试只用到入口重导出的少数函数，且满足无副作用条件时，Rspack 会跳过未使用的依赖分支并通过 tree-shaking 移除无用代码。在包含 3,233 个模块的 barrel 导入基准中：
 
 <WebOnly>
   <BenchBars
@@ -112,9 +113,9 @@ Rstest 采用基于 Bundle 的测试执行模型：以测试文件为入口，�
 
 </MdOnly>
 
-构建能力也能用来减少测试环境的加载开销。Rstest 为 `jsdom` 和 `happy-dom` 引入预打包（prebundle）：在 worker 加载环境前，先将环境及其可打包的依赖构建为 ESM Bundle，减少运行时逐文件加载模块的工作。在 100 个文件、1,000 个测试的基准中，`jsdom` 30.0.1 耗时减少 **37.8%**，`happy-dom` 20.11.1 减少 **53.0%**（数据来自 [Rstest 0.12 发布博客](/blog/announcing-0-12#prebundle)）。
+测试环境同样受益于构建预打包（prebundle）。Rstest 在 worker 加载前将 `jsdom` / `happy-dom` 及其可打包依赖构建为 ESM Bundle，省去运行时逐文件加载。在 100 个文件、1,000 个测试的基准中，`jsdom` 耗时减少 **37.8%**，`happy-dom` 减少 **53.0%**（详见 [Rstest 0.12 发布博客](/blog/announcing-0-12#prebundle)）。
 
-从依赖图优化到测试环境预打包，Rstest 将更多模块处理工作交给构建阶段。在 [rstackjs/rstest-benchmarks](https://github.com/rstackjs/rstest-benchmarks/actions/runs/49231355588) 的跨框架冷缓存测试中，Rstest 在依赖图较复杂、文件数较多的场景中表现出较低的耗时与内存占用：
+在 [rstackjs/rstest-benchmarks](https://github.com/rstackjs/rstest-benchmarks/actions/runs/49231355588) 的跨框架冷缓存测试中，Rstest 在依赖图复杂、文件数较多的场景下耗时与内存表现突出：
 
 **执行耗时（冷缓存）**
 
@@ -138,9 +139,7 @@ Rstest 采用基于 Bundle 的测试执行模型：以测试文件为入口，�
 
 ## 复用项目已有的构建配置 \{#reuse-build-config}
 
-Rstest 的配置适配器允许构建工具、框架和团队内部 CLI 将已有配置转换为测试配置，减少路径别名、编译选项和插件配置的重复维护。适配器通过 `extends` 接入，团队也可以通过 `ExtendConfigFn` 创建自己的适配器，为项目提供统一的测试预设。
-
-对于 Rsbuild、Rslib 和 Rspack 项目，Rstest 提供了现成的配置适配器。以 Rsbuild 为例，通过 [@rstest/adapter-rsbuild](https://github.com/web-infra-dev/rstest/tree/main/packages/adapter-rsbuild) 可以直接继承已有构建配置：
+Rstest 通过 `extends` 接入配置适配器，直接复用项目已有的路径别名、编译选项和插件配置。Rsbuild、Rslib 和 Rspack 项目可直接使用官方适配器（以 [@rstest/adapter-rsbuild](https://github.com/web-infra-dev/rstest/tree/main/packages/adapter-rsbuild) 为例）：
 
 <img
   src="/blog/announcing-1-0/config-reuse.png"
@@ -153,21 +152,19 @@ Rstest 的配置适配器允许构建工具、框架和团队内部 CLI 将已�
   className="rstest-dark-only"
 />
 
-适配器会按需提取和转换测试编译所需的配置，开发者仍可以在 Rstest 配置中补充或覆盖测试选项。使用其他工具链或跨端框架的项目，可以通过自定义适配器或共享预设复用编译插件（例如 Daangn SEED Design 为 40 个 Lynx 包统一复用了 `pluginReactLynx`），也可以独立配置 Rstest，无需更换原有构建工具。
+适配器按需提取兼容的编译配置，本地测试选项仍可按需覆盖。使用其他工具链或跨端框架的项目，也可以通过 `ExtendConfigFn` 编写自定义适配器或共享预设（例如 Daangn SEED Design 为 40 个 Lynx 包统一复用了 `pluginReactLynx`），或直接独立配置 Rstest。
 
 > 请参考[配置适配器](/guide/advanced/adapters)了解更多。
 
 ## 从单元测试到完整应用验证 \{#from-unit-to-e2e}
 
-Rstest 提供断言、Mock、快照、生命周期钩子、多项目测试和代码覆盖率等常用能力。熟悉 Jest 或 Vitest 的开发者可以沿用已有的测试编写经验，逐步迁移现有用例。
-
-除了常规的单元测试，Rstest 也支持更丰富的测试场景。开发者可以根据需要选择 Node.js、jsdom、happy-dom 或真实浏览器作为测试环境，在真实浏览器中验证组件的渲染与交互，并借助构建能力进一步测试 Module Federation 远程模块，以及通过 Playwright 验证完整应用的行为。
+Rstest 提供断言、Mock、快照、生命周期钩子、多项目测试和代码覆盖率等常用能力，并支持按场景切换 Node.js、jsdom、happy-dom 或真实浏览器环境，覆盖从单元测试到完整应用验证。
 
 ### 在真实浏览器中测试组件
 
-当测试涉及真实的浏览器 API、样式布局或交互行为时，可以使用 Browser Mode。测试代码会在 Playwright 启动的 Chromium、Firefox 或 WebKit 中执行，帮助开发者验证模拟 DOM 环境难以覆盖的行为。
+涉及真实浏览器 API、样式布局或复杂交互时，可使用 Browser Mode 在 Playwright 启动的 Chromium、Firefox 或 WebKit 中直接运行测试，并配合 [@rstest/browser-react](https://github.com/web-infra-dev/rstest/tree/main/packages/browser-react) 等工具渲染组件与模拟交互。
 
-通过 [@rstest/browser-react](https://github.com/web-infra-dev/rstest/tree/main/packages/browser-react) 等组件测试工具，开发者可以在浏览器中渲染组件、模拟用户操作并检查页面结果。在 1.0 中，Browser Mode 支持通过 `browser.instances` 在同一项目运行多浏览器与多视口实例，Headed UI 新增了测试结果、失败详情和截图差异对比，同时补齐了 iframe 定位与内存文件上传等交互能力。
+在 1.0 中，Browser Mode 进一步完善了多场景调试与验证能力：通过 `browser.instances` 在同一项目运行多浏览器与多视口实例，在 Headed UI 中直接查看测试结果、失败详情与截图差异对比，并补齐了 iframe 定位与内存文件上传等交互能力。
 
 <div
   style={{
@@ -178,7 +175,7 @@ Rstest 提供断言、Mock、快照、生命周期钩子、多项目测试和代
   }}
 >
   <video
-    src="https://assets.rspack.rs/rstest/assets/browser-mode-intro.mp4"
+    src="https://assets.rspack.rs/rstest/assets/browser-mode-intro.mp4#t=0.5"
     controls
     playsInline
     preload="metadata"
@@ -190,11 +187,7 @@ Rstest 提供断言、Mock、快照、生命周期钩子、多项目测试和代
 
 ### Module Federation 测试
 
-Module Federation 允许应用独立构建，并在运行时消费其他应用暴露的模块。对于这类项目，除了验证模块自身的逻辑，还需要确认消费者能够加载生产者、解析共享依赖，并正确执行远程模块。
-
-Rstest 配合 [@module-federation/rstest](https://github.com/module-federation/core)，可以在 Node.js、jsdom 和 Browser Mode 中加载真实的 Module Federation 生产者，让测试覆盖远程模块加载及运行时行为。
-
-配置好生产者入口后，测试可以通过应用中使用的远程模块标识符导入模块：
+Rstest 配合 [@module-federation/rstest](https://github.com/module-federation/core)，可在 Node.js、jsdom 和 Browser Mode 中直接加载真实构建的 Module Federation 生产者，验证远程模块加载、共享依赖解析与运行时行为：
 
 ```ts filename="remote-provider.test.ts"
 import { expect, test } from '@rstest/core';
@@ -206,17 +199,13 @@ test('calls the federated formatPrice module', async () => {
 });
 ```
 
-生产者仍使用自己的构建流程，例如通过 Rslib 输出 Module Federation 产物。Rstest 负责在消费者项目中加载这些产物，并验证实际的集成行为。
-
-对于暴露 React 组件的生产者，还可以结合 Browser Mode，在真实浏览器中验证远程组件的渲染和交互。在 Redpanda Console 的实践中，这类测试已用于验证远程应用的加载与渲染，并纳入日常 CI。
+生产者继续使用自身构建流程（如 Rslib），消费者测试则直接按远程模块标识符导入断言，也可结合 Browser Mode 在真实浏览器中验证远程组件。Redpanda Console 已将这类测试纳入日常 CI，用于验证远程应用的加载与渲染。
 
 > 请参考[模块联邦测试](/guide/advanced/module-federation)了解更多。
 
 ### 与 Playwright 集成，测试完整应用
 
-通过 [@rstest/playwright](https://github.com/web-infra-dev/rstest/tree/main/packages/playwright)，开发者可以在 Rstest 中使用 Playwright 的浏览器自动化能力，验证完整页面和应用流程。
-
-测试可以访问本地开发服务、构建预览服务或已部署的应用，通过 `page`、`context` 等 fixtures 操作浏览器，并使用页面断言检查结果：
+通过 [@rstest/playwright](https://github.com/web-infra-dev/rstest/tree/main/packages/playwright)，开发者可在 Rstest 中直接使用 Playwright 的 `page`、`context` 等 fixtures 与页面断言，验证本地服务或已部署应用的完整流程：
 
 ```ts filename="e2e.test.ts"
 import { expect, test } from '@rstest/playwright';
@@ -229,13 +218,11 @@ test('page title', async ({ page }) => {
 });
 ```
 
-单元测试与端到端测试可以共享 Rstest 的 runner、配置体系和报告流程。需要排查失败时，可按需开启 Playwright trace（默认关闭），通过 `trace.zip` 与调试摘要查看浏览器操作和页面状态。
+单元测试与 E2E 测试共享同一套 runner、配置和报告流程。排查失败时可按需开启 Playwright trace（默认关闭），结合 `trace.zip` 与调试摘要定位页面问题。
 
 > 请参考 [E2E 测试](/guide/basic/e2e-testing)了解更多。
 
 ## 迈向稳定的 1.0 \{#towards-stable-1-0}
-
-从 0.12 到 1.0，我们重点推进了扩展 API 的稳定化，以及大型测试套件的执行效率与内存优化。
 
 在扩展集成方面，Reporter 契约正式稳定（[#1875](https://github.com/web-infra-dev/rstest/pull/1875)），`@rstest/core/api` 类型与配置覆盖机制也已完成定稿（[#2326](https://github.com/web-infra-dev/rstest/pull/2326)），方便编辑器扩展、CI 平台和团队内部工具长期接入。
 
@@ -254,26 +241,19 @@ test('page title', async ({ page }) => {
 
 ### 从 0.x 升级至 1.0
 
-将项目中的 `@rstest/*` 依赖更新至 `1.0.0` 即可，详见[升级指南](/guide/basic/upgrade-rstest)。如果项目从 0.x 升级，建议重点检查以下不兼容变更：
-
-- Node.js 和浏览器环境默认启用 Rspack runtime mode（[#2169](https://github.com/web-infra-dev/rstest/pull/2169)）；如需保持原有行为，可将 `tools.rspack.experiments.runtimeMode` 设为 `'webpack'`。
-- 移除已废弃的 `browser.browser` 和 `--browser.name`，统一改用 `browser.instances` 和 `--browser.instances`（[#2270](https://github.com/web-infra-dev/rstest/pull/2270)）；浏览器失败截图文件名默认附带时间戳（[#2188](https://github.com/web-infra-dev/rstest/pull/2188)）。
-- 自定义 Reporter 需按 1.0 稳定契约调整（[#1875](https://github.com/web-infra-dev/rstest/pull/1875)）；`setTickMode` 重命名为 `setTimerTickMode`（[#2243](https://github.com/web-infra-dev/rstest/pull/2243)）。
-- CI 默认拒绝 `.only`，如需保留可传入 `--allowOnly`（[#2275](https://github.com/web-infra-dev/rstest/pull/2275)）；多 project 配置中的 `passWithNoTests`、`onlyFailures`、`update` 需移至根配置（[#2266](https://github.com/web-infra-dev/rstest/pull/2266)）。
+将 `@rstest/*` 依赖更新至 `1.0.0` 即可，详见[升级指南](/guide/basic/upgrade-rstest)与 [v1.0.0 release notes](https://github.com/web-infra-dev/rstest/releases/tag/v1.0.0) 中的不兼容变更说明。
 
 ## 开始使用 \{#getting-started}
 
-新用户可以参考[快速开始](/guide/start/quick-start)接入 Rstest，根据项目需求选择 Node.js、DOM 或真实浏览器测试环境。
-
-已有 Jest 或 Vitest 项目可以参考 [Jest 迁移指南](/guide/migration/jest)和 [Vitest 迁移指南](/guide/migration/vitest)，了解配置与 API 差异。使用 Rstack 工具链的项目，还可以通过[配置适配器](/guide/advanced/adapters)复用已有构建设置。
-
-如果你使用 Coding Agent，可以参考 [AI 使用指南](/guide/start/ai)，通过预设提示词和 `migrate-to-rstest` Skill 自动识别现有 Jest、Vitest 或 Playwright Test 配置并辅助迁移，也可以配合 Markdown Reporter（`--reporters=md`）排查测试失败。
+- **新项目接入**：参考[快速开始](/guide/start/quick-start)选择 Node.js、DOM 或浏览器环境；Rstack 项目可通过[配置适配器](/guide/advanced/adapters)直接复用构建配置。
+- **从已有框架迁移**：参考 [Jest 迁移指南](/guide/migration/jest) 与 [Vitest 迁移指南](/guide/migration/vitest) 了解配置与 API 差异。
+- **使用 Coding Agent**：参考 [AI 使用指南](/guide/start/ai)，通过预设提示词与 `migrate-to-rstest` Skill 自动识别现有 Jest、Vitest 或 Playwright Test 配置并辅助迁移，也可配合 Markdown Reporter（`--reporters=md`）排查失败。
 
 ## 下一步 \{#whats-next}
 
-Rstest 1.0 为基于 Rspack 构建的测试执行方式打下了基础，我们将继续改善大型项目中的执行效率与内存表现。接下来，我们会探索如何将 Bundle 模式与运行时动态加载更好地结合，在保留依赖图优化收益的同时，支持更灵活的模块加载方式。同时，我们也会完善类型测试等测试能力，并持续改进浏览器测试、失败诊断与日常开发体验。
+接下来，我们将继续优化大型项目的执行效率与内存表现，探索 Bundle 模式与运行时动态加载的结合，在保留依赖图优化收益的同时支持更灵活的模块加载；同时完善类型测试，持续改进浏览器测试与失败诊断体验。
 
-欢迎通过 [GitHub Issues](https://github.com/web-infra-dev/rstest/issues) 分享使用反馈，尤其是迁移过程中遇到的兼容性问题和实际项目中的性能瓶颈，帮助我们确定后续改进的优先级。
+欢迎通过 [GitHub Issues](https://github.com/web-infra-dev/rstest/issues) 分享迁移中的兼容性问题和实际项目性能瓶颈，帮助我们排定后续优先级。
 
 ## 致谢 \{#acknowledgements}
 
