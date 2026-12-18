@@ -69,6 +69,17 @@ Rstest 采用基于 Bundle 的测试执行模型：以测试文件为入口，�
 
 这种方式将模块处理交给构建器，使测试能够直接利用 Rspack 成熟的依赖分析和构建优化能力。在执行测试之前，Rspack 可以基于依赖图识别和优化测试所需的模块，减少不必要的代码处理与加载。
 
+<img
+  src="/blog/announcing-1-0/execution-model.png"
+  alt="Runtime transformation 与 Rstest Bundle 执行流程对比"
+  className="rstest-light-only"
+/>
+<img
+  src="/blog/announcing-1-0/execution-model-dark.png"
+  alt="Runtime transformation 与 Rstest Bundle 执行流程对比"
+  className="rstest-dark-only"
+/>
+
 统一导出入口（barrel file）就是一个典型场景。一个测试可能只使用入口导出的某个函数，但这个入口还重导出了大量其他模块。在满足无副作用等条件时，Rspack 可以跳过未使用的依赖分支，避免不必要的模块解析和转换；tree-shaking 则进一步移除测试产物中的无用代码，减少运行时需要加载和执行的代码量。
 
 包含 3,233 个模块的 barrel 导入基准：
@@ -131,15 +142,16 @@ Rstest 的配置适配器允许构建工具、框架和团队内部 CLI 将已�
 
 对于 Rsbuild、Rslib 和 Rspack 项目，Rstest 提供了现成的配置适配器。以 Rsbuild 为例，通过 [@rstest/adapter-rsbuild](https://github.com/web-infra-dev/rstest/tree/main/packages/adapter-rsbuild) 可以直接继承已有构建配置：
 
-```ts filename="rstest.config.ts"
-import { withRsbuildConfig } from '@rstest/adapter-rsbuild';
-import { defineConfig } from '@rstest/core';
-
-export default defineConfig({
-  extends: withRsbuildConfig(),
-  testEnvironment: 'jsdom',
-});
-```
+<img
+  src="/blog/announcing-1-0/config-reuse.png"
+  alt="通过配置适配器复用 Rsbuild 构建配置"
+  className="rstest-light-only"
+/>
+<img
+  src="/blog/announcing-1-0/config-reuse-dark.png"
+  alt="通过配置适配器复用 Rsbuild 构建配置"
+  className="rstest-dark-only"
+/>
 
 适配器会按需提取和转换测试编译所需的配置，开发者仍可以在 Rstest 配置中补充或覆盖测试选项。使用其他工具链或跨端框架的项目，可以通过自定义适配器或共享预设复用编译插件（例如 Daangn SEED Design 为 40 个 Lynx 包统一复用了 `pluginReactLynx`），也可以独立配置 Rstest，无需更换原有构建工具。
 
