@@ -32,16 +32,16 @@ _2026 年 12 月 18 日_
 
 我们很高兴地宣布 Rstest 1.0 正式发布！
 
-Rstest 是基于 Rspack 的 JavaScript 测试框架，提供兼容 Jest、Vitest 的常用 API，开箱支持 TypeScript、ESM 与 CJS。随着 1.0 发布，核心测试能力、JavaScript API 和 Reporter 契约正式进入稳定阶段。
+Rstest 是基于 Rspack 的 JavaScript 测试框架，提供兼容 Jest、Vitest 的常用 API，开箱支持 TypeScript、ESM 与 CJS。随着 1.0 发布，核心测试能力、JavaScript API 和 Reporter API 正式进入稳定阶段。
 
-- **更快、更省内存**：把依赖分析与环境预打包前移到构建阶段。Redpanda Console 集成测试耗时减少 **72%**，Khan Academy Perseus 相比 Jest 减少 **30%–47%**（[实际项目](#real-world-adoption) · [性能对比](#rspack-powered-execution)）。
-- **复用已有构建配置**：通过适配器直接继承 Rsbuild、Rslib、Rspack 或自定义工具链配置，减少重复维护（[配置复用](#reuse-build-config)）。
-- **覆盖完整测试链路**：同一套配置覆盖 Node.js、DOM、真实浏览器组件测试、Module Federation 与 Playwright E2E（[测试场景](#from-unit-to-e2e)）。
-- **1.0 稳定化与提速减内存**：稳定 Reporter 契约与 JavaScript API，相比 0.12.6 多项典型场景耗时再降 7%–25%，jsdom 峰值内存降幅超 27%（[迈向稳定的 1.0](#towards-stable-1-0)）。
+- **[更快、更省内存](#rspack-powered-execution)**：把依赖分析与环境预打包前移到构建阶段。[实际项目](#real-world-adoption)中，Redpanda Console 集成测试耗时减少 **72%**，Khan Academy Perseus 从 Jest 迁移后测试耗时减少 **30%–47%**。
+- **[复用已有构建配置](#reuse-build-config)**：通过适配器直接继承 Rsbuild、Rslib、Rspack 或自定义工具链配置，减少重复维护。
+- **[覆盖完整测试链路](#from-unit-to-e2e)**：同一套配置覆盖 Node.js、DOM、真实浏览器组件测试、Module Federation 与 Playwright E2E。
+- **[1.0 稳定化与提速减内存](#towards-stable-1-0)**：稳定 Reporter API 与 JavaScript API，相比 0.12.6 多项典型场景耗时再降 7%–25%，jsdom 峰值内存降幅超 27%。
 
 ## 从实际项目走向 1.0 \{#real-world-adoption}
 
-目前 `@rstest/core` 的 [npm 周下载量](https://api.npmjs.org/downloads/point/2026-12-07:2026-12-13/%40rstest%2Fcore)已超过 **36 万次**。除 Rspack、Rsbuild、Rslib 等 Rstack 项目外，SWC、Redpanda Console、Geti、Daangn SEED Design、Khan Academy Perseus 和 Physical AI Studio 等社区项目也已采用 Rstest。
+目前 `@rstest/core` 的 [npm 周下载量](https://api.npmjs.org/downloads/point/2026-12-07:2026-12-13/%40rstest%2Fcore)已超过 **36 万次**。除 Rspack、Rsbuild、Rslib 等 Rstack 项目外，SWC、Khan Academy、Redpanda 等社区项目和团队也已采用 Rstest。
 
 公开迁移 PR 与 CI 记录中的耗时对比：
 
@@ -70,7 +70,7 @@ Rstest 是基于 Rspack 的 JavaScript 测试框架，提供兼容 Jest、Vitest
 
 ## 基于 Rspack 构建的测试执行 \{#rspack-powered-execution}
 
-Rstest 采用基于 Bundle 的测试执行模型：以测试文件为入口，通过 Rsbuild 组织构建，由 Rspack 分析依赖图、编译并优化测试产物，最后交由测试运行时执行。模块处理前移到构建阶段后，测试可以直接复用 Rspack 的构建优化，减少运行时加载开销。
+与运行时按需转换文件的测试框架不同，Rstest 采用了基于 Bundle 的测试架构：以测试文件为入口，由 Rspack 分析依赖图、编译并优化测试产物，最后交由测试运行时执行。将模块处理前移到构建阶段后，测试可以直接复用 Rspack 的构建优化，减少运行时加载开销。
 
 <img
   src="/blog/announcing-1-0/execution-model.png"
@@ -224,7 +224,7 @@ test('page title', async ({ page }) => {
 
 ## 迈向稳定的 1.0 \{#towards-stable-1-0}
 
-在扩展集成方面，Reporter 契约正式稳定（[#1875](https://github.com/web-infra-dev/rstest/pull/1875)），`@rstest/core/api` 类型与配置覆盖机制也已完成定稿（[#2326](https://github.com/web-infra-dev/rstest/pull/2326)），方便编辑器扩展、CI 平台和团队内部工具长期接入。
+在扩展集成方面，Reporter API 正式稳定（[#1875](https://github.com/web-infra-dev/rstest/pull/1875)），`@rstest/core/api` 类型与配置覆盖机制也已完成定稿（[#2326](https://github.com/web-infra-dev/rstest/pull/2326)），方便编辑器扩展、CI 平台和团队内部工具长期接入。
 
 在执行效率与内存方面，1.0 也有明显提升：
 
