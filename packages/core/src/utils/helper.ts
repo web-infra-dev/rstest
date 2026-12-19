@@ -79,7 +79,8 @@ export function getAbsolutePath(base: string, filepath: string): string {
  */
 export const displayPath = (filePath: string, rootPath: string): string => {
   const rel = relative(rootPath, resolve(rootPath, filePath));
-  return rel && !rel.startsWith('..') ? rel : filePath;
+  const isOutside = rel === '..' || rel.startsWith('../');
+  return rel && !isOutside ? rel : filePath;
 };
 
 /**
