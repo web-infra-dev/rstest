@@ -205,6 +205,16 @@ export declare class CoverageProvider {
    */
   readonly supportsDeferredCoverageFinalization?: boolean;
   /**
+   * Whether worker-side `collect`/`collectRaw` reads `assetFiles` and
+   * `sourceMaps` from `CoverageCollectOptions`. Providers that read
+   * instrumentation directly from runtime globals set this to `false` so
+   * workers skip decoding loaded asset buffers.
+   *
+   * @default true
+   * @internal
+   */
+  readonly needsCollectAssets?: boolean;
+  /**
    * Initialize coverage collection
    */
   init(options?: CoverageInitOptions): void | Promise<void>;

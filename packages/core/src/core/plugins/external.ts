@@ -2,7 +2,7 @@ import { isBuiltin } from 'node:module';
 import type { RsbuildPlugin, Rspack } from '@rsbuild/core';
 import type { InternalContext } from '../../types';
 import type { BundleDependencyPattern } from '../../types/config';
-import { ADDITIONAL_NODE_BUILTINS, castArray } from '../../utils';
+import { castArray, escapeRegExp, isAdditionalNodeBuiltin } from '../../utils';
 import { isVmPoolType } from '../../utils/workers';
 import { rstestCoreGlobalExternal } from './mockBuild';
 
@@ -12,7 +12,7 @@ const SCRIPT_EXTENSION_RE = /\.(?:[cm]?[jt]sx?)$/;
 function hasInlineLoader(request: string): boolean {
   // has inline loader in request
   // eg: ./index.vue.ts?vue&type=template&id=20040a79&ts=true!=!node_modules/rspack-vue-loader/dist/index.js
-  return request.split('!').length > 1;
+  return request.includes('!');
 }
 
 function normalizePath(value: string): string {
@@ -48,74 +48,73 @@ function getPackageName(specifier: string): string | undefined {
   return segments[0];
 }
 
-function getNodeModulesSpecifierFromResolvedPath(
-  resolvedPath: string,
-): string | undefined {
-  const normalizedResolvedPath = normalizePath(resolvedPath);
-  const nodeModulesIndex = normalizedResolvedPath.lastIndexOf(
-    NODE_MODULES_PATH_SEGMENT,
-  );
+type PreparedPattern = {
+  value: string | RegExp;
+  packageName: string | undefined;
+};
 
-  if (nodeModulesIndex === -1) {
-    return;
+function preparePattern(pattern: BundleDependencyPattern): PreparedPattern {
+  if (pattern instanceof RegExp) {
+    return { value: pattern, packageName: undefined };
   }
 
-  return normalizedResolvedPath.slice(
-    nodeModulesIndex + NODE_MODULES_PATH_SEGMENT.length,
-  );
+  // Relative imports still need the original package name for wildcard patterns.
+  const packageName = getPackageName(pattern);
+  const value = pattern.includes('*')
+    ? new RegExp(`^${escapeRegExp(pattern).replaceAll('\\*', '.*')}$`)
+    : pattern;
+  return { value, packageName };
 }
 
-function patternMatchesSpecifier(
-  pattern: BundleDependencyPattern,
+function matchesAnyPattern(
+  patterns: PreparedPattern[],
   specifier: string,
 ): boolean {
-  if (pattern instanceof RegExp) {
-    return (
-      pattern.test(specifier) || pattern.test(stripScriptExtension(specifier))
-    );
+  let withoutExtension: string | undefined;
+  for (let i = 0; i < patterns.length; i++) {
+    const pattern = patterns[i];
+    if (!pattern) continue;
+
+    const { value, packageName } = pattern;
+
+    if (value instanceof RegExp) {
+      if (value.test(specifier)) return true;
+
+      withoutExtension ??= stripScriptExtension(specifier);
+      if (value.test(withoutExtension)) return true;
+
+      continue;
+    }
+
+    if (specifier === value) return true;
+
+    if (packageName === value) {
+      if (specifier.startsWith(`${value}/`)) return true;
+      continue;
+    }
+
+    withoutExtension ??= stripScriptExtension(specifier);
+    if (withoutExtension === stripScriptExtension(value)) return true;
   }
-
-  if (pattern.includes('*')) {
-    const escapedPattern = pattern.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const regex = new RegExp(`^${escapedPattern.replaceAll('\\*', '.*')}$`);
-
-    return regex.test(specifier) || regex.test(stripScriptExtension(specifier));
-  }
-
-  const patternPackageName = getPackageName(pattern);
-
-  if (patternPackageName === pattern) {
-    return specifier === pattern || specifier.startsWith(`${pattern}/`);
-  }
-
-  return (
-    specifier === pattern ||
-    stripScriptExtension(specifier) === stripScriptExtension(pattern)
-  );
+  return false;
 }
 
 function matchesBundledDependency(
   request: string,
   resolvedSpecifier: string | undefined,
-  bundledDependencies: BundleDependencyPattern[] | undefined,
+  bundledDependencies: PreparedPattern[] | undefined,
 ): boolean {
   if (!bundledDependencies?.length) {
     return false;
   }
 
-  if (
-    bundledDependencies.some((pattern) =>
-      patternMatchesSpecifier(pattern, request),
-    )
-  ) {
+  if (matchesAnyPattern(bundledDependencies, request)) {
     return true;
   }
 
   if (
     resolvedSpecifier &&
-    bundledDependencies.some((pattern) =>
-      patternMatchesSpecifier(pattern, resolvedSpecifier),
-    )
+    matchesAnyPattern(bundledDependencies, resolvedSpecifier)
   ) {
     return true;
   }
@@ -130,18 +129,18 @@ function matchesBundledDependency(
     return false;
   }
 
-  return bundledDependencies.some((pattern) => {
-    if (pattern instanceof RegExp) {
-      return false;
-    }
+  return bundledDependencies.some(
+    (pattern) => pattern.packageName === resolvedPackageName,
+  );
+}
 
-    return getPackageName(pattern) === resolvedPackageName;
-  });
+function isNodeBuiltin(request: string): boolean {
+  return isBuiltin(request) || isAdditionalNodeBuiltin(request);
 }
 
 const autoExternalNodeModules: (
   outputModule: boolean,
-  bundledDependencies?: BundleDependencyPattern[],
+  bundledDependencies?: PreparedPattern[],
 ) => (
   data: Rspack.ExternalItemFunctionData,
   callback: (
@@ -157,25 +156,14 @@ const autoExternalNodeModules: (
     }
 
     if (
+      // @swc/helpers can be required but resolve to ESM.
       request.startsWith('@swc/helpers/') ||
       request.endsWith('.wasm') ||
-      hasInlineLoader(request)
+      hasInlineLoader(request) ||
+      isNodeBuiltin(request)
     ) {
-      // @swc/helper is a special case (Load by require but resolve to esm)
       return callback();
     }
-
-    const doExternal = (externalPath: string = request) => {
-      callback(
-        undefined,
-        externalPath,
-        dependencyType === 'commonjs'
-          ? 'commonjs'
-          : outputModule
-            ? 'module-import'
-            : 'import',
-      );
-    };
 
     const resolver = getResolve?.();
     if (matchesBundledDependency(request, undefined, bundledDependencies)) {
@@ -194,12 +182,15 @@ const autoExternalNodeModules: (
       }
 
       const normalizedResolvePath =
-        typeof resolvePath === 'string'
-          ? normalizePath(resolvePath)
-          : resolvePath;
+        typeof resolvePath === 'string' ? normalizePath(resolvePath) : '';
+      const nodeModulesIndex = normalizedResolvePath.lastIndexOf(
+        NODE_MODULES_PATH_SEGMENT,
+      );
       const resolvedSpecifier =
-        typeof normalizedResolvePath === 'string'
-          ? getNodeModulesSpecifierFromResolvedPath(normalizedResolvePath)
+        bundledDependencies?.length && nodeModulesIndex !== -1
+          ? normalizedResolvePath.slice(
+              nodeModulesIndex + NODE_MODULES_PATH_SEGMENT.length,
+            )
           : undefined;
       const shouldBundleByResolvedPath = matchesBundledDependency(
         request,
@@ -208,18 +199,26 @@ const autoExternalNodeModules: (
       );
 
       if (
-        normalizedResolvePath &&
-        normalizedResolvePath.includes(NODE_MODULES_PATH_SEGMENT) &&
+        nodeModulesIndex !== -1 &&
         !shouldBundleByResolvedPath &&
         !/\.(?:ts|tsx|jsx|mts|cts)$/.test(normalizedResolvePath)
       ) {
-        return doExternal(normalizedResolvePath);
+        return callback(
+          undefined,
+          normalizedResolvePath,
+          dependencyType === 'commonjs'
+            ? 'commonjs'
+            : outputModule
+              ? 'module-import'
+              : 'import',
+        );
       }
       return callback();
     });
   };
 
 function autoExternalNodeBuiltin(
+  outputModule: boolean,
   { request, dependencyType }: Rspack.ExternalItemFunctionData,
   callback: (
     err?: Error,
@@ -227,26 +226,15 @@ function autoExternalNodeBuiltin(
     type?: Rspack.ExternalsType,
   ) => void,
 ): void {
-  if (!request) {
-    callback();
-    return;
-  }
-
-  const isNodeBuiltin =
-    isBuiltin(request) ||
-    ADDITIONAL_NODE_BUILTINS.some((builtin) => {
-      if (typeof builtin === 'string') {
-        return builtin === request;
-      }
-
-      return builtin.test(request);
-    });
-
-  if (isNodeBuiltin) {
+  if (request && isNodeBuiltin(request)) {
     callback(
       undefined,
       request,
-      dependencyType === 'commonjs' ? 'commonjs' : 'module-import',
+      dependencyType === 'commonjs'
+        ? 'commonjs'
+        : outputModule
+          ? 'module-import'
+          : 'commonjs-import',
     );
   } else {
     callback();
@@ -280,23 +268,36 @@ export const pluginExternal: (context: InternalContext) => RsbuildPlugin = (
             ? true
             : !bundleDependencies;
 
+      const nodeBuiltinRule = autoExternalNodeBuiltin.bind(null, outputModule);
+      const nodeModulesRule = autoExternalNodeModules(
+        outputModule,
+        Array.isArray(bundleDependencies)
+          ? bundleDependencies.map(preparePattern)
+          : undefined,
+      );
+
       return mergeEnvironmentConfig(config, {
         output: {
-          externals: shouldExternalize
-            ? [
-                autoExternalNodeModules(
-                  outputModule,
-                  Array.isArray(bundleDependencies)
-                    ? bundleDependencies
-                    : undefined,
-                ),
-              ]
-            : undefined,
+          externals: shouldExternalize ? [nodeModulesRule] : undefined,
         },
         tools: {
           rspack: (config) => {
-            // Environment configurations can share the same user-owned array.
-            config.externals = [...castArray(config.externals)];
+            const externals = [...castArray(config.externals), nodeBuiltinRule];
+            config.externals = [
+              rstestCoreGlobalExternal,
+              ...externals.map<Rspack.ExternalItem>((rule) => {
+                if (
+                  config.externalsType !== undefined &&
+                  typeof rule === 'function' &&
+                  (rule === nodeModulesRule || rule === nodeBuiltinRule)
+                ) {
+                  // Omit our per-request type so Rspack uses the configured one.
+                  return (data, callback) =>
+                    rule(data, (err, result) => callback(err, result));
+                }
+                return rule;
+              }),
+            ];
 
             // A CommonJS bundle loads plain string externals with synchronous
             // require() by default. VM contexts cannot synchronously link an
@@ -311,11 +312,8 @@ export const pluginExternal: (context: InternalContext) => RsbuildPlugin = (
               config.externalsType = 'import';
             }
 
-            config.externals.unshift(rstestCoreGlobalExternal);
-
             config.externalsPresets ??= {};
             config.externalsPresets.node = false;
-            config.externals.unshift(autoExternalNodeBuiltin);
           },
         },
       });

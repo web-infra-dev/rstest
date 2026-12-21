@@ -3,7 +3,6 @@ description: Configure the worker pool used to run tests.
 overviewHeaders: []
 ---
 
-import { ApiMeta } from '@components/ApiMeta';
 import { Tab, Tabs } from '@theme';
 
 # pool
@@ -103,8 +102,6 @@ With the default isolation setting, each file incurs process startup and initial
 
 ### threads
 
-<ApiMeta addedVersion="0.10.0" />
-
 Runs tests through `node:worker_threads`. Each worker has its own V8 isolate and heap, but all threads share one operating-system process. RSS therefore measures memory usage across the entire process.
 
 Threads generally start faster than child processes, but have some Node.js API restrictions. The following differences apply to both `threads` and `vmThreads`:
@@ -117,13 +114,9 @@ See the [Node.js Worker documentation](https://nodejs.org/api/worker_threads.htm
 
 ### vmForks
 
-<ApiMeta addedVersion="0.12.0" />
-
 Reuses child processes and creates a fresh `vm.Context` for each test file, reducing repeated process startup. Process APIs such as `process.chdir()` remain available, but files in the same child process can share process-level state.
 
 ### vmThreads
-
-<ApiMeta addedVersion="0.12.0" />
 
 Reuses worker threads and creates a fresh `vm.Context` for each test file, reducing repeated thread startup. It provides the same VM isolation as `vmForks`, with the worker-thread restrictions described above.
 
@@ -139,7 +132,7 @@ The default is computed from the CPU count and the command mode. You can provide
 
 In [Browser Mode](/config/test/browser), `maxWorkers` also limits how many browsers are open at the same time. A browser launches the first time a test file needs it, and an idle browser is closed when another one needs its slot, so with three browsers and `maxWorkers: 1` only one browser is open at a time. A headed browser window is not counted: it stays open for the whole run.
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -165,8 +158,6 @@ Common values:
 
 ### `pool.memoryLimit`
 
-<ApiMeta addedVersion="0.12.0" />
-
 As a VM worker runs successive files, its memory usage can grow. `pool.memoryLimit` controls when to recycle it: after each file, Rstest checks the worker's V8 `heapUsed`. If it reaches the threshold, Rstest recycles the worker and runs subsequent files in a new one.
 
 For `vmForks` and `vmThreads`, the default threshold is `system memory / maxWorkers`.
@@ -180,7 +171,7 @@ To set a threshold, use one of these formats:
 
 For example, this configuration runs up to 4 VM workers. After each file, a worker whose heap usage reaches `256MB` is recycled:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -206,7 +197,7 @@ Lowering `memoryLimit` may increase loading and compilation work.
 
 Use `pool.execArgv` to pass Node.js startup flags to workers. They are appended after the flags workers inherit from the host: for a single-value flag such as `--max-old-space-size` (with `forks` or `vmForks`) the configured value wins, while repeatable flags such as `--conditions` or `--require` accumulate. For example, this configuration enables the `development` condition:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -227,7 +218,7 @@ Pass other flags to thread workers through `pool.execArgv` or `NODE_OPTIONS`.
 
 When debugging, combine it with `maxWorkers: 1` to run files one at a time and make execution easier to follow:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({

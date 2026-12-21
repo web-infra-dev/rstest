@@ -7,7 +7,6 @@ import type {
 import type {
   AfterEachListener,
   BeforeAllListener,
-  CoverageProvider,
   SerializedError,
   OnTestFailedHandler,
   OnTestFinishedHandler,
@@ -40,6 +39,7 @@ import type { TaskContext } from '../worker/taskContext';
 import type { FileCleanupHooks } from './index';
 import {
   createFixtureResolver,
+  emptyFixtureResolver,
   FileFixtureManager,
   workerFixtureManager,
 } from './fixtures';
@@ -57,6 +57,8 @@ import {
 } from './task';
 
 const RealAbortController = AbortController;
+// Keep the await boundary between groups without creating a promise per empty group.
+const resolvedPromise = Promise.resolve();
 
 /**
  * The `expect.soft` failures of one test attempt. They are thrown together
@@ -99,10 +101,38 @@ export const sampleHeapUsed = (
     ? process.memoryUsage().heapUsed
     : undefined;
 
+const createAllowOnlyError = (test: Test): Error => {
+  const message =
+    test.type === 'suite'
+      ? `Unexpected .only modifier in suite "${getTaskNameWithPrefix(test)}". Remove it or pass --allowOnly to bypass this error.`
+      : 'Unexpected .only modifier. Remove it or pass --allowOnly to bypass this error.';
+  const error = new Error(message);
+  if (test.stackTraceError?.stack) {
+    error.stack = test.stackTraceError.stack.replace(
+      test.stackTraceError.message,
+      error.message,
+    );
+  }
+  return error;
+};
+
+const hasAllowedRunnableTasks = (suite: TestSuite): boolean =>
+  suite.tests.some((child) => {
+    if (child.only) {
+      return false;
+    }
+    const isRunnable = child.runMode === 'run' || child.runMode === 'only';
+    return child.type === 'case'
+      ? isRunnable
+      : isRunnable && hasAllowedRunnableTasks(child);
+  });
+
 export class TestRunner {
   /** current test case */
   private _test: TestCase | undefined;
   private workerState: WorkerState | undefined;
+  private nativeTestPath = '';
+  private nativeProjectRoot = '';
   private readonly fileFixtureManager = new FileFixtureManager();
   private readonly localExpects = new WeakMap<TestContext, RstestExpect>();
   private readonly activeTimeoutFrames = new WeakMap<
@@ -186,6 +216,10 @@ export class TestRunner {
     }
   }
 
+  hasFileFixtures(): boolean {
+    return this.fileFixtureManager.hasInstances();
+  }
+
   async cleanupFileFixtures(
     result?: RawTestFileResult,
   ): Promise<RawTestFileResult | undefined> {
@@ -223,12 +257,14 @@ export class TestRunner {
     hooks: RunnerHooks & FileCleanupHooks;
     snapshotClient: SnapshotClient;
     api: Rstest;
-    coverageProvider?: CoverageProvider;
   }): Promise<RawTestFileResult> {
     this.workerState = state;
+    this.nativeTestPath = toNativePath(testPath);
+    this.nativeProjectRoot = toNativePath(state.projectRoot);
     const {
       runtimeConfig: {
         passWithNoTests,
+        allowOnly,
         retry,
         repeats: defaultRepeats,
         maxConcurrency,
@@ -275,6 +311,7 @@ export class TestRunner {
       test: TestCase,
       parentHooks: ParentHooks,
       retryCount: number,
+      repeat: number,
     ): Promise<RawTestResult> => {
       if (test.runMode === 'skip') {
         snapshotClient.skipTest(testPath, getTaskNameWithPrefix(test));
@@ -318,7 +355,9 @@ export class TestRunner {
       // A retry or a repeat runs the same test again. Drop the snapshot state
       // of the previous attempt, so the snapshot counter restarts and
       // `toMatchSnapshot()` resolves to the same keys on every attempt.
-      snapshotClient.clearTest(testPath, test.testId);
+      if (retryCount > 0 || repeat > 0) {
+        snapshotClient.clearTest(testPath, test.testId);
+      }
 
       const cleanups: AfterEachListener[] = [];
       const fixtureCleanups: (() => Promise<void>)[] = [];
@@ -364,6 +403,10 @@ export class TestRunner {
 
       if (!result) {
         for (const listeners of parentHooks.beforeEachListeners) {
+          if (listeners.length === 0) {
+            await resolvedPromise;
+            continue;
+          }
           const completed = await hookRunner.runPerTestGroup(
             listeners,
             test,
@@ -371,7 +414,7 @@ export class TestRunner {
             fixtureCleanups,
             async (hookResult, fn) => {
               if (hookResult.status === 'completed') {
-                if (hookResult.cleanup) {
+                if (typeof hookResult.cleanup === 'function') {
                   cleanups.push(inheritTimeout(fn, hookResult.cleanup));
                 }
                 return;
@@ -531,11 +574,18 @@ export class TestRunner {
       if (sequence.hooks === 'stack') {
         cleanups.reverse();
       }
-      const afterEachGroups = [...parentHooks.afterEachListeners, cleanups];
+      const afterEachGroups = parentHooks.afterEachListeners;
 
       const testResult = result;
       test.context.task.result = testResult;
-      for (const listeners of afterEachGroups) {
+      // Run this attempt's cleanups as the final group.
+      for (let i = 0; i <= afterEachGroups.length; i++) {
+        const listeners =
+          i === afterEachGroups.length ? cleanups : afterEachGroups[i]!;
+        if (listeners.length === 0) {
+          await resolvedPromise;
+          continue;
+        }
         const completed = await hookRunner.runPerTestGroup(
           listeners,
           test,
@@ -698,6 +748,9 @@ export class TestRunner {
       }
 
       if (test.type === 'suite') {
+        const suiteHasRunnableTests =
+          test.hasRunnableTests === true &&
+          (allowOnly || (!test.only && hasAllowedRunnableTasks(test)));
         const suiteTask = {
           taskId: test.testId,
           taskName: test.name,
@@ -721,6 +774,21 @@ export class TestRunner {
               meta: test.meta,
             });
 
+            if (!allowOnly && test.only) {
+              result.status = 'failed';
+              result.errors?.push(
+                ...(await formatTestError(createAllowOnlyError(test))),
+              );
+              markAllTestAsSkipped(test.tests);
+              await runTests(test.tests, {
+                beforeEachListeners: [],
+                afterEachListeners: [],
+              });
+              result.duration = Math.round(monotonicNow() - start);
+              hooks.onTestSuiteResult?.(result);
+              return result;
+            }
+
             if (test.tests.length === 0) {
               if (['todo', 'skip'].includes(test.runMode)) {
                 defaultStatus = 'skipped';
@@ -739,14 +807,13 @@ export class TestRunner {
             }
 
             const shouldRunSuiteHooks =
-              test.hasRunnableTests === true &&
-              ['run', 'only'].includes(test.runMode);
+              suiteHasRunnableTests && ['run', 'only'].includes(test.runMode);
             const cleanups: ((ctx: SuiteContext) => void)[] = [];
             let hasBeforeAllError = false;
             const suiteContext: SuiteContext = {
               // `ctx.filepath` is user-facing; expose the OS-native path
               // so it matches `__filename`/`import.meta.filename` (#1465).
-              filepath: toNativePath(testPath),
+              filepath: this.nativeTestPath,
               get meta() {
                 return (test.meta ??= {});
               },
@@ -762,7 +829,7 @@ export class TestRunner {
                   const cleanupFn = await runSuiteHook(test, fn, () =>
                     fn(suiteContext),
                   );
-                  if (cleanupFn) {
+                  if (typeof cleanupFn === 'function') {
                     cleanups.push(inheritTimeout(fn, cleanupFn));
                   }
                 } catch (error) {
@@ -831,7 +898,7 @@ export class TestRunner {
         try {
           result = await runSuite();
         } finally {
-          if (test.hasRunnableTests) {
+          if (suiteHasRunnableTests) {
             const cleanup = hooks.onTaskCleanup?.();
             if (cleanup) await cleanup;
           }
@@ -878,6 +945,16 @@ export class TestRunner {
               meta: test.meta,
             });
 
+            if (!allowOnly && test.only) {
+              snapshotClient.skipTest(testPath, getTaskNameWithPrefix(test));
+              result.status = 'failed';
+              result.duration = Math.round(monotonicNow() - start);
+              result.errors = await formatTestError(createAllowOnlyError(test));
+              hooks.onTestCaseResult?.(result);
+              results.push(result);
+              return result;
+            }
+
             for (let repeat = 0; repeat <= repeats; repeat++) {
               let retryCount = 0;
               // Scoped per repeat so a terminal failure does not get
@@ -888,6 +965,7 @@ export class TestRunner {
                   test,
                   parentHooks,
                   retryCount,
+                  repeat,
                 );
 
                 if (currentResult.status === 'failed') {
@@ -1078,8 +1156,8 @@ export class TestRunner {
     context.task = {
       id: test.testId,
       name: test.name,
-      filepath: toNativePath(test.testPath),
-      projectRoot: toNativePath(this.workerState!.projectRoot),
+      filepath: this.nativeTestPath,
+      projectRoot: this.nativeProjectRoot,
       retryCount,
       get meta() {
         return (test.meta ??= {});
@@ -1184,7 +1262,7 @@ export class TestRunner {
       // `expect.getState().testPath` is user-facing; expose the OS-native
       // path (equal to `import.meta.filename`). Internal consumers
       // (snapshot, reporter, related) keep the POSIX `test.testPath` (#1465).
-      testPath: toNativePath(test.testPath),
+      testPath: this.nativeTestPath,
       snapshotState,
       currentTestName: getTaskNameWithPrefix(test),
       rstestCurrentTestConcurrent: test.concurrent || test.inConcurrentScope,
@@ -1198,7 +1276,12 @@ export class TestRunner {
       enumerable: false,
     });
 
-    return createFixtureResolver(test, context, fixtureCleanups, {
+    const { fixtures } = test;
+    if (!fixtures) {
+      return emptyFixtureResolver;
+    }
+
+    return createFixtureResolver(fixtures, context, fixtureCleanups, {
       fileFixtureManager: this.fileFixtureManager,
       workerFixtureManager,
       runNamedFixtureSetup: (setup, onTimeout) => {

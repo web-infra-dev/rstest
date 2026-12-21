@@ -34,11 +34,13 @@ import {
   type SelectedTestFile,
   serializableConfig,
   type SerializedError,
+  toError,
   toSelectedTestFile,
   type TestFileResult,
   type TestResult,
 } from '@rstest/core/internal/browser';
 import { basename, dirname, join, normalize } from 'pathe';
+import { createBrowserCommandHandler } from './commandDispatcher';
 import { assertPathWithinRoot } from './hostSecurity';
 import { getTestPathKey } from './pathUtils';
 import {
@@ -74,7 +76,6 @@ import { createHeadlessScheduler } from './headlessScheduler';
 import {
   matchBrowserScreenshot,
   ScreenshotMismatchError,
-  type ScreenshotMatchOptions,
   type ScreenshotMatchOutcome,
 } from './screenshotSnapshots';
 import type {
@@ -83,6 +84,7 @@ import type {
   BrowserProjectRuntime,
   BrowserRpcRequest,
   RunnerEnvelope,
+  ScreenshotMatchOptions,
   SnapshotRpcMethod,
   SnapshotRpcMethodResult,
   SnapshotRpcRequest,
@@ -91,6 +93,7 @@ import type {
 import {
   DISPATCH_MESSAGE_TYPE,
   DISPATCH_NAMESPACE_BROWSER,
+  DISPATCH_NAMESPACE_COMMANDS,
   getFileTaskId,
   NO_RPC_TIMEOUT,
   toWireRow,
@@ -111,7 +114,6 @@ import {
   type TestFileStartPayload,
   type TestSuiteResultPayload,
   type TestSuiteStartPayload,
-  toError,
   toFatalError,
 } from './hostPayloads';
 import {
@@ -161,13 +163,13 @@ const getFailureScreenshotDirectory = (
   projectRoot: string,
   projectName: string,
   testPath: string,
-  browserName?: string,
+  instanceName?: string,
 ): string => {
   const fileHash = createHash('sha256')
     .update(
       JSON.stringify([
         projectName,
-        browserName ?? '',
+        instanceName ?? '',
         getTestPathKey(testPath),
       ]),
     )
@@ -189,14 +191,14 @@ const saveFailureScreenshot = async ({
   projectName,
   testPath,
   testName,
-  browserName,
+  instanceName,
   image,
 }: {
   projectRoot: string;
   projectName: string;
   testPath: string;
   testName: string;
-  browserName?: string;
+  instanceName?: string;
   image: Buffer;
 }): Promise<string> => {
   const safeName =
@@ -208,7 +210,7 @@ const saveFailureScreenshot = async ({
     projectRoot,
     projectName,
     testPath,
-    browserName,
+    instanceName,
   );
   await fs.mkdir(directory, { recursive: true });
   const timestamp = new Date()
@@ -273,7 +275,7 @@ const resolveProviderForTestPath = ({
 
 // ============================================================================
 
-export type BrowserControllerOptions = BrowserTestRunOptions & {
+type BrowserControllerOptions = BrowserTestRunOptions & {
   signal?: AbortSignal;
   /**
    * Watch only: core's watch-cycle driver (see `TestExecutor.onInvalidate`).
@@ -284,7 +286,7 @@ export type BrowserControllerOptions = BrowserTestRunOptions & {
   onSelected?: ExecutorRunCycleOptions['onSelected'];
 };
 
-export type BrowserControllerResult = BrowserTestRunResult & {
+type BrowserControllerResult = BrowserTestRunResult & {
   watchSession?: BrowserWatchSession;
 };
 
@@ -363,24 +365,24 @@ export const runBrowserController = async (
   // node projects keep a single unattributed entry. This is the reporter
   // run-start list.
   const rowsByProject = groupRowsByProject(projectRuntimeConfigs);
-  // Core sees each row as its own project, named by `row.instanceName`: every
+  // Core sees each row as its own project, named by `row.reportedName`: every
   // payload handed to core carries that name and no browser. Client payloads
-  // name their `(project, browser)` row instead, so the host translates them
-  // here and keys its own per-file maps by instance name too — a client
+  // name their `(project, instance)` row instead, so the host translates them
+  // here and keys its own per-file maps by reported name too — a client
   // payload and the core payload it leads to then address the same entry.
-  const rowOf = (file: { projectName: string; browserName?: string }) =>
+  const rowOf = (file: { projectName: string; instanceName?: string }) =>
     rowsByProject
       .get(file.projectName)
-      ?.find((row) => row.browserName === file.browserName);
-  const instanceNameOf = (file: {
+      ?.find((row) => row.instanceName === file.instanceName);
+  const reportedNameOf = (file: {
     projectName: string;
-    browserName?: string;
-  }): string => rowOf(file)?.instanceName ?? file.projectName;
+    instanceName?: string;
+  }): string => rowOf(file)?.reportedName ?? file.projectName;
   const fileKeyOf = (file: {
     projectName: string;
     testPath: string;
-    browserName?: string;
-  }): string => reporterFileKey(instanceNameOf(file), file.testPath);
+    instanceName?: string;
+  }): string => reporterFileKey(reportedNameOf(file), file.testPath);
   const expandSelectedFiles = (
     files: { testPath: string; projectName: string }[],
   ): SelectedTestFile[] =>
@@ -389,7 +391,7 @@ export const runBrowserController = async (
         return [toSelectedTestFile(file.testPath, file.projectName)];
       }
       return expandToRows([file], rowsByProject).map((expanded) =>
-        toSelectedTestFile(file.testPath, expanded.row.instanceName),
+        toSelectedTestFile(file.testPath, expanded.row.reportedName),
       );
     });
 
@@ -527,9 +529,11 @@ export const runBrowserController = async (
     if (containerDevServerEnv) {
       try {
         containerDevServer = new URL(containerDevServerEnv).toString();
-        logger.debug(
-          `[Browser UI] Using dev server for container: ${containerDevServer}`,
-        );
+        if (isDebug) {
+          logger.debug(
+            `[Browser UI] Using dev server for container: ${containerDevServer}`,
+          );
+        }
       } catch (error) {
         const originalError = toError(error);
         originalError.message = `Invalid RSTEST_CONTAINER_DEV_SERVER value: ${originalError.message}`;
@@ -594,6 +598,33 @@ export const runBrowserController = async (
   const watchSignals = createWatchSignals(onInvalidate);
 
   if (!runtime) {
+    const configOnly = filesOnly || Boolean(browserCoverageCapabilityError);
+    // Match `headlessScheduler`'s exact first-acquisition launch order so a
+    // capped pool (e.g. `pool.maxWorkers: 1`) prewarms the first browser that
+    // will run rather than evicting it before use.
+    const prewarmLaunchKeys = configOnly
+      ? undefined
+      : [
+          ...new Set(
+            expandToRows(
+              projectEntries.flatMap((entry) => {
+                const matchedFiles =
+                  isWatchMode && context.fileFilters !== undefined
+                    ? filterFiles(
+                        entry.testFiles,
+                        context.fileFilters,
+                        context.rootPath,
+                      )
+                    : entry.testFiles;
+                return matchedFiles.map((testPath) => ({
+                  testPath: normalize(testPath),
+                  projectName: entry.project.name,
+                }));
+              }),
+              groupRowsByProject(headlessRows),
+            ).map(({ row }) => row.launchKey),
+          ),
+        ];
     try {
       runtime = await createBrowserRuntime({
         context,
@@ -606,7 +637,8 @@ export const runBrowserController = async (
         isWatchMode,
         containerDistPath,
         containerDevServer,
-        configOnly: filesOnly || Boolean(browserCoverageCapabilityError),
+        configOnly,
+        prewarmLaunchKeys,
         appliedModifyRstestConfigEnvironments:
           options?.appliedModifyRstestConfigEnvironments,
       });
@@ -666,25 +698,26 @@ export const runBrowserController = async (
   const queueFailureScreenshotCleanup = async (
     testFile: TestFileInfo,
   ): Promise<void> => {
-    // Watch deletions carry no browser name. Apply each instance's policy to
+    // Watch deletions carry no instance name. Apply each instance's policy to
     // its own directory, just as when that instance starts running the file.
     const rows = rowsByProject.get(testFile.projectName) ?? [];
     await Promise.all(
       rows.map(async (row) => {
         if (
-          (testFile.browserName && testFile.browserName !== row.browserName) ||
+          (testFile.instanceName &&
+            testFile.instanceName !== row.instanceName) ||
           (typeof row.screenshotFailures === 'object' &&
             row.screenshotFailures.clean === false)
         ) {
           return;
         }
 
-        const key = reporterFileKey(row.instanceName, testFile.testPath);
+        const key = reporterFileKey(row.reportedName, testFile.testPath);
         const directory = getFailureScreenshotDirectory(
           row.projectRoot,
           row.name,
           testFile.testPath,
-          row.browserName,
+          row.instanceName,
         );
         const cleanup = (
           failureScreenshotCleanups.get(key) ?? Promise.resolve()
@@ -900,12 +933,9 @@ export const runBrowserController = async (
   let currentUpdateSnapshot = initialSnapshotUpdate;
 
   const projectRunnerUrls = Object.fromEntries(
-    [...runtime.projectServers].map(([name, server]) => [
-      name,
-      `http://localhost:${server.port}`,
-    ]),
+    [...runtime.projectServers].map(([name, server]) => [name, server.origin]),
   );
-  const containerRunnerUrl = `http://localhost:${runtime.containerServer.port}`;
+  const containerRunnerUrl = runtime.containerServer.origin;
   const hostOptions: BrowserHostConfig = {
     rootPath: normalize(context.rootPath),
     projects: projectRuntimeConfigs.map(toWireRow),
@@ -915,7 +945,7 @@ export const runBrowserController = async (
     // Container origin (fallback). Per-project runner origins below.
     runnerUrl: containerRunnerUrl,
     projectRunnerUrls,
-    debug: isDebug(),
+    debug: isDebug,
     rpcTimeout: NO_RPC_TIMEOUT,
   };
   const projectRoots = new Map(
@@ -1025,6 +1055,22 @@ export const runBrowserController = async (
     return {};
   };
 
+  const resolveProviderImplementation = (
+    projectName: string,
+    testPath: string,
+  ): BrowserProviderImplementation => {
+    const provider = resolveProviderForTestPath({
+      testPath,
+      projectName,
+      browserProjects: browserProviderProjects,
+    });
+    const implementation = implementationByProvider.get(provider);
+    if (!implementation) {
+      throw new Error(`Browser provider implementation not found: ${provider}`);
+    }
+    return implementation;
+  };
+
   const dispatchBrowserRpcRequest = async ({
     request,
     target,
@@ -1041,28 +1087,23 @@ export const runBrowserController = async (
         : 0;
     const screenshotDeadline =
       screenshotTimeout > 0 ? Date.now() + screenshotTimeout : undefined;
-    const provider = resolveProviderForTestPath({
-      testPath: request.testPath,
-      projectName: request.projectName,
-      browserProjects: browserProviderProjects,
-    });
-    const implementation = implementationByProvider.get(provider);
-    if (!implementation) {
-      throw new Error(`Browser provider implementation not found: ${provider}`);
-    }
+    const implementation = resolveProviderImplementation(
+      request.projectName,
+      request.testPath,
+    );
 
     const screenshotProject =
       request.kind === 'screenshot'
         ? projectByName.get(request.projectName)
         : undefined;
     // `expect` is host-only config carried on the row itself; the request
-    // resolves against its own (project, browser) row — falling back to the
+    // resolves against its own (project, instance) row — falling back to the
     // run-wide default browser when a request omits its own.
-    const requestedBrowserName = request.browserName ?? browserName;
+    const requestedInstanceName = request.instanceName ?? browserName;
     const screenshotRow = screenshotProject
       ? rowOf({
           projectName: screenshotProject.name,
-          browserName: requestedBrowserName,
+          instanceName: requestedInstanceName,
         })
       : undefined;
     const screenshotBrowserName = screenshotRow?.browserName ?? browserName;
@@ -1161,7 +1202,7 @@ export const runBrowserController = async (
             projectName: request.projectName,
             testPath: request.testPath,
             testName,
-            browserName: request.browserName,
+            instanceName: screenshotRow?.instanceName ?? request.instanceName,
             image: Buffer.from(result, 'base64'),
           });
           logger.info(`Saved failed browser test screenshot: ${filepath}`);
@@ -1205,9 +1246,10 @@ export const runBrowserController = async (
           testPath: request.testPath,
           rootPath: screenshotRoot,
           projectName: request.projectName,
+          instanceName: requestedInstanceName,
           testName,
-          // Reference paths differentiate per browser: the requesting page's
-          // browser id, not the run-wide default, owns the reference directory.
+          // Reference paths differentiate per instance: the requesting page's
+          // instance identity, not the run-wide default, owns the reference.
           browserName: screenshotBrowserName,
           captureScreenshot: async (matchesReference) => {
             const result = await dispatch(matchesReference);
@@ -1275,6 +1317,20 @@ export const runBrowserController = async (
     },
   );
 
+  runtime.dispatchHandlers.set(
+    DISPATCH_NAMESPACE_COMMANDS,
+    createBrowserCommandHandler({
+      resolveRow: (projectName, instanceName) =>
+        rowOf({
+          projectName,
+          instanceName: instanceName ?? browserName,
+        }) ?? projectRuntimeConfigs.find((row) => row.name === projectName),
+      resolveProvider: resolveProviderImplementation,
+      resolvePages: resolveDispatchPages,
+      timeoutFallbackMs: maxTestTimeoutForRpc,
+    }),
+  );
+
   // Each headed scheduler registers its own per-container options under its
   // `containerId`; headless-only runs set the base options as a fallback.
   if (useHeadlessDirect) {
@@ -1298,10 +1354,10 @@ export const runBrowserController = async (
   // test path.
   const runnerSinks = new Map<string, RunnerEventSink>(
     projectRuntimeConfigs.map((row) => [
-      row.instanceName,
+      row.reportedName,
       createRunnerEventSink(context, {
         ...projectByName.get(row.name)!.normalizedConfig,
-        name: row.instanceName,
+        name: row.reportedName,
       }),
     ]),
   );
@@ -1335,7 +1391,7 @@ export const runBrowserController = async (
         row.name,
       )!.normalizedConfig;
       return [
-        row.instanceName,
+        row.reportedName,
         createSilentConsoleController({
           runtimeConfig: { silent, disableConsoleIntercept },
           emitInterceptedLog: (log) =>
@@ -1478,10 +1534,10 @@ export const runBrowserController = async (
   ): Promise<void> => {
     await queueFailureScreenshotCleanup({
       projectName: payload.projectName,
-      browserName: payload.browserName,
+      instanceName: payload.instanceName,
       testPath: payload.testPath,
     });
-    const project = instanceNameOf(payload);
+    const project = reportedNameOf(payload);
     const fileKey = reporterFileKey(project, payload.testPath);
     screenshotCountsByFile.delete(fileKey);
     if (phaseTrackers) {
@@ -1492,9 +1548,9 @@ export const runBrowserController = async (
       tracker.transition('prepare');
       phaseTrackers.set(fileKey, tracker);
     }
-    // The client sends `{ testPath, projectName, browserName }`; the sink
+    // The client sends `{ testPath, projectName, instanceName }`; the sink
     // adapter builds the `TestFileInfo` the reporters and stateManager expect,
-    // under the row's instance name.
+    // under the row's reported project name.
     await sinkForProjectName(project).onTestFileStart({
       testId: getFileTaskId(payload.testPath),
       testPath: payload.testPath,
@@ -1634,7 +1690,7 @@ export const runBrowserController = async (
       taskParentNames: payload.taskParentNames,
       taskType: payload.taskType,
       testPath: payload.testPath,
-      project: instanceNameOf(payload),
+      project: reportedNameOf(payload),
       type: payload.type,
       trace: payload.trace,
     };
@@ -1720,9 +1776,11 @@ export const runBrowserController = async (
       runSnapshotRpc,
       extensionHandlers: runtime.dispatchHandlers,
       onDuplicateNamespace: (namespace) => {
-        logger.debug(
-          `[Dispatch] Skip registering dispatch namespace "${namespace}" because it is already reserved`,
-        );
+        if (isDebug) {
+          logger.debug(
+            `[Dispatch] Skip registering dispatch namespace "${namespace}" because it is already reserved`,
+          );
+        }
       },
     });
   };
@@ -1994,6 +2052,21 @@ export const listBrowserTests = async (
     },
   );
 
+  const nonEmptyProjects = new Set(
+    projectEntries
+      .filter((entry) => entry.testFiles.length > 0)
+      .map((entry) => entry.project.name),
+  );
+  const prewarmLaunchKeys = options?.filesOnly
+    ? undefined
+    : [
+        ...new Set(
+          projectRuntimeConfigs
+            .filter((row) => row.headless && nonEmptyProjects.has(row.name))
+            .map((row) => row.launchKey),
+        ),
+      ];
+
   // Create a simplified browser runtime for collect mode
   let runtime: BrowserRuntime;
   try {
@@ -2009,6 +2082,7 @@ export const listBrowserTests = async (
       containerDistPath: undefined,
       containerDevServer: undefined,
       configOnly: options?.filesOnly,
+      prewarmLaunchKeys,
       appliedModifyRstestConfigEnvironments:
         options?.appliedModifyRstestConfigEnvironments,
     });
@@ -2063,7 +2137,7 @@ export const listBrowserTests = async (
       updateSnapshot: context.snapshotManager.options.updateSnapshot,
     },
     mode: 'collect',
-    debug: isDebug(),
+    debug: isDebug,
     rpcTimeout: NO_RPC_TIMEOUT,
   };
 
@@ -2113,8 +2187,9 @@ export const listBrowserTests = async (
             // Ignore these messages during collection
             break;
           default:
-            // Log unexpected messages for debugging
-            logger.debug(`[List] Unexpected message: ${message.type}`);
+            if (isDebug) {
+              logger.debug(`[List] Unexpected message: ${message.type}`);
+            }
         }
       },
     );
@@ -2123,12 +2198,12 @@ export const listBrowserTests = async (
       `window.__RSTEST_BROWSER_OPTIONS__ = ${serializeForInlineScript({
         ...hostOptions,
         projects: [toWireRow(row)],
-        browserName: row.browserName,
+        instanceName: row.instanceName,
       })};`,
     );
 
     // Navigate to this project's runner page
-    await page.goto(`http://localhost:${server.port}/runner.html`, {
+    await page.goto(`${server.origin}/runner.html`, {
       waitUntil: 'load',
     });
 

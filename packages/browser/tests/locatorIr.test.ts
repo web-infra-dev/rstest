@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@rstest/core';
-import { page } from '../src/client/locator';
+import { getLocatorIr, page } from '../src/client/locator';
 
 describe('browser locator IR', () => {
   it('should expose query-only page entry', () => {
@@ -7,12 +7,29 @@ describe('browser locator IR', () => {
     expect((page as any).fill).toBeUndefined();
 
     const locator = page.getByRole('button', { name: 'Submit' });
-    expect((locator.ir.steps[0] as any).type).toBe('getByRole');
+    expect((getLocatorIr(locator).steps[0] as any).type).toBe('getByRole');
+  });
+
+  it('keeps frame queries lazy and scoped to the selected iframe', () => {
+    const frame = page.frameLocator('#preview');
+    expect(frame).not.toHaveProperty('click');
+    expect(frame).not.toHaveProperty('keyboard');
+    expect(getLocatorIr(frame.getByText('Ready'))).toEqual(
+      getLocatorIr(page.locator('#preview').contentFrame().getByText('Ready')),
+    );
+    const button = frame.frameLocator('iframe').locator('button');
+    expect(getLocatorIr(button).steps).toEqual([
+      { type: 'locator', selector: '#preview' },
+      { type: 'contentFrame' },
+      { type: 'locator', selector: 'iframe' },
+      { type: 'contentFrame' },
+      { type: 'locator', selector: 'button' },
+    ]);
   });
 
   it('should preserve empty role name in getByRole options', () => {
     const locator = page.getByRole('button', { name: '' });
-    const step = locator.ir.steps[0] as any;
+    const step = getLocatorIr(locator).steps[0] as any;
 
     expect(step.type).toBe('getByRole');
     expect(step.options.name).toEqual({ type: 'string', value: '' });
@@ -23,8 +40,8 @@ describe('browser locator IR', () => {
     const has = page.locator('h2').filter({ hasText: 'Profile' });
     const out = base.filter({ has });
 
-    expect(out.ir.steps.length).toBe(2);
-    const step: any = out.ir.steps[1];
+    expect(getLocatorIr(out).steps.length).toBe(2);
+    const step: any = getLocatorIr(out).steps[1];
     expect(step.type).toBe('filter');
     expect(step.options.has).toBeDefined();
     expect(step.options.has.steps[0].type).toBe('locator');
@@ -37,11 +54,12 @@ describe('browser locator IR', () => {
     const c = page.getByText('Cancel');
 
     const out = a.and(b).or(c);
-    expect(out.ir.steps.length).toBe(3);
-    expect((out.ir.steps[1] as any).type).toBe('and');
-    expect((out.ir.steps[2] as any).type).toBe('or');
-    expect((out.ir.steps[1] as any).locator.steps.length).toBeGreaterThan(0);
-    expect((out.ir.steps[2] as any).locator.steps.length).toBeGreaterThan(0);
+    const steps = getLocatorIr(out).steps;
+    expect(steps.length).toBe(3);
+    expect((steps[1] as any).type).toBe('and');
+    expect((steps[2] as any).type).toBe('or');
+    expect((steps[1] as any).locator.steps.length).toBeGreaterThan(0);
+    expect((steps[2] as any).locator.steps.length).toBeGreaterThan(0);
   });
 
   it('should allow composing has locator with and/or', () => {
@@ -51,7 +69,7 @@ describe('browser locator IR', () => {
       .and(page.locator('h2'));
 
     const out = page.locator('section').filter({ has });
-    const step: any = out.ir.steps[1];
+    const step: any = getLocatorIr(out).steps[1];
     expect(step.type).toBe('filter');
     expect(step.options.has).toBeDefined();
     const hasSteps = step.options.has.steps as any[];
@@ -64,8 +82,8 @@ describe('browser locator IR', () => {
     const hasNot = page.locator('h2').filter({ hasText: 'Draft' });
     const out = base.filter({ hasNot });
 
-    expect(out.ir.steps.length).toBe(2);
-    const step: any = out.ir.steps[1];
+    expect(getLocatorIr(out).steps.length).toBe(2);
+    const step: any = getLocatorIr(out).steps[1];
     expect(step.type).toBe('filter');
     expect(step.options.hasNot).toBeDefined();
     expect(step.options.hasNot.steps[0].type).toBe('locator');
@@ -75,7 +93,7 @@ describe('browser locator IR', () => {
   it('should build filter({ hasNotText }) IR', () => {
     const out = page.locator('li').filter({ hasNotText: 'archived' });
 
-    const step: any = out.ir.steps[1];
+    const step: any = getLocatorIr(out).steps[1];
     expect(step.type).toBe('filter');
     expect(step.options.hasNotText).toEqual({
       type: 'string',
@@ -90,7 +108,7 @@ describe('browser locator IR', () => {
       .locator('div')
       .filter({ has, hasNot, hasText: 'Item', hasNotText: /draft/i });
 
-    const step: any = out.ir.steps[1];
+    const step: any = getLocatorIr(out).steps[1];
     expect(step.type).toBe('filter');
     expect(step.options.has).toBeDefined();
     expect(step.options.hasNot).toBeDefined();
@@ -107,7 +125,7 @@ describe('browser locator IR', () => {
       .locator('li')
       .filter({ visible: true, hasText: '', hasNotText: '' });
 
-    const step: any = out.ir.steps[1];
+    const step: any = getLocatorIr(out).steps[1];
     expect(step.type).toBe('filter');
     expect(step.options.visible).toBe(true);
     expect(step.options.hasText).toEqual({ type: 'string', value: '' });
@@ -123,7 +141,7 @@ describe('browser locator IR', () => {
       hasNot: page.locator('.archived'),
     });
 
-    const step: any = out.ir.steps[0];
+    const step: any = getLocatorIr(out).steps[0];
     expect(step.type).toBe('locator');
     expect(step.selector).toBe('article');
     expect(step.options.hasText).toEqual({ type: 'string', value: 'Release' });
@@ -132,7 +150,7 @@ describe('browser locator IR', () => {
       source: 'beta',
       flags: 'i',
     });
-    expect(step.options.has).toEqual(badge.ir);
+    expect(step.options.has).toEqual(getLocatorIr(badge));
     expect(step.options.hasNot.steps[0]).toEqual({
       type: 'locator',
       selector: '.archived',

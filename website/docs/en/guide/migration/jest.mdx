@@ -54,7 +54,7 @@ Some Jest CLI flags map directly to Rstest, while others move into config. Use t
 
 Update your Jest config file (e.g., `jest.config.js` or `jest.config.ts`) to a `rstest.config.ts` file:
 
-```ts title='rstest.config.ts'
+```ts filename='rstest.config.ts'
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -73,12 +73,12 @@ When migrating, walk through **every** field in your `jest.config.js` and match 
 | `testEnvironment`            | [`testEnvironment`](/config/test/test-environment)                                                                     |                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `testEnvironmentOptions`     | [`testEnvironment.options`](/config/test/test-environment)                                                             | Fold into the object form: `testEnvironment: { name: 'jsdom', options: { ... } }`.                                                                                                                                                                                                                                                                                                                                                      |
 | `testRegex`                  | [`include`](/config/test/include)                                                                                      |                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `testMatch`                  | [`include`](/config/test/include)                                                                                      | Strip the `<rootDir>/` prefix from each pattern.                                                                                                                                                                                                                                                                                                                                                                                        |
+| `testMatch`                  | [`include`](/config/test/include)                                                                                      | Keep the [`<rootDir>`](/config/test/root#rootdir-in-paths) prefix or use glob patterns relative to `root`.                                                                                                                                                                                                                                                                                                                              |
 | `testPathIgnorePatterns`     | [`exclude`](/config/test/exclude)                                                                                      | Wrap bare `/name/` with `**`, e.g. `'/node_modules/'` → `'**/node_modules/**'`.                                                                                                                                                                                                                                                                                                                                                         |
 | `transformIgnorePatterns`    | [`output.bundleDependencies`](/config/build/output#outputbundledependencies)                                           | Default differs by `testEnvironment`. For `'node'`: Rstest externalizes `node_modules` — drop most entries; for ESM packages where Jest needed an exception (e.g. `'node_modules/(?!(lodash-es)/)'`), use `output.bundleDependencies: ['lodash-es']` to bundle them through swc. For `'jsdom'` / `'happy-dom'`: `node_modules` is bundled by default — `transformIgnorePatterns` usually has no equivalent and can be dropped entirely. |
 | `displayName`                | [`name`](/config/test/name)                                                                                            |                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `rootDir`                    | [`root`](/config/test/root)                                                                                            |                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `setupFilesAfterEnv`         | [`setupFiles`](/config/test/setup-files)                                                                               | Rstest's `setupFiles` runs after the test framework is registered — equivalent to Jest's `setupFilesAfterEnv` (not Jest's plain `setupFiles`). Strip the `<rootDir>/` prefix. Merge any Jest `setupFiles` entries here too; there is no separate "before framework" hook.                                                                                                                                                               |
+| `rootDir`                    | [`root`](/config/test/root)                                                                                            | Rename the `rootDir` option to `root`. Keep the [`<rootDir>`](/config/test/root#rootdir-in-paths) spelling in paths that support the placeholder.                                                                                                                                                                                                                                                                                       |
+| `setupFilesAfterEnv`         | [`setupFiles`](/config/test/setup-files)                                                                               | Rstest's `setupFiles` runs after the test framework is registered — equivalent to Jest's `setupFilesAfterEnv` (not Jest's plain `setupFiles`). File paths can keep the [`<rootDir>`](/config/test/root#rootdir-in-paths) prefix. Merge any Jest `setupFiles` entries here too; there is no separate "before framework" hook.                                                                                                            |
 | `globalSetup`                | [`globalSetup`](/config/test/global-setup)                                                                             | Rstest calls setup with no arguments — if your Jest setup reads `(globalConfig, projectConfig)`, rewrite without them. As in Jest, `process.env` mutations made here propagate to every test worker.                                                                                                                                                                                                                                    |
 | `globalTeardown`             | [`globalSetup`](/config/test/global-setup)                                                                             | No separate field. Rewrite the file to `globalSetup`'s format (see above) — a bare `export default async function teardown()` from Jest would run at setup, not after tests.                                                                                                                                                                                                                                                            |
 | `verbose`                    | [`reporters: 'verbose'`](/config/test/reporters)                                                                       | No `verbose` boolean — use the `verbose` reporter.                                                                                                                                                                                                                                                                                                                                                                                      |
@@ -106,7 +106,7 @@ When migrating, walk through **every** field in your `jest.config.js` and match 
 | `coverageProvider`           | [`coverage.provider`](/config/test/coverage#provider)                                                                  | Rstest supports `'istanbul'` (default) and `'v8'`. Use `coverage.provider: 'v8'` for tests that need V8 coverage. `'babel'` should be replaced with `'istanbul'`.                                                                                                                                                                                                                                                                       |
 | `coveragePathIgnorePatterns` | [`coverage.exclude`](/config/test/coverage#exclude)                                                                    |                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `coverageThreshold`          | [`coverage.thresholds`](/config/test/coverage#thresholds)                                                              |                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `projects`                   | [`projects`](/config/test/projects)                                                                                    | Jest's inline project shape differs — review before porting.                                                                                                                                                                                                                                                                                                                                                                            |
+| `projects`                   | [`projects`](/config/test/projects)                                                                                    | Rename each inline project's `rootDir` to `root`. In a child project's `include`, `exclude`, and `setupFiles`, [`<rootDir>`](/config/test/root#rootdir-in-multiple-projects) refers to that project's root. Inline projects default to the parent's root if you omit `root`.                                                                                                                                                            |
 
 For more details, please refer to the [Configuration](/config) section.
 
@@ -116,7 +116,7 @@ Rstest does not mount the test APIs (e.g., `describe`, `expect`, `it`, `test`) t
 
 If you want to continue using the global test APIs, you can enable the `globals` option in your `rstest.config.ts` file:
 
-```ts title='rstest.config.ts'
+```ts filename='rstest.config.ts'
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -126,7 +126,7 @@ export default defineConfig({
 
 To enable TypeScript to properly recognize the global APIs, add the `@rstest/core/globals` type declaration in your `tsconfig.json`:
 
-```ts title='tsconfig.json'
+```ts filename='tsconfig.json'
 {
   "compilerOptions": {
     "types": ["@rstest/core/globals"]
@@ -155,7 +155,7 @@ For example, [Emotion](https://github.com/emotion-js/emotion) disables its speed
 
 If this difference causes a regression in your jsdom tests, use [resolve.byDependency](https://rspack.rs/config/resolve#resolvebydependency) through [tools.rspack](/config/build/tools#toolsrspack) to omit `development` for ESM and CommonJS dependencies:
 
-```ts title='rstest.config.ts'
+```ts filename='rstest.config.ts'
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -204,7 +204,7 @@ export default {
 
 If you use custom Babel plugins or presets, add [Rsbuild's Babel plugin](https://rsbuild.rs/plugins/list/plugin-babel):
 
-```ts title='rstest.config.ts'
+```ts filename='rstest.config.ts'
 import { pluginBabel } from '@rsbuild/plugin-babel';
 import { defineConfig } from '@rstest/core';
 
@@ -278,7 +278,7 @@ For a single test, if Rstest exposes the export as a configurable getter on the 
 
 Jest automatically uses a manual mock such as `__mocks__/zustand.ts` in the project root when a test imports `zustand`. To use the same file in Rstest, call `rs.mock('zustand')` in the test file. To apply the mock to every test file, register it once in a file listed in [`setupFiles`](/config/test/setup-files).
 
-```ts title="rstest.setup.ts"
+```ts filename="rstest.setup.ts"
 import { rs } from '@rstest/core';
 
 rs.mock('zustand');

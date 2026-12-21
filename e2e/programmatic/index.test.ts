@@ -346,6 +346,7 @@ describe('programmatic createRstest', () => {
       files: [
         {
           testPath: 'collection-error.test.ts',
+          project: 'rstest',
           errors: [{ message: 'collection failed from helper' }],
         },
       ],
@@ -357,6 +358,11 @@ describe('programmatic createRstest', () => {
     expect(
       result.collectionError.files[0].errors[0].stack.split('\n')[1],
     ).toContain(`${join('fixtures-collection-error', 'error-source.ts')}:1:7)`);
+    const [member] = result.collectionError.files[0].errors[0].errors;
+    expect(member.message).toBe('invalid test declaration');
+    expect(member.stack.split('\n')[1]).toContain(
+      `${join('fixtures-collection-error', 'error-source.ts')}:2:4)`,
+    );
     expect(result.skippedDeclarations).toEqual([
       {
         testPath: 'only-skipped.test.ts',
@@ -398,6 +404,38 @@ describe('programmatic createRstest', () => {
         type: 'case',
       },
     ]);
+  });
+
+  it('applies custom reporter and coverage overrides in run() and mergeReports()', async ({
+    onTestFinished,
+  }) => {
+    const { cli } = await runRstestCli({
+      command: 'node',
+      args: ['run-merge.mjs'],
+      onTestFinished,
+      options: { nodeOptions: { cwd: fixturesDir } },
+    });
+
+    const execution = await cli.exec;
+    const result = parsePayload(cli.stdout);
+
+    expect(execution.exitCode).toBe(0);
+    expect(result).toEqual({
+      runStatus: 'passed',
+      baseEvents: ['passed'],
+      runOverrideEvents: ['passed'],
+      mergeOverrideEvents: [
+        { status: 'passed', hasCoverage: false },
+        { status: 'passed', hasCoverage: true },
+      ],
+      mergeNoCovHasCoverage: false,
+      mergeOverrideCovHasCoverage: true,
+      mergeBaseHasCoverage: true,
+      baseCovAfterDisabled: false,
+      overrideCovExists: true,
+      baseCovAfterOverride: false,
+      baseCovAfterBase: true,
+    });
   });
 
   it('writes performance traces without printing or blocking', async ({
@@ -677,8 +715,9 @@ describe('programmatic createRstest', () => {
           filter === 'firefox' ? [] : [expect.stringContaining('800')],
         fileResults: [
           {
-            // One selected browser keeps the plain project name.
-            project: 'rstest',
+            // Filtering a multi-browser project keeps its `<project> (<browser>)`
+            // name so programmatic runs match unfiltered runs and `listTests`.
+            project: `rstest (${filter})`,
             status: filter === 'firefox' ? 'passed' : 'failed',
             message: filter === 'firefox' ? '' : expect.stringContaining('800'),
           },

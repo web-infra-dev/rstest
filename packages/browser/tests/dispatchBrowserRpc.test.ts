@@ -1,6 +1,9 @@
 import { describe, expect, it, rstest } from '@rstest/core';
 import { PNG } from 'pngjs';
-import type { BrowserRpcRequest } from '../src/protocol';
+import {
+  DEFAULT_BROWSER_VIEWPORT,
+  type BrowserRpcRequest,
+} from '../src/protocol';
 import { dispatchPlaywrightBrowserRpc } from '../src/providers/playwright/dispatchBrowserRpc';
 
 class FakeLocator {
@@ -44,6 +47,10 @@ class FakeLocator {
   async click(...args: unknown[]): Promise<string> {
     this.actionCalls.push({ method: 'click', args });
     return 'clicked';
+  }
+
+  async setInputFiles(...args: unknown[]): Promise<void> {
+    this.actionCalls.push({ method: 'setInputFiles', args });
   }
 
   async dragTo(...args: unknown[]): Promise<string> {
@@ -140,6 +147,46 @@ const createRequest = (
 };
 
 describe('dispatchPlaywrightBrowserRpc', () => {
+  it('decodes file payloads and rejects invalid or mixed uploads before dispatch', async () => {
+    const locator = new FakeLocator();
+    const upload = (files: unknown) =>
+      dispatchPlaywrightBrowserRpc({
+        runnerPage: new FakePage(locator) as any,
+        request: createRequest({
+          method: 'setInputFiles',
+          args: [files, { timeout: 500 }],
+        }),
+        timeoutFallbackMs: 500,
+      });
+    const file = {
+      name: 'test.bin',
+      mimeType: 'application/octet-stream',
+      base64: 'AP8=',
+    };
+    await expect(upload(['../outside.txt', file])).rejects.toThrow(
+      /file paths or in-memory files/,
+    );
+    await expect(upload([{ ...file, base64: 123 }])).rejects.toThrow(
+      /file paths or in-memory files/,
+    );
+    await upload([file]);
+    expect(locator.actionCalls).toEqual([
+      {
+        method: 'setInputFiles',
+        args: [
+          [
+            {
+              name: file.name,
+              mimeType: file.mimeType,
+              buffer: Buffer.from([0, 255]),
+            },
+          ],
+          { timeout: 500 },
+        ],
+      },
+    ]);
+  });
+
   it('serializes viewport changes and restores the initial size once', async () => {
     const fakePage = new FakePage(new FakeLocator());
     const operations = [
@@ -162,6 +209,29 @@ describe('dispatchPlaywrightBrowserRpc', () => {
       { width: 800, height: 600 },
       { width: 900, height: 700 },
       { width: 390, height: 844 },
+    ]);
+  });
+
+  it('restores the default 1280x720 viewport when page starts at default size', async () => {
+    const fakePage = new FakePage(new FakeLocator());
+    fakePage.viewport = { ...DEFAULT_BROWSER_VIEWPORT };
+    await dispatchPlaywrightBrowserRpc({
+      runnerPage: fakePage as any,
+      request: createRequest({
+        kind: 'viewport',
+        method: 'set',
+        args: [600, 400],
+      }),
+      timeoutFallbackMs: 500,
+    });
+    await dispatchPlaywrightBrowserRpc({
+      runnerPage: fakePage as any,
+      request: createRequest({ kind: 'viewport', method: 'reset', args: [] }),
+      timeoutFallbackMs: 500,
+    });
+    expect(fakePage.viewportCalls).toEqual([
+      { width: 600, height: 400 },
+      DEFAULT_BROWSER_VIEWPORT,
     ]);
   });
 

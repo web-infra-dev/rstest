@@ -48,6 +48,30 @@ describe('ForksChannel', () => {
     expect(source.listenerCount('disconnect')).toBe(0);
   });
 
+  it('limits overlapping waits to writes pending when each wait starts', async () => {
+    const callbacks: SendCallback[] = [];
+    const channel = new ForksChannel(
+      createSource({
+        send: createProcessSend((callback) => callbacks.push(callback)),
+      }),
+    );
+
+    channel.send(wrapRpc('first'));
+    const first = channel.waitForPendingWrites();
+    channel.send(wrapRpc('second'));
+    const both = channel.waitForPendingWrites();
+    const onDrained = rs.fn();
+    void both.then(onDrained);
+
+    callbacks[0]!(null);
+    await first;
+    expect(onDrained).not.toHaveBeenCalled();
+
+    callbacks[1]!(null);
+    await both;
+    expect(onDrained).toHaveBeenCalledTimes(1);
+  });
+
   it('stops waiting when the IPC channel disconnects', async () => {
     const source = createSource({ send: createProcessSend(() => {}) });
     const channel = new ForksChannel(source);

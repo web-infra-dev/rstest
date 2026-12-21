@@ -1,3 +1,4 @@
+import { getRealTimers, toError } from '@rstest/core/internal/browser-runtime';
 import type {
   BrowserDispatchRequest,
   BrowserDispatchResponse,
@@ -44,9 +45,35 @@ let requestIdCounter = 0;
 let messageListenerInitialized = false;
 let messageListener: ((event: MessageEvent) => void) | undefined;
 
+const REAL_RANDOM_UUID_SYMBOL = Symbol.for('rstest.browser.realRandomUUID');
+
+type RealRandomUUIDStore = typeof globalThis & {
+  [REAL_RANDOM_UUID_SYMBOL]?: (() => string) | null;
+};
+
+/**
+ * Capture the native `crypto.randomUUID` once onto `globalThis` via a shared
+ * symbol so separate client bundles (`runner` and `index`) and
+ * `rs.resetModules()` reloads keep using the original implementation even when
+ * tests spy on or mock `crypto.randomUUID`.
+ */
+export const captureNativeRandomUUID = (): (() => string) | null => {
+  const store = globalThis as RealRandomUUIDStore;
+  if (!(REAL_RANDOM_UUID_SYMBOL in store)) {
+    store[REAL_RANDOM_UUID_SYMBOL] =
+      typeof globalThis.crypto?.randomUUID === 'function'
+        ? globalThis.crypto.randomUUID.bind(globalThis.crypto)
+        : null;
+  }
+  return store[REAL_RANDOM_UUID_SYMBOL] ?? null;
+};
+
+captureNativeRandomUUID();
+
 export const createRequestId = (prefix: string): string => {
-  if (typeof globalThis.crypto?.randomUUID === 'function') {
-    return globalThis.crypto.randomUUID();
+  const nativeRandomUUID = captureNativeRandomUUID();
+  if (nativeRandomUUID) {
+    return nativeRandomUUID();
   }
 
   requestIdCounter += 1;
@@ -149,7 +176,7 @@ const takePendingRequest = (requestId: string): PendingRequest | undefined => {
 
   pendingRequests.delete(requestId);
   if (pending.timeoutId !== undefined) {
-    clearTimeout(pending.timeoutId);
+    getRealTimers().clearTimeout(pending.timeoutId);
   }
   return pending;
 };
@@ -168,7 +195,7 @@ const settlePendingRequest = (response: BrowserDispatchResponse): void => {
     pending.reject(new Error(pending.staleMessage));
     return;
   }
-  if (response.error) {
+  if (response.error !== undefined) {
     const error = new Error(response.error);
     if (response.screenshotComparisonId) {
       Object.assign(error, {
@@ -226,7 +253,7 @@ const unwrapDispatchBridgeResult = <T>(
   if (result.stale) {
     throw new Error(staleMessage);
   }
-  if (result.error) {
+  if (result.error !== undefined) {
     throw new Error(result.error);
   }
   return result.result as T;
@@ -246,72 +273,52 @@ export const dispatchRpc = <T>({
   staleMessage: string;
 }): Promise<T> => {
   const stamped = stampRunIdentity(request);
-  if (window.parent === window) {
-    const dispatchBridge = window[DISPATCH_RPC_BRIDGE_NAME];
-    if (!dispatchBridge) {
-      throw new Error(
-        'Dispatch RPC bridge is not available in top-level runner.',
-      );
-    }
+  const isTopLevel = window.parent === window;
+  const dispatchBridge = isTopLevel
+    ? window[DISPATCH_RPC_BRIDGE_NAME]
+    : undefined;
 
-    return new Promise<T>((resolve, reject) => {
-      const pending: PendingRequest = {
-        staleMessage,
-        resolve: (value) => resolve(value as T),
-        reject,
-      };
-      pendingRequests.set(requestId, pending);
-      if (timeoutMs >= 0) {
-        pending.timeoutId = setTimeout(() => {
-          rejectPendingRequest(requestId, new Error(timeoutMessage));
-        }, timeoutMs);
-      }
-
-      const call = Promise.resolve()
-        .then(() => dispatchBridge(stamped))
-        .then((result) =>
-          unwrapDispatchBridgeResult<T>(requestId, result, staleMessage),
-        );
-
-      call
-        .then((result) => {
-          takePendingRequest(requestId)?.resolve(result);
-        })
-        .catch((error) => {
-          rejectPendingRequest(
-            requestId,
-            error instanceof Error ? error : new Error(String(error)),
-          );
-        });
-    });
+  if (isTopLevel && !dispatchBridge) {
+    throw new Error(
+      'Dispatch RPC bridge is not available in top-level runner.',
+    );
   }
-
-  initMessageListener();
+  if (!isTopLevel) {
+    initMessageListener();
+  }
 
   return new Promise<T>((resolve, reject) => {
     const pending: PendingRequest = {
       staleMessage,
-      resolve: (value) => {
-        resolve(value as T);
-      },
-      reject: (error) => {
-        reject(error);
-      },
+      resolve: (value) => resolve(value as T),
+      reject,
     };
     pendingRequests.set(requestId, pending);
     if (timeoutMs >= 0) {
-      pending.timeoutId = setTimeout(() => {
+      pending.timeoutId = getRealTimers().setTimeout(() => {
         rejectPendingRequest(requestId, new Error(timeoutMessage));
       }, timeoutMs);
+    }
+
+    if (dispatchBridge) {
+      Promise.resolve()
+        .then(() => dispatchBridge(stamped))
+        .then((result) =>
+          unwrapDispatchBridgeResult<T>(requestId, result, staleMessage),
+        )
+        .then((result) => {
+          takePendingRequest(requestId)?.resolve(result);
+        })
+        .catch((error) => {
+          rejectPendingRequest(requestId, toError(error));
+        });
+      return;
     }
 
     try {
       window.parent.postMessage(toEnvelopeMessage(stamped), '*');
     } catch (error) {
-      rejectPendingRequest(
-        requestId,
-        error instanceof Error ? error : new Error(String(error)),
-      );
+      rejectPendingRequest(requestId, toError(error));
     }
   });
 };

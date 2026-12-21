@@ -37,14 +37,14 @@ export const resetViewport = (): Promise<void> | undefined => {
   return Promise.race([
     viewportQueue.enqueue(restoreViewport),
     new Promise<never>((_, reject) => {
-      timer = timers.setTimeout?.(() => {
+      timer = timers.setTimeout(() => {
         reject(
           new Error(`Viewport cleanup did not finish within ${timeout}ms`),
         );
       }, timeout);
     }),
   ]).finally(() => {
-    if (timer) timers.clearTimeout?.(timer);
+    if (timer !== undefined) timers.clearTimeout(timer);
   });
 };
 

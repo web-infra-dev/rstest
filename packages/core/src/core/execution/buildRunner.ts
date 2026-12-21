@@ -101,17 +101,6 @@ export const getForceRerunTriggerFiles = ({
   );
 };
 
-export const hasForceRerunTrigger = ({
-  changedFiles,
-  triggers,
-  rootPath,
-}: {
-  changedFiles: string[];
-  triggers: string[];
-  rootPath: string;
-}): boolean =>
-  getForceRerunTriggerFiles({ changedFiles, triggers, rootPath }).length > 0;
-
 export const resolveChangedFiles = async (
   cwd: string,
   since?: string,
@@ -142,23 +131,17 @@ export const resolveChangedFiles = async (
 
   try {
     const root = await gitRoot();
+    // Include deletions and disable rename detection so `--name-only` emits
+    // both old and new paths; importers and `forceRerunTriggers` may still
+    // reference the old path.
     const [committed, staged, unstaged] = await Promise.all([
       since
         ? git(
-            [
-              'diff',
-              '--name-only',
-              '-z',
-              '--diff-filter=ACMRTUXB',
-              `${since}...HEAD`,
-            ],
+            ['diff', '--name-only', '-z', '--no-renames', `${since}...HEAD`],
             root,
           )
         : [],
-      git(
-        ['diff', '--name-only', '-z', '--cached', '--diff-filter=ACMRTUXB'],
-        root,
-      ),
+      git(['diff', '--name-only', '-z', '--no-renames', '--cached'], root),
       git(
         ['ls-files', '-z', '--others', '--modified', '--exclude-standard'],
         root,
@@ -243,11 +226,12 @@ const resolveEffectiveFilters = async ({
   }
 
   const { resolveRelatedTestFiles } = await import('./related');
-  const relatedFiles = await resolveRelatedTestFiles(rstest.context, {
-    sourceFilters,
-    filterLabel: changedRun ? '--changed' : '--related',
-    allowEmpty: changedRun,
-  });
+  const { files: relatedFiles, matchedProjects: relatedMatchedProjects } =
+    await resolveRelatedTestFiles(rstest.context, {
+      sourceFilters,
+      filterLabel: changedRun ? '--changed' : '--related',
+      allowEmpty: changedRun,
+    });
 
   return {
     // Fuzzy absolute paths also match .tsx siblings and same-suffix paths in other packages.
@@ -255,6 +239,7 @@ const resolveEffectiveFilters = async ({
     relatedFilters: sourceFilters,
     relatedMode: changedRun ? ('changed' as const) : ('related' as const),
     relatedResolutionEmpty: relatedFiles.length === 0,
+    relatedMatchedProjects,
     changedCoverageFilters:
       changedRun && getCoverageChangedOption(options) === undefined
         ? sourceFilters
@@ -324,6 +309,7 @@ export async function buildResolvedRunner<Instance extends RstestInstance>({
     rstest.context.relatedFilters = selection.relatedFilters;
     rstest.context.relatedMode = selection.relatedMode;
     rstest.context.relatedResolutionEmpty = selection.relatedResolutionEmpty;
+    rstest.context.relatedMatchedProjects = selection.relatedMatchedProjects;
     rstest.context.changedCoverageFilters = selection.changedCoverageFilters;
     rstest.context.changedCoverageFilters =
       await resolveCoverageChangedFilters(rstest);

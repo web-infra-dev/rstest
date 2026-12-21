@@ -17,11 +17,11 @@ const makeRow = (
 ): BrowserProjectRuntime => ({
   name,
   browserName,
-  instanceName: `${name} (${browserName})`,
+  instanceName: browserName,
+  reportedName: `${name} (${browserName})`,
   headless,
   environmentName: name,
   projectRoot: `/root/${name}`,
-  hasSetupFiles: false,
   screenshotFailures: false,
   providerOptions: {},
   launchKey: `[playwright,${browserName},${headless}]`,
@@ -129,7 +129,7 @@ const createCoordinatorHarness = () => {
     let uiRerun:
       ((file: TestFileInfo, pattern?: string) => Promise<void>) | undefined;
     const lane: HeadedLaneResult = {
-      containerId: row.instanceName,
+      containerId: row.reportedName,
       row,
       testTime: 0,
       runScope: rstest.fn(
@@ -138,8 +138,8 @@ const createCoordinatorHarness = () => {
           _updateSnapshot: SnapshotUpdateState,
           patterns?: Map<string, string>,
         ) => {
-          currentCycleRecord?.lanes.push(row.instanceName);
-          currentCycleRecord!.patterns[row.instanceName] = patterns?.get(
+          currentCycleRecord?.lanes.push(row.reportedName);
+          currentCycleRecord!.patterns[row.reportedName] = patterns?.get(
             paths[0]!,
           );
           return [];
@@ -175,11 +175,11 @@ const createCoordinatorHarness = () => {
     interrupts.push('headless');
   }, 'headless');
   watchSignals.addInterrupt(() => {
-    interrupts.push(chromiumRow.instanceName);
-  }, chromiumRow.instanceName);
+    interrupts.push(chromiumRow.reportedName);
+  }, chromiumRow.reportedName);
   watchSignals.addInterrupt(() => {
-    interrupts.push(webkitRow.instanceName);
-  }, webkitRow.instanceName);
+    interrupts.push(webkitRow.reportedName);
+  }, webkitRow.reportedName);
 
   session = createBrowserWatchCoordinator({
     watchState,

@@ -50,6 +50,9 @@ export const compilePlaywrightLocator = (
 
     for (const step of ir.steps as any[]) {
       switch (step.type) {
+        case 'contentFrame':
+          current = ensureLocator().contentFrame();
+          break;
         case 'element':
           current = current.locator(
             `${ELEMENT_LOCATOR_SELECTOR_ENGINE}=${step.id}`,

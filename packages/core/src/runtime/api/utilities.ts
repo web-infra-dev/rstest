@@ -26,20 +26,6 @@ const DEFAULT_WAIT_INTERVAL = 50;
 const getRuntimeGlobal = (): typeof globalThis =>
   (fileContext().runtimeGlobal as typeof globalThis | undefined) ?? globalThis;
 
-const getRealSetTimeout = () => {
-  const runtimeGlobal = getRuntimeGlobal();
-  return (
-    getRealTimers().setTimeout ?? runtimeGlobal.setTimeout.bind(runtimeGlobal)
-  );
-};
-const getRealClearTimeout = () => {
-  const runtimeGlobal = getRuntimeGlobal();
-  return (
-    getRealTimers().clearTimeout ??
-    runtimeGlobal.clearTimeout.bind(runtimeGlobal)
-  );
-};
-
 type WaitController = {
   cancelled: boolean;
   cancel: () => void;
@@ -49,8 +35,8 @@ type WaitController = {
 
 const createWaitController = (): WaitController => {
   const timers = new Set<ReturnType<typeof setTimeout>>();
-  const realSetTimeout = getRealSetTimeout();
-  const realClearTimeout = getRealClearTimeout();
+  const { setTimeout: realSetTimeout, clearTimeout: realClearTimeout } =
+    getRealTimers();
   let cancelled = false;
 
   const schedule = (callback: () => void, ms: number) => {
@@ -93,8 +79,8 @@ const createWaitController = (): WaitController => {
 // a shared pending Promise would retain every disposed file's reactions.
 const createCancelledWaitResult = (): Promise<never> => new Promise(() => {});
 
-const createWaitForTimeoutError = (timeout: number, cause?: unknown) =>
-  new Error(`waitFor timed out in ${timeout}ms`, { cause });
+const createWaitForTimeoutError = (timeout: number) =>
+  new Error(`waitFor timed out in ${timeout}ms`);
 
 const createWaitUntilTimeoutError = (timeout: number) =>
   new Error(`waitUntil timed out in ${timeout}ms`);
@@ -585,20 +571,21 @@ const buildRstestUtilities = async (): Promise<{
     },
     stubGlobal: (name: string | symbol | number, value: any) => {
       const runtimeGlobal = getRuntimeGlobal();
-      const descriptorStack = originalGlobalValues.get(name) ?? [];
+      const key = typeof name === 'number' ? `${name}` : name;
+      const descriptorStack = originalGlobalValues.get(key) ?? [];
       const entry = {
-        descriptor: Object.getOwnPropertyDescriptor(runtimeGlobal, name),
+        descriptor: Object.getOwnPropertyDescriptor(runtimeGlobal, key),
       };
       descriptorStack.push(entry);
-      originalGlobalValues.set(name, descriptorStack);
-      Object.defineProperty(runtimeGlobal, name, {
+      originalGlobalValues.set(key, descriptorStack);
+      Object.defineProperty(runtimeGlobal, key, {
         value,
         writable: true,
         configurable: true,
         enumerable: true,
       });
       return createDisposableRstestUtilities(() =>
-        restoreGlobalValue(name, entry),
+        restoreGlobalValue(key, entry),
       );
     },
     unstubAllGlobals: () => {
@@ -642,15 +629,7 @@ const buildRstestUtilities = async (): Promise<{
       return rstest;
     },
     getRealSystemTime: getRealNow,
-    getRealTimers: () => ({
-      setTimeout: getRealSetTimeout(),
-      clearTimeout: getRealClearTimeout(),
-      setImmediate:
-        getRealTimers().setImmediate ??
-        (typeof getRuntimeGlobal().setImmediate === 'function'
-          ? getRuntimeGlobal().setImmediate.bind(getRuntimeGlobal())
-          : undefined),
-    }),
+    getRealTimers: () => ({ ...getRealTimers() }),
     isFakeTimers: () => {
       return timersByGlobal.get(getRuntimeGlobal())?.isFakeTimers() ?? false;
     },

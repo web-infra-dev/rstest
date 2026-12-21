@@ -971,6 +971,24 @@ describe('initSpy spyOn', () => {
     expect(target.write).toBe(original);
   });
 
+  it('spies on a method with a symbol key', () => {
+    const { spyOn, restoreAllSpies } = initSpy();
+    const key = Symbol('read');
+    const original = () => 'original';
+    const obj = { [key]: original };
+
+    const spy = spyOn(obj, key);
+    expect(obj[key]()).toBe('original');
+    spy.mockReturnValue('mocked');
+    expect(obj[key]()).toBe('mocked');
+    expect(spy.mock.calls).toHaveLength(2);
+    expect(spy.getMockName()).toBe('Symbol(read)');
+    expect(spyOn(obj, key)).toBe(spy);
+
+    restoreAllSpies();
+    expect(obj[key]).toBe(original);
+  });
+
   it('returns the existing mock when the method is already mocked', () => {
     const { spyOn } = initSpy();
     const obj = { greet: () => 'hi' };

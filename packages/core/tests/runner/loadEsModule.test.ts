@@ -17,9 +17,15 @@ import { asModule } from '../../src/runtime/worker/interop';
 import {
   appendSourceURL,
   clearModuleCache,
+  getLoadedAssetFiles,
   loadModule,
   shouldInjectSourceURL,
 } from '../../src/runtime/worker/loadEsModule';
+import {
+  clearModuleCache as clearCjsModuleCache,
+  getLoadedAssetFiles as getLoadedCjsAssetFiles,
+  loadModule as loadCjsModule,
+} from '../../src/runtime/worker/loadModule';
 import {
   clearVmExternalCompilationCache,
   disposeVmExternalModules,
@@ -2309,6 +2315,92 @@ describe('loadEsModule', () => {
     delete g.__evalA;
     delete g.__evalB;
     delete g.__evalEntry;
+  });
+
+  it('evicts specified entry assets while keeping runtime and shared chunks across files', async () => {
+    const runtime = '/virtual/dist/runtime.mjs';
+    const shared = '/virtual/dist/shared.mjs';
+    const entry = '/virtual/dist/entry.mjs';
+
+    await loadModule({
+      codeContent: 'export default 1;',
+      distPath: entry,
+      runtimeDistPath: runtime,
+      testPath: entry,
+      rstestContext: {},
+      assetFiles: {
+        [runtime]: Buffer.from('export {};'),
+        [shared]: Buffer.from('export const x = 1;'),
+        [entry]: Buffer.from('export default 1;'),
+      },
+      interopDefault: false,
+    });
+
+    clearModuleCache(runtime, [entry, runtime]);
+
+    const remaining = getLoadedAssetFiles();
+    expect(remaining[entry]).toBeUndefined();
+    expect(remaining[runtime]).toBeDefined();
+    expect(remaining[shared]).toBeDefined();
+  });
+
+  it('evicts specified CJS entry assets while keeping runtime and shared chunks across files', () => {
+    const runtime = '/virtual/dist/runtime.cjs';
+    const shared = '/virtual/dist/shared.cjs';
+    const entry = '/virtual/dist/entry.cjs';
+
+    try {
+      loadCjsModule({
+        codeContent: 'module.exports = 1;',
+        distPath: entry,
+        runtimeDistPath: runtime,
+        testPath: entry,
+        rstestContext: {},
+        assetFiles: {
+          [runtime]: Buffer.from('module.exports = {};'),
+          [shared]: Buffer.from('module.exports = 1;'),
+          [entry]: Buffer.from('module.exports = 1;'),
+        },
+        interopDefault: false,
+      });
+
+      clearCjsModuleCache(runtime, [entry, runtime]);
+
+      const remaining = getLoadedCjsAssetFiles();
+      expect(remaining[entry]).toBeUndefined();
+      expect(remaining[runtime]).toBeDefined();
+      expect(remaining[shared]).toBeDefined();
+    } finally {
+      clearCjsModuleCache();
+    }
+  });
+
+  it('populates import.meta.url, filename, and dirname for test and runtime modules', async () => {
+    const testPath = resolve('/virtual/tests/meta.test.ts');
+    const distPath = resolve('/virtual/dist/entry.mjs');
+    const runtimeDistPath = resolve('/virtual/dist/rstest-runtime.mjs');
+
+    for (const [targetDistPath, expectedPath] of [
+      [distPath, testPath],
+      [runtimeDistPath, runtimeDistPath],
+    ] as const) {
+      const mod = await loadModule({
+        codeContent:
+          'export default { url: import.meta.url, filename: import.meta.filename, dirname: import.meta.dirname };',
+        distPath: targetDistPath,
+        testPath,
+        runtimeDistPath,
+        rstestContext: {},
+        assetFiles: {},
+        interopDefault: false,
+      });
+
+      expect(mod.default).toEqual({
+        url: pathToFileURL(expectedPath).href,
+        filename: expectedPath,
+        dirname: dirname(expectedPath),
+      });
+    }
   });
 
   it('should only inject sourceURL in Bun runtime', async () => {

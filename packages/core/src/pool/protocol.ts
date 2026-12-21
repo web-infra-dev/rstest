@@ -9,8 +9,15 @@ const WORKER_REQUEST_TAG = '__rstest_worker_request__' as const;
 const WORKER_RESPONSE_TAG = '__rstest_worker_response__' as const;
 const RPC_TAG = '__rstest_rpc__' as const;
 
+export type WorkerCompileCache = 'prime' | 'reuse';
+
 export type WorkerRequest =
-  | { type: 'start'; workerId: number; traceRss?: boolean }
+  | {
+      type: 'start';
+      workerId: number;
+      compileCache?: WorkerCompileCache;
+      traceRss?: boolean;
+    }
   | { type: 'cleanup' }
   | {
       type: 'run';
@@ -70,7 +77,11 @@ export type WorkerResponse =
   | { type: 'started'; pid: number; threadId?: number }
   | { type: 'memory'; sample: WorkerRssSample }
   | { type: 'cleanupFinished'; error?: TransportSerializedError }
-  | { type: 'workerCleanupStarted'; taskId: number }
+  | {
+      type: 'workerCleanupStarted';
+      taskId: number;
+      result?: RawTestFileResult;
+    }
   | {
       type: 'workerCleanupFinished';
       taskId: number;
@@ -103,17 +114,17 @@ export type WorkerResponse =
       error: TransportSerializedError;
     };
 
-export type RpcEnvelope = {
+type RpcEnvelope = {
   [RPC_TAG]: true;
   payload: unknown;
 };
 
-export type WorkerRequestEnvelope = {
+type WorkerRequestEnvelope = {
   [WORKER_REQUEST_TAG]: true;
   request: WorkerRequest;
 };
 
-export type WorkerResponseEnvelope = {
+type WorkerResponseEnvelope = {
   [WORKER_RESPONSE_TAG]: true;
   response: WorkerResponse;
 };

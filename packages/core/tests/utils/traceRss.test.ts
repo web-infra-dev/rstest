@@ -68,7 +68,7 @@ it('records container cgroup v2 memory and OOM counters with byte units', () => 
     expect(record.heapUsed).toBeGreaterThan(0);
     const reads = io.readFileSync.mock.calls.length;
     trace.record('compile:start', { project: 'app' });
-    trace.record('span:start', { name: 'host:get-assets-by-entry' });
+    trace.record('pool:enqueued', { project: 'app' });
     trace.record('worker:sample', { role: 'worker', pid: 123 });
     expect(io.readFileSync).toHaveBeenCalledTimes(reads);
     files.set('/sys/fs/cgroup/test/memory.max', '4294967296\n');
@@ -77,6 +77,16 @@ it('records container cgroup v2 memory and OOM counters with byte units', () => 
     expect(JSON.parse(io.writeSync.mock.calls.at(-1)![1]).cgroup.max).toBe(
       4294967296,
     );
+    for (const [event, current] of [
+      ['pool:close:start', 800],
+      ['pool:close:end', 400],
+    ] as const) {
+      files.set('/sys/fs/cgroup/test/memory.current', String(current));
+      trace.record(event);
+      expect(
+        JSON.parse(io.writeSync.mock.calls.at(-1)![1]).cgroup.current,
+      ).toBe(current);
+    }
   } finally {
     trace.close();
   }

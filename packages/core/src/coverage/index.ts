@@ -2,8 +2,8 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import type { RsbuildPlugin } from '@rsbuild/core';
-import { isAbsolute, join, relative } from 'pathe';
-import { color, logger } from '../utils';
+import { join } from 'pathe';
+import { color, isSubPath, logger } from '../utils';
 import type {
   CoverageMap,
   CoverageMapData,
@@ -86,14 +86,9 @@ export function cleanCoverageReports(
     return;
   }
 
-  const pathsToPreserve = preservedPaths?.filter((path) => {
-    const preservedRelativePath = relative(reportsDirectory, path);
-    return (
-      preservedRelativePath !== '..' &&
-      !preservedRelativePath.startsWith('../') &&
-      !isAbsolute(preservedRelativePath)
-    );
-  });
+  const pathsToPreserve = preservedPaths?.filter((path) =>
+    isSubPath(reportsDirectory, path),
+  );
 
   if (pathsToPreserve?.length) {
     if (fs.lstatSync(reportsDirectory).isSymbolicLink()) {
@@ -102,14 +97,9 @@ export function cleanCoverageReports(
 
     for (const entry of fs.readdirSync(reportsDirectory)) {
       const entryPath = join(reportsDirectory, entry);
-      const preservedPathsInEntry = pathsToPreserve.filter((path) => {
-        const preservedRelativePath = relative(entryPath, path);
-        return (
-          preservedRelativePath !== '..' &&
-          !preservedRelativePath.startsWith('../') &&
-          !isAbsolute(preservedRelativePath)
-        );
-      });
+      const preservedPathsInEntry = pathsToPreserve.filter((path) =>
+        isSubPath(entryPath, path),
+      );
 
       if (preservedPathsInEntry.length) {
         if (preservedPathsInEntry.some((path) => path === entryPath)) {

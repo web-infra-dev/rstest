@@ -196,6 +196,33 @@ export default defineConfig({
     });
   });
 
+  it('runs modifyRsbuildConfig synchronously for inline config before sibling extends factories', async () => {
+    let sharedState = 'before';
+    let observedState: string | undefined;
+
+    await Promise.all([
+      withRsbuildConfig({
+        config: {
+          source: {
+            define: {
+              INLINE_CONFIG: '"inline"',
+            },
+          },
+        },
+        modifyRsbuildConfig: (rsbuildConfig) => {
+          observedState = sharedState;
+          return rsbuildConfig;
+        },
+      })({}),
+      (async () => {
+        sharedState = 'after';
+        return {};
+      })(),
+    ]);
+
+    expect(observedState).toBe('before');
+  });
+
   it('should throw error when config file not found', async () => {
     await expect(() =>
       withRsbuildConfig({

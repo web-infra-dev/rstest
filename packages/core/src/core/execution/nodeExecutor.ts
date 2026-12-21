@@ -15,13 +15,13 @@ import type {
 } from '../../types/coverage';
 import {
   color,
+  isDebug,
   logger,
   toError,
   toSelectedTestFile,
   type TraceRun,
 } from '../../utils';
 import { fromSerializedError } from '../../utils/error';
-import { recordProjectAssets } from '../../utils/traceRss';
 import { writeBundleCoverageResults } from '../build/bundleCoverage';
 import { ensureTestEnvironmentDependencies } from '../environment/envDependencies';
 import {
@@ -32,7 +32,11 @@ import {
 import { applyOnlyFailuresSelection } from './onlyFailures';
 import type { ProjectPlan } from './projectPlan';
 import type { RunTimer } from './runTimer';
-import { CompileFailedError, createRsbuildServer } from '../build/rsbuild';
+import {
+  CompileFailedError,
+  createRsbuildServer,
+  getInspectedConfig,
+} from '../build/rsbuild';
 import {
   readResultsCache,
   sequenceKey,
@@ -168,7 +172,7 @@ export const createCoverageResourceLoaders = (
  * launch) becomes optional-chainable — a node side that stopped implementing it
  * would compile into a silent no-op instead of a build error.
  */
-export type NodeExecutor = TestExecutor &
+type NodeExecutor = TestExecutor &
   Required<Pick<TestExecutor, 'onInvalidate'>> & {
     /**
      * Start the dev server + worker pool up front (idempotent, in-flight
@@ -228,7 +232,9 @@ export function createNodeExecutor(
         }) => Promise<RsbuildStats>;
         closeServer: () => Promise<void>;
         pool: Awaited<ReturnType<typeof createPool>>;
-        cleanupTestEnvironmentModules: () => Promise<void>;
+        testEnvironmentModules: Awaited<
+          ReturnType<typeof prepareTestEnvironmentModules>
+        >;
       }
     | undefined;
   // In-flight guard: in watch mode the dev server's first compile fires
@@ -279,25 +285,31 @@ export function createNodeExecutor(
   > => {
     const { nodeProjectsToRun: projects, entriesCache } = getPlan();
     await validateRunDependencies();
-    if (getTraceRun().recordRss) {
-      const projectName = (environmentName: string) =>
-        getPlan().projects.find((p) => p.environmentName === environmentName)
-          ?.name ?? environmentName;
-      rsbuildInstance.onBeforeEnvironmentCompile(({ environment }) => {
-        getTraceRun().recordRss?.('compile:start', {
-          project: projectName(environment.name),
+    const { rss } = getTraceRun();
+    if (rss) {
+      const compiling = new Set<string>();
+      const recordCompile = (
+        name: string,
+        event: 'compile:start' | 'compile:end',
+      ) => {
+        if (event === 'compile:start') compiling.add(name);
+        else compiling.delete(name);
+        const project = getPlan().projects.find(
+          (p) => p.environmentName === name,
+        );
+        rss.record(event, {
+          project: project?.name ?? name,
+          compiling: compiling.size,
         });
-      });
-      rsbuildInstance.onAfterEnvironmentCompile(
-        async ({ environment, stats }) => {
-          const record = getTraceRun().recordRss;
-          const project = projectName(environment.name);
-          record?.('compile:end', { project });
-          if (!stats || !record) return;
-          await recordProjectAssets(stats.compilation, project, record);
-        },
+      };
+      rsbuildInstance.onBeforeEnvironmentCompile(({ environment }) =>
+        recordCompile(environment.name, 'compile:start'),
+      );
+      rsbuildInstance.onAfterEnvironmentCompile(({ environment }) =>
+        recordCompile(environment.name, 'compile:end'),
       );
     }
+    const pool = await createPool({ context, rss });
     // The prebundle runs in a child process and `createRsbuildServer` does not
     // await the first compile, so build them together. Watch projects stay
     // prepared even before they have entries: adding a matching file must reuse
@@ -309,21 +321,21 @@ export function createNodeExecutor(
       modules: prepareTestEnvironmentModules({
         projects,
         rootPath,
+        compileCacheDir: pool.compileCacheDir,
         onPrebundle: timer.recordPrebundle,
       }),
       server: createRsbuildServer({
-        inspectedConfig: {
-          ...context.normalizedConfig,
-          projects: projects.map((p) => p.normalizedConfig),
-        },
+        inspectedConfig: getInspectedConfig(context, projects),
         isWatchMode,
         globTestSourceEntries,
         setupFiles: setupFileState.setupFiles,
         globalSetupFiles: setupFileState.globalSetupFiles,
         rsbuildInstance,
-        rootPath,
         onCompileFailed: (hint) => notifyCompileFailed?.(hint),
       }),
+    }).catch(async (error) => {
+      await pool.close();
+      throw error;
     });
 
     try {
@@ -332,24 +344,16 @@ export function createNodeExecutor(
         [],
       );
 
-      const pool = await createPool({
-        context,
-        testEnvironmentModules: testEnvironmentModules.modules,
-        recordRss: getTraceRun().recordRss
-          ? (event, args) => getTraceRun().recordRss?.(event, args)
-          : undefined,
-      });
-
       runResources = {
         getRsbuildStats,
         closeServer,
         pool,
-        cleanupTestEnvironmentModules: testEnvironmentModules.cleanup,
+        testEnvironmentModules,
       };
       return runResources;
     } catch (error) {
       try {
-        await closeServer();
+        await Promise.all([pool.close(), closeServer()]);
       } finally {
         await testEnvironmentModules.cleanup();
       }
@@ -373,7 +377,8 @@ export function createNodeExecutor(
       pendingBuildTime = undefined;
     }
     const cycleStart = Date.now();
-    const { getRsbuildStats, pool } = await ensureRunResources();
+    const { getRsbuildStats, pool, testEnvironmentModules } =
+      await ensureRunResources();
     const { nodeProjectsToRun: projects } = getPlan();
 
     let testStart: number | undefined;
@@ -440,6 +445,14 @@ export function createNodeExecutor(
       );
 
     const projectFailures = new Set<unknown>();
+    const enqueuedProjects = new Set<string>();
+    const markProjectEnqueued = (environmentName: string) => {
+      if (isWatchMode || enqueuedProjects.has(environmentName)) return;
+      enqueuedProjects.add(environmentName);
+      if (enqueuedProjects.size === projects.length) {
+        pool.drainIdle();
+      }
+    };
     const runProjects = async () => {
       const pendingPlans = projects.map(async (p) => {
         const {
@@ -449,6 +462,7 @@ export function createNodeExecutor(
           globalSetupEntries,
           getAssetFiles,
           getSourceMaps,
+          getCompressedSourceMaps,
           diskSourceMapPaths,
           affectedEntries,
           deletedEntries,
@@ -467,33 +481,29 @@ export function createNodeExecutor(
 
         currentDeletedEntries.push(...deletedEntries);
 
-        let finalEntries: EntryInfo[] = entries;
-        if (mode === 'on-demand') {
-          if (
-            shouldRunGlobalSetup(p, entries.length, globalSetupEntries.length)
-          ) {
-            // No entry of this project has run under a successful setup yet,
-            // so the cycle that runs setup covers the whole project.
-            finalEntries = entries;
+        // The first cycle that runs global setup covers the whole project.
+        const onlyAffected =
+          mode === 'on-demand' &&
+          !shouldRunGlobalSetup(p, entries.length, globalSetupEntries.length);
+        const finalEntries = onlyAffected ? affectedEntries : entries;
+
+        if (isDebug && onlyAffected) {
+          if (affectedEntries.length === 0) {
+            logger.debug(
+              color.yellow(
+                `No test files need re-run in project(${p.environmentName}).`,
+              ),
+            );
           } else {
-            if (affectedEntries.length === 0) {
-              logger.debug(
-                color.yellow(
-                  `No test files need re-run in project(${p.environmentName}).`,
-                ),
-              );
-            } else {
-              logger.debug(
-                color.yellow(
-                  `Test files to re-run in project(${p.environmentName}):\n`,
-                ) +
-                  affectedEntries.map((e) => e.testPath).join('\n') +
-                  '\n',
-              );
-            }
-            finalEntries = affectedEntries;
+            logger.debug(
+              color.yellow(
+                `Test files to re-run in project(${p.environmentName}):\n`,
+              ) +
+                affectedEntries.map((e) => e.testPath).join('\n') +
+                '\n',
+            );
           }
-        } else {
+        } else if (isDebug && mode !== 'on-demand') {
           logger.debug(
             color.yellow(
               fileFilters?.length
@@ -504,99 +514,107 @@ export function createNodeExecutor(
         }
 
         const execute = async (selectedEntries: EntryInfo[]) => {
-          if (
-            shouldRunGlobalSetup(
-              p,
-              selectedEntries.length,
-              globalSetupEntries.length,
-            )
-          ) {
-            const files = globalSetupEntries.flatMap((e) => e.files!);
-            const globalSetupTraceArgs = {
-              project: p.name,
-              testPath: '<globalSetup>',
-            };
-            const [assetFiles, sourceMaps] = await span(
-              'host:global-setup-assets',
-              'host',
-              () => Promise.all([getAssetFiles(files), getSourceMaps(files)]),
-              globalSetupTraceArgs,
-            );
-
-            const { success, errors } = await span(
-              'host:global-setup',
-              'host',
-              () =>
-                runGlobalSetup(context, p, {
-                  globalSetupEntries,
-                  assetFiles,
-                  sourceMaps,
-                  interopDefault: true,
-                  outputModule: p.outputModule,
-                  federation: p.normalizedConfig.federation,
-                }),
-              globalSetupTraceArgs,
-            );
-            if (!success) {
-              return {
-                ...cycleFailureOutcome((errors ?? []).map(fromSerializedError)),
-                bundleCoverage: [],
-                assetNames,
-                getAssetFiles,
-                getSourceMaps,
+          try {
+            if (
+              shouldRunGlobalSetup(
+                p,
+                selectedEntries.length,
+                globalSetupEntries.length,
+              )
+            ) {
+              const files = globalSetupEntries.flatMap((e) => e.files!);
+              const globalSetupTraceArgs = {
+                project: p.name,
+                testPath: '<globalSetup>',
               };
+              const [assetFiles, sourceMaps] = await span(
+                'host:global-setup-assets',
+                'host',
+                () => Promise.all([getAssetFiles(files), getSourceMaps(files)]),
+                globalSetupTraceArgs,
+              );
+
+              const { success, errors } = await span(
+                'host:global-setup',
+                'host',
+                () =>
+                  runGlobalSetup(context, p, {
+                    globalSetupEntries,
+                    assetFiles,
+                    sourceMaps,
+                    interopDefault: true,
+                    outputModule: p.outputModule,
+                    federation: p.normalizedConfig.federation,
+                  }),
+                globalSetupTraceArgs,
+              );
+              if (!success) {
+                return {
+                  ...cycleFailureOutcome(
+                    (errors ?? []).map(fromSerializedError),
+                  ),
+                  bundleCoverage: [],
+                  assetNames,
+                  getAssetFiles,
+                  getSourceMaps,
+                };
+              }
             }
+
+            const sortedEntries = sortTestEntries(
+              selectedEntries,
+              sequenceHints,
+              (testPath) => sequenceKey(p.name, rootPath, testPath),
+            );
+
+            currentEntries.push(...sortedEntries);
+            const { results, testResults, bundleCoverage } =
+              await pool.runTests({
+                testEnvironmentModule: testEnvironmentModules.modules.get(
+                  p.environmentName,
+                ),
+                entries: sortedEntries,
+                assetNames,
+                getSourceMaps,
+                getCompressedSourceMaps,
+                setupEntries,
+                getAssetFiles,
+                diskSourceMapPaths,
+                project: p,
+                buildId,
+                updateSnapshot,
+                onCoverageResult: (coverage) =>
+                  foldCoverage(() => mergedCoverageMap?.merge(coverage)),
+                onRawCoverageResult,
+                getKnownCoverageStructures: () =>
+                  mergedCoverageMap
+                    ? coverageProvider?.getKnownCoverageStructures?.(
+                        mergedCoverageMap,
+                      )
+                    : undefined,
+                onTraceEvents: traceRun.onEvents,
+                traceSpan: span,
+                onEnqueued: () => {
+                  traceRun.rss?.record('pool:enqueued', {
+                    project: p.name,
+                    files: sortedEntries.length,
+                  });
+                  markProjectEnqueued(p.environmentName);
+                },
+              });
+
+            return {
+              results,
+              testResults,
+              errors: [],
+              bundleCoverage,
+              assetNames,
+              getAssetFiles,
+              getSourceMaps,
+            };
+          } finally {
+            markProjectEnqueued(p.environmentName);
           }
-
-          const sortedEntries = sortTestEntries(
-            selectedEntries,
-            sequenceHints,
-            (testPath) => sequenceKey(p.name, rootPath, testPath),
-          );
-
-          currentEntries.push(...sortedEntries);
-          const { results, testResults, bundleCoverage } = await pool.runTests({
-            entries: sortedEntries,
-            assetNames,
-            getSourceMaps,
-            setupEntries,
-            getAssetFiles,
-            diskSourceMapPaths,
-            project: p,
-            buildId,
-            updateSnapshot,
-            onCoverageResult: (coverage) =>
-              foldCoverage(() => mergedCoverageMap?.merge(coverage)),
-            onRawCoverageResult: getTraceRun().recordRss
-              ? (raw) => {
-                  const record = getTraceRun().recordRss;
-                  record?.('coverage:merge:start', { project: p.name });
-                  try {
-                    onRawCoverageResult(raw);
-                  } finally {
-                    record?.('coverage:merge:end', { project: p.name });
-                  }
-                }
-              : onRawCoverageResult,
-            getKnownCoverageStructures: () =>
-              mergedCoverageMap
-                ? coverageProvider?.getKnownCoverageStructures?.(
-                    mergedCoverageMap,
-                  )
-                : undefined,
-            onTraceEvents: traceRun.onEvents,
-            traceSpan: span,
-          });
-
-          return {
-            results,
-            testResults,
-            errors: [],
-            bundleCoverage,
-            assetNames,
-            getAssetFiles,
-            getSourceMaps,
-          };
         };
 
         return { p, finalEntries, execute };
@@ -612,20 +630,26 @@ export function createNodeExecutor(
           if (interrupted || didClose) cancelPendingBuilds();
         });
         const settled = await Promise.allSettled(
-          pendingPlans.map(async (pending) => {
-            const plan = await Promise.race([pending, cancelledBuild]).finally(
-              () => {
-                if (--buildsRemaining === 0) runTimer?.finishBuild();
-              },
-            );
-            if (!plan || interrupted || didClose) return undefined;
-            const finishGroup = plan.finalEntries.length
-              ? runTimer?.startTestGroup()
-              : undefined;
+          pendingPlans.map(async (pending, index) => {
+            const environmentName = projects[index]!.environmentName;
             try {
-              return await plan.execute(plan.finalEntries);
+              const plan = await Promise.race([
+                pending,
+                cancelledBuild,
+              ]).finally(() => {
+                if (--buildsRemaining === 0) runTimer?.finishBuild();
+              });
+              if (!plan || interrupted || didClose) return undefined;
+              const finishGroup = plan.finalEntries.length
+                ? runTimer?.startTestGroup()
+                : undefined;
+              try {
+                return await plan.execute(plan.finalEntries);
+              } finally {
+                finishGroup?.();
+              }
             } finally {
-              finishGroup?.();
+              markProjectEnqueued(environmentName);
             }
           }),
         );
@@ -698,6 +722,20 @@ export function createNodeExecutor(
       : context.normalizedConfig.isolate === false
         ? await pool.drainWorkerStopErrors()
         : [];
+    const poolCloseErrors: Error[] = [];
+    if (!isWatchMode) {
+      // Release idle workers before finalize so their heaps do not overlap with
+      // host coverage resolution, report generation, or sibling executors.
+      try {
+        await pool.close();
+      } catch (error) {
+        if (error instanceof AggregateError) {
+          poolCloseErrors.push(...error.errors.map(toError));
+        } else {
+          poolCloseErrors.push(toError(error));
+        }
+      }
+    }
 
     await writeBundleCoverageResults(
       rootPath,
@@ -742,6 +780,7 @@ export function createNodeExecutor(
       errors: [
         ...returns.flatMap((r) => r.errors),
         ...workerCleanupErrors,
+        ...poolCloseErrors,
         ...failures.map((error) =>
           error instanceof CompileFailedError ? error.error : toError(error),
         ),
@@ -851,7 +890,7 @@ export function createNodeExecutor(
         try {
           await resources.closeServer();
         } finally {
-          await resources.cleanupTestEnvironmentModules();
+          await resources.testEnvironmentModules.cleanup();
         }
       }
     }

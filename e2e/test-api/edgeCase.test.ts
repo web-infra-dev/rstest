@@ -40,6 +40,65 @@ describe('Test Edge Cases', () => {
     expectStderrLog('Unknown Error: aaaa');
   });
 
+  it('prints AggregateError members when the default reporter summary is disabled', async () => {
+    const { cli, expectExecFailed } = await runRstestCli({
+      command: 'rstest',
+      args: [
+        'run',
+        'fixtures/errorAggregate.test.ts',
+        '-c',
+        'rstest.noSummary.config.mts',
+      ],
+      options: { nodeOptions: { cwd: __dirname } },
+    });
+    await expectExecFailed();
+
+    expect(cli.stdout).toContain(
+      [
+        '    AggregateError',
+        '      TypeError: read failed',
+        '      Error: close failed',
+      ].join('\n'),
+    );
+    expect(cli.log).not.toContain('Summary of all failing tests');
+  });
+
+  it('reports AggregateError members in the terminal and JSON', async () => {
+    const args = ['run', 'fixtures/errorAggregate.test.ts'];
+    const options = { nodeOptions: { cwd: __dirname } };
+    const terminal = await runRstestCli({ command: 'rstest', args, options });
+    await terminal.expectExecFailed();
+    expect(terminal.cli.stderr).toMatch(/^ {2}TypeError: read failed$/m);
+    expect(terminal.cli.stderr).toMatch(/^ {2}Error: close failed$/m);
+
+    const json = await runRstestCli({
+      command: 'rstest',
+      args: [...args, '--reporters=json'],
+      options,
+    });
+    await json.expectExecFailed();
+    const report = JSON.parse(
+      json.cli.stdout.slice(json.cli.stdout.indexOf('{')),
+    );
+    expect(report.tests[0].errors).toMatchObject([
+      {
+        name: 'AggregateError',
+        errors: [
+          {
+            name: 'TypeError',
+            message: 'read failed',
+            stack: expect.stringContaining('read failed'),
+          },
+          {
+            name: 'Error',
+            message: 'close failed',
+            stack: expect.stringContaining('close failed'),
+          },
+        ],
+      },
+    ]);
+  });
+
   it('should report thrown values that are not errors', async () => {
     const { cli, expectExecFailed, expectLog, expectStderrLog } =
       await runRstestCli({
@@ -256,22 +315,18 @@ describe('Test Edge Cases', () => {
   it('only in skip suite', async () => {
     const { cli, expectExecSuccess } = await runRstestCli({
       command: 'rstest',
-      args: ['run', 'fixtures/onlyInSkip.test.ts'],
+      args: ['run', 'fixtures/onlyInSkip.test.ts', '--allowOnly'],
       options: {
         nodeOptions: {
           cwd: __dirname,
         },
       },
     });
-    await cli.exec;
     await expectExecSuccess();
 
-    const logs = cli.stdout.split('\n').filter(Boolean);
-
-    // This behavior is the same as Vitest & Playwright, but it is different from Jest...
-    expect(
-      logs.find((log) => log.includes('Test Files 1 skipped')),
-    ).toBeTruthy();
+    expect(cli.stdout).toContain('Tests 1 passed | 2 skipped');
+    expect(cli.stdout).toContain('[test] in level E-A');
+    expect(cli.stdout).not.toContain('[test] in level A');
   });
 
   it('should handle circular reference in error object correctly', async () => {

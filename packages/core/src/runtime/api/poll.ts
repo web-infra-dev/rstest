@@ -119,12 +119,12 @@ export function createExpectPoll(
                   const obj = await fn();
                   util.flag(assertion, 'object', obj);
                   resolve(await assertionFunction.call(assertion, ...args));
-                  getRealTimers().clearTimeout!(intervalId);
-                  getRealTimers().clearTimeout!(timeoutId);
+                  getRealTimers().clearTimeout(intervalId);
+                  getRealTimers().clearTimeout(timeoutId);
                 } catch (err) {
                   lastError = err;
                   if (!util.flag(assertion, '_isLastPollAttempt')) {
-                    intervalId = getRealTimers().setTimeout!(() => {
+                    intervalId = getRealTimers().setTimeout(() => {
                       // Like `rstest.waitFor` and Vitest, move fake time
                       // forward between checks, so a value that a fake timer
                       // changes is seen before the poll times out.
@@ -137,8 +137,8 @@ export function createExpectPoll(
                   }
                 }
               };
-              const timeoutId = getRealTimers().setTimeout!(() => {
-                getRealTimers().clearTimeout!(intervalId);
+              const timeoutId = getRealTimers().setTimeout(() => {
+                getRealTimers().clearTimeout(intervalId);
                 util.flag(assertion, '_isLastPollAttempt', true);
                 const rejectWithCause = (cause: any) => {
                   reject(
@@ -156,11 +156,11 @@ export function createExpectPoll(
               }, timeout);
               check();
             });
-          let awaited = false;
+          let resultPromise: Promise<void> | undefined;
           test.onFinished ??= [];
           test.onFinished.push(() => {
             testFinished = true;
-            if (!awaited) {
+            if (!resultPromise) {
               const negated = util.flag(assertion, 'negate') ? 'not.' : '';
               const assertionString = `expect.poll(assertion).${negated}${String(key)}()`;
               const error = new Error(
@@ -169,12 +169,8 @@ export function createExpectPoll(
               throw copyStackTrace(error, STACK_TRACE_ERROR);
             }
           });
-          let resultPromise: Promise<void> | undefined;
-          // only .then is enough to check awaited, but we type this as `Promise<void>` in global types
-          // so let's follow it
           return {
             then(onFulfilled, onRejected) {
-              awaited = true;
               resultPromise ||= promise();
               return resultPromise.then(onFulfilled, onRejected);
             },

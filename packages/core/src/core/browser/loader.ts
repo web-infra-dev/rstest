@@ -10,8 +10,6 @@ import type {
 import type { CoverageProvider } from '../../types/coverage';
 import { color } from '../../utils';
 
-export type { BrowserTestRunOptions, BrowserTestRunResult } from '../../types';
-
 /**
  * The subset of {@link BrowserTestRunOptions} that configures a browser
  * executor construction (as opposed to the files-only discovery boot). Single
@@ -98,7 +96,7 @@ function createLoadError(message: string): Error {
  * 2. Try to resolve from user's cwd (for standalone projects)
  * 3. Fall back to resolve from @rstest/core's location (for workspace setups)
  */
-export async function loadBrowserModule(
+async function loadBrowserModule(
   browserProjects: InternalProjectContext[],
 ): Promise<BrowserHostModule> {
   const coreVersion = RSTEST_VERSION;
@@ -160,7 +158,7 @@ export async function loadBrowserModule(
   );
 }
 
-export async function loadAndValidateBrowserModule(
+async function loadAndValidateBrowserModule(
   context: InternalContext,
   browserProjects: InternalProjectContext[],
 ): Promise<BrowserHostModule> {

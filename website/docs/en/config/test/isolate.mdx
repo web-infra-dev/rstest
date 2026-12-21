@@ -14,7 +14,7 @@ Tests within the same file still share that file's environment. Use [`beforeEach
 
 For `forks` and `threads`, setting `isolate: false` lets files in the same worker reuse module caches and the test environment. This can improve performance if the files do not leave state behind.
 
-In [Browser Mode](/config/test/browser), `isolate: false` lets each headless browser worker (up to [`pool.maxWorkers`](/config/test/pool#poolmaxworkers)) reuse its own browser context and page across its assigned files when no [`setupFiles`](/config/test/setup-files) are configured. Headed mode (`browser.headless: false`) and projects with `setupFiles` always isolate test files.
+In [Browser Mode](/config/test/browser), `isolate: false` lets each headless browser worker (up to [`pool.maxWorkers`](/config/test/pool#poolmaxworkers)) reuse its own browser context, page, and module cache across its assigned files, while still re-running [`setupFiles`](/config/test/setup-files) before every test file. Headed mode (`browser.headless: false`) always isolates test files.
 
 Isolation does not control parallelism. Use [`pool.maxWorkers`](/config/test/pool#poolmaxworkers) to limit Node.js test workers and [`maxConcurrency`](/config/test/max-concurrency) to limit concurrent test cases within a file.
 
@@ -23,11 +23,11 @@ This option has no effect when [`pool.type`](/config/test/pool#vmforks) is `vmFo
 :::
 
 :::warning Shared state when isolation is disabled
-For `forks` and `threads`, `isolate: false` has these consequences:
+For `forks`, `threads`, and headless [Browser Mode](/config/test/browser), `isolate: false` has these consequences:
 
 - A module imported by several files is evaluated **once per worker**. Hooks registered at the top level of a shared helper are therefore registered only for the first file that imports it.
-- [`setupFiles`](/config/test/setup-files) still runs before every test file. Put shared hook registration and per-file resets there.
-- The [test environment](/config/test/test-environment) is reused within each worker. DOM state, uncleared timers, and installed fake timers can persist across files; reset them explicitly if later files depend on a clean environment.
+- [`setupFiles`](/config/test/setup-files) still runs before every test file, while modules imported by setup files stay cached. Put shared hook registration and per-file resets there, and keep top-level patches in setup files idempotent so they do not stack across files.
+- The [test environment](/config/test/test-environment) (or browser context and page in Browser Mode) is reused within each worker. DOM state, storage (`localStorage`, `sessionStorage`, cookies, IndexedDB), uncleared timers, and installed fake timers can persist across files; reset them explicitly if later files depend on a clean environment. With the default `sequence.hooks: 'stack'`, a failing root `afterAll` in a test file skips later `afterAll` hooks from `setupFiles`, so prefer resetting state before each file or test (`beforeEach` / `afterEach` or setup top-level code).
 
 :::
 
@@ -61,7 +61,7 @@ Which file fails depends on the order in which files run.
 
 For example, both test files below import `./user-service`, which calls `fetchUser()` from `./api`. The real `fetchUser()` returns `{ name: 'Bob' }`, and only `user-service.test.ts` mocks it. To keep both files correct in any order, the mocking file resets the module cache before importing the code under test, then undoes the mock after it finishes (highlighted lines):
 
-```ts title="user-service.test.ts" {4-6,10-13}
+```ts filename="user-service.test.ts" {4-6,10-13}
 import { afterAll, expect, rs, test } from '@rstest/core';
 import { loadUserName } from './user-service';
 
@@ -81,7 +81,7 @@ test('loads the mocked user name', () => {
 });
 ```
 
-```ts title="profile.test.ts"
+```ts filename="profile.test.ts"
 import { expect, test } from '@rstest/core';
 import { loadUserName } from './user-service';
 

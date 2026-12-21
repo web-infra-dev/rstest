@@ -2,6 +2,7 @@ import {
   type ManifestProjectConfig,
   type ManifestTestContext,
   projectSetupLoaders,
+  projectSetupModuleIds,
   // Multi-project APIs
   projects,
   projectTestContexts,
@@ -30,12 +31,13 @@ import {
   RSTEST_IMPORT_META_GLOBAL_KEY,
   setRealTimers,
   runSetupFiles,
+  toError,
   unwrapRegex,
 } from '@rstest/core/internal/browser-runtime';
 import { normalize } from 'pathe';
+import { toContextKey } from '../pathUtils';
 import type {
   BrowserClientMessage,
-  BrowserName,
   BrowserProjectWireRow,
   FileCleanupDispatchMethod,
   FileCleanupDispatchPayload,
@@ -50,6 +52,7 @@ import {
   RSTEST_CONFIG_MESSAGE_TYPE,
 } from '../protocol';
 import {
+  captureNativeRandomUUID,
   createRequestId,
   createRunnerLifecycleRequest,
   dispatchRpc,
@@ -67,11 +70,6 @@ import {
   getScriptUrls,
   preloadTestFileSourceMap,
 } from './sourceMapSupport';
-
-declare global {
-  // eslint-disable-next-line no-var
-  var __coverage__: Record<string, unknown> | undefined;
-}
 
 /**
  * Debug logger for browser client.
@@ -130,7 +128,7 @@ const cleanupWorkerFixturesWithTimeout = async (): Promise<void> => {
     await Promise.race([
       cleanupWorkerFixtureInstances(),
       new Promise<never>((_, reject) => {
-        timer = realTimers.setTimeout?.(() => {
+        timer = realTimers.setTimeout(() => {
           reject(
             new Error(
               `Worker fixture cleanup did not finish within ${FIXTURE_CLEANUP_TIMEOUT_MS}ms`,
@@ -140,14 +138,19 @@ const cleanupWorkerFixturesWithTimeout = async (): Promise<void> => {
       }),
     ]);
   } finally {
-    if (timer) {
-      realTimers.clearTimeout?.(timer);
+    if (timer !== undefined) {
+      realTimers.clearTimeout(timer);
     }
   }
 };
 
 type RuntimeEnvStore = Record<string, string | undefined>;
 const RSTEST_ENV_SYMBOL = Symbol.for(RSTEST_ENV_SYMBOL_KEY);
+const RSTEST_BROWSER_BEFORE_TEST_CLEANUPS_SYMBOL = Symbol.for(
+  'rstest.browser.beforeTestCleanups',
+);
+
+type BeforeTestCleanupRegistry = Map<string, () => Promise<void> | void>;
 
 /**
  * Publish the runtime API on the globals test modules read: the
@@ -169,15 +172,17 @@ const installRuntimeGlobals = (
   }
 };
 
-const clearBrowserTestEntryCache = (testEntryPath: string): void => {
+const clearBrowserModuleCache = (
+  moduleIds: Array<string | number | undefined>,
+): void => {
   const cleaners = (
     globalThis as typeof globalThis &
       Record<
         typeof RSTEST_BROWSER_CACHE_CLEANERS_KEY,
-        Set<(testEntryPath: string) => void> | undefined
+        Set<(moduleIds: Array<string | number | undefined>) => void> | undefined
       >
   )[RSTEST_BROWSER_CACHE_CLEANERS_KEY];
-  cleaners?.forEach((clean) => clean(testEntryPath));
+  cleaners?.forEach((clean) => clean(moduleIds));
 };
 
 type GlobalWithRuntimeEnv = typeof globalThis &
@@ -242,7 +247,7 @@ const ensureRuntimeEnv = (env: RuntimeConfig['env'] | undefined): void => {
  */
 const interceptConsole = (
   projectName: string,
-  browserName: BrowserName | undefined,
+  instanceName: string | undefined,
   getCurrentTask: () => CurrentTaskInfo | undefined,
   printConsoleTrace: boolean,
 ): (() => void) => {
@@ -278,7 +283,7 @@ const interceptConsole = (
           level,
           content,
           projectName,
-          browserName,
+          instanceName,
           taskId: currentTask?.taskId,
           taskName: currentTask?.taskName,
           taskParentNames: currentTask?.taskParentNames,
@@ -306,7 +311,7 @@ const interceptConsole = (
   };
 };
 
-const send = (message: BrowserClientMessage): void => {
+const send = (message: BrowserClientMessage): Promise<void> | void => {
   const envelope: RunnerEnvelope = { runId: getRunIdentity(), message };
   // If in iframe, send to parent window (container) which will forward to host via RPC
   if (window.parent !== window) {
@@ -318,7 +323,7 @@ const send = (message: BrowserClientMessage): void => {
   }
   // Fallback: direct call if running outside iframe (not typical)
   // Note: This binding may not exist if not using Playwright
-  window[DISPATCH_MESSAGE_TYPE]?.(envelope);
+  return window[DISPATCH_MESSAGE_TYPE]?.(envelope);
 };
 
 const dispatchRunnerLifecycle = (
@@ -345,30 +350,18 @@ const dispatchRunnerLifecycle = (
 const CONFIG_WAIT_TIMEOUT_MS = 30_000;
 
 /**
- * Wait for configuration from the host: the container's config handshake in a
- * headed iframe, or the claiming batch's postMessage on a pre-warmed headless
- * page.
+ * Wait for configuration from container if running in iframe.
  * This is a prerequisite for test execution - without config, tests cannot run.
- *
- * A top-level (headless) page normally boots with host-injected options, but a
- * pre-warmed page loads `runner.html` before the host knows which batch it
- * will serve; the host delivers the config through a postMessage once the
- * batch claims the page, and this wait is what keeps it parked meanwhile.
  */
 const waitForConfig = (): Promise<void> => {
-  // Already configured (host-injected options): resolve immediately
-  if (window.__RSTEST_BROWSER_OPTIONS__) {
+  // If not in iframe or already has config, resolve immediately
+  if (window.parent === window || window.__RSTEST_BROWSER_OPTIONS__) {
     return Promise.resolve();
   }
 
+  const realTimers = getRealTimers();
+
   return new Promise((resolve, reject) => {
-    let timeoutId: ReturnType<typeof setTimeout> | undefined;
-    const stopListening = (): void => {
-      window.removeEventListener('message', handleMessage);
-      if (timeoutId !== undefined) {
-        clearTimeout(timeoutId);
-      }
-    };
     const handleMessage = (event: MessageEvent) => {
       const payload = event.data?.payload;
       if (
@@ -376,60 +369,28 @@ const waitForConfig = (): Promise<void> => {
         typeof payload?.runId === 'string'
       ) {
         window.__RSTEST_BROWSER_OPTIONS__ = payload;
-        debugLog('[Runner] Received config from host:', event.data.payload);
-        stopListening();
+        debugLog(
+          '[Runner] Received config from container:',
+          event.data.payload,
+        );
+        window.removeEventListener('message', handleMessage);
+        realTimers.clearTimeout(timeoutId);
         resolve();
       }
     };
 
     window.addEventListener('message', handleMessage);
 
-    // Only a headed iframe owns the config handshake with its container and
-    // can be left permanently unserved when that connection breaks, so only
-    // it gets a self-destruct timer. A top-level (headless) pre-warmed page
-    // legitimately parks here for as long as its claiming batch runs — the
-    // current batch can outlast any fixed timeout — and its lifecycle is
-    // host-owned (claim, discard, or run cancel closes the context).
-    if (window.parent !== window) {
-      timeoutId = setTimeout(() => {
-        stopListening();
-        reject(
-          new Error(
-            `[Rstest] Failed to receive browser config within ${CONFIG_WAIT_TIMEOUT_MS / 1000}s. ` +
-              'This may indicate a connection issue between the runner page and the host.',
-          ),
-        );
-      }, CONFIG_WAIT_TIMEOUT_MS);
-    }
+    const timeoutId = realTimers.setTimeout(() => {
+      window.removeEventListener('message', handleMessage);
+      reject(
+        new Error(
+          `[Rstest] Failed to receive browser config within ${CONFIG_WAIT_TIMEOUT_MS / 1000}s. ` +
+            'This may indicate a connection issue between the runner iframe and container.',
+        ),
+      );
+    }, CONFIG_WAIT_TIMEOUT_MS);
   });
-};
-
-/**
- * Convert absolute path to context key (relative path)
- * e.g., '/project/src/foo.test.ts' -> './src/foo.test.ts'
- *       'D:/project/src/foo.test.ts' -> './src/foo.test.ts'
- *
- * Uses pathe's normalize to handle cross-platform path separators.
- */
-const toContextKey = (absolutePath: string, projectRoot: string): string => {
-  // Normalize both paths to use forward slashes for cross-platform compatibility
-  const normalizedAbsolute = normalize(absolutePath);
-  const normalizedRoot = normalize(projectRoot);
-
-  // Only strip the root at a path boundary: a bare `startsWith` would mangle a
-  // sibling like `/repo/pkg-extra/a.test.ts` under root `/repo/pkg`. Must stay
-  // in sync with the host `toContextKey` (hostController.ts) so the non-watch
-  // import-map keys resolve.
-  const withinRoot =
-    normalizedAbsolute === normalizedRoot ||
-    normalizedAbsolute.startsWith(`${normalizedRoot}/`);
-  if (!withinRoot) {
-    // Test file outside the project root: keep the absolute path as the key so
-    // `toAbsolutePath` round-trips it instead of re-rooting under projectRoot.
-    return normalizedAbsolute;
-  }
-  const relative = normalizedAbsolute.slice(normalizedRoot.length);
-  return relative.startsWith('/') ? `.${relative}` : `./${relative}`;
 };
 
 /**
@@ -479,6 +440,9 @@ const findProjectForTestFile = (
 };
 
 const run = async () => {
+  setRealTimers();
+  captureNativeRandomUUID();
+
   // Wait for configuration if in iframe
   await waitForConfig();
   let options = window.__RSTEST_BROWSER_OPTIONS__;
@@ -521,13 +485,10 @@ const run = async () => {
         message: 'Browser test runtime is not configured.',
       },
     });
-    window.__RSTEST_DONE__ = true;
     return;
   }
 
   send({ type: 'ready' });
-
-  setRealTimers();
 
   // Find the project for this test file
   const targetTestFile = options.testFile;
@@ -550,41 +511,40 @@ const run = async () => {
         message: 'No project found for test file',
       },
     });
-    window.__RSTEST_DONE__ = true;
     return;
   }
 
-  // Find the runtime config for this project. Rows are `(project, browser)`
-  // pairs, and every running document names its browser — headless pages at
+  // Find the runtime config for this project. Rows are `(project, instance)`
+  // pairs, and every running document names its instance — headless pages at
   // page level, headed frames per file through the window options, collect
   // pages at page level — so the page resolves its row by requiring the
-  // browser it declares. `const` narrows below; TS drops it for `let`.
-  const pageBrowserName = options.browserName;
+  // instance it declares. `const` narrows below; TS drops it for `let`.
+  const pageInstanceName = options.instanceName;
   const projectRuntime = options.projects.find(
-    (p) => p.name === currentProject.name && p.browserName === pageBrowserName,
+    (p) =>
+      p.name === currentProject.name && p.instanceName === pageInstanceName,
   );
   if (!projectRuntime) {
     send({
       type: 'fatal',
       payload: {
-        message: `Project ${currentProject.name} has no runtime row for browser ${pageBrowserName}`,
+        message: `Project ${currentProject.name} has no runtime row for instance ${pageInstanceName}`,
       },
     });
-    window.__RSTEST_DONE__ = true;
     return;
   }
 
   options = {
     ...options,
     projectName: currentProject.name,
-    browserName: projectRuntime.browserName,
+    instanceName: projectRuntime.instanceName,
   };
   window.__RSTEST_BROWSER_OPTIONS__ = options;
 
   // The page's own messages (file start, logs, cleanup) name the RESOLVED
-  // row by `(project, browserName)`; the host translates them to the row's
-  // instance name, which core's runner payloads already carry.
-  const { browserName } = projectRuntime;
+  // row by `(project, instanceName)`; the host translates them to the row's
+  // reported project name, which core's runner payloads already carry.
+  const { instanceName } = projectRuntime;
 
   const runtimeConfig = restoreRuntimeConfig(projectRuntime.runtimeConfig);
   ensureRuntimeEnv(runtimeConfig.env);
@@ -594,6 +554,8 @@ const run = async () => {
     (projectSetupLoaders as Record<string, Array<() => Promise<unknown>>>)[
       currentProject.name
     ] || [];
+  const currentSetupModuleIds =
+    projectSetupModuleIds[currentProject.name] ?? [];
   const currentTestContext = (
     projectTestContexts as Record<string, ManifestTestContext>
   )[currentProject.name];
@@ -605,7 +567,6 @@ const run = async () => {
         message: `Test context not found for project ${currentProject.name}`,
       },
     });
-    window.__RSTEST_DONE__ = true;
     return;
   }
 
@@ -637,7 +598,7 @@ const run = async () => {
       const testPath = toAbsolutePath(key, currentProject.projectRoot);
 
       const workerState: WorkerState = {
-        project: projectRuntime.instanceName,
+        project: projectRuntime.reportedName,
         projectRoot: projectRuntime.projectRoot,
         rootPath: options.rootPath,
         runtimeConfig,
@@ -671,7 +632,7 @@ const run = async () => {
         // Load setup files for this project after runtime is ready.
         await loadSetupFiles();
 
-        clearBrowserTestEntryCache(testPath);
+        clearBrowserModuleCache([currentTestContext.resolveTestModuleId(key)]);
 
         // Load the test file dynamically (registers tests without running)
         await currentTestContext.loadTest(key);
@@ -683,13 +644,12 @@ const run = async () => {
           type: 'collect-result',
           payload: {
             testPath,
-            project: projectRuntime.instanceName,
+            project: projectRuntime.reportedName,
             tests,
           },
         });
       } catch (_error) {
-        const error =
-          _error instanceof Error ? _error : new Error(String(_error));
+        const error = toError(_error);
         const [serialized] = await formatTestError(error);
         send({
           type: 'fatal',
@@ -699,13 +659,11 @@ const run = async () => {
             cause: serialized?.cause,
           },
         });
-        window.__RSTEST_DONE__ = true;
         return;
       }
     }
 
     send({ type: 'collect-complete' });
-    window.__RSTEST_DONE__ = true;
     return;
   }
 
@@ -729,9 +687,7 @@ const run = async () => {
   };
   const onUnhandledRejection = (event: PromiseRejectionEvent): void => {
     const { reason } = event;
-    activeUnhandledErrors?.push(
-      reason instanceof Error ? reason : new Error(String(reason)),
-    );
+    activeUnhandledErrors?.push(toError(reason));
   };
   window.addEventListener('error', onWindowError);
   window.addEventListener('unhandledrejection', onUnhandledRejection);
@@ -739,18 +695,16 @@ const run = async () => {
   // 2. Run tests for each file. A non-isolated browser worker keeps the
   // worker fixture context alive while this page processes its assigned files;
   // isolated execution tears it down after each file.
-  const keepWorkerFixtures =
-    runtimeConfig.isolate === false && projectRuntime.hasSetupFiles !== true;
+  const keepWorkerFixtures = runtimeConfig.isolate === false;
+  const beforeTestCleanups: BeforeTestCleanupRegistry = new Map();
+  if (keepWorkerFixtures) {
+    (globalThis as GlobalWithRuntimeEnv)[
+      RSTEST_BROWSER_BEFORE_TEST_CLEANUPS_SYMBOL
+    ] = beforeTestCleanups;
+  }
   let restoreWorkerConsole: (() => void) | undefined;
   let workerCleanupFailed = false;
   let workerCleanupAttempted = false;
-  let setupListeners:
-    | ReturnType<
-        Awaited<
-          ReturnType<typeof createRstestRuntime>
-        >['runner']['getRootSuiteListeners']
-      >
-    | undefined;
   let previousIstanbulCoverage: CoverageMapData | undefined;
   try {
     for (let fileIndex = 0; fileIndex < testKeysToRun.length; fileIndex++) {
@@ -779,7 +733,7 @@ const run = async () => {
       const restoreConsole = shouldInterceptConsole
         ? interceptConsole(
             projectRuntime.name,
-            browserName,
+            instanceName,
             () => taskContext.getCurrent() ?? taskStack[taskStack.length - 1],
             runtimeConfig.disableConsoleIntercept
               ? false
@@ -796,8 +750,8 @@ const run = async () => {
 
       const workerState: WorkerState = {
         // Core sees the row as its own project: every id and payload the
-        // runtime derives carries the instance name, never a browser.
-        project: projectRuntime.instanceName,
+        // runtime derives carries the reported name, never a browser.
+        project: projectRuntime.reportedName,
         projectRoot: projectRuntime.projectRoot,
         rootPath: options.rootPath,
         runtimeConfig,
@@ -858,7 +812,7 @@ const run = async () => {
           method,
           args: {
             projectName: projectRuntime.name,
-            browserName,
+            instanceName,
             result,
             runId: getRunIdentity(),
             testPath,
@@ -997,7 +951,7 @@ const run = async () => {
         payload: {
           testPath,
           projectName: projectRuntime.name,
-          browserName,
+          instanceName,
         },
       });
 
@@ -1009,14 +963,16 @@ const run = async () => {
 
         let result: RawTestFileResult;
         try {
-          // Setup modules are cached when a non-isolated browser worker runs
-          // multiple files. Replay their root hooks on each fresh runtime so
-          // setup hooks retain per-file semantics without recreating the worker.
-          if (setupListeners) {
-            runtime.runner.setRootSuiteListeners(setupListeners);
+          if (keepWorkerFixtures) {
+            clearBrowserModuleCache([
+              ...currentSetupModuleIds,
+              currentTestContext.resolveTestModuleId(key),
+            ]);
+            for (const runCleanup of beforeTestCleanups.values()) {
+              runtime.api.beforeEach(runCleanup);
+            }
           }
           await loadSetupFiles();
-          setupListeners ??= runtime.runner.getRootSuiteListeners();
 
           const beforeScripts = getScriptUrls();
           await currentTestContext.loadTest(key);
@@ -1038,7 +994,7 @@ const run = async () => {
           if (viewportRestoreFailed) throw error;
           result = {
             testId: getFileTaskId(testPath),
-            project: projectRuntime.instanceName,
+            project: projectRuntime.reportedName,
             testPath,
             status: 'failed',
             name: '',
@@ -1087,10 +1043,12 @@ const run = async () => {
         // synchronous test is not observable yet when `runTests()` resolves.
         // Yield two macrotasks: the first reaches the checkpoint that queues
         // the event task, the second runs after that task regardless of how
-        // the browser orders the timer and event task sources.
+        // the browser orders the timer and event task sources. Use real timers
+        // so leaving fake timers enabled does not block file finalization.
+        const { setTimeout: realSetTimeout } = getRealTimers();
         for (let i = 0; i < 2; i++) {
           await new Promise<void>((resolve) => {
-            setTimeout(resolve, 0);
+            realSetTimeout(resolve, 0);
           });
         }
 
@@ -1104,10 +1062,15 @@ const run = async () => {
           ];
         }
 
-        send({
+        const fileComplete = send({
           type: 'file-complete',
           payload: result,
         });
+        // Wait for host-side per-file teardown (such as closing secondary pages
+        // opened during this file) before loading the next file in the batch.
+        if (fileIndex < testKeysToRun.length - 1) {
+          await fileComplete;
+        }
         // Failures outside a file's load and run (runtime bootstrap, result publishing) end the batch as fatal.
       } catch (_error) {
         let error =
@@ -1134,7 +1097,6 @@ const run = async () => {
             stack: error.stack,
           },
         });
-        window.__RSTEST_DONE__ = true;
         return;
       } finally {
         if (keepWorkerFixtures && fileIndex === testKeysToRun.length - 1) {
@@ -1151,8 +1113,7 @@ const run = async () => {
         await cleanupWorkerFixturesWithTimeout();
       } catch (error) {
         workerCleanupFailed = true;
-        const cleanupError =
-          error instanceof Error ? error : new Error(String(error));
+        const cleanupError = toError(error);
         send({
           type: 'fatal',
           payload: {
@@ -1169,17 +1130,15 @@ const run = async () => {
   window.removeEventListener('unhandledrejection', onUnhandledRejection);
 
   if (workerCleanupFailed) {
-    window.__RSTEST_DONE__ = true;
     return;
   }
 
   send({ type: 'complete' });
-  window.__RSTEST_DONE__ = true;
 };
 
 void run()
   .catch((error) => {
-    const err = error instanceof Error ? error : new Error(String(error));
+    const err = toError(error);
     send({
       type: 'fatal',
       payload: {
@@ -1187,7 +1146,6 @@ void run()
         stack: err.stack,
       },
     });
-    window.__RSTEST_DONE__ = true;
   })
   .finally(() => {
     disposeDispatchTransport();

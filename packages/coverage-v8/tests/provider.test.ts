@@ -2535,4 +2535,9 @@ export default class CustomCoverageReporter {
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  it('declares that worker collection needs decoded asset buffers', () => {
+    const provider = new CoverageProvider(createOptions());
+    expect(provider.needsCollectAssets).toBe(true);
+  });
 });

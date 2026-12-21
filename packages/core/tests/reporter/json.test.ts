@@ -1,26 +1,15 @@
 import { describe, expect, it, onTestFinished, rs } from '@rstest/core';
 import { JsonReporter } from '../../src/reporter/json';
-import type {
-  Duration,
-  NormalizedConfig,
-  TestFileResult,
-  TestResult,
-} from '../../src/types';
+import type { Duration, TestFileResult, TestResult } from '../../src/types';
 import {
   emptyFileSummary,
   emptyRunEndPayload,
   emptySnapshotSummary,
 } from './helpers';
 
-const baseConfig = {
-  passWithNoTests: false,
-} as NormalizedConfig;
-
 describe('JsonReporter', () => {
   it('should create JSON report correctly', async () => {
     const reporter = new JsonReporter({
-      config: baseConfig,
-      rootPath: '/test/root',
       options: {},
     });
 
@@ -72,7 +61,9 @@ describe('JsonReporter', () => {
         testPath: '/test/root/test1.test.ts',
         relativeTestPath: 'test1.test.ts',
         duration: 300,
-        results: mockTestResults,
+        results: mockTestResults.map((test) =>
+          test.status === 'failed' ? { ...test, duration: 150 } : test,
+        ),
         project: 'default',
         testId: 'file-1',
         summary: {
@@ -143,6 +134,8 @@ describe('JsonReporter', () => {
     expect(report.files[0].relativeTestPath).toBeUndefined();
     expect(report.files[0].summary).toBeUndefined();
     expect(report.tests[0].relativeTestPath).toBeUndefined();
+    expect(report.files[0].results[1].duration).toBe(150);
+    expect(report.tests[1].duration).toBe(200);
     expect(report.tests[1].errors[0].message).toBe('Test failed');
   });
 
@@ -150,8 +143,6 @@ describe('JsonReporter', () => {
     'preserves the host status %s for empty runs',
     async (status) => {
       const reporter = new JsonReporter({
-        config: baseConfig,
-        rootPath: '/test/root',
         options: {},
       });
 
@@ -179,8 +170,6 @@ describe('JsonReporter', () => {
 
   it('keeps the cause chain of unhandled errors', async () => {
     const reporter = new JsonReporter({
-      config: baseConfig,
-      rootPath: '/test/root',
       options: {},
     });
 
@@ -233,8 +222,6 @@ describe('JsonReporter', () => {
 
     const setup = () => {
       const reporter = new JsonReporter({
-        config: baseConfig,
-        rootPath: '/test/root',
         options: {},
       });
 

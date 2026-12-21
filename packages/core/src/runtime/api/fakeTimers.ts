@@ -7,19 +7,20 @@
 
 import { createRequire } from 'node:module';
 import type {
-  Config as FakeTimerInstallOpts,
   FakeTimers as FakeTimerWithContext,
   Clock as InstalledClock,
   Timer as FakeTimerRecord,
 } from '@sinonjs/fake-timers';
+import type {
+  FakeTimerInstallOpts,
+  FakeTimerSystemTime,
+  FakeTimerTickMode,
+  FakeTimerTickTime,
+} from '../../types/mock';
 import { getRealNow } from '../realTimers';
 import { mockDate, resetDate } from './mockDate';
 
 export type { FakeTimerInstallOpts };
-
-type FakeTimerTickTime = Parameters<InstalledClock['tick']>[0];
-type FakeTimerSystemTime = Parameters<InstalledClock['setSystemTime']>[0];
-type FakeTimerTickMode = Parameters<InstalledClock['setTickMode']>[0];
 
 type FakeMethod = NonNullable<FakeTimerInstallOpts['toFake']>[number];
 
@@ -238,14 +239,6 @@ export class FakeTimers {
     this._fakingTime = true;
   }
 
-  reset(): void {
-    if (this._checkFakeTimers()) {
-      const { now } = this._clock;
-      this._clock.reset();
-      this._clock.setSystemTime(now);
-    }
-  }
-
   setSystemTime(now?: FakeTimerSystemTime): void {
     if (this._fakingTime) {
       // `@sinonjs/fake-timers` accepts `number | Date | { epochMilliseconds }`
@@ -328,13 +321,6 @@ export class FakeTimers {
    */
   getMockedSystemTime(): Date | null {
     return this._fakingDate;
-  }
-
-  now(): number {
-    if (this._fakingTime) {
-      return this._clock.now;
-    }
-    return this._global.Date.now();
   }
 
   getTimerCount(): number {

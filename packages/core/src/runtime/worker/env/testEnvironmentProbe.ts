@@ -1,18 +1,11 @@
 import fs from 'node:fs';
 import type { TestEnvironmentModuleReference } from '../../../types';
-import { logger } from '../../../utils';
-
-type JSDOMModule = typeof import('jsdom');
-type HappyDOMModule = typeof import('happy-dom');
-type JSDOMBlobConvert = (globalObject: unknown, wrapper: unknown) => unknown;
+import { isDebug, logger } from '../../../utils';
+import type { JSDOMDependency } from './jsdom';
+import type { HappyDOMModule } from './utils';
 
 export type LoadedTestEnvironmentModule =
-  | {
-      name: 'jsdom';
-      module: JSDOMModule;
-      resolvedPath: string;
-      blobConvert?: JSDOMBlobConvert;
-    }
+  | ({ name: 'jsdom' } & JSDOMDependency)
   | {
       name: 'happy-dom';
       module: HappyDOMModule;
@@ -34,14 +27,14 @@ export const validateBuiltinDependency = (
     // Dynamic imports expose functions as the broad Function type.
     const blobConvert =
       typeof module.__rstestBlobConvert === 'function'
-        ? (module.__rstestBlobConvert as JSDOMBlobConvert)
+        ? (module.__rstestBlobConvert as JSDOMDependency['blobConvert'])
         : undefined;
 
     return {
       name: 'jsdom',
       // The runtime shape is checked above; the cast preserves package types
       // without duplicating every jsdom export in this internal wire adapter.
-      module: module as JSDOMModule,
+      module: module as JSDOMDependency['module'],
       resolvedPath: reference.resolvedPath,
       blobConvert,
     };
@@ -79,7 +72,9 @@ export const probeBundledDependency = (
   // Share successful probes through a marker.
   const markerPath = `${bundlePath}.probe-ok`;
   if (fs.existsSync(markerPath)) {
-    logger.debug('Reusing successful bundled jsdom compatibility probe');
+    if (isDebug) {
+      logger.debug('Reusing successful bundled jsdom compatibility probe');
+    }
     return;
   }
 
@@ -96,6 +91,10 @@ export const probeBundledDependency = (
   try {
     fs.writeFileSync(markerPath, '');
   } catch (error) {
-    logger.debug(`Failed to share bundled jsdom compatibility probe: ${error}`);
+    if (isDebug) {
+      logger.debug(
+        `Failed to share bundled jsdom compatibility probe: ${error}`,
+      );
+    }
   }
 };

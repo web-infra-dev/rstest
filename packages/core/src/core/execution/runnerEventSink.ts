@@ -199,16 +199,16 @@ export function createRunnerEventSink(
 
   type FileScopedReporterHook = Exclude<
     keyof Reporter,
-    'flushOutputStreams' | 'onTestRunStart' | 'onTestRunEnd' | 'onExit'
+    'onTestRunStart' | 'onTestRunEnd' | 'onExit'
   >;
   type HookPayload<K extends FileScopedReporterHook> = Parameters<
     NonNullable<Reporter[K]>
   >[0];
 
-  const invokeHooks = async <K extends FileScopedReporterHook>(
+  const invokeHooks = <K extends FileScopedReporterHook>(
     hook: K,
     payload: HookPayload<K>,
-  ): Promise<void> => {
+  ): Promise<void | void[]> | undefined => {
     let dispatched: Promise<void>[] | undefined;
     for (let index = 0; index < reporters.length; index += 1) {
       const reporter = reporters[index]!;
@@ -218,6 +218,7 @@ export function createRunnerEventSink(
         const invoke = reporter[hook] as
           ((payload: HookPayload<K>) => MaybePromise<void>) | undefined;
         result = invoke?.call(reporter, payload);
+        if (!result?.then) continue;
       } catch (error) {
         recordReporterError(
           context,
@@ -225,7 +226,6 @@ export function createRunnerEventSink(
         );
         continue;
       }
-      if (!result?.then) continue;
       (dispatched ??= []).push(
         Promise.resolve(result).catch((error) => {
           recordReporterError(
@@ -235,9 +235,8 @@ export function createRunnerEventSink(
         }),
       );
     }
-    if (dispatched) {
-      await Promise.all(dispatched);
-    }
+    if (!dispatched) return;
+    return dispatched.length === 1 ? dispatched[0] : Promise.all(dispatched);
   };
 
   // State is recorded the moment an event arrives; reporters hear it only once
@@ -262,12 +261,17 @@ export function createRunnerEventSink(
           return;
         })
       : invokeHooks(hook, payload);
+    if (!delivery) return Promise.resolve();
     const hooks = fileHooks(payload);
-    const tracked = delivery
-      .catch((error) => {
+    const tracked = delivery.then(
+      () => {
+        hooks.delete(tracked);
+      },
+      (error) => {
+        hooks.delete(tracked);
         run.errors.push(toError(error));
-      })
-      .finally(() => hooks.delete(tracked));
+      },
+    );
     hooks.add(tracked);
     return tracked;
   };
@@ -327,9 +331,14 @@ export function createRunnerEventSink(
       );
       if (pending) await joinHooks(() => [pending]);
       const results = result.results.map(enrichTask);
+      const {
+        coverageRaw: _coverageRaw,
+        traceEvents: _traceEvents,
+        ...fileResult
+      } = result;
       const enriched: TestFileResult = {
         summary: getFileSummary(results),
-        ...enrichTask(result),
+        ...enrichTask(fileResult),
         results,
       };
       context.stateManager.onTestFileResult(enriched);

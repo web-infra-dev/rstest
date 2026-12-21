@@ -1,15 +1,7 @@
 import { Worker } from 'node:worker_threads';
-import { toError } from '../../utils';
+import { isBun, toError } from '../../utils';
 import type { Envelope } from '../protocol';
 import { BasePoolWorker } from './basePoolWorker';
-
-type ThreadsPoolWorkerOptions = {
-  name: string;
-  filename: string;
-  env?: NodeJS.ProcessEnv;
-  execArgv?: string[];
-  forwardStdio?: boolean;
-};
 
 /**
  * `PoolWorker` backed by `node:worker_threads`. Shares lifecycle plumbing
@@ -23,17 +15,7 @@ type ThreadsPoolWorkerOptions = {
  *    surface `EPIPE` / `ERR_IPC_CHANNEL_CLOSED` during shutdown.
  */
 export class ThreadsPoolWorker extends BasePoolWorker {
-  private readonly filename: string;
-  private readonly env?: NodeJS.ProcessEnv;
-  private readonly execArgv?: string[];
   private worker: Worker | undefined;
-
-  constructor(options: ThreadsPoolWorkerOptions) {
-    super({ name: options.name, forwardStdio: options.forwardStdio });
-    this.filename = options.filename;
-    this.env = options.env;
-    this.execArgv = options.execArgv;
-  }
 
   hasLiveChild(): boolean {
     return this.worker !== undefined && !this.exited;
@@ -51,9 +33,7 @@ export class ThreadsPoolWorker extends BasePoolWorker {
           // Node processes default to a 984 KiB V8 stack, while Workers default
           // to 4 MiB. Keep pool behavior aligned so recursion fails consistently
           // instead of doing substantially more work under thread pools.
-          ...(process.versions.bun === undefined
-            ? { resourceLimits: { stackSizeMb: 1 } }
-            : {}),
+          ...(!isBun() ? { resourceLimits: { stackSizeMb: 1 } } : {}),
           // Pipe stdout/stderr so we own the streams; forwardStdio is honored
           // inside attachStdout / attachStderr.
           stdout: true,

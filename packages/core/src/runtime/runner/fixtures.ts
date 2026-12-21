@@ -3,16 +3,13 @@ import type {
   Fixtures,
   NormalizedFixture,
   NormalizedFixtures,
-  TestCase,
   TestContext,
 } from '../../types';
 import { takeWorkerCleanups } from './workerCleanup';
 import { isObject } from '../../utils/helper';
 import { isError } from '../../utils/isError';
 
-export { registerWorkerCleanup } from './workerCleanup';
-
-export type FixtureScope = 'worker' | 'file' | 'test';
+type FixtureScope = 'worker' | 'file' | 'test';
 
 const namedFixtureNamePattern = /^[$A-Z_a-z][$\w]*$/;
 const reservedNamedFixtureNames = new Set<string>([
@@ -159,6 +156,7 @@ export type FixtureResolver = {
   resolveTestFixtures: (fn?: (...args: any[]) => any) => Promise<void>;
   resolveHookFixtures: (
     fn: (...args: any[]) => any,
+    context: object,
   ) => Promise<{ status: 'resolved' } | { status: 'skipped' }>;
 };
 
@@ -190,7 +188,7 @@ type FileFixtureInstance = {
   value?: unknown;
 };
 
-export class FixtureScopeManager {
+class FixtureScopeManager {
   constructor(private readonly scope: 'worker' | 'file') {}
 
   private readonly instances = new Map<
@@ -198,6 +196,10 @@ export class FixtureScopeManager {
     FileFixtureInstance
   >();
   private cleaning = false;
+
+  hasInstances(): boolean {
+    return this.instances.size > 0;
+  }
 
   private getFixture(
     name: string,
@@ -436,17 +438,44 @@ export function setFixtureCallbackSource(
   callbackSources.set(callback, source);
 }
 
+const getHookFixtureKeys = (
+  fn: FixtureCallback,
+  context: object,
+  fixtures?: NormalizedFixtures,
+) => {
+  const usedKeys = getFixtureUsedProps(fn, true);
+  const missingFixture = usedKeys.find(
+    (name) =>
+      (!fixtures || !Object.hasOwn(fixtures, name)) &&
+      (!Object.hasOwn(context, name) || functionPropertyNames.has(name)),
+  );
+  if (missingFixture) {
+    throw new Error(
+      `Hook has unknown fixture "${missingFixture}". Every test in the hook's suite must provide it.`,
+    );
+  }
+  return usedKeys;
+};
+
+export const emptyFixtureResolver: FixtureResolver = {
+  cancelPendingFixtures: () => undefined,
+  resolveTestFixtures: () => Promise.resolve(),
+  resolveHookFixtures: async (fn, context) => {
+    getHookFixtureKeys(fn, context);
+    return { status: 'resolved' };
+  },
+};
+
 export const createFixtureResolver = (
-  test: TestCase,
-  context: Record<string, any>,
-  cleanups: (() => Promise<void>)[] = [],
-  options: FixtureResolverOptions = {},
+  fixtures: NormalizedFixtures,
+  context: object,
+  cleanups: FixtureCleanupCallback[],
+  options: FixtureResolverOptions,
 ): FixtureResolver => {
   const runNamedFixtureSetupWithoutTimeout: RunNamedFixtureSetup = (setup) =>
     setup();
   const wrapNamedFixtureCleanup =
     options.wrapNamedFixtureCleanup ?? ((cleanup) => cleanup);
-  const fixtures = test.fixtures ?? {};
   const doneMap = new Set<string>();
   const cancelledFixtures = new Set<string>();
   const failedFixtures = new Set<string>();
@@ -776,26 +805,14 @@ export const createFixtureResolver = (
       return { teardownStarted };
     },
     resolveTestFixtures: (fn) =>
-      test.fixtures
-        ? resolveFixtureNames(
-            fn ? getFixtureUsedProps(fn) : [],
-            true,
-            options.runNamedFixtureSetup,
-          )
-        : Promise.resolve(),
+      resolveFixtureNames(
+        fn ? getFixtureUsedProps(fn) : [],
+        true,
+        options.runNamedFixtureSetup,
+      ),
     resolveHookFixtures: async (fn) => {
       try {
-        const usedKeys = getFixtureUsedProps(fn, true);
-        const missingFixture = usedKeys.find(
-          (name) =>
-            !Object.hasOwn(fixtures, name) &&
-            (!Object.hasOwn(context, name) || functionPropertyNames.has(name)),
-        );
-        if (missingFixture) {
-          throw new Error(
-            `Hook has unknown fixture "${missingFixture}". Every test in the hook's suite must provide it.`,
-          );
-        }
+        const usedKeys = getHookFixtureKeys(fn, context, fixtures);
         await resolveFixtureNames(usedKeys, false);
       } catch (error) {
         if (error instanceof PreviouslyFailedFixtureError) {

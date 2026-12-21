@@ -12,28 +12,38 @@
  * This convention helps distinguish between normal operations
  * and important alerts that require attention.
  */
+import { stripVTControlCharacters } from 'node:util';
 import { createColors, isColorSupported } from 'picocolors';
 import { type Logger, logger as rslog } from 'rslog';
 import { determineAgent } from './agent/detectAgent';
 import { isTTY } from './helper';
 
-export const isDebug = (): boolean => {
-  if (!process.env.DEBUG) {
-    return false;
-  }
+const debugKeys = ['rstest', 'rsbuild', 'builder', '*'];
+export const isDebug: boolean =
+  process.env.DEBUG?.toLowerCase()
+    .split(',')
+    .some((value) => debugKeys.includes(value)) ?? false;
 
-  const values = process.env.DEBUG.toLocaleLowerCase().split(',');
-  return ['rstest', 'rsbuild', 'builder', '*'].some((key) =>
-    values.includes(key),
-  );
-};
+const isCI = Boolean(process.env.CI);
+const hostColorDefault =
+  isColorSupported &&
+  (isCI || Boolean(process.stdout?.isTTY)) &&
+  !determineAgent().isAgent;
 
-const hostColorDefault = isColorSupported && !determineAgent().isAgent;
+let colorOverride: boolean | undefined;
+
+export function setColorOverride(enabled: boolean): void {
+  colorOverride = enabled;
+  Object.assign(color, createColors(enabled));
+}
 
 export function resolveColorEnabled(
   env: Readonly<Record<string, string | undefined>>,
-  fallback: boolean = hostColorDefault,
+  fallback: boolean = hostColorDefault && !isCI,
 ): boolean {
+  if (colorOverride !== undefined) {
+    return colorOverride;
+  }
   if (env.NO_COLOR) {
     return false;
   }
@@ -47,7 +57,16 @@ export const color: ReturnType<typeof createColors> = createColors(
   resolveColorEnabled(process.env),
 );
 
-if (isDebug()) {
+// Keep the FAIL label visible in CI without enabling colors in worker diffs.
+export const failureColor: ReturnType<typeof createColors> = createColors(
+  resolveColorEnabled(process.env, hostColorDefault),
+);
+
+// Browser assertions and replayed reports can already contain ANSI sequences.
+export const formatErrorText = (text: string): string =>
+  color.isColorSupported ? text : stripVTControlCharacters(text);
+
+if (isDebug) {
   rslog.level = 'verbose';
 }
 
@@ -72,7 +91,7 @@ rslog.override({
 
 export const clearScreen = (force = false): void => {
   if (!isTTY('stdout')) return;
-  if (!isDebug() || force) {
+  if (!isDebug || force) {
     // clear screen
     console.log('\x1Bc');
   }

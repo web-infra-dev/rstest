@@ -20,11 +20,9 @@ Enables fake timers for `setTimeout`, `setInterval`, `Date`, `performance`, and 
 rs.useFakeTimers();
 ```
 
-Pass `config` (`FakeTimerInstallOpts`, exported from `@rstest/core` <ApiMeta sup addedVersion="1.0.0-beta.2" />) to forward options to `@sinonjs/fake-timers`: for example, `toFake` and `toNotFake` to select timer APIs, `now` to set the initial fake time, and `shouldAdvanceTime` / `advanceTimeDelta` for automatic advancement.
+Pass `config` (`FakeTimerInstallOpts`, exported from `@rstest/core` <ApiMeta sup addedVersion="1.0.0" />) to forward options to `@sinonjs/fake-timers`: for example, `toFake` and `toNotFake` to select timer APIs, `now` to set the initial fake time, and `shouldAdvanceTime` / `advanceTimeDelta` for automatic advancement.
 
 - **`using` syntax**
-
-<ApiMeta addedVersion="0.10.3" />
 
 `rs.useFakeTimers()` returns a `Disposable` that restores real timers when the `using` block exits (`using` requires a binding variable such as `_timers`):
 
@@ -92,8 +90,6 @@ const realTime = rs.getRealSystemTime();
 ```
 
 ## rs.getRealTimers
-
-<ApiMeta addedVersion="0.11.1" />
 
 - **Alias:** `rstest.getRealTimers`
 - **Type:** `() => { setTimeout: typeof globalThis.setTimeout; clearTimeout: typeof globalThis.clearTimeout; setImmediate?: typeof globalThis.setImmediate }`
@@ -183,8 +179,6 @@ Asynchronously advances fake timers to the next scheduled timer, repeating up to
 Advances fake timers to the next animation frame.
 
 ## rs.jumpTimersByTime
-
-<ApiMeta addedVersion="0.11.0" />
 
 - **Alias:** `rstest.jumpTimersByTime`
 - **Type:** `(ms: number | string | TemporalDuration) => RstestUtilities`

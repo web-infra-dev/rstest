@@ -141,6 +141,9 @@ describe('public types and built-in reporter options', () => {
         registerWorkerCleanup,
         rs,
         test,
+        type BrowserCommand,
+        type BrowserCommandContext,
+        type BrowserCommandProvider,
         type ExpectPollAssertion,
         type FakeTimerInstallOpts,
         type Fixtures,
@@ -151,9 +154,13 @@ describe('public types and built-in reporter options', () => {
         type MockInstance,
         type MockResult,
         type MockSettledResult,
+        type NormalizedConfig,
+        type ProjectConfig,
         type PromisifyAssertion,
+        type ResolvedRstestConfig,
         type RstestConfig,
         type SuiteContext,
+        type TestFileResult,
       } from '@rstest/core';
 
       type JUnitReporterTuple = Extract<
@@ -243,10 +250,100 @@ describe('public types and built-in reporter options', () => {
       };
       export const project: InlineProjectConfig = defineInlineProject({
         name: 'unit',
+        allowOnly: false,
       });
+      export const projectAllowOnly: ProjectConfig = {
+        allowOnly: true,
+      };
+      type FakePage = { emulateMedia: (opts: { reducedMotion: string | null }) => Promise<void> };
+      type TypedPwCtx = BrowserCommandContext<{ page: FakePage }>;
+      export const typedCommandProvider: BrowserCommandProvider<{ page: FakePage }> = {
+        name: 'playwright',
+        page: { emulateMedia: async () => {} },
+        context: {},
+        root: {},
+        frame: async () => ({}),
+      };
+      export const typedCommands = {
+        async emulate(ctx: TypedPwCtx, mode: 'reduce' | 'no-preference') {
+          await ctx.provider.page.emulateMedia({ reducedMotion: mode });
+          // Remaining Playwright handles stay discoverable on partially narrowed contexts
+          void ctx.provider.context;
+          void ctx.provider.root;
+          void ctx.provider.frame;
+        },
+        ping(ctx: BrowserCommandContext) {
+          return ctx.projectName;
+        },
+      } satisfies Record<string, BrowserCommand<TypedPwCtx>>;
+      export const browserCommandsConfig = defineConfig({
+        browser: {
+          enabled: true,
+          provider: 'playwright',
+          commands: {
+            ...typedCommands,
+            inlineCommand(ctx, file: string) {
+              const rawPage = ctx.provider.page;
+              const rawContext = ctx.provider.context;
+              const rawRoot = ctx.provider.root;
+              const rawFrame = ctx.provider.frame;
+              // @ts-expect-error Vitest-style iframe handle does not exist; use root
+              void ctx.provider.iframe;
+              // @ts-expect-error browser-specific cdp helper is not exposed on ctx.provider
+              void ctx.provider.cdp;
+              return {
+                root: ctx.projectRoot,
+                file,
+                provider: ctx.provider.name,
+                hasHandles: Boolean(rawPage && rawContext && rawRoot && rawFrame),
+              };
+            },
+          },
+        },
+      });
+      export const invalidBrowserCommandsConfig: RstestConfig = {
+        browser: {
+          enabled: true,
+          provider: 'playwright',
+          commands: {
+            // @ts-expect-error first parameter must be compatible with BrowserCommandContext
+            bad(x: number) {
+              return x;
+            },
+          },
+        },
+      };
+      // @ts-expect-error unknown provider handle key (Vitest-style iframe) is rejected
+      export type InvalidIframeContext = BrowserCommandContext<{ iframe: unknown }>;
+      // @ts-expect-error frame must be an async getter () => Promise<...>
+      export type InvalidFrameContext = BrowserCommandContext<{ frame: string }>;
+      // @ts-expect-error provider name cannot be overridden in THandles
+      export type InvalidNameContext = BrowserCommandContext<{ name: 'other' }>;
       // @ts-expect-error InlineProjectConfig requires name
       export const invalidInlineProject: InlineProjectConfig = {
         root: './apps/web',
+      };
+      export const invalidProjectGlobals: ProjectConfig[] = [
+        // @ts-expect-error onlyFailures is global-only
+        { onlyFailures: true },
+        // @ts-expect-error update is global-only
+        { update: true },
+        // @ts-expect-error passWithNoTests is global-only
+        { passWithNoTests: true },
+      ];
+      export const internalFieldsStrippedFromPublicTypes = (
+        normalized: NormalizedConfig,
+        resolved: ResolvedRstestConfig,
+        fileResult: TestFileResult,
+      ) => {
+        // @ts-expect-error cliInstances is internal to CLI resolution
+        void normalized.browser.cliInstances;
+        // @ts-expect-error cliInstances is internal to CLI resolution
+        void resolved.browser?.cliInstances;
+        // @ts-expect-error coverageRaw is stripped at the pool boundary
+        void fileResult.coverageRaw;
+        // @ts-expect-error traceEvents is stripped at the pool boundary
+        void fileResult.traceEvents;
       };
       export function captureSuiteContext() {
         let saved: SuiteContext | undefined;
@@ -313,6 +410,41 @@ describe('public types and built-in reporter options', () => {
   });
 
   it.for(moduleResolutions)(
+    'infers object rows for tagged templates under $moduleResolution',
+    async ({ moduleResolution }) => {
+      await emitDeclarations(
+        `
+        import { describe, test } from '@rstest/core';
+
+        interface Row { value: number }
+
+        test.each\`value\\n\${1}\`('inline', ({ value }: Row) => {
+          value.toFixed();
+        });
+        // @ts-expect-error A template always passes a row object, even with one column.
+        test.each\`value\\n\${1}\`('scalar', (row: string) => {});
+        test.for\`value\\n\${1}\`('untyped', { retry: 1 }, ({ value }, { expect }) => {
+          expect(value).toBe(1);
+          // @ts-expect-error An unannotated column is unknown until narrowed.
+          value.toFixed();
+        });
+        describe.each<Row>\`value\\n\${1}\`('explicit', ({ value }) => {
+          value.toFixed();
+          // @ts-expect-error The explicit row type fixes the column type.
+          value.toUpperCase();
+        });
+        describe.for\`value\\n\${1}\`('inline with options', {}, (row: Row) => {
+          row.value.toFixed();
+        });
+        // @ts-expect-error The options overload also requires an object row.
+        describe.for\`value\\n\${1}\`('scalar', {}, (row: string) => {});
+        `,
+        moduleResolution,
+      );
+    },
+  );
+
+  it.for(moduleResolutions)(
     'emits declarations cleanly for @rstest/core/api under $moduleResolution',
     async ({ moduleResolution }) => {
       const dts = await emitDeclarations(
@@ -370,8 +502,17 @@ describe('public types and built-in reporter options', () => {
         ) => instance.run(options);
         export const watchTests = (
           instance: RstestInstance,
-          options?: WatchOptions & RunOptions,
+          options?: WatchOptions &
+            Omit<RunOptions, 'related' | 'changed' | 'shard'>,
         ) => instance.watch(options);
+        export const invalidWatchOptions = (instance: RstestInstance) => {
+          // @ts-expect-error related is not supported by watch()
+          void instance.watch({ related: true });
+          // @ts-expect-error changed is not supported by watch()
+          void instance.watch({ changed: true });
+          // @ts-expect-error shard is not supported by watch()
+          void instance.watch({ shard: '1/2' });
+        };
         export const listTests = (
           instance: RstestInstance,
           options?: ListOptions & RunOptions,
@@ -413,6 +554,11 @@ describe('public types and built-in reporter options', () => {
           onExit: reporter.onExit,
         });
 
+        export const invalidReporterInternalOption: CustomReporter = {
+          // @ts-expect-error flushOutputStreams is internal, not part of public Reporter
+          flushOutputStreams: false,
+        };
+
         export const resolveSourcemap = (
           payload: Parameters<NonNullable<CustomReporter['onTestRunEnd']>>[0],
         ) => payload.getSourcemap('foo.ts');
@@ -431,12 +577,41 @@ describe('public types and built-in reporter options', () => {
             provider: 'invalid',
           },
         };
+        export const invalidDeprecatedBrowserRunOption: RunOptions = {
+          browser: {
+            // @ts-expect-error removed in 1.0; use instances instead
+            name: 'chromium',
+          },
+        };
+        export const invalidDeprecatedBrowserConfig: RstestConfig = {
+          browser: {
+            provider: 'playwright',
+            // @ts-expect-error removed in 1.0; use instances instead
+            browser: 'chromium',
+          },
+        };
         type ExactSame<A, B> =
           (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
             ? true
             : false;
         type Assert<T extends true> = T;
+        export const runWithCustomReporters = (
+          instance: RstestInstance,
+          customReporter: CustomReporter,
+        ) =>
+          instance.run({
+            reporters: [customReporter, ['default', { summary: false }]],
+          });
+        export const mergeWithOverrides = (
+          instance: RstestInstance,
+          customReporter: CustomReporter,
+        ) =>
+          instance.mergeReports({
+            reporters: [customReporter, ['json', { outputPath: 'out.json' }]],
+            coverage: { enabled: true, reporters: ['text'] },
+          });
         export type RunOptionsLiteralChecks = [
+          Assert<ExactSame<RunOptions['reporters'], RstestConfig['reporters']>>,
           Assert<
             ExactSame<Extract<RunOptions['reporters'], string>, string> extends false
               ? true
@@ -444,27 +619,78 @@ describe('public types and built-in reporter options', () => {
           >,
           Assert<
             ExactSame<
-              Extract<RunOptions['reporters'], string>,
-              Extract<RstestConfig['reporters'], string>
+              RunOptions['testEnvironment'],
+              Extract<RstestConfig['testEnvironment'], string> | undefined
+            >
+          >,
+          Assert<ExactSame<RunOptions['pool'], RstestConfig['pool']>>,
+          Assert<
+            ExactSame<
+              Exclude<NonNullable<RunOptions['coverage']>, boolean>,
+              Omit<NonNullable<RstestConfig['coverage']>, 'thresholds'>
             >
           >,
           Assert<
-            ExactSame<
-              Extract<RunOptions['testEnvironment'], string>,
-              string
-            > extends false
-              ? true
-              : false
+            ExactSame<ListTestsError['files'][number]['project'], string>
           >,
           Assert<
-            ExactSame<Extract<RunOptions['pool'], string>, string> extends false
-              ? true
-              : false
+            ExactSame<MergeReportsOptions['reporters'], RunOptions['reporters']>
+          >,
+          Assert<
+            ExactSame<MergeReportsOptions['coverage'], RunOptions['coverage']>
           >,
         ];
         export const getListedLocation = (
           item: ListedTest,
         ): TestLocation | undefined => item.location;
+        export const narrowListedByType = (
+          item: ListedTest,
+        ):
+          | { type: 'file'; testPath: string; project: string; name: undefined }
+          | { name: string; fullName: string; parentNames: string[] } => {
+          if (item.type === 'file') {
+            return {
+              type: item.type,
+              testPath: item.testPath,
+              project: item.project,
+              name: item.name,
+            };
+          }
+          return {
+            name: item.name,
+            fullName: item.fullName,
+            parentNames: item.parentNames,
+          };
+        };
+        export const narrowListedByName = (
+          item: ListedTest,
+        ):
+          | { type: 'file'; parentNames: string[] }
+          | {
+              type: 'suite' | 'case';
+              parentNames: string[];
+              name: string;
+              runMode?: 'skip' | 'todo';
+            } => {
+          // Matches rstack-editor's direct read before narrowing.
+          const parentNames = item.parentNames ?? [];
+          if (item.name === undefined) {
+            return { type: item.type, parentNames };
+          }
+          return {
+            type: item.type,
+            parentNames,
+            name: item.name,
+            runMode: item.runMode,
+          };
+        };
+        // @ts-expect-error file entries cannot carry a declaration name
+        export const invalidListedFile: ListedTest = {
+          type: 'file',
+          testPath: '/tmp/a.test.ts',
+          project: 'rstest',
+          name: 'unexpected',
+        };
         export const getLoadedConfig = (loaded: LoadedRstestConfig) =>
           loaded.content;
         export const callProjectLoader = (loader: LoadProjectConfig) =>
@@ -486,6 +712,7 @@ describe('public types and built-in reporter options', () => {
       const dts = await emitDeclarations(
         `
         import type {
+          BrowserExpectConfig as CoreBrowserExpectConfig,
           BrowserInstanceConfig as CoreBrowserInstanceConfig,
           BrowserName as CoreBrowserName,
           BrowserViewport as CoreBrowserViewport,
@@ -511,6 +738,7 @@ describe('public types and built-in reporter options', () => {
           NormalizedConfig as ApiNormalizedConfig,
           RstestConfig as ApiRstestConfig,
           RstestContext,
+          RunOptions,
           SnapshotSummary as ApiSnapshotSummary,
           TaskMeta as ApiTaskMeta,
           TestResultStatus as ApiTestResultStatus,
@@ -565,7 +793,26 @@ describe('public types and built-in reporter options', () => {
               Omit<TestRunResult, 'trace'>
             >
           >,
+          AssertTrue<
+            ExactSame<CoreBrowserInstanceConfig['name'], string | undefined>
+          >,
+          AssertTrue<
+            ExactSame<
+              Parameters<
+                NonNullable<
+                  NonNullable<
+                    CoreBrowserExpectConfig['toMatchScreenshot']
+                  >['resolveScreenshotPath']
+                >
+              >[0]['instanceName'],
+              string
+            >
+          >,
         ];
+
+        export const namedBrowserRunOptions: RunOptions = {
+          browser: { instances: ['chromium', 'mobile'] },
+        };
 
         export const readAugmented = (
           config: ApiRstestConfig,

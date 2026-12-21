@@ -12,7 +12,7 @@ The `sideEffects` declaration tells build tools which modules can be skipped. Th
 
 A side effect here is a change to external state when a module loads, beyond providing exported values. For example:
 
-```ts title="test/register-mocks.ts"
+```ts filename="test/register-mocks.ts"
 import { rs } from '@rstest/core';
 
 rs.mock('../src/api', () => ({
@@ -24,7 +24,7 @@ This module exports nothing, but evaluating it registers a mock. Other common si
 
 The following bare import runs the module's initialization code:
 
-```ts title="test/user.test.ts"
+```ts filename="test/user.test.ts"
 import './register-mocks';
 ```
 
@@ -32,7 +32,7 @@ import './register-mocks';
 
 Setting `sideEffects: false` in `package.json` tells the bundler that files in the package can be skipped when their exports are unused.
 
-```json title="package.json"
+```json filename="package.json"
 {
   "name": "my-project",
   "sideEffects": false
@@ -47,12 +47,12 @@ See Rspack's [tree shaking documentation](https://rspack.rs/guide/optimization/t
 
 Rstest builds tests with Rspack, which enables `lazyBarrel` optimization by default without switching to production mode. When a barrel file (`index.ts`) re-exports multiple modules and is marked side-effect-free, Rspack only builds the re-exported branches that the test actually uses and skips unused branches.
 
-```ts title="src/utils/index.ts"
+```ts filename="src/utils/index.ts"
 export { sum } from './sum';
 export { formatDate } from './format-date';
 ```
 
-```ts title="test/sum.test.ts"
+```ts filename="test/sum.test.ts"
 import { expect, test } from '@rstest/core';
 import { sum } from '../src/utils';
 
@@ -73,7 +73,7 @@ Only adjust these declarations when initialization modules have been incorrectly
 
 If your project declares `sideEffects: false` but some files need to run initialization, replace it with an array listing those files:
 
-```json title="package.json"
+```json filename="package.json"
 {
   "name": "my-project",
   "sideEffects": ["./src/polyfills.ts", "./test/support/**"]
@@ -88,7 +88,7 @@ With the array declaration above, if initialization passes through several impor
 
 To override side-effect-free declarations only in the test build, use [tools.rspack](/config/build/tools) to set `sideEffects: true` for a specific directory:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({

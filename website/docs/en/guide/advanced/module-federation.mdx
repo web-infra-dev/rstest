@@ -22,7 +22,7 @@ The plugin configures the test host that consumes federated modules. Build the r
 
 Register the `federation` plugin with the same remote name that application code imports. The simplest setup consumes a Node-targeted remote built to a local CommonJS entry, so no server is involved:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import path from 'node:path';
 import { federation } from '@module-federation/rstest';
 import { defineConfig } from '@rstest/core';
@@ -42,7 +42,7 @@ export default defineConfig({
 
 Then import an exposed module through its federated specifier, just as application code does. Loading it with a dynamic `import()` lets the remote container initialize first:
 
-```ts title="tests/federated-modules.test.ts"
+```ts filename="tests/federated-modules.test.ts"
 import { expect, test } from '@rstest/core';
 
 test('calls the federated formatPrice module', async () => {
@@ -54,7 +54,7 @@ test('calls the federated formatPrice module', async () => {
 
 This exercises remote loading and the Module Federation runtime instead of replacing the federation boundary with a mock. For type checking, declare the federated specifiers in a `remotes.d.ts` file:
 
-```ts title="remotes.d.ts"
+```ts filename="remotes.d.ts"
 declare module 'remote/formatPrice' {
   const formatPrice: (cents: number, currency?: string) => string;
   export default formatPrice;
@@ -78,7 +78,7 @@ The `federation()` plugin does the actual configuration and, for Node-based test
 
 A remote served over HTTP must be reachable before test workers import the host application. Use [`globalSetup`](/config/test/global-setup) to start the server once and stop it in `teardown`, instead of starting it from every test file:
 
-```ts title="global-setup.ts"
+```ts filename="global-setup.ts"
 import { createServer, type Server } from 'node:http';
 
 let server: Server;
@@ -93,7 +93,7 @@ export async function teardown() {
 }
 ```
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 export default defineConfig({
   globalSetup: './global-setup.ts',
   // ...
@@ -104,7 +104,7 @@ export default defineConfig({
 
 Set up [Browser Mode](/guide/browser-testing/getting-started) when the remote must run in a real browser, then keep the same `federation` plugin in that project's Rstest configuration. The plugin detects `browser.enabled` from the resolved configuration and uses the web federation runtime instead of Node-specific defaults. Point the remote at the browser build's `remoteEntry.js`:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { federation } from '@module-federation/rstest';
 import { pluginReact } from '@rsbuild/plugin-react';
 import { defineConfig } from '@rstest/core';

@@ -1,7 +1,7 @@
 import type { GlobalToken } from 'antd/es/theme/interface';
 import React, { useLayoutEffect, useRef } from 'react';
 import type { ViewportSelection } from '../utils/viewport';
-import { viewportSizeOf } from '../utils/viewport';
+import { clamp, viewportSizeOf } from '../utils/viewport';
 
 type ViewportFrameProps = {
   token: GlobalToken;
@@ -13,9 +13,6 @@ type ViewportFrameProps = {
   ['data-test-project']?: string;
   ['data-test-file']?: string;
 };
-
-const clamp = (n: number, min: number, max: number): number =>
-  Math.min(max, Math.max(min, n));
 
 export const ViewportFrame: React.FC<ViewportFrameProps> = ({
   token,

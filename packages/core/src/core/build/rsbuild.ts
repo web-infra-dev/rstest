@@ -16,7 +16,11 @@ import type {
   NormalizedProjectConfig,
 } from '../../types';
 import { isDebug } from '../../utils';
-import { parseInlineSourceMapStr } from '../../utils/assetFiles';
+import {
+  compressSourceMap,
+  decompressSourceMap,
+  parseInlineSourceMapStr,
+} from '../../utils/assetFiles';
 import { pluginBasic } from '../plugins/basic';
 import { pluginEntryWatch } from '../plugins/entry';
 import { pluginExternal } from '../plugins/external';
@@ -112,12 +116,17 @@ type PrepareRsbuildOptions = {
    * late to take effect.
    */
   logLevel?: RsbuildConfig['logLevel'];
+  /**
+   * Build only the module graph without runtime-only plugins, coverage
+   * instrumentation, watch hooks, or disk output.
+   */
+  analysisOnly?: boolean;
   onModifyRstestConfigApplied?: () => Promise<void>;
   onRsbuildConfigResolved?: () => Promise<void>;
   onCoveragePluginLoadError?: (error: unknown) => void;
 };
 
-export const addCoveragePlugin = async (
+const addCoveragePlugin = async (
   rsbuildInstance: RsbuildInstance,
   context: InternalContext,
 ): Promise<void> => {
@@ -159,6 +168,7 @@ export const prepareRsbuild = async ({
   exposeRstestAPIProjects,
   extraPlugins = [],
   logLevel,
+  analysisOnly = false,
   onModifyRstestConfigApplied,
   onRsbuildConfigResolved,
   onCoveragePluginLoadError,
@@ -176,7 +186,6 @@ export const prepareRsbuild = async ({
   const projects = targetProjects?.length
     ? targetProjects
     : context.projects.filter(isNodeProject);
-  const debugMode = isDebug();
 
   const updateSetupFileMaps = () => {
     const setupFileProjects = getSetupFileProjects?.() ?? {
@@ -184,16 +193,17 @@ export const prepareRsbuild = async ({
       globalSetupProjects: context.projects,
     };
     setupFileState.refresh(setupFileProjects);
-    if (command !== 'list') {
+    if (!analysisOnly && command !== 'list') {
       for (const modules of Object.values(virtualModules)) {
         excludeVirtualSetupFromCoverage(coverage, modules);
       }
     }
   };
 
-  RsbuildLogger.level = debugMode ? 'verbose' : 'error';
+  RsbuildLogger.level = isDebug ? 'verbose' : 'error';
 
-  const writeToDisk = dev.writeToDisk || debugMode;
+  const writeToDisk = analysisOnly ? false : dev.writeToDisk || isDebug;
+  const enableCacheControl = !analysisOnly && !isolate;
   const rsbuildInstance = await createRsbuild({
     callerName: 'rstest',
     config: {
@@ -221,12 +231,16 @@ export const prepareRsbuild = async ({
           globalSetupFiles,
           virtualModules,
           context,
-          testEntryPathState: isolate ? undefined : testEntryPathState,
-          isWatch: command === 'watch',
+          testEntryPathState: enableCacheControl
+            ? testEntryPathState
+            : undefined,
+          isWatch: !analysisOnly && command === 'watch',
         }),
         pluginExternal(context),
-        !isolate ? pluginCacheControl(getSetupPaths, testEntryPathState) : null,
-        pluginInspect({ poolExecArgv: pool.execArgv }),
+        enableCacheControl
+          ? pluginCacheControl(getSetupPaths, testEntryPathState)
+          : null,
+        !analysisOnly ? pluginInspect({ poolExecArgv: pool.execArgv }) : null,
         ...extraPlugins,
       ].filter(Boolean) as RsbuildPlugin[],
     },
@@ -246,13 +260,15 @@ export const prepareRsbuild = async ({
     },
   );
 
-  try {
-    await addCoveragePlugin(rsbuildInstance, context);
-  } catch (error) {
-    if (!onCoveragePluginLoadError) {
-      throw error;
+  if (!analysisOnly) {
+    try {
+      await addCoveragePlugin(rsbuildInstance, context);
+    } catch (error) {
+      if (!onCoveragePluginLoadError) {
+        throw error;
+      }
+      onCoveragePluginLoadError(error);
     }
-    onCoveragePluginLoadError(error);
   }
 
   return rsbuildInstance;
@@ -296,14 +312,13 @@ const calcEntriesToRerun = (
     const snapshot: EntryHashSnapshot = new Map();
 
     for (const entry of snapshotEntries) {
-      snapshot.set(
-        entry.testPath,
-        Object.fromEntries(
-          (entry.files || [])
-            .filter((file) => !runtimeChunkFiles.has(file))
-            .map((file) => [file, chunkHashesByFile.get(file) ?? '']),
-        ),
-      );
+      const hashes: Record<string, string> = Object.create(null);
+      for (const file of entry.files || []) {
+        if (!runtimeChunkFiles.has(file)) {
+          hashes[file] = chunkHashesByFile.get(file) ?? '';
+        }
+      }
+      snapshot.set(entry.testPath, hashes);
     }
 
     return snapshot;
@@ -344,12 +359,138 @@ const calcEntriesToRerun = (
   return { affectedEntries, deletedEntries: deletedPaths };
 };
 
+// Asset loaders can outlive the server. Keep their closures outside the server
+// and stats scopes so they retain only what they need to read the output.
+const createOutputFsReader = (
+  outputFileSystem: Rspack.OutputFileSystem,
+  isWatchMode: boolean,
+) => {
+  const readRawFile = (fileName: string) =>
+    new Promise<Buffer>((resolve, reject) => {
+      outputFileSystem.readFile(fileName, (err, data) => {
+        if (err) {
+          reject(err);
+          return;
+        }
+        resolve(typeof data === 'string' ? Buffer.from(data) : data!);
+      });
+    });
+
+  // The memory file system returns a fresh copy per read. Share in-flight reads
+  // across tasks, and keep successful reads until the run ends in non-watch mode.
+  const cachedReadFilePromises = new Map<string, Promise<Buffer>>();
+  const readFile = (fileName: string) => {
+    const cached = cachedReadFilePromises.get(fileName);
+    if (cached) return cached;
+
+    const promise = readRawFile(fileName);
+    cachedReadFilePromises.set(fileName, promise);
+    promise.then(
+      () => {
+        if (isWatchMode) cachedReadFilePromises.delete(fileName);
+      },
+      () => cachedReadFilePromises.delete(fileName),
+    );
+    return promise;
+  };
+
+  return { readFile, readRawFile };
+};
+
+const createProjectAssetLoaders = (
+  readFile: (fileName: string) => Promise<Buffer>,
+  readRawFile: (fileName: string) => Promise<Buffer>,
+  sourceMapPaths: Record<string, string>,
+  inlineSourceMap: boolean,
+) => {
+  // Scoped to one compile round so watch rebuilds start fresh; retains only
+  // deflated bytes so uncompressed `.js.map` buffers are not kept on the host.
+  const cachedCompressedSourceMaps = new Map<string, Promise<Buffer | null>>();
+
+  const getCompressedSourceMap = (name: string): Promise<Buffer | null> => {
+    const cached = cachedCompressedSourceMaps.get(name);
+    if (cached) return cached;
+
+    const sourceMapPath = sourceMapPaths[name];
+    if (!sourceMapPath) return Promise.resolve(null);
+
+    const promise = (async () => {
+      if (inlineSourceMap) {
+        const inlineMap = parseInlineSourceMapStr(
+          (await readFile(sourceMapPath)).toString('utf8'),
+        );
+        return inlineMap === null ? null : compressSourceMap(inlineMap);
+      }
+      return compressSourceMap(await readRawFile(sourceMapPath));
+    })();
+
+    cachedCompressedSourceMaps.set(name, promise);
+    void promise.catch(() => {
+      cachedCompressedSourceMaps.delete(name);
+    });
+    return promise;
+  };
+
+  const getSourceMap = async (name: string): Promise<string | null> => {
+    const cached = cachedCompressedSourceMaps.get(name);
+    if (cached) {
+      const compressed = await cached;
+      return compressed === null ? null : decompressSourceMap(compressed);
+    }
+
+    const sourceMapPath = sourceMapPaths[name];
+    if (!sourceMapPath) return null;
+    const raw = inlineSourceMap
+      ? await readFile(sourceMapPath)
+      : await readRawFile(sourceMapPath);
+    const file = raw.toString('utf8');
+    return inlineSourceMap ? parseInlineSourceMapStr(file) : file;
+  };
+
+  const loadFiles = async <T>(
+    names: string[],
+    loadOne: (name: string) => Promise<T | null>,
+  ): Promise<Record<string, T>> => {
+    const contents = await Promise.all(names.map(loadOne));
+    const files: Record<string, T> = Object.create(null);
+    for (let i = 0; i < contents.length; i++) {
+      const content = contents[i]!;
+      if (content !== null) {
+        files[names[i]!] = content;
+      }
+    }
+    return files;
+  };
+
+  return {
+    getAssetFiles: (names: string[]) => loadFiles(names, readFile),
+    getSourceMaps: (names: string[]) => loadFiles(names, getSourceMap),
+    getCompressedSourceMaps: (names: string[]) =>
+      loadFiles(names, getCompressedSourceMap),
+  };
+};
+
 // Work around Rsbuild compileState.wait having no settle path on failed.
 export class CompileFailedError extends Error {
   constructor(readonly error: Error) {
     super(error.message);
   }
 }
+
+type InspectedConfig = InternalContext['normalizedConfig'] & {
+  projects: NormalizedProjectConfig[];
+};
+
+export const getInspectedConfig = (
+  context: InternalContext,
+  projects: InternalProjectContext[],
+): InspectedConfig | undefined => {
+  if (!isDebug) return;
+  return {
+    ...context.normalizedConfig,
+    projects: projects.map((project) => project.normalizedConfig),
+  };
+};
 
 export const createRsbuildServer = async ({
   globTestSourceEntries,
@@ -363,25 +504,24 @@ export const createRsbuildServer = async ({
   isWatchMode: boolean;
   onCompileFailed?: (hint: { isFirstCompile: boolean }) => void;
   rsbuildInstance: RsbuildInstance;
-  inspectedConfig?: InternalContext['normalizedConfig'] & {
-    projects: NormalizedProjectConfig[];
-  };
+  inspectedConfig?: InspectedConfig;
   globTestSourceEntries: (name: string) => Promise<Record<string, string>>;
   setupFiles: Record<string, Record<string, string>>;
   globalSetupFiles: Record<string, Record<string, string>>;
-  rootPath: string;
 }): Promise<{
   getRsbuildStats: (options: {
     environmentName: string;
     fileFilters?: string[];
   }) => Promise<{
-    hash?: string;
     entries: EntryInfo[];
     setupEntries: EntryInfo[];
     globalSetupEntries: EntryInfo[];
     assetNames: string[];
     getAssetFiles: (names: string[]) => Promise<Record<string, Buffer>>;
     getSourceMaps: (names: string[]) => Promise<Record<string, string>>;
+    getCompressedSourceMaps: (
+      names: string[],
+    ) => Promise<Record<string, Buffer>>;
     diskSourceMapPaths?: Record<string, string>;
     /** affected test entries only available in watch mode */
     affectedEntries: EntryInfo[];
@@ -432,7 +572,7 @@ export const createRsbuildServer = async ({
   });
 
   try {
-    if (isDebug() && inspectedConfig) {
+    if (inspectedConfig) {
       await rsbuildInstance.inspectConfig({
         writeToDisk: true,
         extraConfigs: {
@@ -450,6 +590,7 @@ export const createRsbuildServer = async ({
     )
       ? rspackCompiler.compilers[0]!.outputFileSystem
       : rspackCompiler.outputFileSystem;
+    rspackCompiler = undefined;
 
     if (!outputFileSystem) {
       throw new Error(
@@ -457,56 +598,41 @@ export const createRsbuildServer = async ({
       );
     }
 
-    // Ensure that when readFile is called in parallel, the file content will not be read into memory repeatedly.
-    // The memory file system returns a fresh copy per read, and the pool reads
-    // every asset and source map once per task. Run mode never rebuilds, so a
-    // successful read is kept to avoid those copies; watch mode drops it so a
-    // rebuild is read again.
-    const cachedReadFilePromises = new Map<string, Promise<Buffer>>();
-    const readFile = async (fileName: string) => {
-      if (cachedReadFilePromises.has(fileName))
-        return cachedReadFilePromises.get(fileName)!;
-      const promise = new Promise<Buffer>((resolve, reject) => {
-        outputFileSystem.readFile(fileName, (err, data) => {
-          if (err) {
-            reject(err);
-            return;
-          }
-          resolve(typeof data === 'string' ? Buffer.from(data) : data!);
-        });
-      });
-      cachedReadFilePromises.set(fileName, promise);
-      promise.then(
-        () => {
-          if (isWatchMode) cachedReadFilePromises.delete(fileName);
-        },
-        () => cachedReadFilePromises.delete(fileName),
-      );
-      return promise;
-    };
+    const { readFile, readRawFile } = createOutputFsReader(
+      outputFileSystem,
+      isWatchMode,
+    );
 
     // Watch diff baselines, keyed per environment: sibling projects must never
     // share (or clobber) each other's invalidation state.
     const buildData: Record<string, WatchBuildData> = {};
 
+    // Only executable JS chunks belong in entry files; worker loaders never
+    // read emitted static assets (`data.assets`) from in-memory `assetFiles`.
     const getEntryFiles = (manifest: ManifestData, outputPath: string) => {
       const entryFiles: Record<string, string[]> = {};
+      // Entries, assets and source maps can refer to the same output file.
+      const filePaths = new Map<string, string>();
+      const getAssetPath = (file: string) => {
+        let filePath = filePaths.get(file);
+        if (filePath === undefined) {
+          filePath = path.join(outputPath, file);
+          filePaths.set(file, filePath);
+        }
+        return filePath;
+      };
 
-      const entries = Object.keys(manifest.entries);
+      const getEntryPath = (file: string) =>
+        file.startsWith(outputPath) ? file : getAssetPath(file);
 
-      for (const entry of entries) {
-        const data = manifest.entries[entry];
-        entryFiles[entry] = (
-          (data?.initial?.js || [])
-            .concat(data?.async?.js || [])
-            .concat(
-              data?.assets?.filter((asset) => !asset.endsWith('.map')) || [],
-            ) || []
-        ).map((file: string) =>
-          file.startsWith(outputPath) ? file : path.join(outputPath, file),
-        );
+      for (const entry of Object.keys(manifest.entries)) {
+        const data = manifest.entries[entry]!;
+        entryFiles[entry] = [
+          ...(data.initial?.js || []),
+          ...(data.async?.js || []),
+        ].map(getEntryPath);
       }
-      return entryFiles;
+      return { entryFiles, getAssetPath };
     };
 
     const getRsbuildStats = async ({
@@ -521,24 +647,28 @@ export const createRsbuildServer = async ({
       const stats = await Promise.race([environment.getStats(), round.failure]);
       const manifest = environment.context.manifest as ManifestData;
 
-      const { entrypoints, outputPath, assets, hash, chunks } = stats.toJson({
+      const runtimeChunkName = runtimeChunkNameForEnvironment(environmentName);
+      // Watch needs all chunk hashes. Keep the stats fallback for runtimes matched only by id.
+      const runtimeChunk = isWatchMode
+        ? undefined
+        : stats.compilation.namedChunks.get(runtimeChunkName);
+      const { entrypoints, outputPath, assets, chunks } = stats.toJson({
         all: false,
-        hash: true,
         entrypoints: true,
         outputPath: true,
         assets: true,
-        relatedAssets: true,
         cachedAssets: true,
-        chunks: true,
-        timings: true,
+        chunks: !runtimeChunk,
       });
 
-      const entryFiles = getEntryFiles(manifest, outputPath!);
-      const runtimeChunkFiles = getRuntimeChunkFiles({
-        chunks,
-        outputPath: outputPath!,
-        runtimeChunkName: runtimeChunkNameForEnvironment(environmentName),
-      });
+      const { entryFiles, getAssetPath } = getEntryFiles(manifest, outputPath!);
+      const runtimeChunkFiles = runtimeChunk
+        ? new Set(Array.from(runtimeChunk.files, getAssetPath))
+        : getRuntimeChunkFiles({
+            chunks,
+            outputPath: outputPath!,
+            runtimeChunkName,
+          });
       const entries: EntryInfo[] = [];
       const setupEntries: EntryInfo[] = [];
       const globalSetupEntries: EntryInfo[] = [];
@@ -547,15 +677,15 @@ export const createRsbuildServer = async ({
       // Per-asset size lookup for entrypoints that only report asset names.
       // Entrypoint-level `assetsSize`/`assets[].size` are optional in the rspack
       // stats types, but the top-level `assets[].size` is always present.
-      const assetSizes = new Map(assets!.map((a) => [a.name, a.size]));
+      const assetSizes = new Map<string, number>();
+      for (const asset of assets!) {
+        assetSizes.set(asset.name, asset.size);
+      }
 
       for (const entry of Object.keys(entrypoints!)) {
         const e = entrypoints![entry]!;
 
-        const distPath = path.join(
-          outputPath!,
-          e.assets![e.assets!.length - 1]!.name,
-        );
+        const distPath = getAssetPath(e.assets![e.assets!.length - 1]!.name);
         const runtimeDistPath = entryFiles[entry]?.find((file) =>
           runtimeChunkFiles.has(file),
         );
@@ -604,12 +734,12 @@ export const createRsbuildServer = async ({
 
       const sourceMapPaths: Record<string, string> = {};
       const assetNames = assets!.map((asset) => {
-        const assetPath = path.join(outputPath!, asset.name);
+        const assetPath = getAssetPath(asset.name);
         const sourceMap = asset.info.related?.sourceMap?.[0];
         if (inlineSourceMap) {
           sourceMapPaths[assetPath] = assetPath;
         } else if (sourceMap) {
-          sourceMapPaths[assetPath] = path.join(outputPath!, sourceMap);
+          sourceMapPaths[assetPath] = getAssetPath(sourceMap);
         }
         return assetPath;
       });
@@ -624,24 +754,14 @@ export const createRsbuildServer = async ({
             chunks,
             buildData[environmentName],
             outputPath!,
-            runtimeChunkNameForEnvironment(environmentName),
+            runtimeChunkName,
             [...setupEntries, ...globalSetupEntries],
           )
         : { affectedEntries: [], deletedEntries: [] };
 
-      const getSourceMap = async (name: string): Promise<null | string> => {
-        const sourceMapPath = sourceMapPaths[name];
-        if (!sourceMapPath) {
-          return null;
-        }
-        const file = (await readFile(sourceMapPath)).toString('utf8');
-        return inlineSourceMap ? parseInlineSourceMapStr(file) : file;
-      };
-
       return {
         affectedEntries,
         deletedEntries,
-        hash,
         entries,
         setupEntries,
         globalSetupEntries,
@@ -651,33 +771,12 @@ export const createRsbuildServer = async ({
           environment.context.config.dev.writeToDisk === true
             ? sourceMapPaths
             : undefined,
-        getAssetFiles: async (names: string[]) => {
-          return Object.fromEntries(
-            await Promise.all(
-              names.map(async (name) => {
-                const content = await readFile(name);
-                return [name, content];
-              }),
-            ),
-          );
-        },
-        getSourceMaps: async (names: string[]) => {
-          const entries: (readonly [string, string] | undefined)[] =
-            await Promise.all(
-              names.map(async (name) => {
-                const content = await getSourceMap(name);
-                return content === null
-                  ? undefined
-                  : ([name, content] as const);
-              }),
-            );
-          return Object.fromEntries(
-            entries.filter(
-              (entry): entry is readonly [string, string] =>
-                entry !== undefined,
-            ),
-          );
-        },
+        ...createProjectAssetLoaders(
+          readFile,
+          readRawFile,
+          sourceMapPaths,
+          inlineSourceMap,
+        ),
       };
     };
 

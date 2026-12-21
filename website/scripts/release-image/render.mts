@@ -180,7 +180,7 @@ async function fetchLogoAsPng(): Promise<Buffer> {
   return resvg.render().asPng();
 }
 
-export type RenderOptions = Omit<
+type RenderOptions = Omit<
   TemplateOptions,
   'logoDataUrl' | 'background' | 'layout'
 > & {

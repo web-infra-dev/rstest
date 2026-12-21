@@ -1,5 +1,5 @@
 import { page } from '@rstest/browser';
-import { expect, test } from '@rstest/core';
+import { expect, rstest, test } from '@rstest/core';
 
 function createCounter(initial = 0) {
   let count = initial;
@@ -175,6 +175,35 @@ test('supports native DOM references in detached nodes, shadow DOM, and SVG', as
 
   host.remove();
   await expect.element(locator).toBeDetached();
+});
+
+test('queries and interacts inside nested iframes', async ({
+  onTestFinished,
+}) => {
+  const container = document.createElement('div');
+  container.innerHTML = `
+    <label><input type="checkbox" />Publish</label>
+    <iframe title="Preview" data-testid="preview"></iframe>
+  `;
+  const iframe = container.querySelector('iframe')!;
+  iframe.srcdoc = `
+    <label><input type="checkbox" />Publish</label>
+    <iframe srcdoc="<button>Submit</button>"></iframe>
+  `;
+  document.body.append(container);
+  onTestFinished(() => container.remove());
+
+  const preview = page.frameLocator('iframe[title="Preview"]');
+  await preview.getByRole('checkbox', { name: 'Publish' }).click();
+  await expect
+    .element(page.getByTestId('preview').contentFrame().getByLabel('Publish'))
+    .toBeChecked();
+  await expect.element(page.getByLabel('Publish')).not.toBeChecked();
+  await expect
+    .element(
+      preview.frameLocator('iframe').getByRole('button', { name: 'Submit' }),
+    )
+    .toBeVisible();
 });
 
 test('rejects invalid elements and elements from another document', () => {
@@ -636,4 +665,119 @@ test('supports toContainClass, array matchers, ignoreCase, useInnerText, attribu
   checkbox.indeterminate = false;
   checkbox.checked = false;
   await expect.element(page.locator('#indet')).toBeChecked({ checked: false });
+});
+
+test('setInputFiles uploads in-memory files and clears the input', async ({
+  onTestFinished,
+}) => {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.multiple = true;
+  document.body.append(input);
+  onTestFinished(() => input.remove());
+
+  const upload = page.elementLocator(input);
+  const payload = {
+    name: 'bytes.bin',
+    mimeType: 'application/octet-stream',
+    buffer: new Uint8Array([1, 0, 255, 2]).subarray(1, 3),
+  };
+  await upload.setInputFiles(payload);
+  const file = input.files!.item(0)!;
+  expect(file.name).toBe('bytes.bin');
+  expect(file.type).toBe(payload.mimeType);
+  expect(new Uint8Array(await file.arrayBuffer())).toEqual(
+    new Uint8Array([0, 255]),
+  );
+
+  const note = new File(['hello'], 'note.txt', { type: 'text/plain' });
+  await upload.setInputFiles([note, payload]);
+  expect(Array.from(input.files!, (item) => item.name)).toEqual([
+    'note.txt',
+    'bytes.bin',
+  ]);
+  expect(await input.files!.item(0)?.text()).toBe('hello');
+  await upload.setInputFiles([]);
+  expect(input.files).toHaveLength(0);
+});
+
+test('setInputFiles accepts files and byte views from another window', async ({
+  onTestFinished,
+}) => {
+  const iframe = document.createElement('iframe');
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.multiple = true;
+  document.body.append(iframe, input);
+  onTestFinished(() => {
+    iframe.remove();
+    input.remove();
+  });
+
+  // Window's DOM type omits the realm's JavaScript constructors.
+  const other = iframe.contentWindow as Window & typeof globalThis;
+  await page.elementLocator(input).setInputFiles([
+    new other.File(['hello'], 'note.txt', { type: 'text/plain' }),
+    {
+      name: 'bytes.bin',
+      mimeType: 'application/octet-stream',
+      buffer: other.Uint8Array.of(1, 0, 255, 2).subarray(1, 3),
+    },
+  ]);
+  const [note, bytes] = Array.from(input.files!);
+  expect(note!.name).toBe('note.txt');
+  expect(await note!.text()).toBe('hello');
+  expect(new Uint8Array(await bytes!.arrayBuffer())).toEqual(
+    Uint8Array.of(0, 255),
+  );
+});
+
+test('setInputFiles captures file metadata and bytes before the fallback reader finishes', async ({
+  onTestFinished,
+}) => {
+  const input = document.createElement('input');
+  input.type = 'file';
+  document.body.append(input);
+  onTestFinished(() => input.remove());
+
+  const buffer = Uint8Array.of(0, 65, 66, 0).subarray(1, 3);
+  Object.defineProperty(buffer, 'toBase64', { value: undefined });
+  const payload = { name: 'first.txt', mimeType: 'text/plain', buffer };
+  const upload = page.elementLocator(input).setInputFiles(payload);
+  payload.name = 'second.json';
+  payload.mimeType = 'application/json';
+  buffer.fill(0);
+  await upload;
+
+  const file = input.files!.item(0)!;
+  expect(file.name).toBe('first.txt');
+  expect(file.type).toBe('text/plain');
+  expect(await file.text()).toBe('AB');
+});
+
+test('concurrent locator RPCs remain isolated when crypto.randomUUID is mocked to a constant', async ({
+  onTestFinished,
+}) => {
+  const root = document.createElement('div');
+  root.innerHTML = `
+    <span class="uuid-group-a">One</span>
+    <span class="uuid-group-b">Two</span>
+    <span class="uuid-group-b">Three</span>
+  `;
+  document.body.append(root);
+  onTestFinished(() => root.remove());
+
+  const spy = rstest
+    .spyOn(globalThis.crypto, 'randomUUID')
+    .mockReturnValue('00000000-0000-0000-0000-000000000000');
+  onTestFinished(() => spy.mockRestore());
+
+  const [countA, countB] = await Promise.all([
+    page.locator('.uuid-group-a').count(),
+    page.locator('.uuid-group-b').count(),
+  ]);
+
+  expect(countA).toBe(1);
+  expect(countB).toBe(2);
+  expect(spy).not.toHaveBeenCalled();
 });

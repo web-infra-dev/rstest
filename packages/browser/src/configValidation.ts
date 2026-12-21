@@ -3,12 +3,13 @@ import {
   browserIgnoredRuntimeConfigKeys,
   color,
   type InternalContext,
+  isObject,
   getReportedProjects,
   logger,
   resolveBrowserInstances,
   type RuntimeConfig,
 } from '@rstest/core/internal/browser';
-import type { BrowserName } from './protocol';
+import { type BrowserName, RESERVED_BROWSER_COMMAND_NAMES } from './protocol';
 import { resolveBrowserViewportPreset } from './viewportPresets';
 
 type BrowserProjectConfig =
@@ -90,10 +91,6 @@ const assertIgnoredKeysCovered = (): void => {
 };
 assertIgnoredKeysCovered();
 
-const isPlainObject = (value: unknown): value is Record<string, unknown> => {
-  return Object.prototype.toString.call(value) === '[object Object]';
-};
-
 const validateViewport = (viewport: unknown): void => {
   if (viewport == null) {
     return;
@@ -111,7 +108,7 @@ const validateViewport = (viewport: unknown): void => {
     return;
   }
 
-  if (isPlainObject(viewport)) {
+  if (isObject(viewport)) {
     const width = (viewport as any).width;
     const height = (viewport as any).height;
     if (!Number.isFinite(width) || width <= 0) {
@@ -128,15 +125,48 @@ const validateViewport = (viewport: unknown): void => {
   );
 };
 
+const isPlainCommandsRecord = (
+  value: unknown,
+): value is Record<string, unknown> => {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+};
+
+const validateCommands = (commands: unknown): void => {
+  if (commands === undefined) {
+    return;
+  }
+  if (!isPlainCommandsRecord(commands)) {
+    throw new Error('browser.commands must be a plain object.');
+  }
+  for (const [name, handler] of Object.entries(commands)) {
+    if (!name.trim()) {
+      throw new Error('browser.commands keys must be non-empty strings.');
+    }
+    if (RESERVED_BROWSER_COMMAND_NAMES.has(name)) {
+      throw new Error(
+        `browser.commands key ${JSON.stringify(name)} is reserved and cannot be used as a command name.`,
+      );
+    }
+    if (typeof handler !== 'function') {
+      throw new Error(`browser.commands.${name} must be a function.`);
+    }
+  }
+};
+
 type BrowserConfigRow = {
   projectName: string;
+  instanceName: string;
   browserName: BrowserName;
   headed: boolean;
   isolate: boolean;
 };
 
 /**
- * One `(project, browser)` row per configured browser of every browser
+ * One `(project, instance)` row per configured instance of every browser
  * project, computed once per validation pass so the coverage-v8 and
  * unsupported-option checks read the same selection.
  */
@@ -145,6 +175,7 @@ const browserConfigRows = (context: InternalContext): BrowserConfigRow[] =>
     project.normalizedConfig.browser.enabled
       ? resolveBrowserInstances(project).map((entry) => ({
           projectName: project.name,
+          instanceName: entry.instanceName,
           browserName: entry.browserName,
           headed: entry.headless === false,
           isolate: project.normalizedConfig.isolate !== false,
@@ -192,14 +223,18 @@ const reportUnsupportedBrowserOptions = (
       (row) => row.browserName !== 'chromium',
     );
     if (unsupported) {
-      const { projectName, browserName } = unsupported;
+      const { projectName, instanceName, browserName } = unsupported;
+      const selected =
+        instanceName === browserName
+          ? JSON.stringify(browserName)
+          : `${JSON.stringify(instanceName)} (${browserName})`;
       // Both screen modes are rejected uniformly (Vitest also hard-errors
       // unless the selected browsers are all chromium): v8 cannot collect in
       // non-V8 engines, and a partially-chromium run would silently lose the
       // non-chromium projects' coverage.
       throw new Error(
         "Coverage provider 'v8' in browser mode requires Chromium. Project " +
-          `${JSON.stringify(projectName)} selects ${JSON.stringify(browserName)}. ` +
+          `${JSON.stringify(projectName)} selects ${selected}. ` +
           "Switch to coverage.provider: 'istanbul', or select Chromium only " +
           '(e.g. CLI `--browser.instances chromium`).',
       );
@@ -248,18 +283,6 @@ const reportUnsupportedBrowserOptions = (
     );
   }
 
-  if (
-    isBrowserOnlyRun &&
-    browserProjects.some(
-      ({ normalizedConfig: config }) =>
-        config.isolate === false && (config.setupFiles?.length ?? 0) > 0,
-    )
-  ) {
-    warnings.add(
-      'Browser projects with setupFiles stay file-isolated, even when isolate is false, so setup modules can run for every file.',
-    );
-  }
-
   for (const message of warnings) {
     logger.warn(color.yellow(message));
   }
@@ -284,6 +307,12 @@ export const validateBrowserConfig = (context: InternalContext): void => {
       );
     }
 
+    if (!isObject(browser.providerOptions)) {
+      throw new Error('browser.providerOptions must be a plain object.');
+    }
+
+    validateCommands(browser.commands);
+
     validateViewport(browser.viewport);
 
     // Entry-level viewport overrides must pass the same shape checks as the
@@ -293,10 +322,6 @@ export const validateBrowserConfig = (context: InternalContext): void => {
       validateViewport(entry.viewport);
     }
 
-    if (!isPlainObject(browser.providerOptions)) {
-      throw new Error('browser.providerOptions must be a plain object.');
-    }
-
     if (output?.bundleDependencies === false) {
       throw new Error(
         'output.bundleDependencies false is not supported in browser mode.',
@@ -304,21 +329,18 @@ export const validateBrowserConfig = (context: InternalContext): void => {
     }
   }
 
-  // A multi-browser project reports each browser as `<project> (<browser>)`;
-  // that name must not collide with another project's, or reporters and
-  // blob merges would fold two runs into one.
-  const reported = getReportedProjects(context.projects);
-  const reportedNames = new Set(
-    reported
-      .filter(({ name, project }) => name === project.name)
-      .map(({ name }) => name),
-  );
-  for (const { name, project } of reported) {
-    if (name !== project.name && reportedNames.has(name)) {
+  // Browser instances with custom names or multiple instances report as
+  // `<project> (<instanceName>)`; no two projects or instances may report
+  // under the same name, or reporters and blob merges would fold them into one.
+  const seenReported = new Map<string, string>();
+  for (const { name, project } of getReportedProjects(context.projects)) {
+    const existingProject = seenReported.get(name);
+    if (existingProject !== undefined) {
       throw new Error(
-        `Project name ${JSON.stringify(name)} is used twice: project ${JSON.stringify(project.name)} runs several browsers and reports each one as "<project> (<browser>)", so rename the project that collides with it.`,
+        `Project name ${JSON.stringify(name)} is used twice: projects ${JSON.stringify(existingProject)} and ${JSON.stringify(project.name)} both report as ${JSON.stringify(name)}, so rename the colliding project or browser instance.`,
       );
     }
+    seenReported.set(name, project.name);
   }
 
   const browserRows = browserConfigRows(context);

@@ -11,15 +11,16 @@ import type {
   TestResult,
   TestRunEndPayload,
 } from '../types';
-import { logger, prettyTime, TEST_DELIMITER } from '../utils';
+import { formatErrorText, logger, prettyTime, TEST_DELIMITER } from '../utils';
 import { formatStack } from '../utils/error';
+import { walkErrorTree } from '../utils/errorTree';
+import { detectPackageManagerAgent } from '../utils/packageInstaller';
 import { isFlakyResult } from '../utils/testSummary';
 import { formatInterruptedRun, formatStatusCounts } from './summary';
 import {
   buildPackageManagerReproCommand,
   collectFailures,
   createUnknownFailure,
-  detectPackageManagerAgent,
   escapeMarkdownTableCell,
   type FailureItem,
   formatBuildTime,
@@ -32,8 +33,6 @@ import {
 import { getFileSummary } from '../utils/testSummary';
 
 export class GithubActionsReporter {
-  readonly flushOutputStreams = true;
-
   private readonly onWritePath?: (path: string) => string;
   private readonly rootPath: string;
   private readonly stepSummaryPath?: string;
@@ -123,10 +122,13 @@ export class GithubActionsReporter {
           let line = 1;
           let column = 1;
 
-          let message = formatMessage(error);
-          for (let cause = error.cause; cause; cause = cause.cause) {
-            message += `\nCaused by: ${cause.name || 'Error'}: ${formatMessage(cause)}`;
-          }
+          const message = Array.from(
+            walkErrorTree(error),
+            ({ error: item, indent, label }) =>
+              item === error
+                ? formatMessage(item)
+                : `${indent}${label}${item.name || 'Error'}: ${formatMessage(item)}`,
+          ).join('\n');
           const type = 'error';
 
           if (error.stack) {
@@ -143,7 +145,7 @@ export class GithubActionsReporter {
           }
 
           logs.push(
-            `::${type} file=${this.onWritePath?.(file) || file},line=${line},col=${column},title=${escapeProperty(title)}::${escapeData(message)}`,
+            `::${type} file=${this.onWritePath?.(file) || file},line=${line},col=${column},title=${escapeProperty(title)}::${escapeData(formatErrorText(message))}`,
           );
         }
       }
@@ -423,18 +425,13 @@ async function renderStepSummary({
       if (!error) continue;
 
       pushHeading(lines, 3, `❌ FAIL Unhandled Error ${index + 1}`);
-      let current: SerializedError | undefined = error;
-      let label = '';
-      while (current) {
+      for (const { error: current, label } of walkErrorTree(error)) {
         lines.push(`**${label}${current.name || 'Error'}**:`);
         pushFencedBlock(lines, 'text', stripAnsi(trim(current.message)));
 
         if (current.stack) {
           pushFencedBlock(lines, '', stripAnsi(trim(current.stack)));
         }
-
-        current = current.cause;
-        label = 'Caused by: ';
       }
     }
 
@@ -463,9 +460,10 @@ async function renderStepSummary({
         : [createUnknownFailure()];
       for (const error of reportedErrors) {
         const retryLabel = getRetryErrorLabel(error);
-        let current: SerializedError | undefined = error;
-        let label = retryLabel ? `${retryLabel} - ` : '';
-        while (current) {
+        for (const { error: current, label } of walkErrorTree(
+          error,
+          retryLabel ? `${retryLabel} - ` : '',
+        )) {
           lines.push(`**${label}${getErrorType(current)}**:`);
           pushFencedBlock(lines, 'text', stripAnsi(trim(current.message)));
 
@@ -486,9 +484,6 @@ async function renderStepSummary({
               pushFencedBlock(lines, '', stackLines.join('\n'));
             }
           }
-
-          current = current.cause;
-          label = 'Caused by: ';
         }
       }
 

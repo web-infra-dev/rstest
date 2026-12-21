@@ -1,13 +1,5 @@
-import {
-  getNumCpus,
-  parseWorkers,
-  resolveWorkerCount,
-} from '@rstest/core/internal/browser';
+import { getNumCpus, resolveWorkerCount } from '@rstest/core/internal/browser';
 import type { Rstest } from '@rstest/core/internal/browser';
-
-// Re-export the shared worker primitives so existing consumers (and unit tests
-// importing from `../src/concurrency`) keep a stable import surface.
-export { getNumCpus, parseWorkers };
 
 // The browser headless path caps CPU-derived workers at 12 and halves that
 // capped base in watch; the shared `resolveWorkerCount` helper owns the

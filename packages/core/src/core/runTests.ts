@@ -58,7 +58,7 @@ export async function runTests(context: Rstest): Promise<void> {
     rootPath: context.rootPath,
     embedded: context.embedded,
   });
-  traceController.recordRss?.('run:start', {
+  traceController.rss?.record('run:start', {
     command: context.command,
     projects: context.projects.length,
     pool: context.normalizedConfig.pool.type,
@@ -72,7 +72,7 @@ export async function runTests(context: Rstest): Promise<void> {
   try {
     await executeTests(context, traceController);
   } catch (error) {
-    traceController.recordRss?.('run:error', {
+    traceController.rss?.record('run:error', {
       error: stripAnsi(toError(error).message),
     });
     await closeTrace();
@@ -238,15 +238,6 @@ async function executeTests(
   // Non-watch: one executor loop, one finalize, one close exit path.
   // ===================================================================
   if (!isWatchMode || isEmptyRun) {
-    // Start the node resources (dev server, env-dependency validation, pool)
-    // BEFORE constructing the browser executor, so an early node dependency
-    // failure (e.g. missing `jsdom`) never leaves a browser host mid-launch —
-    // the same deliberate ordering the pre-seam code had. The build/stats phase
-    // inside `runCycle` still overlaps with the browser run below.
-    if (nodeExecutorToRun) {
-      await nodeExecutorToRun.ensureRunResources();
-    }
-
     const executors: TestExecutor[] = nodeExecutor ? [nodeExecutor] : [];
     const executorsToRun: TestExecutor[] = nodeExecutorToRun
       ? [nodeExecutorToRun]
@@ -355,6 +346,13 @@ async function executeTests(
     }
 
     try {
+      // Install signal cleanup before the pool or a prebundle child can start.
+      // Resolve node dependencies before launching a mixed run's browser host.
+      if (nodeExecutorToRun) {
+        await nodeExecutorToRun.ensureRunResources();
+        if (interruptedBy) return;
+      }
+
       // Empty mixed runs still validate the browser install; node-only filters
       // with work must not load a browser executor they will never use.
       // This is per-command policy, kept out of the planner; the exclusion is

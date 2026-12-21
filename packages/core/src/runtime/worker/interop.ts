@@ -112,29 +112,43 @@ export function createInteropProxy(mod: any, defaultExport: any): any {
   });
 }
 
+export const createVmContextCache = <T>(): {
+  defaultCache: Map<string, T>;
+  get: (vmContext?: vm.Context) => Map<string, T>;
+  clear: () => void;
+} => {
+  const defaultCache = new Map<string, T>();
+  let vmCaches = new WeakMap<vm.Context, Map<string, T>>();
+
+  return {
+    defaultCache,
+    get(vmContext?: vm.Context): Map<string, T> {
+      if (!vmContext) {
+        return defaultCache;
+      }
+
+      let cache = vmCaches.get(vmContext);
+      if (!cache) {
+        cache = new Map();
+        vmCaches.set(vmContext, cache);
+      }
+      return cache;
+    },
+    clear(): void {
+      defaultCache.clear();
+      vmCaches = new WeakMap();
+    },
+  };
+};
+
 // Caches vm.SyntheticModule by resolved module id to avoid nodejs/node#54735:
 // repeatedly wrapping the same exports in fresh SyntheticModule instances
 // races the V8 module-graph evaluation and segfaults the worker. One instance
 // per resolved id structurally eliminates the race (mirrors vitest#7741).
-const smCache = new Map<string, vm.SyntheticModule>();
-let vmSyntheticModuleCaches = new WeakMap<
-  object,
-  Map<string, vm.SyntheticModule>
->();
+const syntheticModuleCache = createVmContextCache<vm.SyntheticModule>();
 
-const getSyntheticModuleCache = (
-  context?: vm.Context,
-): Map<string, vm.SyntheticModule> => {
-  if (!context) {
-    return smCache;
-  }
-  let cache = vmSyntheticModuleCaches.get(context);
-  if (!cache) {
-    cache = new Map();
-    vmSyntheticModuleCaches.set(context, cache);
-  }
-  return cache;
-};
+// The bundled module record changes on re-mock and is unique to its VM realm.
+const mockSyntheticModules = new WeakMap<object, vm.SyntheticModule>();
 
 export const getOrCreateSyntheticModule = (
   something: Record<string, any>,
@@ -142,9 +156,12 @@ export const getOrCreateSyntheticModule = (
   defaultExport?: unknown,
   context?: vm.Context,
   moduleExports?: { value: unknown },
+  mockRecord?: object,
 ): vm.SyntheticModule => {
-  const cache = getSyntheticModuleCache(context);
-  const cached = cache.get(resolvedId);
+  const cache = syntheticModuleCache.get(context);
+  const cached = mockRecord
+    ? mockSyntheticModules.get(mockRecord)
+    : cache.get(resolvedId);
   if (cached) {
     return cached;
   }
@@ -182,7 +199,8 @@ export const getOrCreateSyntheticModule = (
     },
   );
 
-  cache.set(resolvedId, syntheticModule);
+  if (mockRecord) mockSyntheticModules.set(mockRecord, syntheticModule);
+  else cache.set(resolvedId, syntheticModule);
   return syntheticModule;
 };
 
@@ -202,12 +220,15 @@ export const asModule = async (
   resolvedId: string,
   defaultExport?: unknown,
   context?: vm.Context,
+  mockRecord?: object,
 ): Promise<vm.SyntheticModule> => {
   const syntheticModule = getOrCreateSyntheticModule(
     something,
     resolvedId,
     defaultExport,
     context,
+    undefined,
+    mockRecord,
   );
   if (syntheticModule.status === 'unlinked') {
     await syntheticModule.link(() => {
@@ -222,8 +243,7 @@ export const asModule = async (
 };
 
 export const clearSyntheticModuleCache = (): void => {
-  smCache.clear();
-  vmSyntheticModuleCaches = new WeakMap();
+  syntheticModuleCache.clear();
 };
 
 /**

@@ -6,24 +6,23 @@ import { pluginNodePolyfill } from '@rsbuild/plugin-node-polyfill';
 import { define } from 'rstack';
 import { rspack, type Rsbuild } from 'rstack/lib';
 import { pluginLicense } from '../../scripts/licensePlugin.ts';
-import { publishCheckPlugins } from '../../scripts/publishCheckPlugins.ts';
-import { rslibRspackConfig } from '../../scripts/rslibConfig.ts';
 import { rsdoctorCIPlugin } from '../../scripts/rsdoctorPlugin.ts';
+import {
+  nodeBuiltinExternals,
+  nodeLibConfig,
+} from '../../scripts/rslibConfig.ts';
 import browserPackage from '../browser/package.json' with { type: 'json' };
 import packageJson from './package.json' with { type: 'json' };
 
 const { peerDependencies, version: browserVersion } = browserPackage;
 const { version } = packageJson;
 
-const require = createRequire(import.meta.url);
-
-// `RSTEST_VERSION` is build-injected into both @rstest/core and @rstest/browser
-// from each package's own package.json, and the browser-mode runtime gate
-// (core/src/core/browser/loader.ts) refuses to load a browser build whose version
-// differs from core's. Those two reads can only drift if the packages are
-// versioned independently — which a single build cannot otherwise detect — so
-// assert the peer pair is in lockstep here, surfacing a mismatch at build time
-// instead of as a runtime version-gate false negative for the user.
+// The browser-mode runtime gate (core/src/core/browser/loader.ts) refuses to
+// load a `@rstest/browser` package whose `package.json` version differs from
+// core's build-injected `RSTEST_VERSION`. Those two reads can only drift if the
+// packages are versioned independently — which a single build cannot otherwise
+// detect — so assert the peer pair is in lockstep here, surfacing a mismatch at
+// build time instead of as a runtime version-gate false negative for the user.
 if (version !== browserVersion) {
   throw new Error(
     `@rstest/core (${version}) and @rstest/browser (${browserVersion}) versions ` +
@@ -35,27 +34,20 @@ if (version !== browserVersion) {
 const isBuildWatch = process.argv.includes('--watch');
 const enableSourceMap = process.env.SOURCEMAP === 'true';
 
-// Deduplicate bare and `node:` builtin imports across all Node libs.
-const nodeExternals = {
-  fs: 'node:fs',
-  os: 'node:os',
-  tty: 'node:tty',
-  util: 'node:util',
-  path: 'node:path',
-};
+// Inline snapshots locate their call site by function name.
+const keepNames = { keep_fnames: true, keep_classnames: true };
 
 const readableMinifyConfig = {
   jsOptions: {
     minimizerOptions: {
-      mangle: false,
+      mangle: keepNames,
       minify: false,
       compress: {
-        defaults: false,
-        unused: true,
-        dead_code: true,
-        toplevel: true,
-        // Inline snapshots locate their call site through this function name.
-        keep_fnames: true,
+        ...keepNames,
+        // Keep named frames such as runTask in worker error stacks.
+        inline: false,
+        collapse_vars: false,
+        reduce_vars: false,
       },
       format: {
         comments: 'some',
@@ -94,10 +86,12 @@ const singleChunkOptimization = {
  * the `worker` lib.
  */
 const workerRuntimeAliases = {
-  './fakeTimersLoader':
-    require.resolve('./src/runtime/api/fakeTimersLoader.node.ts'),
-  './snapshotLoader':
-    require.resolve('./src/runtime/api/snapshotLoader.worker.ts'),
+  './fakeTimersLoader': fileURLToPath(
+    import.meta.resolve('./src/runtime/api/fakeTimersLoader.node.ts'),
+  ),
+  './snapshotLoader': fileURLToPath(
+    import.meta.resolve('./src/runtime/api/snapshotLoader.worker.ts'),
+  ),
 };
 
 // An allowlist preserves the existing lazy snapshot, fake-timers, and
@@ -137,9 +131,10 @@ const externalSelfDtsStubPlugin: Rsbuild.RsbuildPlugin = {
   },
 };
 
+define.extends([nodeLibConfig]);
+
 define.lib({
   plugins: [
-    ...publishCheckPlugins(),
     pluginLicense({
       additionalSectionPath: new URL('./codeReferences.md', import.meta.url),
     }),
@@ -147,7 +142,6 @@ define.lib({
   lib: [
     {
       id: 'rstest',
-      syntax: 'es2023',
       plugins: enableSourceMap ? [] : [externalSelfDtsStubPlugin],
       dts: {
         isolated: true,
@@ -174,8 +168,7 @@ define.lib({
         dts: jestMatchersDtsBanner,
       },
       output: {
-        sourceMap: enableSourceMap,
-        externals: nodeExternals,
+        externals: nodeBuiltinExternals,
         minify: createSplitMinify(fullyMinifiedNodeChunks),
       },
       shims: {
@@ -227,15 +220,11 @@ define.lib({
     },
     {
       id: 'browser_runtime',
-      syntax: 'es2023',
       dts: {
         isolated: true,
         bundle: {
           bundledPackages: ['@vitest/spy', 'tinyrainbow'],
         },
-      },
-      banner: {
-        dts: jestMatchersDtsBanner,
       },
       source: {
         entry: {
@@ -245,7 +234,6 @@ define.lib({
       output: {
         target: 'web',
         distPath: 'dist/browser-runtime',
-        sourceMap: enableSourceMap,
         minify: createSplitMinify(fullyMinifiedBrowserChunks),
       },
       plugins: [pluginNodePolyfill()],
@@ -276,13 +264,11 @@ define.lib({
     },
     {
       id: 'worker',
-      syntax: 'es2023',
       dts: false,
       output: {
         // Shares `dist` with the other Node libs; only the first lib cleans it.
         cleanDistPath: false,
-        sourceMap: enableSourceMap,
-        externals: nodeExternals,
+        externals: nodeBuiltinExternals,
         minify: createSplitMinify(fullyMinifiedWorkerChunks),
       },
       shims: {
@@ -319,12 +305,10 @@ define.lib({
       format: 'cjs',
       // The worker can load these chunks after a test has replaced globalThis.document.
       shims: { cjs: { 'import.meta.url': false } },
-      syntax: 'es2023',
       dts: false,
       output: {
         cleanDistPath: false,
-        sourceMap: enableSourceMap,
-        externals: nodeExternals,
+        externals: nodeBuiltinExternals,
         // Pure third-party code, loaded on demand by the worker.
         minify: {
           jsOptions: [{ include: /\.cjs$/ }],
@@ -364,17 +348,15 @@ define.lib({
   },
   tools: {
     rspack: {
-      ...rslibRspackConfig,
       resolve: {
         alias: {
           // Share @vitest/utils' instance so applyRuntimeColors governs diff and expect colors.
           tinyrainbow: createRequire(
-            require.resolve('@vitest/utils/diff'),
+            import.meta.resolve('@vitest/utils/diff'),
           ).resolve('tinyrainbow'),
         },
       },
       module: {
-        ...rslibRspackConfig.module,
         rules: [
           {
             // `fakeTimers.ts` loads `@sinonjs/fake-timers` through

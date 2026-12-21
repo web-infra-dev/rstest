@@ -1,0 +1,54 @@
+---
+description: Allow tests and suites marked with .only to run, or fail the run when .only is left in test files.
+---
+
+import { ApiMeta } from '@components/ApiMeta';
+import { Tab, Tabs } from '@theme';
+
+# allowOnly
+
+<ApiMeta addedVersion="1.0.0" />
+
+- **Type:** `boolean`
+- **Default:** `false` in CI environments, `true` for local development
+- **CLI:** `--allowOnly`, `--no-allowOnly`
+
+Allow tests and suites marked with `.only` (`test.only`, `it.only`, `describe.only`, and variants such as `.only.each`, `.only.for`, and `.only.fails`) to run.
+
+By default, Rstest allows `.only` during local development and rejects it in CI environments (detected via [std-env](https://github.com/unjs/std-env)), preventing accidentally committed `.only` modifiers from silently skipping the rest of your test suite.
+
+<Tabs defaultValue="CLI">
+  <Tab label="CLI">
+  ```bash
+  # Allow .only in CI
+  npx rstest --allowOnly
+
+# Disallow .only locally
+
+npx rstest --no-allowOnly
+
+````
+</Tab>
+<Tab label="rstest.config.ts">
+```ts
+import { defineConfig } from '@rstest/core';
+
+export default defineConfig({
+allowOnly: true,
+});
+````
+
+  </Tab>
+</Tabs>
+
+`allowOnly` can also be configured per project inside [`projects`](/config/test/projects). Passing `--allowOnly` or `--no-allowOnly` on the CLI overrides all projects for that run.
+
+## Behavior when disabled
+
+When `allowOnly` is `false`:
+
+- Any `.only` modifier in a collected test file fails the test or suite and exits with code `1` — including `.only` nested inside `describe.skip` or `describe.todo`, empty `describe.only` blocks, and `.only` tests filtered out by [`testNamePattern`](/config/test/test-name-pattern) (`-t`).
+- Disallowed `.only` tasks fail immediately without running their hooks (`beforeAll`, `afterAll`, `beforeEach`, `afterEach`), fixtures, test bodies, retries, or repeats.
+- [`rstest list`](/guide/basic/cli#rstest-list) and [`rstest.listTests`](/api/javascript-api/instance#rstestlisttests) are not affected, so test discovery continues to work normally.
+
+When `allowOnly` is `true`, `.only` nested inside `describe.skip` or `describe.todo` remains skipped and does not suppress sibling suites.

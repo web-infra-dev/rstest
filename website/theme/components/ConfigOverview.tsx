@@ -2,12 +2,7 @@ import { type Group, OverviewGroup } from '@rspress/core/theme';
 import testConfigPages from '@en/config/test/_meta.json';
 import { useI18nUrl } from './utils';
 
-export interface GroupItem {
-  text: string;
-  link: string;
-}
-
-export interface BasicGroup {
+interface BasicGroup {
   name: string;
   items?: string[];
 }
@@ -24,6 +19,7 @@ const OVERVIEW_GROUPS: BasicGroup[] = [
       'globalSetup',
       'projects',
       'passWithNoTests',
+      'allowOnly',
       'onlyFailures',
       'includeSource',
       'forceRerunTriggers',

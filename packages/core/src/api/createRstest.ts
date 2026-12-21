@@ -13,6 +13,7 @@ import {
   resolveRunnerOperationInputs,
 } from '../core/config/resolveConfig';
 import { exitReporters } from '../reporter';
+import { markReporterSkipsCoveragePayload } from '../reporter/utils';
 import type {
   InternalContext,
   ListCommandResult,
@@ -37,10 +38,9 @@ import type {
   RstestInstance,
   RunOptions,
   TestRunResult,
-  WatchOptions,
 } from './types';
 
-export type HostRuntime = {
+type HostRuntime = {
   embedded: boolean;
   packageInstallerConfirm?: PackageInstallerConfirm;
   onExitCodeChange?: (code: number) => void;
@@ -217,6 +217,9 @@ export async function createRstestInstance(
   ): Promise<TestRunResult> => {
     return withEngine(command, runOptions, commonOptions, async (engine) => {
       const capture = createResultReporter(engine.context);
+      if (!runtime.embedded) {
+        markReporterSkipsCoveragePayload(capture.reporter);
+      }
       engine.context.reporters.push(capture.reporter);
       const result = capture.nextResult();
       await operation(engine);
@@ -239,7 +242,7 @@ export async function createRstestInstance(
       );
     },
 
-    async watch(watchOptions: WatchOptions & RunOptions = {}) {
+    async watch(watchOptions = {}) {
       const commonOptions = toCommonOptions(watchOptions);
       if (isRelatedRun(commonOptions)) {
         throw new Error(
@@ -252,6 +255,9 @@ export async function createRstestInstance(
         capture = createResultReporter(engine.context, {
           onResult: watchOptions.onResult,
         });
+        if (!runtime.embedded) {
+          markReporterSkipsCoveragePayload(capture.reporter);
+        }
         engine.context.reporters.push(capture.reporter);
         applySnapshotUpdateOption(engine.context, watchOptions.update);
         const initialResult = capture.nextResult();
@@ -307,9 +313,15 @@ export async function createRstestInstance(
     async mergeReports(
       mergeOptions: MergeReportsOptions = {},
     ): Promise<TestRunResult> {
-      return withCapturedResult('merge-reports', {}, {}, async (engine) => {
-        await engine.mergeReports(mergeOptions);
-      });
+      const { path, cleanup, reporters, coverage } = mergeOptions;
+      return withCapturedResult(
+        'merge-reports',
+        { reporters, coverage },
+        undefined,
+        async (engine) => {
+          await engine.mergeReports({ path, cleanup });
+        },
+      );
     },
   };
 }
@@ -319,8 +331,6 @@ export async function createRstestInstance(
  *
  * The configuration is resolved during creation and reused as the instance's
  * base configuration. Operation options are applied without mutating it.
- *
- * @experimental Subject to change until 1.0.0.
  */
 export const createRstest = (
   options: CreateRstestOptions = {},

@@ -1,6 +1,38 @@
 import { define } from 'rstack';
 import { osAgnosticTests } from './scripts/lint/os-agnostic-rule.ts';
 
+const RESTRICTED_TIMER_GLOBALS = [
+  'setTimeout',
+  'clearTimeout',
+  'setInterval',
+  'clearInterval',
+  'setImmediate',
+  'clearImmediate',
+  'requestAnimationFrame',
+  'cancelAnimationFrame',
+  'requestIdleCallback',
+  'cancelIdleCallback',
+] as const;
+
+const TIMER_GLOBAL_OBJECTS = [
+  'window',
+  'globalThis',
+  'self',
+  'global',
+] as const;
+
+const restrictedTimerSyntaxRules = RESTRICTED_TIMER_GLOBALS.flatMap((name) => {
+  const message = `Fake timers replace the ${name} global in user tests. Use getRealTimers() from runtime/realTimers (or @rstest/core/internal/browser-runtime in browser client code; extend realTimers.ts if it lacks ${name}).`;
+  const selectors = [
+    `CallExpression[callee.name='${name}']`,
+    ...TIMER_GLOBAL_OBJECTS.flatMap((globalObj) => [
+      `CallExpression[callee.object.name='${globalObj}'][callee.property.name='${name}']`,
+      `CallExpression[callee.object.name='${globalObj}'][callee.property.value='${name}']`,
+    ]),
+  ];
+  return selectors.map((selector) => ({ selector, message }));
+});
+
 define.lint(({ js, ts }) => [
   {
     ...js.configs.recommended,
@@ -45,26 +77,17 @@ define.lint(({ js, ts }) => [
     },
   },
   {
-    // Runtime code executes inside the user's test environment, where fake
-    // timers (rstest.useFakeTimers) replace the timer globals. Framework
-    // timers must go through the real-timer registry, or they leak / misfire
-    // once a test enables fake timers.
-    files: ['packages/core/src/runtime/**'],
+    // Runtime and browser client code execute inside the user's test globalThis,
+    // where fake timers (rstest.useFakeTimers) replace the timer globals.
+    // Framework timers must go through the real-timer registry, or they hang,
+    // leak into getTimerCount(), or misfire once a test enables fake timers.
+    files: [
+      'packages/core/src/runtime/**',
+      'packages/browser/src/client/**',
+      'packages/browser-react/src/**',
+    ],
     rules: {
-      'no-restricted-syntax': [
-        'error',
-        ...[
-          'setTimeout',
-          'clearTimeout',
-          'setInterval',
-          'clearInterval',
-          'setImmediate',
-          'clearImmediate',
-        ].map((name) => ({
-          selector: `CallExpression[callee.name='${name}']`,
-          message: `Fake timers replace the ${name} global in user tests. Use getRealTimers() from runtime/realTimers (extend REAL_TIMERS there if it lacks ${name}).`,
-        })),
-      ],
+      'no-restricted-syntax': ['error', ...restrictedTimerSyntaxRules],
     },
   },
 ]);

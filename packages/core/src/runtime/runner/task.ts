@@ -42,26 +42,37 @@ export const getTestStatus = (
 
 type TestModeContext = {
   shouldSkipByName?: (test: TestCase) => boolean;
-  suiteHasOnlyDescendants: WeakMap<TestSuite, boolean>;
+  suitesWithOnlyDescendants: WeakSet<TestSuite>;
 };
 
 const collectOnlyTests = (
   tests: Test[],
-  suiteHasOnlyDescendants: WeakMap<TestSuite, boolean>,
+  suitesWithOnlyDescendants: WeakSet<TestSuite>,
+  insideSkippedOrTodo = false,
 ): boolean => {
   let hasOnly = false;
 
   for (const test of tests) {
-    const childrenHaveOnly =
-      test.type === 'suite'
-        ? collectOnlyTests(test.tests, suiteHasOnlyDescendants)
-        : false;
-
-    if (test.type === 'suite') {
-      suiteHasOnlyDescendants.set(test, childrenHaveOnly);
+    if (test.runMode === 'only') {
+      test.only = true;
     }
 
-    if (test.runMode === 'only' || childrenHaveOnly) {
+    const isSkippedOrTodo =
+      insideSkippedOrTodo || test.runMode === 'skip' || test.runMode === 'todo';
+
+    let childrenHaveOnly = false;
+    if (test.type === 'suite') {
+      childrenHaveOnly = collectOnlyTests(
+        test.tests,
+        suitesWithOnlyDescendants,
+        isSkippedOrTodo,
+      );
+      if (childrenHaveOnly) {
+        suitesWithOnlyDescendants.add(test);
+      }
+    }
+
+    if (!isSkippedOrTodo && (test.runMode === 'only' || childrenHaveOnly)) {
       hasOnly = true;
     }
   }
@@ -120,8 +131,7 @@ const traverseUpdateTestRunModeWithContext = (
     return;
   }
 
-  const childrenHaveOnly =
-    context.suiteHasOnlyDescendants.get(testSuite) ?? false;
+  const childrenHaveOnly = context.suitesWithOnlyDescendants.has(testSuite);
 
   if (runOnly && testSuite.runMode !== 'only' && !childrenHaveOnly) {
     testSuite.runMode = 'skip';
@@ -183,21 +193,6 @@ const traverseUpdateTestRunModeWithContext = (
   testSuite.runMode = allTodoTest ? 'todo' : 'skip';
 };
 
-export const traverseUpdateTestRunMode = (
-  testSuite: TestSuite,
-  parentRunMode: TestRunMode,
-  runOnly: boolean,
-  testNamePattern?: RegExp | string,
-): void => {
-  const suiteHasOnlyDescendants = new WeakMap<TestSuite, boolean>();
-  collectOnlyTests([testSuite], suiteHasOnlyDescendants);
-
-  traverseUpdateTestRunModeWithContext(testSuite, parentRunMode, runOnly, {
-    shouldSkipByName: createShouldSkipByName(testNamePattern),
-    suiteHasOnlyDescendants,
-  });
-};
-
 /**
  * sets the runMode of the test based on the runMode of its parent suite
  * - if the parent suite is 'todo', set the test to 'todo'
@@ -216,15 +211,15 @@ export const updateTestModes = (
   tests: Test[],
   testNamePattern?: RegExp | string,
 ): void => {
-  const suiteHasOnlyDescendants = new WeakMap<TestSuite, boolean>();
-  const hasOnly = collectOnlyTests(tests, suiteHasOnlyDescendants);
+  const suitesWithOnlyDescendants = new WeakSet<TestSuite>();
+  const hasOnly = collectOnlyTests(tests, suitesWithOnlyDescendants);
   const shouldSkipByName = createShouldSkipByName(testNamePattern);
 
   for (const test of tests) {
     if (test.type === 'suite') {
       traverseUpdateTestRunModeWithContext(test, 'run', hasOnly, {
         shouldSkipByName,
-        suiteHasOnlyDescendants,
+        suitesWithOnlyDescendants,
       });
     } else if (shouldTestSkip(test, hasOnly, shouldSkipByName)) {
       test.runMode = 'skip';
@@ -325,7 +320,7 @@ export function wrapTimeout<T extends (...args: any[]) => any>({
   const wrapped = async (...args: Parameters<T>) => {
     let timeoutId: NodeJS.Timeout | undefined;
     const timeoutPromise = new Promise((_, reject) => {
-      timeoutId = getRealTimers().setTimeout!(() => {
+      timeoutId = getRealTimers().setTimeout(() => {
         const assertionCalls = getAssertionCalls?.() || 0;
         const assertionInfo =
           assertionCalls > 0
@@ -342,10 +337,10 @@ export function wrapTimeout<T extends (...args: any[]) => any>({
 
     try {
       const result = await Promise.race([fn(...args), timeoutPromise]);
-      if (timeoutId) getRealTimers().clearTimeout!(timeoutId);
+      if (timeoutId) getRealTimers().clearTimeout(timeoutId);
       return result;
     } catch (error) {
-      if (timeoutId) getRealTimers().clearTimeout!(timeoutId);
+      if (timeoutId) getRealTimers().clearTimeout(timeoutId);
       throw error;
     }
   };

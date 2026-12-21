@@ -1,15 +1,17 @@
 import type {
   ExecutorCycleOutcome,
   ExecutorRunCycleOptions,
+  RawTestFileResult,
 } from '@rstest/core/internal/browser';
 import type { SnapshotUpdateState } from '@vitest/snapshot';
 import { getHeadlessConcurrency } from './concurrency';
-import type {
-  BrowserDispatchRequest,
-  BrowserProjectRuntime,
-  TestFileInfo,
+import {
+  getFileTaskId,
+  type BrowserDispatchRequest,
+  type BrowserProjectRuntime,
+  type TestFileInfo,
 } from './protocol';
-import type { BrowserProviderPage } from './providers';
+import type { BrowserProviderContext, BrowserProviderPage } from './providers';
 
 /**
  * The contract between the controller and whichever run branch executes a run.
@@ -112,8 +114,8 @@ export type DispatchLanes = {
 };
 
 /**
- * One `(project, browserName, testPath)` scheduling unit: plan-level files are
- * keyed by `(project, testPath)`, and the browser dimension is added once per
+ * One `(project, instanceName, testPath)` scheduling unit: plan-level files are
+ * keyed by `(project, testPath)`, and the instance dimension is added once per
  * scheduling boundary so every consumer — page batches, sessions, page
  * options, coverage guards — sees the full unit and reads the row's
  * runtime-effective fields off it instead of a per-key side map.
@@ -170,7 +172,7 @@ export const expandToRows = (
     .sort(
       (a, b) =>
         compareStrings(a.row.name, b.row.name) ||
-        compareStrings(a.row.browserName, b.row.browserName),
+        compareStrings(a.row.instanceName, b.row.instanceName),
     );
   // Pack by launch (in order of first appearance, so row order still decides
   // which browser goes first): a capped pool finishes a browser before moving
@@ -186,6 +188,23 @@ export const expandToRows = (
       launchOrder.get(a.row.launchKey)! - launchOrder.get(b.row.launchKey)!,
   );
 };
+
+/**
+ * Bailed files never run, so they carry no case results — mirror the node
+ * pool's skip result (`runInPool.ts`) so the summary reports them as skipped
+ * rather than dropping them silently.
+ */
+export const makeSkippedFileResult = (
+  testPath: string,
+  project: string,
+): RawTestFileResult => ({
+  testId: getFileTaskId(testPath),
+  status: 'skipped',
+  name: '',
+  testPath,
+  project,
+  results: [],
+});
 
 /**
  * The shared file budget across multiple lanes (mixed headless+headed or
@@ -209,3 +228,40 @@ export const getMixedLaneConcurrency = (
       expandToRows(lanes.headedFiles, groupRowsByProject(lanes.headedRows))
         .length,
   );
+
+/**
+ * Close pages added to `context` since `retainedPages` was snapshotted, bounded
+ * by `timeoutMs` so a wedged same-origin popup cannot stall teardown or recovery.
+ */
+export const closeSecondaryPages = async (
+  context: BrowserProviderContext,
+  retainedPages: ReadonlySet<BrowserProviderPage>,
+  timeoutMs: number,
+): Promise<void> => {
+  const pagesToClose = context
+    .pages()
+    .filter((page) => !retainedPages.has(page));
+  if (pagesToClose.length === 0) {
+    return;
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      Promise.all(pagesToClose.map((page) => page.close())),
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => {
+          reject(
+            new Error(
+              `Secondary page cleanup did not finish within ${timeoutMs}ms`,
+            ),
+          );
+        }, timeoutMs);
+        timer.unref?.();
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+  }
+};

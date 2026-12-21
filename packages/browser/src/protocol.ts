@@ -1,4 +1,8 @@
-import type { BrowserInstanceConfig } from '@rstest/core';
+import type {
+  BrowserCommand,
+  BrowserExpectConfig,
+  BrowserInstanceConfig,
+} from '@rstest/core';
 import type {
   BrowserViewport,
   BrowserName,
@@ -9,7 +13,6 @@ export type {
   BrowserViewport,
 } from '@rstest/core/internal/browser';
 import type {
-  BrowserExpectConfig,
   BrowserRuntimeConfig,
   RawTestFileResult,
   RawTestInfo,
@@ -28,6 +31,7 @@ export type {
   SnapshotRpcRequest,
 } from './rpcProtocol';
 export { validateBrowserRpcRequest } from './rpcProtocol';
+export { DEFAULT_BROWSER_VIEWPORT } from './viewport';
 
 export const DISPATCH_MESSAGE_TYPE = '__rstest_dispatch__';
 export const DISPATCH_RESPONSE_TYPE = '__rstest_dispatch_response__';
@@ -45,11 +49,36 @@ export const NO_RPC_TIMEOUT = -1;
 
 export const DISPATCH_NAMESPACE_RUNNER = 'runner';
 export const DISPATCH_NAMESPACE_BROWSER = 'browser';
+export const DISPATCH_NAMESPACE_COMMANDS = 'commands';
 export const DISPATCH_NAMESPACE_FILE_CLEANUP = 'file-cleanup';
 export const DISPATCH_NAMESPACE_SNAPSHOT = 'snapshot';
 export const DISPATCH_METHOD_RPC = 'rpc';
 
-export type SerializedRuntimeConfig = BrowserRuntimeConfig;
+/**
+ * Property names disallowed as custom command names because they collide with
+ * Promise/thenable checks, JSON serialization, or `Object.prototype`.
+ */
+export const RESERVED_BROWSER_COMMAND_NAMES: ReadonlySet<string> = new Set([
+  'then',
+  'toJSON',
+  ...Object.getOwnPropertyNames(Object.prototype),
+]);
+
+export type CommandDispatchInvokeArgs = {
+  name: string;
+  /** Standard JSON-encoded argument tuple so headless and headed transports match. */
+  argsJson: string;
+  testPath: string;
+  projectName: string;
+  instanceName?: string;
+};
+
+export type CommandDispatchInvokeResult = {
+  /** Standard JSON-encoded return value; omitted when the command resolves to `undefined`. */
+  valueJson?: string;
+};
+
+type SerializedRuntimeConfig = BrowserRuntimeConfig;
 
 /**
  * The `file:` task id core's runner assigns a file. Kept as a dependency-free
@@ -59,11 +88,11 @@ export type SerializedRuntimeConfig = BrowserRuntimeConfig;
 export const getFileTaskId = (testPath: string): string => `file:${testPath}`;
 
 /**
- * One `(project, browser)` runtime row. `BrowserHostConfig.projects` and the
- * scheduler's task list are keyed by this pair: every browser of a project
+ * One `(project, instance)` runtime row. `BrowserHostConfig.projects` and the
+ * scheduler's task list are keyed by this pair: every instance of a project
  * shares the project's build, dev server and runtime config (it is
  * browser-agnostic), while `screenshotFailures` / `viewport` come from the
- * per-browser entry and `launchKey` names which Playwright launch the row
+ * per-instance entry and `launchKey` names which Playwright launch the row
  * runs on.
  */
 export type BrowserProjectRuntime = {
@@ -71,11 +100,17 @@ export type BrowserProjectRuntime = {
   name: string;
   browserName: BrowserName;
   /**
-   * The project name the row reports to core under (core's browser instance
-   * name): every payload core receives from this row carries it as `project`
-   * and no browser, so core and reporters see each row as its own project.
+   * Effective per-project instance name (`browser.instances[].name`, or
+   * `browserName` when `name` is omitted). Unique within a project.
    */
   instanceName: string;
+  /**
+   * The project name the row reports to core under (core's resolved instance
+   * project name): every payload core receives from this row carries it as
+   * `project` and no browser, so core and reporters see each row as its own
+   * project.
+   */
+  reportedName: string;
   /**
    * The resolved launch's headless value (entry config, with the list
    * collect's `forceHeadless` applied), so run/list partitioning and the
@@ -84,8 +119,6 @@ export type BrowserProjectRuntime = {
   headless: boolean;
   environmentName: string;
   projectRoot: string;
-  /** Setup modules are re-evaluated per file, so they cannot share a worker page. */
-  hasSetupFiles: boolean;
   screenshotFailures: NonNullable<BrowserInstanceConfig['screenshotFailures']>;
   /** Host-only resolved per-entry `expect` (screenshot matcher config). */
   expect?: BrowserExpectConfig;
@@ -97,18 +130,24 @@ export type BrowserProjectRuntime = {
    * browser, so everything that serializes a row goes through `toWireRow`.
    */
   providerOptions: Record<string, unknown>;
+  /**
+   * Host-only custom browser commands configured on the project. Functions
+   * never cross to the browser, so `toWireRow` strips this field.
+   */
+  commands?: Record<string, BrowserCommand>;
   /** Which launched browser this row runs on (see `BrowserRuntime.browsers`). */
   launchKey: string;
 };
 
-/** Only the host needs provider options and the screenshot cleanup policy. */
+/** Only the host needs provider options, commands, and the screenshot cleanup policy. */
 export type BrowserProjectWireRow = Omit<
   BrowserProjectRuntime,
-  'providerOptions' | 'screenshotFailures'
+  'providerOptions' | 'screenshotFailures' | 'commands'
 > & { screenshotFailures: boolean };
 
 export const toWireRow = ({
   providerOptions: _providerOptions,
+  commands: _commands,
   screenshotFailures,
   ...wire
 }: BrowserProjectRuntime): BrowserProjectWireRow => ({
@@ -117,14 +156,14 @@ export const toWireRow = ({
 });
 
 /**
- * Test file info with associated project name, and (once scheduled) the browser
- * it runs on. Host planning stays keyed by `(project, testPath)`; the browser
- * dimension is added when the work list is expanded for scheduling.
+ * Test file info with associated project name, and (once scheduled) the
+ * instance it runs on. Host planning stays keyed by `(project, testPath)`; the
+ * instance dimension is added when the work list is expanded for scheduling.
  */
 export type TestFileInfo = {
   testPath: string;
   projectName: string;
-  browserName?: BrowserName;
+  instanceName?: string;
 };
 
 export type FileCleanupDispatchMethod =
@@ -132,8 +171,8 @@ export type FileCleanupDispatchMethod =
 
 export type FileCleanupDispatchPayload = {
   projectName: string;
-  /** Owning browser of the running file; absent only on collect paths. */
-  browserName?: BrowserName;
+  /** Owning instance of the running file; absent only on collect paths. */
+  instanceName?: string;
   result?: RawTestFileResult;
   runId?: string;
   testPath: string;
@@ -154,7 +193,7 @@ export type VersionedTestFileSet = {
  * - 'run': Execute tests and report results (default)
  * - 'collect': Only collect test metadata without running
  */
-export type BrowserExecutionMode = 'run' | 'collect';
+type BrowserExecutionMode = 'run' | 'collect';
 
 /**
  * Wire shape of a `log` client message payload. The host receives this and maps
@@ -173,10 +212,10 @@ export type BrowserLogPayload = {
    */
   projectName: string;
   /**
-   * Owning browser, stamped by the client from the page options. The host must
-   * not re-derive it — several browsers of one project run the same file.
+   * Owning instance, stamped by the client from the page options. The host must
+   * not re-derive it — several instances of one project run the same file.
    */
-  browserName?: BrowserName;
+  instanceName?: string;
   taskId?: string;
   taskName?: string;
   taskParentNames?: string[];
@@ -196,12 +235,12 @@ export type BrowserHostConfig = {
   /** Project identity for the currently loaded runner page. */
   projectName?: string;
   /**
-   * Browser identity for the currently loaded runner page. Runner documents
-   * resolve their `(project, browser)` runtime row through this plus
+   * Instance identity for the currently loaded runner page. Runner documents
+   * resolve their `(project, instance)` runtime row through this plus
    * `projectName`; absent only on documents that never got per-page options
    * (collect pages), where name-only lookup is unambiguous enough.
    */
-  browserName?: BrowserName;
+  instanceName?: string;
   /** Test files assigned to one browser worker session. */
   testFiles?: string[];
   /**
@@ -277,9 +316,9 @@ export type BrowserClientMessage =
         testPath: string;
         projectName: string;
         /**
-         * Owning browser, from the page options; absent only on collect pages.
+         * Owning instance, from the page options; absent only on collect pages.
          */
-        browserName?: BrowserName;
+        instanceName?: string;
       };
     }
   | { type: 'case-result'; payload: RawTestResult }
@@ -364,8 +403,21 @@ export type BrowserDispatchRequest = {
     testFile?: string;
     sessionId?: string;
     projectName?: string;
+    instanceName?: string;
   };
 };
+
+export type BrowserScreenshotConfig = NonNullable<
+  BrowserExpectConfig['toMatchScreenshot']
+>;
+
+export type ScreenshotMatchOptions = NonNullable<
+  BrowserScreenshotConfig['comparatorOptions']
+> &
+  Omit<
+    BrowserScreenshotConfig,
+    'comparatorOptions' | 'screenshotDirectory' | 'resolveScreenshotPath'
+  >;
 
 /** Base64-encoded PNGs captured by one headed screenshot assertion. */
 export type ScreenshotComparison = {
@@ -439,4 +491,9 @@ export type ContainerRpcMethods = {
    * `snapshot.updateSnapshot` between watch reruns).
    */
   onHostConfigUpdate: (config: BrowserHostConfig) => void | Promise<void>;
+  /**
+   * Mark test files as skipped without reloading their iframes (e.g. when a
+   * run reaches the `bail` limit and drains the remaining files host-side).
+   */
+  onTestFilesSkipped: (testFiles: string[]) => void | Promise<void>;
 };

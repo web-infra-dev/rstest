@@ -136,9 +136,7 @@ export const createAsyncLeakDetector = (
       await new Promise<void>((resolve) =>
         (realSetImmediate ?? globalThis.setImmediate)(resolve),
       );
-      await new Promise<void>((resolve) =>
-        (realSetTimeout ?? globalThis.setTimeout)(resolve, 0),
-      );
+      await new Promise<void>((resolve) => realSetTimeout(resolve, 0));
       hook.disable();
 
       return Array.from(activeResources.values())

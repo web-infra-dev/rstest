@@ -31,6 +31,7 @@ export const useRpc = (
   ) => Promise<void>,
   containerId?: string,
   wsToken?: string,
+  onTestFilesSkipped?: (testFiles: string[]) => void,
 ): RpcState => {
   const [rpc, setRpc] = useState<BirpcReturn<HostRPC, ContainerRPC> | null>(
     null,
@@ -42,6 +43,7 @@ export const useRpc = (
   const setFileSetRef =
     useRef<(fileSet: VersionedTestFileSet) => void>(setFileSet);
   const onReloadTestFileRef = useRef(onReloadTestFile);
+  const onTestFilesSkippedRef = useRef(onTestFilesSkipped);
   // Track the current active WebSocket to handle StrictMode double-mount
   const activeWsRef = useRef<WebSocket | null>(null);
 
@@ -52,6 +54,10 @@ export const useRpc = (
   useEffect(() => {
     onReloadTestFileRef.current = onReloadTestFile;
   }, [onReloadTestFile]);
+
+  useEffect(() => {
+    onTestFilesSkippedRef.current = onTestFilesSkipped;
+  }, [onTestFilesSkipped]);
 
   useEffect(() => {
     if (!wsPort) {
@@ -126,6 +132,10 @@ export const useRpc = (
           } else {
             containerWindow.__RSTEST_BROWSER_OPTIONS__ = config;
           }
+        },
+        onTestFilesSkipped(testFiles: string[]) {
+          logger.debug('[Container RPC] onTestFilesSkipped called:', testFiles);
+          onTestFilesSkippedRef.current?.(testFiles);
         },
       };
 

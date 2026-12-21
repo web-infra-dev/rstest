@@ -16,12 +16,12 @@ import type {
   TestFileResult,
   TestResult,
   TestEnvironmentModuleReference,
+  WorkerSourceMaps,
 } from '../types';
 import {
   getFileTaskId,
   isDeno,
   logger,
-  needFlagExperimentalDetectModule,
   resolveColorEnabled,
   toError,
 } from '../utils';
@@ -39,7 +39,10 @@ import { getEnvironmentKey } from '../core/environment/environmentGroups';
 import { formatTestEnvironmentPrebundleFallbackWarning } from '../core/environment/envDependencies';
 import { projectRuntimeConfig } from '../core/execution/runtimeConfigProjection';
 import { composeWorkerEnv } from '../core/environment/workerEnv';
-import { prepareAssetFilesForIPC } from '../utils/assetFiles';
+import {
+  prepareAssetFilesForIPC,
+  supportsBinaryWorkerIPC,
+} from '../utils/assetFiles';
 import {
   type BundleCoverageResult,
   isBundleCoverageDebugEnabled,
@@ -109,19 +112,20 @@ const getNodeExecArgv = () => {
   return [
     '--experimental-vm-modules',
     '--experimental-import-meta-resolve',
-    needFlagExperimentalDetectModule()
-      ? '--experimental-detect-module'
-      : undefined,
     '--disable-warning=ExperimentalWarning',
-  ].filter(Boolean) as string[];
+  ];
 };
 
 /** Shared parameter type for `runTests` and `collectTests`. */
 type PoolDispatchParams = {
+  testEnvironmentModule?: TestEnvironmentModuleReference;
   entries: EntryInfo[];
   assetNames: string[];
   getAssetFiles: (names: string[]) => Promise<Record<string, Buffer>>;
   getSourceMaps: (names: string[]) => Promise<Record<string, string>>;
+  getCompressedSourceMaps?: (
+    names: string[],
+  ) => Promise<Record<string, Buffer>>;
   diskSourceMapPaths?: Record<string, string>;
   setupEntries: EntryInfo[];
   updateSnapshot: SnapshotUpdateState;
@@ -150,6 +154,7 @@ const buildTask = async ({
   updateSnapshot,
   getAssetFiles,
   getSourceMaps,
+  getCompressedSourceMaps,
   diskSourceMapPaths: projectDiskSourceMapPaths,
   rpcMethods,
   getKnownCoverageStructures,
@@ -174,6 +179,7 @@ const buildTask = async ({
   updateSnapshot: SnapshotUpdateState;
   getAssetFiles: PoolDispatchParams['getAssetFiles'];
   getSourceMaps: PoolDispatchParams['getSourceMaps'];
+  getCompressedSourceMaps?: PoolDispatchParams['getCompressedSourceMaps'];
   diskSourceMapPaths?: PoolDispatchParams['diskSourceMapPaths'];
   rpcMethods: Omit<RuntimeRPC, 'getAssetsByEntry'>;
   getKnownCoverageStructures?: PoolTask['getKnownCoverageStructures'];
@@ -203,13 +209,17 @@ const buildTask = async ({
       if (mapPath) diskSourceMapPaths[name] = mapPath;
     }
   }
+  const loadWorkerSourceMaps: (names: string[]) => Promise<WorkerSourceMaps> =
+    getCompressedSourceMaps && supportsBinaryWorkerIPC(workerKind)
+      ? getCompressedSourceMaps
+      : getSourceMaps;
   const getAssets = async (
     requestedAssetNames = taskAssetNames,
     requestedSourceMapNames = requestedAssetNames,
   ) => {
     const [neededFiles, neededSourceMaps] = await Promise.all([
       getAssetFiles(requestedAssetNames),
-      getSourceMaps(requestedSourceMapNames),
+      loadWorkerSourceMaps(requestedSourceMapNames),
     ]);
     const assets = {
       assetFiles: neededFiles,
@@ -382,13 +392,12 @@ const workerErrorToResult = (
 
 export const createPool = async ({
   context,
-  testEnvironmentModules,
-  recordRss,
+  rss,
 }: {
   context: InternalContext;
-  testEnvironmentModules?: ReadonlyMap<string, TestEnvironmentModuleReference>;
-  recordRss?: RssTrace['record'];
+  rss?: RssTrace;
 }): Promise<{
+  readonly compileCacheDir: string | undefined;
   runTests: (
     params: PoolDispatchParams & {
       /** When provided, coverage data is passed to this callback immediately for caller-owned merging. */
@@ -399,6 +408,8 @@ export const createPool = async ({
       onTraceEvents?: (events: TraceEvent[]) => void;
       /** Records host-side pool slices in the caller-owned Perfetto trace. */
       traceSpan: TraceSpan;
+      /** Fired once every entry in this batch has entered the pool queue. */
+      onEnqueued?: () => void;
     },
   ) => Promise<{
     results: TestFileResult[];
@@ -420,6 +431,8 @@ export const createPool = async ({
   cleanupWorkerFixtures: () => Promise<Error[]>;
   /** Drain errors from reusable workers retired during a watch cycle. */
   drainWorkerStopErrors: () => Promise<Error[]>;
+  /** Drop the idle retention floor once no more tasks will be submitted. */
+  drainIdle: () => void;
   interrupt: () => void;
   close: () => Promise<void>;
 }> => {
@@ -454,7 +467,14 @@ export const createPool = async ({
     ? getVmWorkerCacheLimit(memoryLimit)
     : undefined;
 
+  const { coverage } = context.normalizedConfig;
+  // Deserialized bytecode can lose the precise source positions V8 coverage needs.
+  const v8Coverage = coverage?.enabled && coverage.provider === 'v8';
   const pool = new Pool({
+    prewarm:
+      !v8Coverage && (workerKind === 'forks' || workerKind === 'threads')
+        ? workerKind
+        : undefined,
     workerEntry: resolve(__dirname, './worker.js'),
     // VM pools amortize worker startup while recreating the VM realm for every
     // file, so host worker reuse is independent of the user's isolate setting.
@@ -467,7 +487,7 @@ export const createPool = async ({
     memoryLimit,
     maxWorkers,
     minWorkers,
-    recordRss,
+    rss,
     // Node keeps the last value of a single-value flag, so user flags follow
     // host flags; rstest's required flags stay last so users cannot disable them.
     execArgv: [
@@ -489,11 +509,14 @@ export const createPool = async ({
   const captureBundleCoverage = isBundleCoverageDebugEnabled();
 
   return {
+    compileCacheDir: pool.compileCacheDir,
     runTests: async ({
+      testEnvironmentModule,
       entries,
       assetNames,
       getAssetFiles,
       getSourceMaps,
+      getCompressedSourceMaps,
       diskSourceMapPaths,
       setupEntries,
       project,
@@ -504,6 +527,7 @@ export const createPool = async ({
       getKnownCoverageStructures,
       onTraceEvents,
       traceSpan,
+      onEnqueued,
     }) => {
       const projectName = project.name;
       const { runtimeConfig, deletedEnvKeys, color } = getWorkerConfig(
@@ -522,131 +546,138 @@ export const createPool = async ({
       // of order. Asset reads begin only after dispatch acquires a runner.
       let dispatchGate: Promise<void> = Promise.resolve();
 
-      const dispatchedResults = await Promise.all(
-        entries.map(async (entryInfo, index) => {
-          const gate = dispatchGate;
-          let releaseGate!: () => void;
-          dispatchGate = new Promise<void>((r) => {
-            releaseGate = r;
+      const entryPromises = entries.map(async (entryInfo, index) => {
+        const gate = dispatchGate;
+        let releaseGate!: () => void;
+        dispatchGate = new Promise<void>((r) => {
+          releaseGate = r;
+        });
+
+        try {
+          if (pool.closing) return;
+          const traceArgs = {
+            project: projectName,
+            testPath: entryInfo.testPath,
+          };
+          const { task, bundleCoverageAssets } = await traceSpan(
+            'host:build-task',
+            'host',
+            () =>
+              buildTask({
+                type: 'run',
+                workerKind,
+                entryInfo,
+                index,
+                context,
+                project,
+                runtimeConfig,
+                deletedEnvKeys,
+                color,
+                setupEntries,
+                setupAssets,
+                assetNames,
+                updateSnapshot,
+                getAssetFiles,
+                getSourceMaps,
+                getCompressedSourceMaps,
+                diskSourceMapPaths,
+                rpcMethods,
+                getKnownCoverageStructures,
+                traceSpan,
+                testEnvironmentModule,
+                buildId,
+                workerCacheLimit,
+                captureBundleCoverage,
+              }),
+            traceArgs,
+          );
+
+          task.onRetry = (attempt, ceiling) => {
+            rss?.record('worker:retry', {
+              ...traceArgs,
+              attempt,
+              ceiling,
+              signal: 'SIGKILL',
+            });
+            sink.discardAttempt(entryInfo.testPath);
+            logger.warn(
+              `${entryInfo.testPath}: worker killed by SIGKILL (likely OOM), attempt ${attempt}/${MAX_OOM_ATTEMPTS}; re-running with concurrency ceiling ${ceiling}`,
+            );
+          };
+          await gate;
+          if (pool.closing) return;
+          // `pool.runTest` claims a slot (or parks in `slotWaiters`)
+          // synchronously before its first await, and `traceSpan` invokes
+          // its callback synchronously, so releasing after this returns
+          // preserves the exact enqueue order.
+          const resultPromise = traceSpan(
+            'host:pool-run-test',
+            'host',
+            () => pool.runTest(task),
+            { ...traceArgs, worker: task.worker },
+          );
+          releaseGate();
+
+          const result = await resultPromise.catch(async (err: unknown) => {
+            if (err instanceof AssetLoadError) throw err.cause;
+            // Closing deliberately rejects queued and running tasks. They
+            // must not become worker-crash results during cancellation.
+            if (pool.closing) return;
+            const { fileResult, crashedResults } = workerErrorToResult(
+              err,
+              entryInfo.testPath,
+              projectName,
+              context,
+            );
+            // Each crashed case already fired `onTestCaseStart`; complete the
+            // pair with a live `onTestCaseResult` so incremental reporters
+            // (dot, custom accounting) render it, matching the final totals.
+            // Counting stays sourced from `fileResult.results`, so the state
+            // manager is intentionally not touched here to avoid
+            // double-counting.
+            for (const caseResult of crashedResults) {
+              await sink.emitTestCaseResult(caseResult);
+            }
+            return fileResult;
           });
 
-          try {
-            if (pool.closing) return;
-            const traceArgs = {
-              project: projectName,
-              testPath: entryInfo.testPath,
-            };
-            const { task, bundleCoverageAssets } = await traceSpan(
-              'host:build-task',
-              'host',
-              () =>
-                buildTask({
-                  type: 'run',
-                  workerKind,
-                  entryInfo,
-                  index,
-                  context,
-                  project,
-                  runtimeConfig,
-                  deletedEnvKeys,
-                  color,
-                  setupEntries,
-                  setupAssets,
-                  assetNames,
-                  updateSnapshot,
-                  getAssetFiles,
-                  getSourceMaps,
-                  diskSourceMapPaths,
-                  rpcMethods,
-                  getKnownCoverageStructures,
-                  traceSpan,
-                  testEnvironmentModule: testEnvironmentModules?.get(
-                    project.environmentName,
-                  ),
-                  buildId,
-                  workerCacheLimit,
-                  captureBundleCoverage,
-                }),
-              traceArgs,
-            );
+          if (!result || pool.closing) return;
 
-            task.onRetry = (attempt, ceiling) => {
-              sink.discardAttempt(entryInfo.testPath);
-              logger.warn(
-                `${entryInfo.testPath}: worker killed by SIGKILL (likely OOM), attempt ${attempt}/${MAX_OOM_ATTEMPTS}; re-running with concurrency ceiling ${ceiling}`,
-              );
-            };
-            await gate;
-            if (pool.closing) return;
-            // `pool.runTest` claims a slot (or parks in `slotWaiters`)
-            // synchronously before its first await, and `traceSpan` invokes
-            // its callback synchronously, so releasing after this returns
-            // preserves the exact enqueue order.
-            const resultPromise = traceSpan(
-              'host:pool-run-test',
-              'host',
-              () => pool.runTest(task),
-              { ...traceArgs, worker: task.worker },
-            );
-            releaseGate();
-
-            const result = await resultPromise.catch(async (err: unknown) => {
-              if (err instanceof AssetLoadError) throw err.cause;
-              // Closing deliberately rejects queued and running tasks. They
-              // must not become worker-crash results during cancellation.
-              if (pool.closing) return;
-              const { fileResult, crashedResults } = workerErrorToResult(
-                err,
-                entryInfo.testPath,
-                projectName,
-                context,
-              );
-              // Each crashed case already fired `onTestCaseStart`; complete the
-              // pair with a live `onTestCaseResult` so incremental reporters
-              // (dot, custom accounting) render it, matching the final totals.
-              // Counting stays sourced from `fileResult.results`, so the state
-              // manager is intentionally not touched here to avoid
-              // double-counting.
-              for (const caseResult of crashedResults) {
-                await sink.emitTestCaseResult(caseResult);
-              }
-              return fileResult;
-            });
-
-            if (!result || pool.closing) return;
-
-            if (result.coverage) {
-              onCoverageResult?.(result.coverage);
-              delete result.coverage;
-            }
-            const bundleCoverage: BundleCoverageResult | undefined =
-              bundleCoverageAssets
-                ? {
-                    project: projectName,
-                    testPath: entryInfo.testPath,
-                    assets: bundleCoverageAssets,
-                    rawV8: result.coverageRaw ?? null,
-                  }
-                : undefined;
-            if (result.coverageRaw != null) {
-              onRawCoverageResult?.(result.coverageRaw);
-              delete result.coverageRaw;
-            }
-            if (result.traceEvents) {
-              onTraceEvents?.(result.traceEvents);
-              delete result.traceEvents;
-            }
-            const enrichedResult = await sink.onTestFileResult(result);
-            return { result: enrichedResult, bundleCoverage };
-          } finally {
-            // Unblock the next entry even if `buildTask` threw before the
-            // dispatch above ran — otherwise the whole chain would deadlock.
-            // A second call after the in-`try` release is a harmless no-op
-            // (a Promise's resolve settles once).
-            releaseGate();
+          if (result.coverage) {
+            onCoverageResult?.(result.coverage);
+            delete result.coverage;
           }
-        }),
-      );
+          const bundleCoverage: BundleCoverageResult | undefined =
+            bundleCoverageAssets
+              ? {
+                  project: projectName,
+                  testPath: entryInfo.testPath,
+                  assets: bundleCoverageAssets,
+                  rawV8: result.coverageRaw ?? null,
+                }
+              : undefined;
+          if (result.coverageRaw != null) {
+            onRawCoverageResult?.(result.coverageRaw);
+            delete result.coverageRaw;
+          }
+          if (result.traceEvents) {
+            onTraceEvents?.(result.traceEvents);
+            delete result.traceEvents;
+          }
+          const enrichedResult = await sink.onTestFileResult(result);
+          return { result: enrichedResult, bundleCoverage };
+        } finally {
+          // Unblock the next entry even if `buildTask` threw before the
+          // dispatch above ran — otherwise the whole chain would deadlock.
+          // A second call after the in-`try` release is a harmless no-op
+          // (a Promise's resolve settles once).
+          releaseGate();
+        }
+      });
+      if (onEnqueued) {
+        void dispatchGate.then(onEnqueued);
+      }
+      const dispatchedResults = await Promise.all(entryPromises);
 
       const results = dispatchedResults.filter(
         (result) => result !== undefined,
@@ -664,10 +695,12 @@ export const createPool = async ({
       };
     },
     collectTests: async ({
+      testEnvironmentModule,
       entries,
       assetNames,
       getAssetFiles,
       getSourceMaps,
+      getCompressedSourceMaps,
       diskSourceMapPaths,
       setupEntries,
       project,
@@ -703,13 +736,12 @@ export const createPool = async ({
             updateSnapshot,
             getAssetFiles,
             getSourceMaps,
+            getCompressedSourceMaps,
             diskSourceMapPaths,
             rpcMethods,
             // `collect` does not participate in tracing.
             traceSpan: noopTraceSpan,
-            testEnvironmentModule: testEnvironmentModules?.get(
-              project.environmentName,
-            ),
+            testEnvironmentModule,
             workerCacheLimit,
           });
 
@@ -729,6 +761,7 @@ export const createPool = async ({
     },
     cleanupWorkerFixtures: () => pool.cleanupWorkerFixtures(),
     drainWorkerStopErrors: () => pool.drainWorkerStopErrors(),
+    drainIdle: () => pool.drainIdle(),
     interrupt: () => pool.interrupt(),
     close: () => pool.close(),
   };

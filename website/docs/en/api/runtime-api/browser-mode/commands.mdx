@@ -1,0 +1,275 @@
+---
+title: Commands
+description: Invoke custom host-side Node.js commands from Browser Mode tests with BrowserCommandContext, Playwright provider handles, and TypeScript typing.
+overviewHeaders: [2, 3]
+---
+
+import { ApiMeta } from '@components/ApiMeta';
+
+# Commands
+
+<ApiMeta addedVersion="1.0.0" />
+
+`commands` lets Browser Mode tests invoke custom Node.js functions registered under [`browser.commands`](/config/test/browser#commands). Commands execute in the host process with access to Node.js APIs and the active browser provider handles, while browser tests call them as async methods on `commands`.
+
+- **Type:** `BrowserCommands`
+
+## Basic usage
+
+Register commands under `browser.commands` in `rstest.config.ts`, then call them from browser tests through `import { commands } from '@rstest/browser'`:
+
+```ts filename="rstest.config.ts"
+import { defineConfig } from '@rstest/core';
+import type { BrowserContext, Page } from 'playwright';
+
+export default defineConfig({
+  browser: {
+    enabled: true,
+    provider: 'playwright',
+    commands: {
+      async emulateMedia(
+        ctx,
+        options: { reducedMotion?: 'reduce' | 'no-preference' },
+      ) {
+        const page = ctx.provider.page as Page;
+        await page.emulateMedia(options);
+      },
+      async grantClipboard(ctx) {
+        const context = ctx.provider.context as BrowserContext;
+        await context.grantPermissions(['clipboard-write']);
+      },
+      async clearPermissions(ctx) {
+        const context = ctx.provider.context as BrowserContext;
+        await context.clearPermissions();
+      },
+    },
+  },
+});
+```
+
+```ts filename="example.browser.test.ts"
+import { commands } from '@rstest/browser';
+import { expect, test } from '@rstest/core';
+
+declare module '@rstest/browser' {
+  interface BrowserCommands {
+    emulateMedia(options: {
+      reducedMotion?: 'reduce' | 'no-preference';
+    }): Promise<void>;
+    grantClipboard(): Promise<void>;
+    clearPermissions(): Promise<void>;
+  }
+}
+
+test('respects reduced motion', async ({ onTestFinished }) => {
+  await commands.emulateMedia({ reducedMotion: 'reduce' });
+  onTestFinished(() =>
+    commands.emulateMedia({ reducedMotion: 'no-preference' }),
+  );
+  expect(matchMedia('(prefers-reduced-motion: reduce)').matches).toBe(true);
+});
+```
+
+:::tip
+Tests within a file share the same Playwright `Page` and `BrowserContext`. Restore mutated browser state using `onTestFinished`, `afterEach`, or a reusable `test.extend(..., (_ctx, { onCleanup }) => ...)` fixture so state does not leak into subsequent tests.
+:::
+
+## BrowserCommandContext
+
+Every command receives a `BrowserCommandContext` as its first argument. Top-level fields are provider- and browser-agnostic; provider-specific handles live under `ctx.provider`.
+
+- **Type:**
+
+```ts
+type BrowserCommandProvider<THandles = {}> = {
+  readonly name: 'playwright';
+  readonly page: unknown;
+  readonly context: unknown;
+  readonly root: unknown;
+  readonly frame: () => Promise<unknown>;
+};
+
+type BrowserCommandContext<TProviderHandles = {}> = {
+  readonly projectName: string;
+  readonly projectRoot: string;
+  readonly instanceName: string;
+  readonly browserName: 'chromium' | 'firefox' | 'webkit';
+  readonly testPath: string;
+  readonly headless: boolean;
+  readonly provider: BrowserCommandProvider<TProviderHandles>;
+};
+```
+
+`page`, `context`, `root`, and `frame` on `ctx.provider` default to `unknown`. To get type completion, pass the Playwright types you use via the generic parameter, for example `BrowserCommandContext<{ page: Page; root: Page | FrameLocator }>`.
+
+- `projectName`: Host-authoritative name of the project owning the running test file.
+- `projectRoot`: Absolute root directory of the owning project.
+- `instanceName`: Effective browser instance name (`browser.instances[].name`, defaulting to `browserName`).
+- `browserName`: Active browser engine (`'chromium' | 'firefox' | 'webkit'`).
+- `testPath`: Absolute path to the executing test file.
+- `headless`: Whether the active browser instance is running headless.
+- `provider`: Active provider handle object containing `{ name }` plus provider-owned runtime handles.
+
+### ctx.provider
+
+- **Type:** `BrowserCommandProvider`
+
+With `provider: 'playwright'`, `ctx.provider` exposes the following Playwright handles:
+
+- `name` (`'playwright'`): Active provider name.
+- `page` (`Page`): Playwright `Page` for page-level APIs (`emulateMedia`, routing, input, CDP attachment).
+- `context` (`BrowserContext`): Playwright `BrowserContext` for permissions, cookies, storage, and `newCDPSession`.
+- `root` (`Page | FrameLocator`): Unified selector root for querying elements in both headless (top-level page) and headed (UI iframe) runs.
+- `frame()` (`() => Promise<Frame>`): Async getter for the Playwright `Frame` hosting the current test document.
+
+:::note
+Playwright's `context.newCDPSession()` is Chromium-only and rejects on Firefox and WebKit. Avoid calling `page.goto()` or closing `ctx.provider.page` from a command, as that navigates away from or tears down the Rstest browser runner.
+:::
+
+## TypeScript
+
+`@rstest/core` and `@rstest/browser` do not import or re-export Playwright types. Import Playwright types directly from `'playwright'` in your config or command module, just like with [`browser.providerOptions`](/config/test/browser#provideroptions).
+
+The generic parameter on `BrowserCommandContext<THandles>` and `BrowserCommandProvider<THandles>` is a user-supplied type annotation rather than a runtime check. In particular, type `root` as `Page | FrameLocator` (not `Page` alone) so commands stay compatible with both headless and headed modes.
+
+### InferBrowserCommands
+
+When your commands are defined in a separate file, use `InferBrowserCommands` to derive `BrowserCommands` automatically instead of maintaining a manual copy. It strips the leading `ctx` parameter and wraps return types in `Promise`:
+
+```ts filename="test/commands.ts"
+import type { BrowserCommand, BrowserCommandContext } from '@rstest/core';
+import type { Page } from 'playwright';
+
+type PwContext = BrowserCommandContext<{ page: Page }>;
+
+export const myCommands = {
+  async emulateReducedMotion(
+    ctx: PwContext,
+    reducedMotion: 'reduce' | 'no-preference',
+  ) {
+    await ctx.provider.page.emulateMedia({ reducedMotion });
+  },
+  getProjectName(ctx: PwContext) {
+    return ctx.projectName;
+  },
+} satisfies Record<string, BrowserCommand<PwContext>>;
+```
+
+```ts filename="test/env.d.ts"
+import type { InferBrowserCommands } from '@rstest/browser';
+import type { myCommands } from './commands';
+
+declare module '@rstest/browser' {
+  interface BrowserCommands extends InferBrowserCommands<typeof myCommands> {}
+}
+```
+
+```ts filename="example.browser.test.ts"
+import { commands } from '@rstest/browser';
+import { expect, test } from '@rstest/core';
+
+test('calls commands with inferred types', async () => {
+  // Return type `Promise<string>` is inferred from `myCommands.getProjectName`.
+  expect(await commands.getProjectName()).toBe('rstest');
+});
+```
+
+## Examples
+
+Rstest does not ship built-in filesystem or CDP helpers by default; expose only the narrow host operations your tests need through `browser.commands`. Below are common patterns using Playwright APIs and Node.js modules.
+
+### Using Playwright CDP
+
+Create a CDP session directly with `ctx.provider.context.newCDPSession(ctx.provider.page)` (Chromium only):
+
+```ts filename="rstest.config.ts"
+import { defineConfig, type BrowserCommandContext } from '@rstest/core';
+import type { BrowserContext, CDPSession, Page } from 'playwright';
+
+type CdpContext = BrowserCommandContext<{
+  page: Page;
+  context: BrowserContext;
+}>;
+
+const cdpSessions = new WeakMap<Page, CDPSession>();
+
+export default defineConfig({
+  browser: {
+    enabled: true,
+    provider: 'playwright',
+    commands: {
+      async throttleCpu(ctx: CdpContext, rate: number) {
+        const { page, context } = ctx.provider;
+        if (rate <= 1) {
+          const existing = cdpSessions.get(page);
+          cdpSessions.delete(page);
+          await existing?.detach();
+          return;
+        }
+        const cdp =
+          cdpSessions.get(page) ?? (await context.newCDPSession(page));
+        cdpSessions.set(page, cdp);
+        await cdp.send('Emulation.setCPUThrottlingRate', { rate });
+      },
+    },
+  },
+});
+```
+
+### Reading local files
+
+Use `ctx.projectRoot` with `node:fs/promises` and restrict access to an explicit allowlist of fixtures:
+
+```ts filename="rstest.config.ts"
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { defineConfig } from '@rstest/core';
+
+const FIXTURES = {
+  data: 'fixtures/data.json',
+} as const;
+
+export default defineConfig({
+  browser: {
+    enabled: true,
+    provider: 'playwright',
+    commands: {
+      async readFixture(ctx, name: keyof typeof FIXTURES) {
+        return fs.readFile(path.join(ctx.projectRoot, FIXTURES[name]), 'utf-8');
+      },
+    },
+  },
+});
+```
+
+### Returning binary data
+
+Use `ctx.provider.root` so element queries work identically in headless and headed modes, and encode `Buffer` values as base64 before returning them over JSON:
+
+```ts filename="rstest.config.ts"
+import { defineConfig, type BrowserCommandContext } from '@rstest/core';
+import type { FrameLocator, Page } from 'playwright';
+
+type RootContext = BrowserCommandContext<{ root: Page | FrameLocator }>;
+
+export default defineConfig({
+  browser: {
+    enabled: true,
+    provider: 'playwright',
+    commands: {
+      async screenshotElementBase64(ctx: RootContext, selector: string) {
+        const buffer = await ctx.provider.root.locator(selector).screenshot();
+        return buffer.toString('base64');
+      },
+    },
+  },
+});
+```
+
+## Constraints
+
+- **JSON serialization**: Command arguments and return values are transmitted as standard JSON values (and `undefined` for `void` commands). Encode binary values (such as `Buffer` from `screenshot()` or `fs.readFile()`) as base64 strings or arrays when returning them to the browser.
+- **Reserved names**: Command names cannot be empty or collide with `then`, `toJSON`, or `Object.prototype` properties (`constructor`, `__proto__`, `toString`, `valueOf`, etc.).
+- **Project isolation**: Commands are scoped per project and resolved using host-authoritative project identity. Calling a command configured on another project rejects with an unknown-command error.
+- **Test collection (`rstest list`)**: Calling `commands.*` while tests are being collected (such as at module top-level during `rstest list`) throws immediately to prevent side effects during collection. Commands called inside `test()` callbacks do not run during `rstest list`.
+- **No built-in file writes or raw browser CDP**: Rstest does not expose built-in `readFile`/`writeFile` commands or browser-side CDP proxies by default; expose only the narrow host operations your tests need.

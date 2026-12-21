@@ -13,6 +13,7 @@ import {
   isRpcEnvelope,
   isWorkerResponseEnvelope,
   type TestEnvironmentModuleFallback,
+  type WorkerCompileCache,
   type WorkerResponse,
   type WorkerMemoryReport,
   wrapRpc,
@@ -143,7 +144,7 @@ export class PoolRunner {
     return this.memoryLimitReached;
   }
 
-  start(): Promise<void> {
+  start(compileCache?: WorkerCompileCache): Promise<void> {
     return (this.startPromise ??= this.runOperation(async () => {
       if (this.state !== 'IDLE') {
         throw new Error(
@@ -179,6 +180,7 @@ export class PoolRunner {
         this.worker.send({
           type: 'start',
           workerId: this.workerId,
+          compileCache,
           ...(this.recordRss ? { traceRss: true } : {}),
         });
         await startDeferred.promise;
@@ -480,6 +482,9 @@ export class PoolRunner {
         }
         return;
       case 'workerCleanupStarted':
+        if (this.currentTask?.taskId === response.taskId && response.result) {
+          this.currentTask.provisionalResult = response.result;
+        }
         this.startFixtureCleanupTimer(response.taskId, 'Worker');
         return;
       case 'workerCleanupFinished':

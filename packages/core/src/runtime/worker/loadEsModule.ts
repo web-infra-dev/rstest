@@ -1,41 +1,44 @@
 import { existsSync } from 'node:fs';
-import { createRequire as createNativeRequire } from 'node:module';
+import { dirname as nativeDirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import vm, { type SourceTextModule } from 'node:vm';
 import path from 'pathe';
 import type { AssetFiles } from '../../types/worker';
 import { getAssetText } from '../../utils/assetFiles';
+import { isBun, isRelativePath } from '../../utils/helper';
 import { logger } from '../../utils/logger';
-import { clearCacheCleaners, clearSyntheticModuleCache } from './interop';
+import { createVmContextCache } from './interop';
+import {
+  clearLoaderCache,
+  defineRstestRequireResolve,
+} from './moduleLoaderUtils';
 import {
   createImportMetaResolve,
+  dynamicMockLookups,
+  type DynamicMockLookup,
+  importRegisteredMock,
   finalizeDynamicImport,
   loadWasm,
   resolveImportSpecifier,
 } from './resolveDynamicImport';
 import {
   RSTEST_DYNAMIC_IMPORT_HOOK,
+  RSTEST_REGISTER_MOCK_LOOKUP,
   RSTEST_IMPORT_META_RESOLVE_HOOK,
   RSTEST_REQUIRE_RESOLVE_HOOK,
 } from './runtimeHooks';
 import { workerCache } from './vm/cache';
-import { getVmExternalModules } from './vm/externalModulesLoader';
 import { isError } from '../../utils/isError';
 
 export const wrapperLength = 0;
 
-export enum EsmMode {
+enum EsmMode {
   Unknown = 0,
-  Evaluated = 1,
   Unlinked = 2,
 }
 
 const sourceUrlCommentRE = /\/\/[#@]\s*sourceURL=/;
-export const shouldInjectSourceURL = (): boolean => {
-  return typeof process !== 'undefined' && process.versions?.bun !== undefined;
-};
-
-const isRelativePath = (p: string) => /^\.\.?\//.test(p);
+export const shouldInjectSourceURL = (): boolean => isBun();
 
 const isPromise = (value: unknown, vmContext?: vm.Context): boolean => {
   if (
@@ -83,50 +86,6 @@ export const appendSourceURL = (
     : `${codeContent}\n${suffix}`;
 };
 
-const defineRstestRequireResolve =
-  ({
-    testPath,
-    distPath,
-    assetFiles,
-    vmContext,
-  }: {
-    testPath: string;
-    distPath: string;
-    assetFiles: AssetFiles;
-    vmContext?: vm.Context;
-  }) =>
-  (
-    specifier: string,
-    optionsOrOrigin?: string | { paths?: string[] },
-    maybeOrigin?: string,
-  ): string => {
-    const options =
-      typeof optionsOrOrigin === 'string' ? undefined : optionsOrOrigin;
-    const origin =
-      typeof optionsOrOrigin === 'string' ? optionsOrOrigin : maybeOrigin;
-    const resolveBase = origin ?? testPath;
-
-    const currentDirectory = path.dirname(origin ?? distPath);
-    const joinedPath = isRelativePath(specifier)
-      ? path.join(currentDirectory, specifier)
-      : specifier;
-    const normalizedPath = path.normalize(
-      joinedPath.startsWith('file://') ? fileURLToPath(joinedPath) : joinedPath,
-    );
-
-    if (assetFiles[normalizedPath] !== undefined) {
-      return normalizedPath;
-    }
-
-    return vmContext
-      ? getVmExternalModules(vmContext).resolveRequire(
-          specifier,
-          resolveBase,
-          options,
-        )
-      : createNativeRequire(resolveBase).resolve(specifier, options);
-  };
-
 const defineRstestDynamicImport =
   ({
     distPath,
@@ -134,6 +93,7 @@ const defineRstestDynamicImport =
     assetFiles,
     interopDefault,
     returnModule,
+    nativeDynamicImport = false,
     esmMode,
     runtimeDistPath,
     vmContext,
@@ -142,6 +102,7 @@ const defineRstestDynamicImport =
     esmMode: EsmMode;
     assetFiles: AssetFiles;
     returnModule?: boolean;
+    nativeDynamicImport?: boolean;
     distPath: string;
     runtimeDistPath?: string;
     testPath: string;
@@ -162,6 +123,18 @@ const defineRstestDynamicImport =
     const normalizedPath = path.normalize(
       joinedPath.startsWith('file://') ? fileURLToPath(joinedPath) : joinedPath,
     );
+
+    // Origin-less calls from generated external factories and static VM links must load the original.
+    if (runtimeDistPath && (nativeDynamicImport || (origin && !returnModule))) {
+      const mocked = importRegisteredMock(
+        getEsmCache(vmContext).get(runtimeDistPath),
+        specifier,
+        returnModule === true,
+        importAttributes,
+        vmContext,
+      );
+      if (mocked) return mocked;
+    }
 
     // `.wasm` always resolves to an on-disk source file (wasmLoader.mjs rewrites
     // direct imports; `new URL(...)` resolves source-relative, #1455). Resolve
@@ -223,21 +196,9 @@ const defineRstestDynamicImport =
     });
   };
 
-const esmCache = new Map<string, SourceTextModule>();
-const vmEsmCaches = new WeakMap<vm.Context, Map<string, SourceTextModule>>();
-
-const getEsmCache = (vmContext?: vm.Context): Map<string, SourceTextModule> => {
-  if (!vmContext) {
-    return esmCache;
-  }
-
-  let cache = vmEsmCaches.get(vmContext);
-  if (!cache) {
-    cache = new Map();
-    vmEsmCaches.set(vmContext, cache);
-  }
-  return cache;
-};
+const esmCaches = createVmContextCache<SourceTextModule>();
+const esmCache = esmCaches.defaultCache;
+const getEsmCache = esmCaches.get;
 
 // Cache only V8's parse/compile metadata; SourceTextModule instances remain
 // tied to the VM context that evaluated them.
@@ -313,13 +274,20 @@ export const loadModule = async ({
       ...(cachedData ? { cachedData } : {}),
       lineOffset: 0,
       columnOffset: 0,
-      initializeImportMeta: (meta) => {
+      initializeImportMeta: (meta, module) => {
+        Object.assign(meta, {
+          [RSTEST_REGISTER_MOCK_LOOKUP]: (lookup: DynamicMockLookup) =>
+            dynamicMockLookups.set(module, lookup),
+        });
         // @ts-expect-error Internal hook injected by RstestPlugin.
         meta[RSTEST_IMPORT_META_RESOLVE_HOOK] =
           createImportMetaResolve(vmContext);
-        meta.url = pathToFileURL(
+        const metaUrl = pathToFileURL(
           distPath === runtimeDistPath ? distPath : testPath,
-        ).toString();
+        );
+        meta.url = metaUrl.toString();
+        meta.filename = fileURLToPath(metaUrl);
+        meta.dirname = nativeDirname(meta.filename);
         // @ts-expect-error
         meta[RSTEST_DYNAMIC_IMPORT_HOOK] = defineRstestDynamicImport({
           assetFiles,
@@ -338,6 +306,7 @@ export const loadModule = async ({
           testPath,
           distPath: distPath || testPath,
           vmContext,
+          resolveFileUrl: true,
         });
       },
       importModuleDynamically: (specifier, _referencer, importAttributes) => {
@@ -348,6 +317,7 @@ export const loadModule = async ({
           runtimeDistPath,
           interopDefault,
           returnModule: true,
+          nativeDynamicImport: true,
           esmMode: EsmMode.Unlinked,
           vmContext,
           cacheCompilation,
@@ -415,24 +385,17 @@ export const loadModule = async ({
  * `keptRuntimeChunks`.
  * See https://github.com/web-infra-dev/rstest/issues/1373.
  */
-export const clearModuleCache = (keep?: string): void => {
-  if (keep) {
-    keptRuntimeChunks.add(keep);
-    for (const key of esmCache.keys()) {
-      if (!keptRuntimeChunks.has(key)) {
-        esmCache.delete(key);
-      }
-    }
-  } else {
-    esmCache.clear();
-    keptRuntimeChunks.clear();
-    // Nothing is kept, so no hook holds a reference to the accumulated assets.
-    for (const key of Object.keys(accumulatedAssetFiles)) {
-      delete accumulatedAssetFiles[key];
-    }
-    clearCacheCleaners();
-  }
-  clearSyntheticModuleCache();
+export const clearModuleCache = (
+  keep?: string,
+  evictAssetPaths?: readonly string[],
+): void => {
+  clearLoaderCache({
+    cache: esmCache,
+    keptRuntimeChunks,
+    accumulatedAssetFiles,
+    keep,
+    evictAssetPaths,
+  });
 };
 
 export const clearCompilationCache = (): void => {

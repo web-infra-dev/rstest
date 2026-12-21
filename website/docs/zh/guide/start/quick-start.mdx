@@ -15,7 +15,7 @@ import { Prompt } from '@rspress/core/theme';
 
 ## 在线示例
 
-你可以通过以下示例在线尝试 Rstest，无需任何设置：
+你可以通过以下示例在线体验 Rstest，无需任何本地配置：
 
 - [StackBlitz 示例](https://stackblitz.com/~/github.com/rstackjs/rstest-stackblitz-example)
 
@@ -44,11 +44,11 @@ import { PackageManagerTabs } from '@theme';
 
 ### Agent prompt
 
-如果你正在使用 Coding Agent，可以复制下面的 prompt 自动设置 Rstest（如需从 Jest、Vitest 或 Playwright Test 迁移，或安装 Agent Skills，见 [AI 指南](/guide/start/ai)）：
+如果你正在使用 Coding Agent，可以复制下面的 Prompt 自动安装与配置 Rstest（如需从 Jest、Vitest 或 Playwright Test 迁移，或安装 Agent Skills，见 [AI 指南](/guide/start/ai)）：
 
 <Prompt
-  title="设置 Rstest"
-  description="复制这个 prompt 并发送给你的 Coding Agent。"
+  title="安装与配置 Rstest"
+  description="复制这个 Prompt 并发送给你的 Coding Agent。"
   prompt={`Set up Rstest, the JavaScript testing framework, in this project by following the instructions here:
 https://rstest.rs/guide/start/agent-install.md`}
 />
@@ -61,7 +61,7 @@ https://rstest.rs/guide/start/agent-install.md`}
 
 接着在 `package.json` 中添加 `test` 脚本：
 
-```json title="package.json"
+```json filename="package.json"
 {
   "scripts": {
     "test": "rstest"
@@ -77,11 +77,11 @@ Rstest 内置了 `watch`、`run`、`list` 等命令，完整命令与选项见 [
 
 创建源码文件与对应的测试文件（也可以使用类似 [Rust 测试](https://doc.rust-lang.org/book/ch11-03-test-organization.html#the-tests-module-and-cfgtest)的[源码内联测试](/config/test/include-source)）：
 
-```ts title="src/index.ts"
+```ts filename="src/index.ts"
 export const sayHi = () => 'hi';
 ```
 
-```ts title="test/index.test.ts"
+```ts filename="test/index.test.ts"
 import { expect, test } from '@rstest/core';
 import { sayHi } from '../src/index';
 
@@ -90,7 +90,7 @@ test('should sayHi correctly', () => {
 });
 ```
 
-运行在[使用 Rstest](#使用-rstest) 中配置的命令，Rstest 会输出如下结果：
+运行上文[使用 Rstest](#使用-rstest) 中配置的测试命令，Rstest 会输出如下结果：
 
 ```bash
  ✓ test/index.test.ts (1)
@@ -106,7 +106,7 @@ Rstest 会转换 TypeScript 代码以运行测试，但不会检查类型。测�
 
 请单独运行项目的类型检查。对于已安装 TypeScript 并包含 `tsconfig.json` 的项目，可以添加以下脚本：
 
-```json title="package.json"
+```json filename="package.json"
 {
   "scripts": {
     "test": "rstest",

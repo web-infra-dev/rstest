@@ -33,6 +33,11 @@ describe('coverage-istanbul provider', () => {
     console.error = originalError;
   });
 
+  it('declares that worker collection does not need decoded asset buffers', () => {
+    const provider = new CoverageProvider(createOptions());
+    expect(provider.needsCollectAssets).toBe(false);
+  });
+
   it('returns null without touching the exit code when there is no coverage data', () => {
     delete globalWithCoverage.__coverage__;
     const provider = new CoverageProvider(createOptions());

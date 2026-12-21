@@ -5,6 +5,7 @@ import { glob, isDynamicPattern } from 'tinyglobby';
 import type { Project } from '../types';
 import {
   castArray,
+  escapeRegExp,
   isQuotedFilter,
   normalizeExactPathMatch,
   parsePosix,
@@ -128,7 +129,7 @@ export const filterProjects = (
 
       const escaped = (isNeg ? pattern.slice(1) : pattern)
         .split('*')
-        .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))
+        .map(escapeRegExp)
         .join('.*');
       return new RegExp(isNeg ? `^(?!${escaped}$)` : `^${escaped}$`);
     });

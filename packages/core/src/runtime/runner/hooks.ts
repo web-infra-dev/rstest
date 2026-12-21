@@ -121,7 +121,10 @@ export class HookRunner {
     const runHook = async (
       callback: BeforeEachListener | AfterEachListener,
     ) => {
-      const resolution = await fixtureResolver.resolveHookFixtures(callback);
+      const resolution = await fixtureResolver.resolveHookFixtures(
+        callback,
+        test.context,
+      );
       if (hookFailed || resolution.status === 'skipped') {
         return { status: 'skipped' as const };
       }

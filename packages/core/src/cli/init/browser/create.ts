@@ -12,7 +12,7 @@ import {
 } from '@clack/prompts';
 import { color, determineAgent } from '../../../utils';
 import { detectProject } from './detect';
-import type { BrowserProvider, Framework } from './templates';
+import type { BrowserProvider } from './templates';
 import {
   BROWSER_TEST_SCRIPT_KEY,
   DEFAULT_COMPONENT_BASE_NAME,
@@ -51,7 +51,6 @@ interface FilePreview {
   configFile: string;
   componentFile: string;
   testFile: string;
-  framework: Framework;
 }
 
 /**
@@ -104,7 +103,6 @@ function computeFilePreview(
     configFile,
     componentFile: `${testDir}/${baseName}${componentExt}`,
     testFile: `${testDir}/${baseName}${testExt}`,
-    framework: effectiveFramework,
   };
 }
 
@@ -152,7 +150,7 @@ async function createNonInteractive(
   // Show next steps
   console.log('  Next steps:');
   console.log(`    ${getInstallCommand(agent)}`);
-  console.log(`    ${getPlaywrightInstallCommand(agent, provider)}`);
+  console.log(`    ${getPlaywrightInstallCommand(agent)}`);
   console.log(`    ${getRunCommand(agent)}`);
   console.log();
 
@@ -267,7 +265,7 @@ async function createInteractive(
     `   ${color.cyan(getInstallCommand(agent))}`,
     '',
     `${color.bold('2.')} Install Playwright browsers:`,
-    `   ${color.cyan(getPlaywrightInstallCommand(agent, provider))}`,
+    `   ${color.cyan(getPlaywrightInstallCommand(agent))}`,
     '',
     `${color.bold('3.')} Run your tests:`,
     `   ${color.cyan(getRunCommand(agent))}`,

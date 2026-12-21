@@ -25,15 +25,30 @@ const stableJson = (value: unknown): string => {
   return JSON.stringify(value);
 };
 
-const formatEnvironmentName = (name: string): string =>
+export const formatEnvironmentName = (name: string): string =>
   name.replace(/[^a-zA-Z0-9\-_$]/g, '_');
 
-const formatGroupName = (projectName: string, groupIndex: number): string =>
-  `${projectName}-environment-${groupIndex}`;
+export const formatGroupName = (
+  projectName: string,
+  groupIndex: number,
+): string => `${projectName}-environment-${groupIndex}`;
 
-export const getProjectEnvironmentKey = (
+export const getSourceEnvironmentName = (
   project: InternalProjectContext,
-): string => stableJson(project.normalizedConfig.testEnvironment);
+): string =>
+  project._environmentGroup?.sourceEnvironmentName ?? project.environmentName;
+
+export const getSourceProjectName = (project: InternalProjectContext): string =>
+  project._environmentGroup?.sourceProjectName ?? project.name;
+
+export const hasEntries = (
+  entriesCache: Map<string, ProjectEntries>,
+  environmentName: string,
+): boolean =>
+  Object.keys(entriesCache.get(environmentName)?.entries || {}).length > 0;
+
+const getProjectEnvironmentKey = (project: InternalProjectContext): string =>
+  stableJson(project.normalizedConfig.testEnvironment);
 
 export const getEnvironmentKey = (
   testEnvironment: NormalizedProjectConfig['testEnvironment'],
@@ -51,6 +66,30 @@ export const getEnvironmentKey = (
     moduleReference.resolvedPath,
     moduleReference.bundlePath ?? '',
   ].join('\0');
+};
+
+const COMMENT_BATCH_SIZE = 16;
+
+const readEnvironmentComments = async (
+  entries: [string, string][],
+  ignoreInvalid: boolean,
+): Promise<(EnvironmentComment | null)[]> => {
+  const comments: (EnvironmentComment | null)[] = [];
+  for (let i = 0; i < entries.length; i += COMMENT_BATCH_SIZE) {
+    // Bound open files and preserve the first error in entry order.
+    const results = await Promise.allSettled(
+      entries
+        .slice(i, i + COMMENT_BATCH_SIZE)
+        .map(([, file]) => parseEnvironmentCommentFromFile(file)),
+    );
+    for (const result of results) {
+      if (result.status === 'rejected' && !ignoreInvalid) {
+        throw result.reason;
+      }
+      comments.push(result.status === 'fulfilled' ? result.value : null);
+    }
+  }
+  return comments;
 };
 
 export const groupProjectEntriesByEnvironment = async ({
@@ -95,15 +134,12 @@ export const groupProjectEntriesByEnvironment = async ({
     }
     const baseEnvironmentKey = getProjectEnvironmentKey(project);
 
-    for (const [entryName, testPath] of projectEntryItems) {
-      const comment = await parseEnvironmentCommentFromFile(testPath).catch(
-        (error: unknown) => {
-          if (ignoreInvalidEnvironmentComments) {
-            return null;
-          }
-          throw error;
-        },
-      );
+    const comments = await readEnvironmentComments(
+      projectEntryItems,
+      ignoreInvalidEnvironmentComments,
+    );
+    for (const [index, [entryName, testPath]] of projectEntryItems.entries()) {
+      const comment = comments[index];
       const testEnvironment = comment
         ? applyEnvironmentComment(
             project.normalizedConfig.testEnvironment,
@@ -146,11 +182,8 @@ export const groupProjectEntriesByEnvironment = async ({
 
     changed = true;
     let groupIndex = 0;
-    const sourceEnvironmentName =
-      project._environmentGroup?.sourceEnvironmentName ??
-      project.environmentName;
-    const sourceProjectName =
-      project._environmentGroup?.sourceProjectName ?? project.name;
+    const sourceEnvironmentName = getSourceEnvironmentName(project);
+    const sourceProjectName = getSourceProjectName(project);
     const baseTestEnvironment =
       project._environmentGroup?.baseTestEnvironment ??
       project.normalizedConfig.testEnvironment;

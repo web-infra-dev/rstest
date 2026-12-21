@@ -9,7 +9,7 @@ packages:
 autoDedupe: true
 
 catalog:
-  '@rsbuild/core': ~2.3.8
+  '@rsbuild/core': ~2.4.0-beta.0
   '@rsbuild/plugin-babel': ^2.1.0
   '@rsbuild/plugin-less': ^2.2.0
   '@rsbuild/plugin-node-polyfill': ^1.4.6
@@ -19,14 +19,18 @@ catalog:
   '@rsbuild/plugin-svgr': ^2.0.6
   '@rsbuild/plugin-vue': ^2.0.1
   '@rsbuild/plugin-vue-jsx': ^2.0.1
-  '@rslib/core': ~1.1.0
-  '@rspack/cli': ~2.3.6
-  '@rspack/core': ~2.3.6
+  '@rslib/core': ~1.1.1
+  '@rspack/cli': ~2.4.0-beta.0
+  '@rspack/core': ~2.4.0-beta.0
   '@rspack/dev-server': ~2.2.3
   '@rspack/plugin-react-refresh': ~2.0.4
-  '@rstackjs/maintainer-skills': '^1.0.0'
-  '@rstackjs/skills': '^1.0.0'
-  rstack: ^0.9.4
+  '@rstackjs/maintainer-skills': '^1.0.1'
+  '@rstackjs/skills': '^1.0.1'
+  rstack: ^0.10.0
+
+overrides:
+  # Keep bundlerChain types aligned until Rslib depends on Rsbuild 2.4.
+  '@rslib/core>@rsbuild/core': 'catalog:'
 
 permissions:
   '@rstackjs/maintainer-skills':
@@ -43,9 +47,6 @@ permissions:
 
 allowBuilds:
   '@parcel/watcher': false
-  '@swc/core': false
-  core-js-pure: false
-  keytar: false
   svelte-preprocess: false
 
 autoInstallPeers: false
@@ -72,17 +73,6 @@ minimumReleaseAgeExclude:
   - '@rslint/*'
   - '@rstackjs/*'
   - rsbuild-plugin-dts
-  # Renovate security update: svelte@5.55.7
-  - svelte@5.55.7
-  # Renovate security update: happy-dom@21.0.4
-  - happy-dom@21.0.4
-
-packageExtensions:
-  '@vue/test-utils':
-    peerDependencies:
-      '@vue/compiler-dom': 3.5.17
-      '@vue/server-renderer': 3.5.17
-      vue: ^3.5.17
 
 patchedDependencies:
   # Backport retry cleanup from vitest-dev/vitest#12052 to the v4 snapshot runtime.

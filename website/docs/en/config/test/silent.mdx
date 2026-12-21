@@ -2,11 +2,7 @@
 description: Silence intercepted console output from tests, or only keep logs for failed tasks.
 ---
 
-import { ApiMeta } from '@components/ApiMeta';
-
 # silent
-
-<ApiMeta addedVersion="0.10.0" />
 
 - **Type:** `boolean | 'passed-only'`
 - **Default:** `false`
@@ -41,7 +37,7 @@ import { Tab, Tabs } from '@theme';
 
 When `silent` is set to `'passed-only'`, console logs from passing tasks are buffered and discarded, while logs from failed tasks are replayed with the failure output.
 
-```ts title="example.test.ts"
+```ts filename="example.test.ts"
 import { describe, expect, it } from '@rstest/core';
 
 describe('math', () => {

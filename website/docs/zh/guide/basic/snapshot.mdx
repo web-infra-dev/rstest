@@ -107,7 +107,7 @@ test('file snapshot', async () => {
 
 ## 序列化输出
 
-通过 [expect.addSnapshotSerializer](/api/runtime-api/test-api/expect#expectaddsnapshotserializer) 注册自定义序列化器，用于脱敏敏感信息、规范化路径或格式化自定义对象：
+通过 [expect.addSnapshotSerializer](/api/runtime-api/test-api/expect#expectaddsnapshotserializer) 注册自定义序列化器，用于对敏感信息脱敏、规范化路径或格式化自定义对象：
 
 ```ts
 import { expect, test } from '@rstest/core';
@@ -149,7 +149,7 @@ test('serialized snapshot', () => {
 
 ## 最佳实践
 
-- **保持快照聚焦**：只序列化与当前断言相关的字段，时间戳、随机 ID 等易变字段用[属性匹配器](#属性匹配器)或自定义序列化器处理。
+- **控制快照粒度**：只序列化与当前断言相关的字段，时间戳、随机 ID 等易变字段用[属性匹配器](#属性匹配器)或自定义序列化器处理。
 - **为多个快照命名**：同一测试内有多个快照时，传入有区分度的名称：
 
 ```ts

@@ -1,7 +1,6 @@
 import type vm from 'node:vm';
 import type {
   EnvironmentName,
-  TestEnvironment,
   TestEnvironmentContext,
   TestEnvironmentReturn,
 } from '../../../types';
@@ -25,7 +24,6 @@ type VmEnvironmentReturn = {
 export const environmentLoaders: Record<
   Exclude<EnvironmentName, 'node'>,
   () => Promise<{
-    environment: TestEnvironment<typeof globalThis>;
     setup: (
       global: typeof globalThis,
       options: Record<string, any>,
@@ -40,9 +38,8 @@ export const environmentLoaders: Record<
   }>
 > = {
   jsdom: async () => {
-    const { environment, setupEnvironment, setupVM } = await import('./jsdom');
+    const { setupEnvironment, setupVM } = await import('./jsdom');
     return {
-      environment,
       setup: (global, options, context, environmentModule) =>
         setupEnvironment(
           global,
@@ -59,10 +56,8 @@ export const environmentLoaders: Record<
     };
   },
   'happy-dom': async () => {
-    const { environment, setupEnvironment, setupVM } =
-      await import('./happyDom');
+    const { setupEnvironment, setupVM } = await import('./happyDom');
     return {
-      environment,
       setup: (global, options, context, environmentModule) =>
         setupEnvironment(
           global,

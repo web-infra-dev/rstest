@@ -3,8 +3,6 @@ title: Hooks
 description: Run setup and teardown logic before or after tests and test suites.
 ---
 
-import { ApiMeta } from '@components/ApiMeta';
-
 # Hooks
 
 Register setup and teardown callbacks for suites and individual tests.
@@ -19,15 +17,7 @@ interface SuiteContext {
   meta: TaskMeta;
 }
 
-type BeforeAll = (
-  fn: (
-    ctx: SuiteContext,
-  ) =>
-    | void
-    | ((ctx: SuiteContext) => void | Promise<void>)
-    | Promise<void | ((ctx: SuiteContext) => void | Promise<void>)>,
-  timeout?: number,
-) => void;
+type BeforeAll = (fn: (ctx: SuiteContext) => unknown, timeout?: number) => void;
 ```
 
 Runs once before any test in the current suite (or once for the file when called at top level).
@@ -43,7 +33,7 @@ beforeAll(async (ctx) => {
 });
 ```
 
-Returning a function from `beforeAll` registers a suite cleanup callback that runs after the suite's `afterAll` hooks, in the order configured by [`sequence.hooks`](/config/test/sequence#sequencehooks):
+Rstest awaits the hook and ignores any non-function result. Returning a function from `beforeAll` registers a suite cleanup callback that runs after the suite's `afterAll` hooks, in the order configured by [`sequence.hooks`](/config/test/sequence#sequencehooks):
 
 ```ts
 import { beforeAll } from '@rstest/core';
@@ -71,13 +61,11 @@ afterAll(async (ctx) => {
 });
 ```
 
-<ApiMeta addedVersion="0.11.1" />
-
 `ctx.meta` is the mutable metadata object for the current suite. When a suite is declared with `describe(name, { meta }, fn)`, `ctx.meta` starts with the inherited metadata. File-level hooks write to `TestFileResult.meta`; hooks inside `describe` write to that suite's `TestResult.meta` in custom reporters.
 
 ## beforeEach
 
-- **Type:** `<ExtraContext = object>(fn: (ctx: TestContext & ExtraContext) => void | ((ctx: TestContext & ExtraContext) => void | Promise<void>) | Promise<void | ((ctx: TestContext & ExtraContext) => void | Promise<void>)>, timeout?: number) => void`
+- **Type:** `<ExtraContext = object>(fn: (ctx: TestContext & ExtraContext) => unknown, timeout?: number) => void`
 
 Runs before each test in the current suite. See [`TestContext`](/api/runtime-api/test-api/test#testcontext) for the fields on `ctx` (same for `afterEach`, `onTestFinished`, and `onTestFailed`).
 
@@ -89,7 +77,7 @@ beforeEach(async () => {
 });
 ```
 
-Returning a function from `beforeEach` registers a per-test cleanup callback that runs after all `afterEach` hooks for that test, in the order configured by [`sequence.hooks`](/config/test/sequence#sequencehooks):
+Rstest awaits the hook and ignores any non-function result. Returning a function from `beforeEach` registers a per-test cleanup callback that runs after all `afterEach` hooks for that test, in the order configured by [`sequence.hooks`](/config/test/sequence#sequencehooks):
 
 ```ts
 import { beforeEach } from '@rstest/core';
@@ -102,8 +90,6 @@ beforeEach(async () => {
   };
 });
 ```
-
-<ApiMeta addedVersion="0.11.4" />
 
 `beforeEach`, `afterEach`, and cleanups returned from `beforeEach` can consume fixtures created with `test.extend`. Pass the fixture interface as `ExtraContext` and destructure the required fixtures directly in the callback parameter. Rstest does not infer fixture dependencies from the hook body, and object rest properties or default values are not supported. See [Using fixtures in hooks](/api/runtime-api/test-api/test#using-fixtures-in-hooks).
 

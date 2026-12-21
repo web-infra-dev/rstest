@@ -1,7 +1,7 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join, relative } from 'pathe';
 import type { TestFileResult } from '../../types';
-import { logger, RESULTS_CACHE_DIR } from '../../utils';
+import { isDebug, logger, RESULTS_CACHE_DIR } from '../../utils';
 
 /**
  * Persistent, best-effort record of each test file's last-known runtime and
@@ -148,9 +148,12 @@ export const writeResultsCache = async (
     const deletedRelPaths = new Set(
       deletedTestPaths.map((p) => relative(rootPath, p)),
     );
-    for (const [key, entry] of Object.entries(files)) {
-      const relPath = key.slice(key.indexOf('\0') + 1);
-      if (deletedRelPaths.has(relPath) || now - entry.at > MAX_ENTRY_AGE_MS) {
+    for (const key of Object.keys(files)) {
+      if (
+        now - files[key]!.at > MAX_ENTRY_AGE_MS ||
+        (deletedRelPaths.size > 0 &&
+          deletedRelPaths.has(key.slice(key.indexOf('\0') + 1)))
+      ) {
         delete files[key];
       }
     }
@@ -164,6 +167,8 @@ export const writeResultsCache = async (
     await writeFile(tmp, JSON.stringify(data));
     await rename(tmp, cachePath(rootPath));
   } catch (error) {
-    logger.debug(`Failed to write test sequence cache: ${error}`);
+    if (isDebug) {
+      logger.debug(`Failed to write test sequence cache: ${error}`);
+    }
   }
 };

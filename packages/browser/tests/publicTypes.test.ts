@@ -28,13 +28,90 @@ const moduleResolutions = ['Bundler', 'NodeNext'] as const;
 
 const consumerSource = `
   import { expect } from '@rstest/core';
+  import type { BrowserCommand, BrowserCommandContext } from '@rstest/core';
   import {
+    commands,
     type BrowserElementExpect,
+    type InferBrowserCommands,
     type Locator,
     type ToMatchScreenshotOptions,
   } from '@rstest/browser';
 
+  type AssertEqual<A, B> =
+    (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
+      ? true
+      : false;
+  const assertExact = <T extends true>(): T => true as T;
+
+  type HostCommands = {
+    echo: (ctx: BrowserCommandContext, text: string, count?: number) => Promise<string>;
+    bundle: (ctx: BrowserCommandContext) => Promise<{ label: string; ok: boolean }>;
+    ping: () => 'pong';
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    anyReturn: () => any;
+  };
+
+  declare module '@rstest/browser' {
+    interface BrowserCommands extends InferBrowserCommands<HostCommands> {
+      manualCommand(flag: boolean): Promise<number>;
+    }
+  }
+
+  export const checkHostCommandsShape = (cmds: HostCommands) => {
+    const record: Record<string, BrowserCommand> = cmds;
+    return record;
+  };
+
+  export async function verifyCommandsTypes() {
+    const echoed: string = await commands.echo('hello');
+    const echoedWithCount: string = await commands.echo('hello', 2);
+    const bundled: { label: string; ok: boolean } = await commands.bundle();
+    const pong: 'pong' = await commands.ping();
+    const manual: number = await commands.manualCommand(true);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    assertExact<AssertEqual<Awaited<ReturnType<typeof commands.anyReturn>>, any>>();
+    // @ts-expect-error wrong argument type for inferred command
+    await commands.echo(123);
+    // @ts-expect-error wrong argument type for manual augmented command
+    await commands.manualCommand('yes');
+    // @ts-expect-error unknown command must fail type checking
+    await commands.nonExistentCommand();
+    return { echoed, echoedWithCount, bundled, pong, manual };
+  }
+
+  // @ts-expect-error InferBrowserCommands rejects non-callable entries
+  export type InvalidInferredCommands = InferBrowserCommands<{ notFn: number }>;
+
+  type ProjectACommands = {
+    seed: (ctx: BrowserCommandContext, role: 'admin') => Promise<{ id: string }>;
+    onlyA: (ctx: BrowserCommandContext) => Promise<string>;
+  };
+
+  type ProjectBCommands = {
+    seed: (ctx: BrowserCommandContext, count: number) => Promise<number>;
+    onlyB: (ctx: BrowserCommandContext) => Promise<boolean>;
+  };
+
+  export async function verifyScopedClients() {
+    const clientA = commands as unknown as InferBrowserCommands<ProjectACommands>;
+    const clientB = commands as unknown as InferBrowserCommands<ProjectBCommands>;
+
+    const seededA: { id: string } = await clientA.seed('admin');
+    const resultA: string = await clientA.onlyA();
+    const seededB: number = await clientB.seed(3);
+    const resultB: boolean = await clientB.onlyB();
+
+    // @ts-expect-error clientA does not expose ProjectB commands
+    await clientA.onlyB();
+    // @ts-expect-error clientB enforces ProjectB's signature for seed
+    await clientB.seed('admin');
+
+    return { seededA, resultA, seededB, resultB };
+  }
+
   export function expectElement(locator: Locator) {
+    // @ts-expect-error internal IR must not leak onto the public Locator type
+    void locator.ir;
     return expect.element(locator);
   }
 
@@ -134,6 +211,82 @@ describe('@rstest/browser public types', () => {
         expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
         const emitted = readFileSync(join(tmpDir, 'out/index.d.ts'), 'utf-8');
         expect(emitted).not.toContain('/*elided*/');
+        expect(emitted).not.toContain('playwright');
+      } finally {
+        rmSync(tmpDir, { recursive: true, force: true });
+      }
+    });
+
+    it(`compiles @rstest/browser client declarations without @types/node or playwright (${moduleResolution})`, () => {
+      const tmpDir = mkdtempSync(join(tmpdir(), 'rstest-browser-dts-web-'));
+      try {
+        linkPackage(tmpDir, '@rstest/core', coreDir);
+        linkPackage(tmpDir, '@rstest/browser', browserDir);
+        for (const pkg of ['@rsbuild/core', '@types/chai']) {
+          const target = [coreDir, repoRoot]
+            .map((root) => join(root, 'node_modules', pkg))
+            .find((candidate) => existsSync(candidate));
+          if (target) {
+            linkPackage(tmpDir, pkg, target);
+          }
+        }
+
+        writeFileSync(
+          join(tmpDir, 'package.json'),
+          JSON.stringify({
+            name: 'rstest-browser-dts-web-consumer',
+            type: 'module',
+          }),
+        );
+        writeFileSync(
+          join(tmpDir, 'index.ts'),
+          `
+            import {
+              commands,
+              type InferBrowserCommands,
+            } from '@rstest/browser';
+            declare module '@rstest/browser' {
+              interface BrowserCommands {
+                ping(label: string): Promise<string>;
+              }
+            }
+            type ScopedHost = {
+              read(ctx: unknown, key: string): Promise<string>;
+              count(ctx: unknown): number;
+            };
+            export type Derived = InferBrowserCommands<ScopedHost>;
+            export const scoped = commands as unknown as Derived;
+            export const run = async () => {
+              const pong: string = await commands.ping('hi');
+              const value: string = await scoped.read('k');
+              const n: number = await scoped.count();
+              return { pong, value, n };
+            };
+          `,
+        );
+        writeFileSync(
+          join(tmpDir, 'tsconfig.json'),
+          JSON.stringify({
+            compilerOptions: {
+              target: 'ES2022',
+              lib: ['ES2022', 'DOM'],
+              module: moduleResolution === 'NodeNext' ? 'NodeNext' : 'ESNext',
+              moduleResolution,
+              strict: true,
+              noEmit: true,
+              skipLibCheck: false,
+              types: [],
+            },
+            include: ['index.ts'],
+          }),
+        );
+
+        const result = spawnSync(
+          process.execPath,
+          [tscBin, '--project', join(tmpDir, 'tsconfig.json')],
+          { encoding: 'utf-8' },
+        );
+        expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
       } finally {
         rmSync(tmpDir, { recursive: true, force: true });
       }

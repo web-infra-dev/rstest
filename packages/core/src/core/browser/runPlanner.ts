@@ -90,8 +90,13 @@ export function createBrowserRunPlanner({
     !isFuzzyBasenameFilter(filter) &&
     nodeProjects.some((project) => isInsideProject(filter, project));
 
-  const browserConfigHookProjects =
-    getUserRstestConfigPluginProjects(browserProjects);
+  const browserConfigHookProjects = getUserRstestConfigPluginProjects(
+    browserProjects,
+  ).filter(
+    (project) =>
+      !context.relatedMatchedProjects ||
+      context.relatedMatchedProjects.has(project.environmentName),
+  );
   // Keeps browser `modifyRstestConfig` hooks single-shot across the discovery
   // boot and the real run.
   const appliedModifyRstestConfigEnvironments = new Set<string>();

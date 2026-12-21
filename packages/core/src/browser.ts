@@ -117,7 +117,18 @@ export type {
   WorkerState,
 } from './types';
 // Utils needed by browser package
-export { color, isDebug, isTTY, logger, serializableConfig } from './utils';
+export {
+  color,
+  createDeferred,
+  type Deferred,
+  escapeRegExp,
+  isDebug,
+  isObject,
+  isTTY,
+  logger,
+  serializableConfig,
+  toError,
+} from './utils';
 // Worker concurrency primitives shared with @rstest/browser
 export { getNumCpus, parseWorkers, resolveWorkerCount } from './utils/workers';
 export type { ResolveWorkerCountOptions } from './utils/workers';

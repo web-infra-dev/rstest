@@ -12,11 +12,16 @@ import { JsonReporter } from '../reporter/json';
 import { JUnitReporter } from '../reporter/junit';
 import { MdReporter } from '../reporter/md';
 import { VerboseReporter } from '../reporter/verbose';
-import { reporterFileKey } from '../reporter/utils';
+import {
+  markReporterSkipsCoveragePayload,
+  reporterFileKey,
+} from '../reporter/utils';
 import type {
   BuiltInReporterNames,
   InternalContext,
+  InternalNormalizedConfig,
   InternalProjectContext,
+  InternalResolvedRstestConfig,
   NormalizedConfig,
   NormalizedProjectConfig,
   Project,
@@ -45,14 +50,8 @@ import {
   getReportedProjects,
   selectCliInstanceProjects,
 } from './browser/browserInstances';
+import { formatEnvironmentName } from './environment/environmentGroups';
 import { TestStateManager } from './execution/stateManager';
-
-/**
- * Only letters, numbers, "-", "_", and "$" are allowed.
- */
-function formatEnvironmentName(name: string): string {
-  return name.replace(/[^a-zA-Z0-9\-_$]/g, '_');
-}
 
 type OutputModuleConfig = {
   federation: boolean;
@@ -104,6 +103,7 @@ export class Rstest implements InternalContext {
   public relatedFilters?: string[];
   public relatedMode?: 'related' | 'changed';
   public relatedResolutionEmpty?: boolean;
+  public relatedMatchedProjects?: ReadonlySet<string>;
   public changedCoverageFilters?: string[];
   public relatedRerunReason?: 'forceRerunTrigger';
   public relatedRerunFiles?: string[];
@@ -126,7 +126,7 @@ export class Rstest implements InternalContext {
   public version: string;
   public rootPath: string;
   public originalConfig: RstestConfig;
-  public normalizedConfig: NormalizedConfig;
+  public normalizedConfig: InternalNormalizedConfig;
   public reporterResults: {
     results: TestFileResult[];
     testResults: TestResult[];
@@ -164,7 +164,7 @@ export class Rstest implements InternalContext {
       embedded = false,
       initializeReporters = true,
     }: Options,
-    userConfig: RstestConfig,
+    userConfig: InternalResolvedRstestConfig,
   ) {
     this.cwd = cwd;
     this.command = command;
@@ -234,6 +234,9 @@ export class Rstest implements InternalContext {
           config.isolate = rstestConfig.isolate;
           config.coverage = rstestConfig.coverage;
           config.bail = rstestConfig.bail;
+          config.onlyFailures = rstestConfig.onlyFailures;
+          config.update = rstestConfig.update;
+          config.passWithNoTests = rstestConfig.passWithNoTests;
           // `resolveSnapshotPath` and `onConsoleLog` are omitted from
           // ProjectConfig (root-only), so they must be copied down; otherwise the
           // per-project event pump reads `undefined` and silently drops the root
@@ -392,6 +395,17 @@ const reportersMap = {
   blob: BlobReporter,
 } satisfies Record<BuiltInReporterNames, new (...args: any[]) => unknown>;
 
+const builtInReporterNeedsCoverage = {
+  default: false,
+  dot: false,
+  verbose: false,
+  'github-actions': false,
+  junit: false,
+  json: false,
+  md: false,
+  blob: true,
+} satisfies Record<BuiltInReporterNames, boolean>;
+
 const isBuiltInReporterName = (name: string): name is BuiltInReporterNames =>
   name in reportersMap;
 
@@ -416,9 +430,14 @@ async function createReporters(context: InternalContext): Promise<Reporter[]> {
         typeof import('@rsbuild/core').rspack.experiments.resolver.ResolverFactory
       >
     | undefined;
+  const { cliInstances: _cliInstances, ...publicBrowser } =
+    initConfig.config.browser;
   const reporterContext: ReporterContext = {
     rootPath: initConfig.rootPath,
-    config: initConfig.config,
+    config: {
+      ...initConfig.config,
+      browser: publicBrowser,
+    },
   };
   try {
     for (const reporter of castArray(context.normalizedConfig.reporters)) {
@@ -436,15 +455,17 @@ async function createReporters(context: InternalContext): Promise<Reporter[]> {
           const Reporter = reportersMap[name] as new (
             config: typeof initConfig & { options: object },
           ) => Reporter;
-          result.push(
-            new Reporter({
-              ...initConfig,
-              options: {
-                showProjectName: reportedProjects.length > 1,
-                ...options,
-              },
-            }),
-          );
+          const instance = new Reporter({
+            ...initConfig,
+            options: {
+              showProjectName: reportedProjects.length > 1,
+              ...options,
+            },
+          });
+          if (!builtInReporterNeedsCoverage[name]) {
+            markReporterSkipsCoveragePayload(instance);
+          }
+          result.push(instance);
           continue;
         }
 

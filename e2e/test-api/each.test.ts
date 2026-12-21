@@ -179,6 +179,38 @@ it.each([[growing]])('json array %j', () => {
   expect(expect.getState().currentTestName).toBe('json array [1]');
 });
 
+interface TemplateCase {
+  a: number;
+  b: number;
+  expected: number;
+}
+
+it.each<TemplateCase>`
+  a    | b    | expected
+  ${1} | ${2} | ${3}
+`('template interface generic $a + $b = $expected', ({ a, b, expected }) => {
+  expect(a + b).toBe(expected);
+});
+
+it.each`
+  a    | b    | expected
+  ${2} | ${3} | ${5}
+`(
+  'template inline parameter type $a + $b = $expected',
+  ({ a, b, expected }: TemplateCase) => {
+    expect(a + b).toBe(expected);
+  },
+);
+
+describe.each<TemplateCase>`
+  a    | b    | expected
+  ${3} | ${4} | ${7}
+`('describe template interface $a + $b', ({ a, b, expected }) => {
+  it('adds values', () => {
+    expect(a + b).toBe(expected);
+  });
+});
+
 const jsonRow = {
   first: {
     toJSON() {

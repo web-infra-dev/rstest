@@ -30,9 +30,10 @@ export default {
     enabled: process.env.TRACE_RSS_STAGE === 'coverage',
     provider: 'v8',
     include: ['src/**'],
-    reporters: [
-      fileURLToPath(new URL('./coverage-block.cjs', import.meta.url)),
-    ],
+    reporters:
+      process.env.TRACE_RSS_STAGE === 'coverage'
+        ? [fileURLToPath(new URL('./coverage-block.cjs', import.meta.url))]
+        : ['text'],
   },
   tools: {
     rspack(config) {

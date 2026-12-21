@@ -13,7 +13,6 @@ The runtime environment used for Node-mode test execution.
 Rstest runs tests in Node.js by default. For web apps, set `testEnvironment` to `'jsdom'` or `'happy-dom'` instead.
 
 import { Tab, Tabs } from '@theme';
-import { ApiMeta } from '@components/ApiMeta';
 
 <Tabs defaultValue='rstest.config.ts'>
   <Tab label="CLI">
@@ -60,7 +59,7 @@ test('DOM test', () => {
 
 Pass `options` to configure the environment constructor directly (for example, `url` for `jsdom`):
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -85,8 +84,6 @@ On Bun, `forks` and `vmForks` use JSON IPC, so their options must also be JSON-c
 
 #### Environment prebundle
 
-<ApiMeta addedVersion="0.11.6" />
-
 Rstest can prebundle a test environment before workers load it. This reduces repeated module resolution and initialization work when many test files use the same DOM environment. Since 0.12.0, this optimization is enabled by default in `auto` mode.
 
 The `prebundle` option accepts:
@@ -95,9 +92,9 @@ The `prebundle` option accepts:
 - `true`: always prebundle the selected built-in environment.
 - `false`: disable the prebundle and load the environment natively.
 
-The current automatic compatibility matrix covers jsdom 15–26 and 29–30, and happy-dom 20–21. Other major versions stay on the native path unless `prebundle: true` is set explicitly.
+In `auto` mode, Rstest can prebundle jsdom 15–26, 29–30 and stable releases from `31.0.x` through `31.3.x`, plus happy-dom 20–21. New jsdom 31 minor releases use native loading until Rstest verifies compatibility. Set `prebundle: true` to try the prebundle with other versions.
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -114,7 +111,7 @@ The prebundle is optional. If your DOM environment behaves differently after ena
 
 The prebundle is used only by the test environment. Imports of `jsdom` or `happy-dom` in your test code and dependencies follow the normal bundling and externalization rules; they do not share the environment's prebundle. DOM constructors from those imports can therefore differ from the test environment's constructors.
 
-Rstest automatically falls back to native loading if it cannot build, load, or validate a prebundle. Validation covers known problem cases, not every API:
+Rstest falls back to native loading if the build or import fails, or if the bundle lacks required exports. For jsdom versions supported by `auto`, Rstest skips the extra DOM and CSS check even with `prebundle: true`. If the bundled jsdom constructor fails before entering `beforeParse`, Rstest retries once with the native package. Once `beforeParse` starts, Rstest propagates errors to avoid running user callbacks or page scripts twice.
 
 - Bundling can change how an environment resolves runtime assets, executable helpers, and optional or native dependencies, even if the bundle imports successfully.
 - For example, jsdom 27 and 28 can resolve an optional CSS implementation differently after bundling, causing `getComputedStyle()` to fail. `auto` uses native loading for these versions. With `prebundle: true`, Rstest probes this known case and falls back if validation fails.
@@ -123,11 +120,9 @@ The environment package is resolved from the project's dependencies first, then 
 
 ### Environment comments
 
-<ApiMeta addedVersion="0.10.5" />
-
 You can override the environment for a single test file by adding an environment comment near the top of the file:
 
-```ts title="example.test.ts"
+```ts filename="example.test.ts"
 // @rstest-environment jsdom
 
 test('DOM test', () => {
@@ -138,7 +133,7 @@ test('DOM test', () => {
 
 Use `@rstest-environment-options` to pass environment options for the annotated file. The options must be a single-line JSON object:
 
-```ts title="example.test.ts"
+```ts filename="example.test.ts"
 // @rstest-environment jsdom
 // @rstest-environment-options { "url": "https://example.com/" }
 

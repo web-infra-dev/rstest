@@ -39,7 +39,7 @@ import {
  * purpose: `prepareRsbuild` re-reads it inside its config hook and
  * `syncNodeProjects` splices it in place, so ownership never leaves here.
  */
-export type NodeBuild = {
+type NodeBuild = {
   /** Already prepared, config-hooked, and `initConfigs`-ed by the planner. */
   readonly rsbuildInstance: RsbuildInstance;
   readonly setupFileState: SetupFileState;
@@ -76,7 +76,7 @@ export interface TestPlanner extends BrowserRunPlan {
   readonly nodeBuild: NodeBuild | undefined;
 }
 
-export type CreateTestPlannerOptions = {
+type CreateTestPlannerOptions = {
   browserProjects: InternalProjectContext[];
   nodeProjects: InternalProjectContext[];
   isWatchMode: boolean;
@@ -122,11 +122,16 @@ export async function createTestPlanner(
   const emptyNodeProjects = nodeProjects.filter(
     (project) => !plannedNodeSourceNames.has(project.environmentName),
   );
+  const emptyNodePluginProjects = context.relatedResolutionEmpty
+    ? []
+    : getUserRstestConfigPluginProjects(emptyNodeProjects).filter(
+        (project) =>
+          !context.relatedMatchedProjects ||
+          context.relatedMatchedProjects.has(project.environmentName),
+      );
   const rsbuildProjects: InternalProjectContext[] = [
     ...plan.nodeProjectsToRun,
-    ...(isWatchMode
-      ? emptyNodeProjects
-      : getUserRstestConfigPluginProjects(emptyNodeProjects)),
+    ...(isWatchMode ? emptyNodeProjects : emptyNodePluginProjects),
   ];
 
   /**

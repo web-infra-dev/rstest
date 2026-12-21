@@ -1,6 +1,6 @@
 import type { TaskMeta, TaskMetaValue } from '../../types';
 
-export const cloneTaskMetaValue = (value: TaskMetaValue): TaskMetaValue => {
+const cloneTaskMetaValue = (value: TaskMetaValue): TaskMetaValue => {
   if (Array.isArray(value)) {
     return value.map(cloneTaskMetaValue);
   }
@@ -29,7 +29,10 @@ export const cloneTaskMeta = (meta?: TaskMeta): TaskMeta => {
 export const mergeTaskMeta = (
   inherited: TaskMeta | undefined,
   local: TaskMeta | undefined,
-): TaskMeta => ({
-  ...cloneTaskMeta(inherited),
-  ...cloneTaskMeta(local),
-});
+): TaskMeta => {
+  // Registration already deep-cloned the local metadata for this task.
+  if (local && (!inherited || Object.keys(inherited).length === 0)) {
+    return local;
+  }
+  return { ...cloneTaskMeta(inherited), ...local };
+};

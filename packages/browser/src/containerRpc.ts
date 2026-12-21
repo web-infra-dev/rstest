@@ -1,5 +1,5 @@
 import type { IncomingMessage } from 'node:http';
-import { logger } from '@rstest/core/internal/browser';
+import { isDebug, logger } from '@rstest/core/internal/browser';
 import { type BirpcReturn, createBirpc } from 'birpc';
 import type { WebSocket, WebSocketServer } from 'ws';
 import type {
@@ -11,7 +11,7 @@ import type {
 
 export type { ContainerRpcMethods, HostRpcMethods };
 
-export type ContainerRpc = BirpcReturn<ContainerRpcMethods, HostRpcMethods>;
+type ContainerRpc = BirpcReturn<ContainerRpcMethods, HostRpcMethods>;
 
 // ============================================================================
 // RPC Session & Hub - Multiplexes WebSocket connections per headed container
@@ -22,7 +22,7 @@ export type ContainerRpc = BirpcReturn<ContainerRpcMethods, HostRpcMethods>;
  * Multiple containers share a single WebSocketServer through {@link ContainerRpcHub},
  * while each session keeps its own transport epoch and settlement callbacks.
  */
-export class ContainerRpcSession {
+class ContainerRpcSession {
   private ws: WebSocket | null = null;
   private rpc: ContainerRpc | null = null;
   private methods: HostRpcMethods;
@@ -145,21 +145,30 @@ export class ContainerRpcSession {
     await this.rpc?.onHostConfigUpdate(config);
   }
 
+  /** Notify container of test files skipped without reloading (e.g. bail) */
+  async notifyTestFilesSkipped(testFiles: string[]): Promise<void> {
+    await this.rpc?.onTestFilesSkipped(testFiles);
+  }
+
   /** Grant a run to a test file's frame and navigate it */
   async reloadTestFile(
     testFile: string,
     runId: string,
     testNamePattern?: string,
   ): Promise<void> {
-    logger.debug(
-      `[Browser UI] reloadTestFile called, rpc: ${this.rpc ? 'exists' : 'null'}, ws: ${this.ws ? 'exists' : 'null'}`,
-    );
+    if (isDebug) {
+      logger.debug(
+        `[Browser UI] reloadTestFile called, rpc: ${this.rpc ? 'exists' : 'null'}, ws: ${this.ws ? 'exists' : 'null'}`,
+      );
+    }
     if (!this.rpc) {
       throw new Error('Browser UI RPC not available for reloadTestFile');
     }
-    logger.debug(
-      `[Browser UI] Calling reloadTestFile: ${testFile} (run ${runId})`,
-    );
+    if (isDebug) {
+      logger.debug(
+        `[Browser UI] Calling reloadTestFile: ${testFile} (run ${runId})`,
+      );
+    }
     await this.rpc.reloadTestFile(testFile, runId, testNamePattern);
   }
 }
@@ -190,9 +199,11 @@ export class ContainerRpcHub {
   constructor(wss: WebSocketServer) {
     wss.on('connection', (ws: WebSocket, req?: IncomingMessage) => {
       const containerId = parseContainerId(req);
-      logger.debug(
-        `[Browser UI] Container WebSocket connected (containerId: ${containerId ?? '<default>'})`,
-      );
+      if (isDebug) {
+        logger.debug(
+          `[Browser UI] Container WebSocket connected (containerId: ${containerId ?? '<default>'})`,
+        );
+      }
       if (containerId) {
         const session = this.sessions.get(containerId);
         if (session) {

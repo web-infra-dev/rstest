@@ -862,6 +862,50 @@ describe('formatTestError', () => {
     expect(error.message).toBe('foo is not defined');
   });
 
+  it('preserves the members of a renamed AggregateError subclass from another realm', async () => {
+    const failure = runInNewContext(`
+      class CleanupError extends AggregateError {
+        name = 'CleanupError';
+      }
+      new CleanupError([new TypeError('close failed')], 'cleanup failed')
+    `);
+    expect(failure).not.toBeInstanceOf(AggregateError);
+    expect(await formatTestError(failure)).toMatchObject([
+      {
+        name: 'CleanupError',
+        errors: [{ name: 'TypeError', message: 'close failed' }],
+      },
+    ]);
+
+    const ordinary = Object.assign(new Error('validation failed'), {
+      errors: ['missing field'],
+    });
+    expect((await formatTestError(ordinary))[0]).not.toHaveProperty('errors');
+  });
+
+  it('preserves shared aggregate members and stops at cycles', async () => {
+    const root = new AggregateError([], 'root');
+    const shared = new TypeError('shared failure', { cause: root });
+    const nested = {
+      name: 'AggregateError',
+      message: 'nested',
+      errors: [shared, 404, root],
+    };
+    root.errors.push(nested, shared);
+    const [error] = await formatTestError(root);
+    expect(error?.errors).toEqual([
+      expect.objectContaining({
+        message: 'nested',
+        errors: [
+          expect.objectContaining({ message: 'shared failure' }),
+          expect.objectContaining({ message: '404' }),
+        ],
+      }),
+      expect.objectContaining({ message: 'shared failure' }),
+    ]);
+    expect(error?.errors?.[1]).not.toHaveProperty('cause');
+  });
+
   it('keeps the cause chain of an error', async () => {
     const root = new TypeError('fetch failed');
     const middle = new Error('Request failed', { cause: root });

@@ -1,14 +1,11 @@
 import type { InternalProjectContext, ProjectEntries } from '../../types';
-import { groupProjectEntriesByEnvironment } from './environmentGroups';
+import {
+  groupProjectEntriesByEnvironment,
+  hasEntries,
+} from './environmentGroups';
 import { isBrowserProject } from './isBrowserProject';
 
 type GlobTestSourceEntries = (name: string) => Promise<Record<string, string>>;
-
-const hasEntries = (
-  entriesCache: Map<string, ProjectEntries>,
-  environmentName: string,
-): boolean =>
-  Object.keys(entriesCache.get(environmentName)?.entries || {}).length > 0;
 
 export const resolveRunnableProjectsByEntries = async ({
   projects,

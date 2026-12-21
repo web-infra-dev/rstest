@@ -61,11 +61,16 @@ describe('browser mode - viewport', () => {
     }
   });
 
-  it('restores viewports without an explicit size', async () => {
-    const { expectExecSuccess } = await runBrowserCli('viewport', {
+  it('defaults to 1280x720 and restores viewports when browser.viewport is omitted', async () => {
+    const isolated = await runBrowserCli('viewport', {
       args: ['--config', 'rstest.full.config.mts'],
     });
-    await expectExecSuccess();
+    await isolated.expectExecSuccess();
+
+    const nonIsolated = await runBrowserCli('viewport', {
+      args: ['--config', 'rstest.full.config.mts', '--isolate=false'],
+    });
+    await nonIsolated.expectExecSuccess();
   });
 
   it('keeps mobile-emulated viewport scale stable', async () => {

@@ -14,7 +14,7 @@ import type { ScreenshotComparison } from '@rstest/browser/protocol';
  * every grant mounts a fresh browsing context and a run can never be serviced
  * by a document the previous run left behind. It carries no identity.
  */
-export type FrameLease = {
+type FrameLease = {
   runId: string;
   boot: number;
   comparisons: Map<string, ScreenshotComparison>;

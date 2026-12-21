@@ -5,7 +5,7 @@ import { applyRstestWatchIgnored } from '../watch/watchInvalidation';
 import type { TestEntryPathState } from './moduleCacheControl';
 
 class TestFileWatchPlugin {
-  private readonly contextToWatch: string | null = null;
+  private readonly contextToWatch: string;
 
   constructor(contextToWatch: string) {
     this.contextToWatch = contextToWatch;
@@ -15,10 +15,6 @@ class TestFileWatchPlugin {
     compiler.hooks.afterCompile.tap(
       'Rstest:TestFileWatchPlugin',
       (compilation) => {
-        if (this.contextToWatch === null) {
-          return;
-        }
-
         const contextDep = compilation.contextDependencies;
         if (!contextDep.has(this.contextToWatch)) {
           contextDep.add(this.contextToWatch);
@@ -36,7 +32,6 @@ export const pluginEntryWatch: (params: {
   virtualModules: Record<string, Record<string, string>>;
   testEntryPathState?: TestEntryPathState;
   isWatch: boolean;
-  configFilePath?: string;
 }) => RsbuildPlugin = ({
   isWatch,
   globTestSourceEntries,

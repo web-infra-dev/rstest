@@ -7,6 +7,19 @@ import type {
 } from '../../types';
 import { reporterFileKey } from '../../reporter/utils';
 
+function removeRunningTest(tests: TestCaseInfo[], testId: string): void {
+  for (let i = 0; i < tests.length; i++) {
+    if (tests[i]!.testId === testId) {
+      if (i === tests.length - 1) {
+        tests.pop();
+      } else {
+        tests.splice(i, 1);
+      }
+      return;
+    }
+  }
+}
+
 export class TestStateManager {
   public runningModules: ReturnType<RstestTestState['getRunningModules']> =
     new Map();
@@ -44,12 +57,7 @@ export class TestStateManager {
         results: [result],
       });
     } else {
-      const runningTestIndex = currentModule.runningTests.findIndex(
-        (test) => test.testId === result.testId,
-      );
-      if (runningTestIndex !== -1) {
-        currentModule.runningTests.splice(runningTestIndex, 1);
-      }
+      removeRunningTest(currentModule.runningTests, result.testId);
       currentModule.results.push(result);
     }
     if (result.status === 'failed') {
@@ -67,12 +75,7 @@ export class TestStateManager {
         results: [],
       });
     } else {
-      const runningTestIndex = currentModule.runningTests.findIndex(
-        (runningTest) => runningTest.testId === test.testId,
-      );
-      if (runningTestIndex !== -1) {
-        currentModule.runningTests.splice(runningTestIndex, 1);
-      }
+      removeRunningTest(currentModule.runningTests, test.testId);
       currentModule.runningTests.push(test);
     }
   }

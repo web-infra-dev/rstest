@@ -2,6 +2,7 @@ import { Rstest } from '../../src/core/rstest';
 import { createPool } from '../../src/pool';
 import { Pool } from '../../src/pool/pool';
 import { createPoolWorker } from '../../src/pool/workers';
+import { compressSourceMap } from '../../src/utils/assetFiles';
 import { noopTraceSpan } from '../../src/utils/trace';
 import {
   ControlledWorker,
@@ -116,5 +117,79 @@ it('loads assets only for occupied slots and keeps payloads off queued tasks', a
     release();
     await Promise.allSettled(results);
     await pool.close();
+  }
+});
+
+it.each([
+  { runtime: 'Node', isBun: false },
+  { runtime: 'Bun', isBun: true },
+])('selects the source map loader for forks on $runtime', async ({ isBun }) => {
+  const originalBunVersion = process.versions.bun;
+  const worker = new ControlledWorker(true);
+  rs.mocked(createPoolWorker).mockReturnValueOnce(worker);
+
+  const rawMap = '{"version":3,"sources":["/first.test.ts"],"mappings":""}';
+  const compressedMap = compressSourceMap(rawMap);
+  const getSourceMaps = rs.fn(async () => ({ '/first.js': rawMap }));
+  const getCompressedSourceMaps = rs.fn(async () => ({
+    '/first.js': compressedMap,
+  }));
+
+  const context = new Rstest(
+    {
+      cwd: __dirname,
+      command: 'run',
+      projects: [],
+      initializeReporters: false,
+    },
+    { pool: { type: 'forks', maxWorkers: 1 }, isolate: false },
+  );
+
+  if (isBun) {
+    process.versions.bun = originalBunVersion ?? '1.0.0';
+  } else {
+    Reflect.deleteProperty(process.versions, 'bun');
+  }
+
+  const pool = await createPool({ context });
+  try {
+    await pool.runTests({
+      entries: [
+        {
+          testPath: '/first.test.ts',
+          distPath: '/first.js',
+          chunks: [],
+          files: ['/first.js'],
+        },
+      ],
+      assetNames: ['/first.js'],
+      getAssetFiles: async () => ({ '/first.js': Buffer.from('export {};') }),
+      getSourceMaps,
+      getCompressedSourceMaps,
+      setupEntries: [],
+      updateSnapshot: 'none',
+      project: context.projects[0]!,
+      traceSpan: noopTraceSpan,
+    });
+
+    const runRequest = worker.send.mock.calls
+      .map(([request]) => request)
+      .find((request) => request.type === 'run');
+    expect(runRequest?.options.assets?.sourceMaps).toEqual({
+      '/first.js': isBun ? rawMap : compressedMap,
+    });
+    expect(
+      isBun ? getSourceMaps : getCompressedSourceMaps,
+    ).toHaveBeenCalledWith(['/first.js']);
+    expect(
+      isBun ? getCompressedSourceMaps : getSourceMaps,
+    ).not.toHaveBeenCalled();
+  } finally {
+    await pool.close();
+    if (originalBunVersion === undefined) {
+      Reflect.deleteProperty(process.versions, 'bun');
+    } else {
+      process.versions.bun = originalBunVersion;
+    }
   }
 });

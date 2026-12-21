@@ -5,7 +5,7 @@ import {
   type IncomingMessage,
   type ServerResponse,
 } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { type AddressInfo, isIPv6 } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import type { Rspack, BrowserName } from '@rstest/core';
 import {
@@ -13,6 +13,8 @@ import {
   applyWebMockRspackConfig,
   color,
   CompileFailedError,
+  createDeferred,
+  escapeRegExp,
   excludeVirtualSetupFromCoverage,
   getSetupFiles,
   getTestEntries,
@@ -31,6 +33,7 @@ import {
   RSTEST_ENV_SYMBOL_KEY,
   rsbuild,
   serializableConfig,
+  toError,
 } from '@rstest/core/internal/browser';
 import openEditor from 'open-editor';
 import { dirname, join, normalize, relative, resolve } from 'pathe';
@@ -40,7 +43,7 @@ import { WebSocketServer } from 'ws';
 import { validateBrowserConfig } from './configValidation';
 import type { ContainerRpcHub } from './containerRpc';
 import type { HeadedRunRegistry } from './headedRunRegistry';
-import { createDeferredPromise } from './hostPayloads';
+import { toContextKey } from './pathUtils';
 import {
   assertPathWithinRoot,
   createSessionToken,
@@ -64,6 +67,7 @@ import { getBrowserProviderImplementation } from './providers';
 import { getHeadlessConcurrency } from './concurrency';
 import { encodeOpaqueValue } from './launchKey';
 import { createLaunchPool, type LaunchPool } from './launchPool';
+import { DEFAULT_BROWSER_VIEWPORT, type ViewportSize } from './viewport';
 import { resolveBrowserViewportPreset } from './viewportPresets';
 import {
   type BrowserWatchInvalidationState,
@@ -110,20 +114,16 @@ class RstestBrowserRuntimePlugin {
 
       override generate() {
         return `
-var __rstest_browser_test_entry_ids__ = Object.create(null);
-
-__webpack_require__.rstest_register_browser_test_entry = (path, id) => {
-  __rstest_browser_test_entry_ids__[path] = id;
-};
-
-function __rstest_clean_browser_test_entry__(testEntryPath) {
-  var testEntryId = __rstest_browser_test_entry_ids__[testEntryPath];
-  if (testEntryId !== undefined) {
-    delete __webpack_module_cache__[testEntryId];
+function __rstest_clean_browser_module_cache__(moduleIds) {
+  for (var i = 0; i < moduleIds.length; i++) {
+    var id = moduleIds[i];
+    if (id !== undefined && id !== null) {
+      delete __webpack_module_cache__[id];
+    }
   }
 }
 
-(globalThis[${JSON.stringify(RSTEST_BROWSER_CACHE_CLEANERS_KEY)}] ??= new Set()).add(__rstest_clean_browser_test_entry__);
+(globalThis[${JSON.stringify(RSTEST_BROWSER_CACHE_CLEANERS_KEY)}] ??= new Set()).add(__rstest_clean_browser_module_cache__);
 `;
       }
     }
@@ -147,7 +147,7 @@ function __rstest_clean_browser_test_entry__(testEntryPath) {
         extractSourceMap: true,
       });
 
-      if (isDebug()) {
+      if (isDebug) {
         logger.log(
           `[rstest:browser] extractSourceMap rule added for: ${this.browserRuntimeDir}`,
         );
@@ -167,8 +167,28 @@ export type BrowserProjectServer = {
   environmentName: string;
   rsbuildInstance: RsbuildInstance;
   close: () => Promise<void>;
-  port: number;
+  origin: string;
   manifestPath: string;
+};
+
+export const resolveBrowserServerOrigin = ({
+  host,
+  boundAddress,
+  port,
+}: {
+  host: string;
+  boundAddress: string;
+  port: number;
+}): string => {
+  let originHost: string;
+  if (boundAddress === '0.0.0.0') {
+    originHost = '127.0.0.1';
+  } else if (boundAddress === '::') {
+    originHost = '[::1]';
+  } else {
+    originHost = isIPv6(host) ? `[${host}]` : host;
+  }
+  return new URL(`http://${originHost}:${port}`).origin;
 };
 
 /**
@@ -306,9 +326,9 @@ export type BrowserRuntime = {
    */
   launchSpecs: BrowserLaunchSpec[];
   /**
-   * Owner of every browser process. Browsers launch on demand through the pool
-   * (rows lease theirs by `launchKey`) and at most `pool.maxWorkers` headless
-   * ones are open at once.
+   * Owner of every browser process. Rows lease theirs by `launchKey` (headless
+   * launches may also be speculatively prewarmed during runtime startup) and at
+   * most `pool.maxWorkers` headless ones are open at once.
    */
   launchPool: LaunchPool;
   wsPort?: number;
@@ -328,16 +348,14 @@ export type BrowserRuntime = {
 
 export const resolveViewport = (
   viewport: BrowserViewport | undefined,
-): { width: number; height: number } | null => {
-  if (!viewport) {
-    return null;
-  }
-
+): ViewportSize => {
   if (typeof viewport === 'string') {
-    return resolveBrowserViewportPreset(viewport);
-  }
-
-  if (
+    const preset = resolveBrowserViewportPreset(viewport);
+    if (preset) {
+      return { ...preset };
+    }
+  } else if (
+    viewport &&
     typeof viewport.width === 'number' &&
     Number.isFinite(viewport.width) &&
     viewport.width > 0 &&
@@ -351,7 +369,7 @@ export const resolveViewport = (
     };
   }
 
-  return null;
+  return { ...DEFAULT_BROWSER_VIEWPORT };
 };
 
 const applyDefaultWatchOptions = (
@@ -363,6 +381,7 @@ const applyDefaultWatchOptions = (
   rspackConfig.watchOptions ??= {};
 
   if (!isWatchMode) {
+    rspackConfig.incremental ??= false;
     rspackConfig.watchOptions.ignored = '**/**';
     return;
   }
@@ -441,7 +460,7 @@ const createBrowserRsbuildDevConfig = (
   };
 } => {
   return {
-    writeToDisk: isDebug(),
+    writeToDisk: isDebug,
     // `enableHmr` is gated to headed watch by `shouldEnableBrowserHmr` — the one
     // path that reuses a page. See that helper for why fresh-page runs (headless,
     // or any one-shot) must not receive HMR pushes.
@@ -510,12 +529,8 @@ const globPatternsToRegExp = (patterns: string[]): RegExp => {
   return new RegExp(`(?:${regexParts.join('|')})$`);
 };
 
-const REGEXP_SPECIAL_CHARACTERS = /[|\\{}()[\]^$+*?.]/g;
 const PATH_SEPARATOR_SOURCE = String.raw`[\\/]`;
 const WINDOWS_ABSOLUTE_PATH_SOURCE = String.raw`[A-Za-z]:[\\/]`;
-
-const escapeRegExp = (value: string): string =>
-  value.replace(REGEXP_SPECIAL_CHARACTERS, '\\$&');
 
 const normalizePathForRegExp = (value: string): string =>
   normalize(value).replaceAll('\\', '/');
@@ -762,7 +777,7 @@ export const buildBrowserRuntimeRows = (
     throw new Error('No browser-enabled projects found.');
   }
   for (const project of browserProjects) {
-    const { browser, setupFiles } = project.normalizedConfig;
+    const { browser } = project.normalizedConfig;
     // Per-project and browser-agnostic: every row of a project shares the
     // projection so one Map entry backs all its rows.
     const runtimeConfig = serializableConfig(
@@ -786,15 +801,18 @@ export const buildBrowserRuntimeRows = (
       rows.push({
         name: project.name,
         browserName: entry.browserName,
-        instanceName: entry.name,
+        instanceName: entry.instanceName,
+        reportedName: entry.name,
         headless,
         environmentName: project.environmentName,
         projectRoot: normalize(project.rootPath),
-        hasSetupFiles: (setupFiles?.length ?? 0) > 0,
         screenshotFailures: entry.screenshotFailures,
         viewport: entry.viewport,
         expect: entry.expect,
         providerOptions: entry.providerOptions,
+        ...(browser.commands === undefined
+          ? {}
+          : { commands: browser.commands }),
         runtimeConfig,
         launchKey: spec.key,
       });
@@ -891,40 +909,18 @@ const toSafeVarName = (name: string): string => {
   return name.replace(/[^a-zA-Z0-9_]/g, '_');
 };
 
-// Host-side mirror of the browser runtime's `toContextKey` (client/runner.ts):
-// `./<path-relative-to-project-root>` with forward slashes. The runtime derives
-// the same key from the target test file, so the non-watch import map below must
-// key by the identical form for `loadTest(key)` to resolve.
-export const toContextKey = (
-  filePath: string,
-  projectRootPosix: string,
-): string => {
-  const posixPath = normalize(filePath);
-  // Only strip the root at a path boundary: a bare `startsWith` would mangle a
-  // sibling like `/repo/pkg-extra/a.test.ts` under root `/repo/pkg`.
-  const withinRoot =
-    posixPath === projectRootPosix ||
-    posixPath.startsWith(`${projectRootPosix}/`);
-  if (!withinRoot) {
-    // Test file outside the project root: use the absolute path as the key so
-    // the runtime `toAbsolutePath` can round-trip it. A `./`-prefixed relative
-    // key would be re-rooted under projectRoot and point at a nonexistent file.
-    return posixPath;
-  }
-  const rel = posixPath.slice(projectRootPosix.length);
-  return rel.startsWith('/') ? `.${rel}` : `./${rel}`;
-};
-
 const generateManifestModule = ({
   manifestPath,
   entries,
   isWatchMode,
+  enableCacheControl,
 }: {
   manifestPath: string;
   entries: Array<
     Pick<BrowserProjectEntries, 'project' | 'setupFiles' | 'testFiles'>
   >;
   isWatchMode: boolean;
+  enableCacheControl: boolean;
 }): string => {
   const manifestDirPosix = normalize(dirname(manifestPath));
 
@@ -956,7 +952,7 @@ const generateManifestModule = ({
   lines.push('];');
   lines.push('');
 
-  // 2. Setup loaders for each project
+  // 2. Setup loaders and weak module IDs for each project
   lines.push('// Setup loaders for each project');
   lines.push('export const projectSetupLoaders = {');
   for (const { project, setupFiles } of entries) {
@@ -964,6 +960,20 @@ const generateManifestModule = ({
     for (const filePath of setupFiles) {
       const relativePath = toRelativeImport(filePath);
       lines.push(`    () => import(${JSON.stringify(relativePath)}),`);
+    }
+    lines.push('  ],');
+  }
+  lines.push('};');
+  lines.push('');
+
+  lines.push('export const projectSetupModuleIds = {');
+  for (const { project, setupFiles } of entries) {
+    lines.push(`  ${JSON.stringify(project.name)}: [`);
+    if (enableCacheControl) {
+      for (const filePath of setupFiles) {
+        const relativePath = toRelativeImport(filePath);
+        lines.push(`    require.resolveWeak(${JSON.stringify(relativePath)}),`);
+      }
     }
     lines.push('  ],');
   }
@@ -991,7 +1001,11 @@ const generateManifestModule = ({
         projectRootPosix,
       );
       const { includeSource } = project.normalizedConfig;
-      const emitContext = (contextVarName: string, regExp: RegExp): void => {
+      const emitContext = (
+        contextVarName: string,
+        regExp: RegExp,
+        mode: 'lazy' | 'weak' = 'lazy',
+      ): void => {
         lines.push(
           `const ${contextVarName} = import.meta.webpackContext(${JSON.stringify(projectRootPosix)}, {`,
         );
@@ -1000,12 +1014,20 @@ const generateManifestModule = ({
         if (excludeRegExp) {
           lines.push(`  exclude: ${excludeRegExp.toString()},`);
         }
-        lines.push("  mode: 'lazy',");
+        lines.push(`  mode: '${mode}',`);
         lines.push('});');
       };
 
       if (includeSource.length === 0) {
         emitContext(varName, includeRegExp);
+        if (enableCacheControl) {
+          emitContext(`${varName}_weak`, includeRegExp, 'weak');
+          lines.push(
+            `const ${varName}_resolve = (key) => { try { return ${varName}_weak.resolve(key); } catch { return undefined; } };`,
+          );
+        } else {
+          lines.push(`const ${varName}_resolve = () => undefined;`);
+        }
       } else {
         // In-source test files (`includeSource`) carry an
         // `if (import.meta.rstest)` block. The include context can't see them,
@@ -1015,8 +1037,9 @@ const generateManifestModule = ({
         // source-context keys would execute never-probed files and fail with
         // "No test suites found"). The probed list can go stale until a
         // manifest refresh; scheduled-by-path loading never does.
+        const sourceRegExp = globPatternsToRegExp(includeSource);
         emitContext(`${varName}_include`, includeRegExp);
-        emitContext(`${varName}_source`, globPatternsToRegExp(includeSource));
+        emitContext(`${varName}_source`, sourceRegExp);
         const probedKeys = testFiles.map((filePath) =>
           toContextKey(filePath, projectRootPosix),
         );
@@ -1034,6 +1057,15 @@ const generateManifestModule = ({
         );
         lines.push('  },');
         lines.push(');');
+        if (enableCacheControl) {
+          emitContext(`${varName}_include_weak`, includeRegExp, 'weak');
+          emitContext(`${varName}_source_weak`, sourceRegExp, 'weak');
+          lines.push(
+            `const ${varName}_resolve = (key) => { try { return ${varName}_includeKeys.has(key) ? ${varName}_include_weak.resolve(key) : ${varName}_source_weak.resolve(key); } catch { return undefined; } };`,
+          );
+        } else {
+          lines.push(`const ${varName}_resolve = () => undefined;`);
+        }
       }
     } else {
       // One-shot runs: the file set is fixed and already filtered, so emit an
@@ -1054,6 +1086,20 @@ const generateManifestModule = ({
       );
       lines.push(`  keys: () => Object.keys(${varName}_modules),`);
       lines.push('});');
+      if (enableCacheControl) {
+        lines.push(`const ${varName}_ids = {`);
+        for (const filePath of testFiles) {
+          const key = toContextKey(filePath, projectRootPosix);
+          const importPath = toRelativeImport(filePath);
+          lines.push(
+            `  ${JSON.stringify(key)}: require.resolveWeak(${JSON.stringify(importPath)}),`,
+          );
+        }
+        lines.push('};');
+        lines.push(`const ${varName}_resolve = (key) => ${varName}_ids[key];`);
+      } else {
+        lines.push(`const ${varName}_resolve = () => undefined;`);
+      }
     }
     lines.push('');
   }
@@ -1065,27 +1111,13 @@ const generateManifestModule = ({
     lines.push(`  ${JSON.stringify(project.name)}: {`);
     lines.push(`    getTestKeys: () => ${varName}.keys(),`);
     lines.push(`    loadTest: (key) => ${varName}(key),`);
+    lines.push(`    resolveTestModuleId: (key) => ${varName}_resolve(key),`);
     lines.push(
       `    projectRoot: ${JSON.stringify(normalize(project.rootPath))},`,
     );
     lines.push('  },');
   }
   lines.push('};');
-  lines.push('');
-
-  // 5. Backward compatibility exports (use first project as default)
-  lines.push('// Backward compatibility: export first project as default');
-  lines.push('export const projectConfig = projects[0];');
-  lines.push(
-    'export const setupLoaders = projectSetupLoaders[projects[0].name] || [];',
-  );
-  lines.push('const _defaultCtx = projectTestContexts[projects[0].name];');
-  lines.push(
-    'export const getTestKeys = () => _defaultCtx ? _defaultCtx.getTestKeys() : [];',
-  );
-  lines.push(
-    'export const loadTest = (key) => _defaultCtx ? _defaultCtx.loadTest(key) : Promise.reject(new Error("No project found"));',
-  );
 
   return `${lines.join('\n')}\n`;
 };
@@ -1230,7 +1262,9 @@ const handleOpenInEditor = async (
     res.statusCode = 204;
     res.end();
   } catch (error) {
-    logger.debug(`[Browser UI] Failed to open editor: ${String(error)}`);
+    if (isDebug) {
+      logger.debug(`[Browser UI] Failed to open editor: ${String(error)}`);
+    }
     res.statusCode = 500;
     res.end('Failed to open editor');
   }
@@ -1301,6 +1335,7 @@ export const createBrowserRuntime = async ({
   containerDistPath,
   containerDevServer,
   configOnly,
+  prewarmLaunchKeys,
   appliedModifyRstestConfigEnvironments,
 }: {
   context: InternalContext;
@@ -1323,6 +1358,13 @@ export const createBrowserRuntime = async ({
   containerDistPath?: string;
   containerDevServer?: string;
   configOnly?: boolean;
+  /**
+   * Ordered unique headless launch keys to prewarm once `buildProjectServer`
+   * has started Rspack's async compilation, so Playwright import and browser
+   * process startup overlap `waitForBuilds` without delaying Rsbuild setup.
+   * Ignored when `configOnly` is true.
+   */
+  prewarmLaunchKeys?: readonly string[];
   appliedModifyRstestConfigEnvironments?: Set<string>;
 }): Promise<BrowserRuntime> => {
   // ---- Shared singletons (created once, wired into every project server) ----
@@ -1381,6 +1423,7 @@ export const createBrowserRuntime = async ({
     project: InternalProjectContext;
     modules: Record<string, string>;
     virtualModules: Record<string, string>;
+    enableCacheControl: boolean;
   }> = [];
 
   // No browser launches at construction, so the config-only runtime shares it.
@@ -1399,7 +1442,7 @@ export const createBrowserRuntime = async ({
         environmentName: firstProject.environmentName,
         rsbuildInstance: undefined as unknown as RsbuildInstance,
         close: async () => {},
-        port: 0,
+        origin: '',
         manifestPath: '',
       },
       launchSpecs,
@@ -1422,6 +1465,7 @@ export const createBrowserRuntime = async ({
     project: InternalProjectContext;
     modules: Record<string, string>;
     virtualModules: Record<string, string>;
+    enableCacheControl: boolean;
   }): void => {
     const entry = getProjectEntry(manifestModule.project);
     for (const virtualPath of Object.keys(manifestModule.virtualModules)) {
@@ -1441,6 +1485,7 @@ export const createBrowserRuntime = async ({
           },
         ],
         isWatchMode,
+        enableCacheControl: manifestModule.enableCacheControl,
       });
   };
 
@@ -1527,9 +1572,11 @@ export const createBrowserRuntime = async ({
       res.end(html);
       return true;
     } catch (error) {
-      logger.debug(
-        `[Browser UI] Failed to fetch container HTML from dev server: ${String(error)}`,
-      );
+      if (isDebug) {
+        logger.debug(
+          `[Browser UI] Failed to fetch container HTML from dev server: ${String(error)}`,
+        );
+      }
       return false;
     }
   };
@@ -1554,9 +1601,11 @@ export const createBrowserRuntime = async ({
       res.end(buffer);
       return true;
     } catch (error) {
-      logger.debug(
-        `[Browser UI] Failed to proxy asset from dev server: ${String(error)}`,
-      );
+      if (isDebug) {
+        logger.debug(
+          `[Browser UI] Failed to proxy asset from dev server: ${String(error)}`,
+        );
+      }
       return false;
     }
   };
@@ -1624,6 +1673,10 @@ export const createBrowserRuntime = async ({
       VIRTUAL_MANIFEST_FILENAME,
     );
     const runnerEntryPath = resolveBrowserDistFile('client/runner.js');
+    const enableHmr = shouldEnableBrowserHmr(isWatchMode, project);
+    const enableCacheControl =
+      context.command === 'list' ||
+      (!enableHmr && project.normalizedConfig.isolate === false);
     const entry = getProjectEntry(project);
     const virtualModules = {
       ...(entry?.virtualModules ?? {}),
@@ -1637,6 +1690,7 @@ export const createBrowserRuntime = async ({
           },
         ],
         isWatchMode,
+        enableCacheControl,
       }),
     };
     const virtualModulesPlugin = new rspack.experiments.VirtualModulesPlugin(
@@ -1647,14 +1701,13 @@ export const createBrowserRuntime = async ({
       project,
       modules: virtualModules,
       virtualModules,
+      enableCacheControl,
     });
 
     const rstestInternalAliases = {
       __rstest_virtual_browser_manifest__: manifestPath,
       ...staticRstestAliases,
     };
-
-    const enableHmr = shouldEnableBrowserHmr(isWatchMode, project);
 
     const rsbuildInstance = await createRsbuild({
       callerName: 'rstest',
@@ -1663,6 +1716,8 @@ export const createBrowserRuntime = async ({
         mode: 'development',
         server: {
           printUrls: false,
+          // Playwright loads the bundles locally, often once per isolated context.
+          compress: false,
           // Each project gets its own dev server. Honor an explicitly
           // configured port; otherwise keep the historical 4000 default for the
           // container server and let the OS assign free ports for the rest, so
@@ -1707,34 +1762,6 @@ export const createBrowserRuntime = async ({
       {
         name: 'rstest:browser-user-config',
         setup(api) {
-          api.modifyRsbuildConfig({
-            order: 'post',
-            handler(config) {
-              // The host owns HTTP and process signals, so Rsbuild must not create its own server.
-              // Pin after user hooks because they can override the base config.
-              config.server = { ...config.server, middlewareMode: true };
-            },
-          });
-          if (context.command === 'list') {
-            let testEntryPaths: Set<string> | undefined;
-            const getTestEntryPaths = () =>
-              (testEntryPaths ??= new Set(
-                getProjectEntry(project)?.testFiles.map(normalize) ?? [],
-              ));
-
-            api.transform(
-              {
-                test: (resourcePath) =>
-                  getTestEntryPaths().has(normalize(resourcePath)),
-              },
-              ({ code, resourcePath }) => ({
-                code: `${code}\nif (__webpack_require__.rstest_register_browser_test_entry && __webpack_module__.id != null) {
-  __webpack_require__.rstest_register_browser_test_entry(${JSON.stringify(normalize(resourcePath))}, __webpack_module__.id);
-}`,
-              }),
-            );
-          }
-
           // Internal extension entry: register host dispatch handlers without
           // coupling scheduling to individual capability implementations.
           (api as { expose?: (name: string, value: unknown) => void }).expose?.(
@@ -1827,7 +1854,7 @@ export const createBrowserRuntime = async ({
                         ]),
                       );
                     },
-                    rspack: (rspackConfig) => {
+                    rspack: (rspackConfig, { environment }) => {
                       rspackConfig.mode = 'development';
                       // Web parameterization of the node mock transform:
                       // RstestPlugin (hoist + path injection), the
@@ -1855,6 +1882,9 @@ export const createBrowserRuntime = async ({
                           usedExports: false,
                           concatenateModules: false,
                         };
+                      } else if (!environment.config.dev.writeToDisk) {
+                        // Each browser project has its own server and fresh memfs.
+                        rspackConfig.output.compareBeforeEmit ??= false;
                       }
                       rspackConfig.plugins = rspackConfig.plugins || [];
                       rspackConfig.plugins.push(
@@ -1867,17 +1897,13 @@ export const createBrowserRuntime = async ({
                       if (!configOnly) {
                         rspackConfig.plugins.push({
                           apply(compiler: Rspack.Compiler) {
-                            let build = createDeferredPromise<
-                              Error | undefined
-                            >();
+                            let build = createDeferred<Error | undefined>();
                             compiler.hooks.watchRun.tap(
                               'rstest:browser-ready',
                               () => {
                                 buildGeneration++;
                                 const previous = build;
-                                build = createDeferredPromise<
-                                  Error | undefined
-                                >();
+                                build = createDeferred<Error | undefined>();
                                 previous.resolve(undefined);
                               },
                             );
@@ -1946,6 +1972,25 @@ export const createBrowserRuntime = async ({
             },
             // Execute after all other plugins to ensure rstest's entry config has the highest priority
             order: 'post',
+          });
+        },
+      },
+      {
+        name: 'rstest:browser-server-config',
+        enforce: 'post',
+        setup(api) {
+          api.modifyRsbuildConfig({
+            order: 'post',
+            handler(config) {
+              // The host owns HTTP and process signals, so Rsbuild must not create its own server.
+              // Pin in an `enforce: 'post'` plugin so even user post plugins cannot override it.
+              // Normalize an empty host to localhost so Rsbuild port probing, HTTP listen,
+              // and the headed WebSocket server bind the same loopback interface.
+              config.server = { ...config.server, middlewareMode: true };
+              if (config.server.host === '') {
+                config.server.host = 'localhost';
+              }
+            },
           });
         },
       },
@@ -2049,17 +2094,19 @@ export const createBrowserRuntime = async ({
                   entryTestFiles,
                 });
 
-                if (outcome.rerunAll) {
-                  logger.debug(
-                    outcome.reason === 'pre-entry'
-                      ? '[Watch] Pre-entry file changed, re-running all test files of the project'
-                      : '[Watch] Setup file changed, re-running all test files of the project',
-                  );
-                } else {
-                  for (const affectedFile of outcome.affectedTestFiles) {
+                if (isDebug) {
+                  if (outcome.rerunAll) {
                     logger.debug(
-                      `[Watch] Module dependency changed for test: ${affectedFile}`,
+                      outcome.reason === 'pre-entry'
+                        ? '[Watch] Pre-entry file changed, re-running all test files of the project'
+                        : '[Watch] Setup file changed, re-running all test files of the project',
                     );
+                  } else {
+                    for (const affectedFile of outcome.affectedTestFiles) {
+                      logger.debug(
+                        `[Watch] Module dependency changed for test: ${affectedFile}`,
+                      );
+                    }
                   }
                 }
 
@@ -2077,9 +2124,11 @@ export const createBrowserRuntime = async ({
                     project.name,
                     pending,
                   );
-                  logger.debug(
-                    `[Watch] Affected test files: ${outcome.affectedTestFiles.join(', ')}`,
-                  );
+                  if (isDebug) {
+                    logger.debug(
+                      `[Watch] Affected test files: ${outcome.affectedTestFiles.join(', ')}`,
+                    );
+                  }
                 }
               }
 
@@ -2096,9 +2145,7 @@ export const createBrowserRuntime = async ({
               // active cycle to interrupt, so hand it off without holding the
               // hook open.
               void watchState.triggerRerun?.().catch((error: unknown) => {
-                watchState.signalFatalCompile?.(
-                  error instanceof Error ? error : new Error(String(error)),
-                );
+                watchState.signalFatalCompile?.(toError(error));
               });
             });
           },
@@ -2113,7 +2160,7 @@ export const createBrowserRuntime = async ({
         environmentName: project.environmentName,
         rsbuildInstance,
         close: async () => {},
-        port: 0,
+        origin: '',
         manifestPath,
       };
     }
@@ -2184,7 +2231,7 @@ export const createBrowserRuntime = async ({
         ]);
       })());
 
-    if (isDebug()) {
+    if (isDebug) {
       await rsbuildInstance.inspectConfig({
         writeToDisk: true,
         // The server's own distPath is isolated per project inside the run's
@@ -2221,34 +2268,38 @@ export const createBrowserRuntime = async ({
       },
     );
 
-    const port = devServer.port;
+    const host = rsbuildInstance.getNormalizedConfig().server.host;
     try {
       await new Promise<void>((resolve, reject) => {
         server.once('error', reject);
-        server.listen(
-          port,
-          rsbuildInstance.getNormalizedConfig().server.host,
-          () => {
-            server.off('error', reject);
-            resolve();
-          },
-        );
+        server.listen(devServer.port, host, () => {
+          server.off('error', reject);
+          resolve();
+        });
+      });
+      const address = server.address();
+      if (!address || typeof address === 'string') {
+        throw new Error('Browser dev server is not listening on a TCP port.');
+      }
+      const origin = resolveBrowserServerOrigin({
+        host,
+        boundAddress: address.address,
+        port: address.port,
       });
       devServer.connectWebSocket({ server });
       await devServer.afterListen();
+      return {
+        projectName: project.name,
+        environmentName: project.environmentName,
+        rsbuildInstance,
+        close,
+        origin,
+        manifestPath,
+      };
     } catch (error) {
       await close();
       throw error;
     }
-
-    return {
-      projectName: project.name,
-      environmentName: project.environmentName,
-      rsbuildInstance,
-      close,
-      port,
-      manifestPath,
-    };
   };
 
   // Build each project's server sequentially. Servers must bind ports one at a
@@ -2275,14 +2326,25 @@ export const createBrowserRuntime = async ({
 
   let wss: WebSocketServer | undefined;
   let wsPort: number | undefined;
-  // No browser launches here: the pool starts each one the first time a row
-  // leases it, so a launch failure surfaces from the lane that needed it.
+  // Launch failures are never awaited here: a speculative prewarm failure is
+  // silently cleared from the pool so the error still surfaces from the lane
+  // that actually acquires the browser.
   try {
+    // Prewarm headless browsers only after `buildProjectServer` has started
+    // Rspack's native compilation threads, so `import('playwright')` on Node's
+    // main thread and Chromium process startup overlap `waitForBuilds` rather
+    // than blocking Rsbuild init. The catch below awaits `launchPool.closeAll()`
+    // so compile or WSS failures never leak prewarmed processes.
+    if (prewarmLaunchKeys) {
+      for (const key of prewarmLaunchKeys) {
+        launchPool.prewarm(key);
+      }
+    }
     if (hasHeadedLaunch && wsToken) {
       const containerServerHost =
         containerServer.rsbuildInstance.getNormalizedConfig().server.host;
       wss = new WebSocketServer({
-        host: containerServerHost || 'localhost',
+        host: containerServerHost,
         port: 0,
         verifyClient: ({ req }: { req: IncomingMessage }) => {
           if (!req.url) return false;
@@ -2304,7 +2366,9 @@ export const createBrowserRuntime = async ({
         wss!.once('error', reject);
       });
       wsPort = (wss.address() as AddressInfo).port;
-      logger.debug(`[Browser UI] WebSocket server started on port ${wsPort}`);
+      if (isDebug) {
+        logger.debug(`[Browser UI] WebSocket server started on port ${wsPort}`);
+      }
     }
 
     let generation;
@@ -2328,10 +2392,11 @@ export const createBrowserRuntime = async ({
       watchState,
     };
   } catch (error) {
-    await closeAllProjectServers(projectServers.values());
-    if (wss) {
-      await closeWebSocketServer(wss);
-    }
+    await Promise.allSettled([
+      launchPool.closeAll(),
+      closeAllProjectServers(projectServers.values()),
+      ...(wss ? [closeWebSocketServer(wss)] : []),
+    ]);
     throw error;
   }
 };

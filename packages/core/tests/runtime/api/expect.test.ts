@@ -497,7 +497,11 @@ describe('file-level expect singleton (isolate: false)', () => {
     publishFile('/f2', 't2');
     createFileExpect(() => {});
 
-    expect(fileExpect.getState().testPath).toBe(toNativePath('/f2'));
+    const state = fileExpect.getState();
+    expect(state.testPath).toBe(toNativePath('/f2'));
+
+    publishFile('/f3', 't3');
+    expect(state.testPath).toBe(toNativePath('/f3'));
   });
 
   it('keeps the per-test local expect pinned (concurrent isolation)', () => {
@@ -792,6 +796,20 @@ describe('expect.element timeout', () => {
       throw new Error('element timeout resolver was not captured');
     }
     expect(getTimeout()).toBeLessThan(200);
+  });
+
+  it('reports an unused poll without starting it', () => {
+    const currentTest = fakeTest('unused poll');
+    const localExpect = createExpect({
+      getWorkerState: () => ({ runtimeConfig: {} }) as WorkerState,
+      getCurrentTest: () => currentTest,
+    });
+    const callback = rs.fn();
+
+    void localExpect.poll(callback).toBe(true);
+
+    expect(currentTest.onFinished[0]).toThrow('was not awaited');
+    expect(callback).not.toHaveBeenCalled();
   });
 
   it('caps an implicit poll timeout at the remaining test timeout', async () => {

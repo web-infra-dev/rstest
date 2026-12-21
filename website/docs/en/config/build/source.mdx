@@ -3,7 +3,6 @@ description: Options for input source code, such as configuring decorator syntax
 ---
 
 import { RsbuildDocBadge } from '@components/RsbuildDocBadge';
-import { ApiMeta } from '@components/ApiMeta';
 
 # source
 
@@ -20,14 +19,12 @@ If you use TypeScript's [experimentalDecorators](https://www.typescriptlang.org/
 
 ## source.assetsInclude <RsbuildDocBadge path="/config/source/assets-include" text="source.assetsInclude" />
 
-<ApiMeta addedVersion="0.9.6" />
-
 - **Type:** `Rspack.RuleSetCondition`
 - **Default:** `undefined`
 
 Specifies additional file types to treat as static assets, beyond Rsbuild's built-in asset rules (such as `.txt` or `.md`).
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -68,8 +65,6 @@ Specifies additional JavaScript or TypeScript files (such as specific `node_modu
 
 ## source.transformImport <RsbuildDocBadge path="/config/source/transform-import" text="source.transformImport" />
 
-<ApiMeta addedVersion="0.9.6" />
-
 - **Type:**
 
 ```ts
@@ -98,7 +93,7 @@ type TransformImportConfig =
 
 Configures on-demand import transforms (for example, rewriting barrel imports from a component library into direct subpath imports).
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({

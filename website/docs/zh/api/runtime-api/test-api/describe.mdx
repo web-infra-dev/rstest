@@ -3,8 +3,6 @@ title: Describe
 description: 使用 describe 定义测试套件，支持链式修饰符、套件级选项和参数化表格测试。
 ---
 
-import { ApiMeta } from '@components/ApiMeta';
-
 # Describe
 
 `describe` 用于将测试用例或嵌套套件组织为一个测试套件。
@@ -40,8 +38,6 @@ describe('async setup', async () => {
 });
 ```
 
-<ApiMeta addedVersion="0.12.3" />
-
 可以直接将函数作为 `name` 传入。Rstest 会读取它的 `name` 属性而不会调用该函数（匿名函数显示为 `<anonymous>`）。`describe.each` 和 `describe.for` 也支持此写法。
 
 ```ts
@@ -58,14 +54,12 @@ describe(add, () => {
 
 ### TestOptions
 
-<ApiMeta addedVersion="0.11.0" />
-
 将 [`TestOptions`](/api/runtime-api/test-api/test#testoptions) 对象作为**第二个参数**（位于套件函数之前）传入，为子套件和测试用例设置可继承的默认值（`timeout`、`retry`、`repeats` 与 `meta`）。将数字作为**最后一个参数**传入等价于 `{ timeout: n }`。
 
 - 测试级别的选项始终优先于套件级别的值。
 - 嵌套的 `describe` 会继承父级选项，由最内层的值覆盖外层。
 - 若测试和外层套件均未设置 `timeout`，则回退到 [`test.testTimeout`](/config/test/test-timeout)。
-- `meta` <ApiMeta sup addedVersion="0.11.1" /> 会从父套件向子套件或测试合并：子级顶层同名字段覆盖父级字段，继承值会为每个子级创建独立副本。详见[为套件添加 metadata](/guide/advanced/metadata#为套件添加-metadata)。
+- `meta` 会从父套件向子套件或测试合并：子级顶层同名字段覆盖父级字段，继承值会为每个子级创建独立副本。详见[为套件添加 metadata](/guide/advanced/metadata#为套件添加-metadata)。
 
 ```ts
 describe('parent', { retry: 2, timeout: 100 }, () => {
@@ -87,7 +81,7 @@ describe('parent', { retry: 2, timeout: 100 }, () => {
 
 ## describe.only
 
-只运行当前文件中标记了 `only` 的 `describe` 块。
+只运行当前文件中标记了 `only` 的 `describe` 块。在 CI 环境中默认禁用，详见 [`allowOnly`](/config/test/allow-only)。
 
 ```ts
 describe.only('只运行这个套件', () => {
@@ -105,7 +99,7 @@ describe.skip('跳过这个套件', () => {
 });
 ```
 
-套件回调本身仍会在收集阶段执行，以便 Rstest 收集其中的跳过测试并追踪快照，但内部的测试体不会运行：
+套件回调本身仍会在收集阶段执行，以便 Rstest 收集其中被跳过的测试并追踪快照，但内部的测试函数体不会运行：
 
 ```ts
 describe.skip('a', () => {
@@ -151,13 +145,13 @@ describe.each<T>(
   cases: readonly T[],
 ): DescribeCall<(param: T) => void | Promise<void>>;
 // 标签模板字面量表格
-describe.each<T extends Record<string, unknown>>(
+describe.each<T extends object>(
   strings: TemplateStringsArray,
   ...expressions: unknown[]
 ): DescribeCall<(param: T) => void | Promise<void>>;
 ```
 
-为 `cases` 或标签模板表格中的每一项生成一个 `describe` 块。第二个参数同样可选接受 [`TestOptions`](#testoptions)，并作用于生成的每个套件。
+为 `cases` 或标签模板表格中的每一项生成一个 `describe` 块。第二个参数同样支持传入可选的 [`TestOptions`](#testoptions)，并作用于生成的每个套件。
 
 ```ts
 describe.each([
@@ -172,7 +166,7 @@ describe.each([
 
 只有当每一行都是数组时，行元素才会展开为 `fn` 的多个参数；只要存在非数组行，每一行都会整体作为单个参数传入。
 
-使用标签模板字面量时，可传入显式泛型参数为行属性提供类型推导：
+使用标签模板字面量时，每一行都会作为对象传给回调函数。可以通过泛型参数指定行类型，也可以直接标注回调函数的第一个参数。两者都省略时，每个字段的类型为 `unknown`。
 
 ```ts
 describe.each<{ a: number; b: number; expected: number }>`
@@ -199,13 +193,13 @@ type DescribeCall<Fn> = {
 describe.for<T>(
   cases: readonly T[],
 ): DescribeCall<(param: T) => void | Promise<void>>;
-describe.for<T extends Record<string, unknown>>(
+describe.for<T extends object>(
   strings: TemplateStringsArray,
   ...expressions: unknown[]
 ): DescribeCall<(param: T) => void | Promise<void>>;
 ```
 
-`describe.each` 的替代方法，始终将每条用例整体作为单个 `param` 参数传入，不会展开数组行。第二个参数同样可选接受 [`TestOptions`](#testoptions)。
+`describe.each` 的替代方法，始终将每条用例整体作为单个 `param` 参数传入，不会展开数组行。第二个参数同样支持传入可选的 [`TestOptions`](#testoptions)。
 
 ```ts
 describe.for([
@@ -218,14 +212,20 @@ describe.for([
 });
 ```
 
-同样支持标签模板字面量以及可选的显式泛型参数：
+和 `describe.each` 一样，`describe.for` 支持在标签模板上指定泛型参数，或直接标注回调参数的类型。下面的示例使用接口标注行参数。
 
 ```ts
-describe.for<{ a: number; b: number; expected: number }>`
+interface Row {
+  a: number;
+  b: number;
+  expected: number;
+}
+
+describe.for`
   a    | b    | expected
   ${1} | ${2} | ${3}
   ${2} | ${3} | ${5}
-`('$a + $b = $expected', ({ a, b, expected }) => {
+`('$a + $b = $expected', ({ a, b, expected }: Row) => {
   test('add', () => {
     expect(a + b).toBe(expected);
   });

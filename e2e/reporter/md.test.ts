@@ -1138,7 +1138,9 @@ describe('md', () => {
     `);
   });
 
-  it('shows the cause of an error', async ({ onTestFinished }) => {
+  it('shows the cause and members of an aggregate error', async ({
+    onTestFinished,
+  }) => {
     const { cli } = await runRstestCli({
       command: 'rstest',
       args: [
@@ -1216,7 +1218,7 @@ describe('md', () => {
         "retryCount": 0,
         "errors": [
           {
-            "type": "Error",
+            "type": "AggregateError",
             "message": "Failed to load user",
             "topFrame": {
               "file": "fixtures/agent-md/errorCause.test.ts",
@@ -1235,7 +1237,20 @@ describe('md', () => {
                 "method": "connect"
               },
               "stackFrames": []
-            }
+            },
+            "errors": [
+              {
+                "type": "TypeError",
+                "message": "Invalid cached user",
+                "topFrame": {
+                  "file": "fixtures/agent-md/errorCause.test.ts",
+                  "line": 12,
+                  "column": 8,
+                  "method": "loadUser"
+                },
+                "stackFrames": []
+              }
+            ]
           }
         ]
       }
@@ -1245,7 +1260,9 @@ describe('md', () => {
     `);
   });
 
-  it('shows the cause of an unhandled error', async ({ onTestFinished }) => {
+  it('shows the cause and nested members of an unhandled aggregate error', async ({
+    onTestFinished,
+  }) => {
     const { cli } = await runRstestCli({
       command: 'rstest',
       args: [
@@ -1272,15 +1289,39 @@ describe('md', () => {
     const [, unhandledErrorJson = ''] =
       /### Unhandled Error 1\n\n```json\n([\s\S]*?)\n```/.exec(cli.stdout) ??
       [];
-    expect(JSON.parse(unhandledErrorJson)).toMatchObject({
-      name: 'Error',
-      message: 'Failed to start the test database',
-      cause: {
-        name: 'Error',
-        message: 'connect ECONNREFUSED 127.0.0.1:5432',
-        stack: expect.stringMatching(/at connect .*globalSetupCause\.ts:2:9/),
-      },
-    });
+    expect(JSON.parse(unhandledErrorJson).cause.stack).toMatch(
+      /at connect .*globalSetupCause\.ts:2:9/,
+    );
+    // Stack headers are stable across platforms and bundler output modes.
+    const payload = JSON.parse(unhandledErrorJson, (key, value) =>
+      key === 'stack' ? value.split('\n')[0] : value,
+    );
+    expect(payload).toMatchInlineSnapshot(`
+      {
+        "cause": {
+          "message": "connect ECONNREFUSED 127.0.0.1:5432",
+          "name": "Error",
+          "stack": "Error: connect ECONNREFUSED 127.0.0.1:5432",
+        },
+        "errors": [
+          {
+            "errors": [
+              {
+                "message": "Replica unavailable",
+                "name": "Error",
+                "stack": "Error: Replica unavailable",
+              },
+            ],
+            "message": "Failover failed",
+            "name": "AggregateError",
+            "stack": "AggregateError: Failover failed",
+          },
+        ],
+        "message": "Failed to start the test database",
+        "name": "AggregateError",
+        "stack": "AggregateError: Failed to start the test database",
+      }
+    `);
   });
 
   it('escapes RegExp characters in the repro test name pattern', async ({

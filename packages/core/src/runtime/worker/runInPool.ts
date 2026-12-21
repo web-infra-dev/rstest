@@ -6,18 +6,20 @@ import type { FileCoverageData } from 'istanbul-lib-coverage';
 import { normalize } from 'pathe';
 import type {
   AssetFiles,
+  CoverageCollectOptions,
   MaybePromise,
   RunnerHooks,
   RuntimeConfig,
   RunWorkerOptions,
   RawTestFileResult,
+  WorkerSourceMaps,
   WorkerState,
 } from '../../types';
 import type {
   CollectTaskResult,
   TestEnvironmentModuleFallback,
 } from '../../pool/protocol';
-import { getAssetText } from '../../utils/assetFiles';
+import { decompressSourceMap, getAssetText } from '../../utils/assetFiles';
 import {
   RSTEST_API_GLOBAL_KEY,
   RSTEST_IMPORT_META_GLOBAL_KEY,
@@ -27,12 +29,16 @@ import { color } from '../../utils/logger';
 import { isVmPoolType } from '../../utils/workers';
 import { getRealNow, getRealTimers, setRealTimers } from '../realTimers';
 import { formatTestError, formatTestErrors } from '../util';
-import { clearFileContext } from '../fileContext';
+import { clearFileContext, fileContext } from '../fileContext';
 import { withPackageExports } from '../api/packageExports';
 import { disposeRstestUtilities } from '../api/utilities';
 import { createRstestRuntime } from '../api';
 import type { FileCleanupHooks } from '../runner';
-import { cleanupWorkerFixtures } from '../runner/fixtures';
+import {
+  cleanupWorkerFixtures,
+  workerFixtureManager,
+} from '../runner/fixtures';
+import { hasWorkerCleanups } from '../runner/workerCleanup';
 import { takeFileCleanups } from '../runner/fileCleanup';
 import { runSetupFiles } from '../runner/setup';
 import { createAsyncLeakDetector } from './asyncLeaks';
@@ -77,7 +83,7 @@ const esmLoader = {
   wrapperLength: esModuleWrapperLength,
 };
 
-let sourceMaps: Record<string, string> = {};
+let sourceMaps: WorkerSourceMaps = {};
 let currentEnvironmentBundle: { path: string; url: string } | undefined;
 
 // Threads-pool workers all share `process.pid` with the host, and each
@@ -103,10 +109,11 @@ const installSourceMapSupport = () => {
     environment: 'node',
     handleUncaughtExceptions: false,
     retrieveSourceMap: (source) => {
-      if (sourceMaps[source]) {
+      const rawSourceMap = sourceMaps[source];
+      if (rawSourceMap?.length) {
         return {
           url: source,
-          map: JSON.parse(sourceMaps[source]),
+          map: JSON.parse(decompressSourceMap(rawSourceMap)),
         };
       }
       // Stack frames may identify the same ESM file as either a filesystem path
@@ -164,7 +171,7 @@ const runGlobalCleanups = (): void => {
  * `unhandledErrors` first.
  */
 const waitForPendingRejections = (): Promise<unknown> =>
-  new Promise((resolve) => getRealTimers().setTimeout!(resolve));
+  new Promise((resolve) => getRealTimers().setTimeout(resolve));
 
 let isTeardown = false;
 /**
@@ -229,13 +236,14 @@ const setupEnv = (
     Reflect.deleteProperty(process.env, key);
   }
   if (env) {
-    Object.entries(env).forEach(([key, value]) => {
+    for (const key of Object.keys(env)) {
+      const value = env[key];
       if (value === undefined) {
         Reflect.deleteProperty(process.env, key);
       } else {
         process.env[key] = value;
       }
-    });
+    }
   }
 };
 
@@ -297,7 +305,7 @@ const preparePool = async (
 
   const disposeFns: (() => void)[] = [];
   const { rpc } = createRuntimeRpc(
-    createWorkerRpcOptions({ dispose: disposeFns }),
+    createWorkerRpcOptions({ isVmPool, dispose: disposeFns }),
   );
 
   let preparedPoolCleaned = false;
@@ -764,7 +772,7 @@ const loadFiles = async ({
 
 type RunInPoolLifecycleHooks = FileCleanupHooks & {
   onTaskErrorHandlingChange?: (active: boolean) => void;
-  onWorkerCleanupStart?: () => MaybePromise<void>;
+  onWorkerCleanupStart?: (result?: RawTestFileResult) => MaybePromise<void>;
   onWorkerCleanupEnd?: (error?: unknown) => MaybePromise<void>;
   onTestEnvironmentFallback?: (fallback: TestEnvironmentModuleFallback) => void;
 };
@@ -798,8 +806,12 @@ export async function runInPool(
     },
   } = options;
 
+  let deferredResult: RawTestFileResult | undefined;
   const cleanupWorkerFixtureScope = async (): Promise<unknown> => {
-    await lifecycleHooks.onWorkerCleanupStart?.();
+    if (!workerFixtureManager.hasInstances() && !hasWorkerCleanups()) {
+      return;
+    }
+    await lifecycleHooks.onWorkerCleanupStart?.(deferredResult);
     let cleanupError: unknown;
     try {
       await cleanupWorkerFixtures();
@@ -854,12 +866,8 @@ export async function runInPool(
 
   const trackRunnerHook = (call: Promise<void>): Promise<void> => {
     if (!isVmPool) {
-      // Runner hooks are fire-and-forget — only `onTestCaseFailure` is awaited
-      // by the runner. With `isolate: false` one worker serves consecutive
-      // files and the next file's `preparePool` `$close()`s this file's
-      // channel, rejecting calls still pending there; unhandled, that rejection
-      // fails whichever file is running. Reporter hook failures are recorded
-      // host-side, so observing the transport rejection loses nothing.
+      // Observe send errors even when the runner doesn't await the hook.
+      // Reporter failures are recorded on the host.
       void call.catch(() => {});
       return call;
     }
@@ -881,7 +889,7 @@ export async function runInPool(
   );
 
   const teardown = async () => {
-    await new Promise((resolve) => getRealTimers().setTimeout!(resolve));
+    await new Promise((resolve) => getRealTimers().setTimeout(resolve));
 
     const errors: unknown[] = [];
     if (isVmPool) {
@@ -908,8 +916,13 @@ export async function runInPool(
         const { clearModuleCache } = await importLoader();
         // Keep the shared runtime chunk so imported module state survives across
         // files. Its cache-control runtime invalidates setup and the next current
-        // entry immediately before that file loads.
-        clearModuleCache(runtimeDistPath);
+        // entry immediately before that file loads. Evict the finished test entry
+        // asset once coverage no longer needs loaded source buffers.
+        const evictAssetPaths =
+          !coverageProvider || coverageProvider.needsCollectAssets === false
+            ? [distPath]
+            : undefined;
+        clearModuleCache(runtimeDistPath, evictAssetPaths);
       }
     } catch (error) {
       errors.push(error);
@@ -999,6 +1012,7 @@ export async function runInPool(
         }
       } finally {
         await teardown();
+        sourceMaps = {};
       }
     }
     return collectResult!;
@@ -1147,21 +1161,29 @@ export async function runInPool(
       }
       const provider = coverageProvider;
       tracker.transition('coverage');
-      // Under `isolate: false` this file can run module instances that earlier
-      // files in this worker loaded, so coverage sees their assets too.
-      const { getLoadedAssetFiles, wrapperLength } = await importLoader();
-      const loadedAssetFiles = getLoadedAssetFiles();
-      const collectOptions = {
-        assetFiles: Object.fromEntries(
-          Object.keys(loadedAssetFiles)
-            .filter((name) => /\.[cm]?js$/.test(name))
-            .map((name) => [name, getAssetText(loadedAssetFiles, name)]),
-        ),
-        sourceMaps,
-        wrapperLength,
+      const collectOptions: CoverageCollectOptions = {
         outputModule: options.context.outputModule,
         knownCoverageStructures: options.knownCoverageStructures,
       };
+      if (provider.needsCollectAssets !== false) {
+        // Under `isolate: false` this file can run module instances that earlier
+        // files in this worker loaded, so coverage sees their assets too.
+        const { getLoadedAssetFiles, wrapperLength } = await importLoader();
+        const loadedAssetFiles = getLoadedAssetFiles();
+        const assets: Record<string, string> = {};
+        for (const name of Object.keys(loadedAssetFiles)) {
+          if (/\.[cm]?js$/.test(name)) {
+            assets[name] = getAssetText(loadedAssetFiles, name);
+          }
+        }
+        const maps: Record<string, string> = Object.create(null);
+        for (const name of Object.keys(sourceMaps)) {
+          maps[name] = decompressSourceMap(sourceMaps[name]!);
+        }
+        collectOptions.assetFiles = assets;
+        collectOptions.sourceMaps = maps;
+        collectOptions.wrapperLength = wrapperLength;
+      }
 
       const collect = async () => {
         const coverageMap = await provider.collect(collectOptions);
@@ -1191,6 +1213,7 @@ export async function runInPool(
       tracker.transition('tests');
     };
 
+    let notifyFileCleanup = false;
     let fileCleanupResult: RawTestFileResult | undefined;
     const runnerHooks: RunnerHooks & FileCleanupHooks = {
       onTestFileReady: (test) => trackRunnerHook(rpc.onTestFileReady(test)),
@@ -1242,10 +1265,19 @@ export async function runInPool(
         if (result && loadDuration !== undefined) {
           result.loadDuration = loadDuration;
         }
-        await lifecycleHooks.onFileCleanupStart?.(result);
+        notifyFileCleanup = fileContext().testRunner.hasFileFixtures();
+        if (notifyFileCleanup) {
+          await lifecycleHooks.onFileCleanupStart?.(result);
+        } else {
+          // The worker cleanup watchdog may still need a provisional result.
+          // Keep coverage collected below out of that second IPC payload.
+          deferredResult = coverageProvider && result ? { ...result } : result;
+        }
       },
       onFileCleanupEnd: async () => {
-        await lifecycleHooks.onFileCleanupEnd?.();
+        if (notifyFileCleanup) {
+          await lifecycleHooks.onFileCleanupEnd?.();
+        }
         if (fileCleanupResult) {
           await collectCoverage(fileCleanupResult);
         }
@@ -1346,5 +1378,6 @@ export async function runInPool(
     if (traceEvents) {
       runResult.traceEvents = traceEvents;
     }
+    sourceMaps = {};
   }
 }

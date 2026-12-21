@@ -22,12 +22,6 @@ Rstest offers full Jest-compatible APIs while providing native, out-of-the-box s
 
 See [Documentation](https://rstest.rs).
 
-## 🔥 Roadmap
-
-Rstest now supports core testing scenarios including Node.js testing, DOM testing, mocking, multi-project testing, and coverage collection. It is already in active use across the Rstack ecosystem, including projects like Rspack, Rsbuild and Rslib.
-
-The project is currently in active development, and we will continue to refine functionality and enhance the user experience based on community feedback. For future development plans, please refer to the [Rstest Roadmap](https://github.com/web-infra-dev/rstest/issues/85).
-
 ## 🦀 Rstack
 
 Rstest is part of Rstack, the fast, unified JavaScript toolchain for developers and agents.

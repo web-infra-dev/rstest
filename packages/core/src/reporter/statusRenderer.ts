@@ -1,12 +1,7 @@
-import type { RstestTestState, TestCaseInfo, TestResult } from '../types';
+import type { RstestTestState, TestCaseInfo } from '../types';
 import { bgColor, color, POINTER, prettyTestPath, prettyTime } from '../utils';
-import {
-  DurationLabel,
-  formatStatusCounts,
-  TestFileSummaryLabel,
-  TestSummaryLabel,
-} from './summary';
-import { getFileSummary } from '../utils/testSummary';
+import { formatStatusCounts, summaryLabel } from './summary';
+import { addToFileSummary, getFileSummary } from '../utils/testSummary';
 import {
   WindowRenderer,
   type Options as WindowRendererOptions,
@@ -52,7 +47,13 @@ export class StatusRenderer {
       );
     };
 
-    for (const { runningTests, relativeTestPath } of runningModules.values()) {
+    const testSummary = getFileSummary([]);
+    for (const {
+      runningTests,
+      relativeTestPath,
+      results,
+    } of runningModules.values()) {
+      addToFileSummary(testSummary, results);
       summary.push(
         `${bgColor('bgYellow', ' RUNS ')} ${prettyTestPath(relativeTestPath)}`,
       );
@@ -70,24 +71,28 @@ export class StatusRenderer {
     summary.push('');
 
     if (testModules.length === 0) {
-      summary.push(`${TestFileSummaryLabel} ${runningModules.size} total`);
+      summary.push(
+        `${summaryLabel('Test Files')} ${runningModules.size} total`,
+      );
     } else {
       summary.push(
-        `${TestFileSummaryLabel} ${formatStatusCounts(getFileSummary(testModules), 'ansi', '', false)} ${color.dim('|')} ${runningModules.size + testModules.length} total`,
+        `${summaryLabel('Test Files')} ${formatStatusCounts(getFileSummary(testModules), 'ansi', '', false)} ${color.dim('|')} ${runningModules.size + testModules.length} total`,
       );
     }
 
-    const testResults: TestResult[] = Array.from(runningModules.values())
-      .flatMap(({ results }) => results)
-      .concat(testModules.flatMap((mod) => mod.results));
+    for (const mod of testModules) {
+      addToFileSummary(testSummary, mod.results);
+    }
 
-    if (testResults.length) {
+    if (testSummary.total) {
       summary.push(
-        `${TestSummaryLabel} ${formatStatusCounts(getFileSummary(testResults), 'ansi', '', false)}`,
+        `${summaryLabel('Tests')} ${formatStatusCounts(testSummary, 'ansi', '', false)}`,
       );
     }
 
-    summary.push(`${DurationLabel} ${prettyTime(Date.now() - this.startTime)}`);
+    summary.push(
+      `${summaryLabel('Duration')} ${prettyTime(Date.now() - this.startTime)}`,
+    );
 
     summary.push('');
 

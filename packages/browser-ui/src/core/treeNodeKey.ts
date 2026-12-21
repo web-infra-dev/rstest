@@ -13,10 +13,10 @@
  * contains a literal `::` can never be mis-parsed.
  */
 
-export const PROJECT_KEY_PREFIX = '__project__';
-export const SUITE_KEY_SEGMENT = '::suite::';
-export const CASE_KEY_SEGMENT = '::case::';
-export const EMPTY_KEY_SUFFIX = '::__empty';
+const PROJECT_KEY_PREFIX = '__project__';
+const SUITE_KEY_SEGMENT = '::suite::';
+const CASE_KEY_SEGMENT = '::case::';
+const EMPTY_KEY_SUFFIX = '::__empty';
 
 export const projectKey = (projectName: string): string =>
   `${PROJECT_KEY_PREFIX}${projectName}`;

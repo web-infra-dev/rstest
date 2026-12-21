@@ -1,5 +1,5 @@
 ---
-description: 如果测试执行失败，则重试特定次数。这对于一些会产生不稳定结果的测试用例很有帮助。
+description: 测试失败时按指定次数重试，适合处理偶发失败或不稳定的测试用例。
 overviewHeaders: []
 ---
 
@@ -38,7 +38,7 @@ export default defineConfig({
 
 当测试重试时，Rstest 会打印如下日志：
 
-- 当测试成功时：
+- 成功时：
 
 ```bash
  ✓ retry.test.ts (1)

@@ -144,8 +144,7 @@ async function compileAndRunGlobalSetup(
   });
 
   const { dev = {} } = context.normalizedConfig;
-  const debugMode = isDebug();
-  RsbuildLogger.level = debugMode ? 'verbose' : 'error';
+  RsbuildLogger.level = isDebug ? 'verbose' : 'error';
 
   // Same plugin set the node-target related-test graph build uses; entries are
   // fed exclusively from the globalSetup file map (source/setup maps stay
@@ -160,7 +159,7 @@ async function compileAndRunGlobalSetup(
       dev: {
         hmr: false,
         liveReload: false,
-        writeToDisk: dev.writeToDisk || debugMode,
+        writeToDisk: dev.writeToDisk || isDebug,
       },
       environments: Object.fromEntries(
         candidateProjects.map((project) => [
@@ -201,7 +200,6 @@ async function compileAndRunGlobalSetup(
     globTestSourceEntries: emptyEntries,
     setupFiles: setupFileState.setupFiles,
     globalSetupFiles: setupFileState.globalSetupFiles,
-    rootPath: context.rootPath,
   });
 
   // Materialize compiled assets before closing the server so no compiler

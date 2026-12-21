@@ -1,39 +1,29 @@
-import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import { define } from 'rstack';
-import { publishCheckPlugins } from '../../scripts/publishCheckPlugins.ts';
-import { rslibRspackConfig } from '../../scripts/rslibConfig.ts';
-import { rsdoctorCIPlugin } from '../../scripts/rsdoctorPlugin.ts';
+import { singleNodeLibConfig } from '../../scripts/rslibConfig.ts';
 
-const require = createRequire(import.meta.url);
+define.extends([singleNodeLibConfig]);
 
 define.lib({
-  exports: true,
-  plugins: publishCheckPlugins(),
-  lib: [
-    {
-      syntax: 'es2023',
-      dts: {
-        isolated: true,
-      },
-      output: {
-        sourceMap: process.env.SOURCEMAP === 'true',
-        copy: [
-          {
-            from: require.resolve('swc-plugin-coverage-instrument'),
-            to: 'swc_plugin_coverage.wasm',
-          },
-          {
-            from: require.resolve('swc-plugin-coverage-instrument/LICENSE'),
-            to: 'SWC-COVERAGE-LICENSE.txt',
-          },
-        ],
-      },
+  exports: {
+    custom: {
+      './package.json': './package.json',
     },
-  ],
-  tools: {
-    rspack: {
-      ...rslibRspackConfig,
-      plugins: [rsdoctorCIPlugin()].filter(Boolean),
-    },
+  },
+  output: {
+    copy: [
+      {
+        from: fileURLToPath(
+          import.meta.resolve('swc-plugin-coverage-instrument'),
+        ),
+        to: 'swc_plugin_coverage.wasm',
+      },
+      {
+        from: fileURLToPath(
+          import.meta.resolve('swc-plugin-coverage-instrument/LICENSE'),
+        ),
+        to: 'SWC-COVERAGE-LICENSE.txt',
+      },
+    ],
   },
 });

@@ -3,6 +3,9 @@ import type { TestEnvironmentContext } from '../../../types';
 import { createVmTimersPromisesLoader } from '../vm/timers';
 import { KEYS } from './jsdomKeys';
 
+export type JSDOMModule = typeof import('jsdom');
+export type HappyDOMModule = typeof import('happy-dom');
+
 export type NodeTimerPrimitives = Pick<
   typeof globalThis,
   | 'clearImmediate'
@@ -12,6 +15,17 @@ export type NodeTimerPrimitives = Pick<
   | 'setInterval'
   | 'setTimeout'
 >;
+
+export const getNodeTimerPrimitives = (
+  global: typeof globalThis = globalThis,
+): NodeTimerPrimitives => ({
+  clearImmediate: global.clearImmediate ?? globalThis.clearImmediate,
+  clearInterval: global.clearInterval ?? globalThis.clearInterval,
+  clearTimeout: global.clearTimeout ?? globalThis.clearTimeout,
+  setImmediate: global.setImmediate ?? globalThis.setImmediate,
+  setInterval: global.setInterval ?? globalThis.setInterval,
+  setTimeout: global.setTimeout ?? globalThis.setTimeout,
+});
 
 const TIMER_KEYS = [
   'setImmediate',
@@ -132,15 +146,11 @@ export function installGlobal(
   global: any,
   win: any,
   options: {
-    /**
-     * @default true
-     */
-    bindFunctions?: boolean;
     additionalKeys?: string[];
     preserveExistingKeys?: boolean;
   } = {},
 ): () => void {
-  const { bindFunctions = true, preserveExistingKeys = false } = options || {};
+  const { preserveExistingKeys = false } = options || {};
   const keys = getWindowKeys(
     global,
     win,
@@ -175,10 +185,7 @@ export function installGlobal(
 
   for (const key of keys) {
     const boundFunction =
-      bindFunctions &&
-      typeof win[key] === 'function' &&
-      !isClassLike(key) &&
-      win[key].bind(win);
+      typeof win[key] === 'function' && !isClassLike(key) && win[key].bind(win);
 
     Object.defineProperty(global, key, {
       get() {

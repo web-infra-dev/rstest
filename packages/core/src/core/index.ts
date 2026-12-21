@@ -8,7 +8,7 @@ import type {
 } from '../types';
 import { Rstest } from './rstest';
 
-export type CoreRstestInstance = Omit<RstestInstance, 'context'> & {
+type CoreRstestInstance = Omit<RstestInstance, 'context'> & {
   context: Rstest;
 };
 

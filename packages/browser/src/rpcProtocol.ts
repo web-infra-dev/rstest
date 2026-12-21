@@ -9,8 +9,9 @@ export type BrowserLocatorFilterOptions = {
   hasNot?: BrowserLocatorIR;
 };
 
-export type BrowserLocatorStep =
+type BrowserLocatorStep =
   | { type: 'element'; id: string }
+  | { type: 'contentFrame' }
   | {
       type: 'getByRole';
       role: string;
@@ -85,11 +86,12 @@ export type BrowserRpcRequest = {
   /** Project identity; paths alone do not distinguish overlapping projects. */
   projectName: string;
   /**
-   * Browser identity of the requesting page, so per-browser lookups
-   * (`expect.toMatchScreenshot`, reference paths) attribute correctly when
-   * several browsers run the same file. Set by the runner options.
+   * Instance identity of the requesting page, so per-instance lookups
+   * (`expect.toMatchScreenshot`, reference paths, failure screenshots)
+   * attribute correctly when several instances run the same file. Set by the
+   * runner options.
    */
-  browserName?: string;
+  instanceName?: string;
   kind:
     'locator' | 'expect' | 'screenshot' | 'config' | 'keyboard' | 'viewport';
   locator: BrowserLocatorIR;
@@ -111,6 +113,20 @@ export type BrowserRpcRequest = {
 const isRecord = (value: unknown): value is Record<string, unknown> => {
   return typeof value === 'object' && value !== null;
 };
+
+export type SerializedFilePayload = {
+  name: string;
+  mimeType: string;
+  base64: string;
+};
+
+export const isSerializedFilePayload = (
+  value: unknown,
+): value is SerializedFilePayload =>
+  isRecord(value) &&
+  typeof value.name === 'string' &&
+  typeof value.mimeType === 'string' &&
+  typeof value.base64 === 'string';
 
 const readString = (
   value: Record<string, unknown>,
@@ -221,16 +237,16 @@ export const validateBrowserRpcRequest = (
     request.timeoutIsExplicit = timeoutIsExplicit;
   }
 
-  const browserName = payload.browserName;
-  if (browserName !== undefined) {
-    if (typeof browserName !== 'string') {
+  const instanceName = payload.instanceName;
+  if (instanceName !== undefined) {
+    if (typeof instanceName !== 'string') {
       throw new Error(
-        'Invalid browser RPC request: browserName must be a string',
+        'Invalid browser RPC request: instanceName must be a string',
       );
     }
-    // The host resolves the requesting row by `(projectName, browserName)`,
+    // The host resolves the requesting row by `(projectName, instanceName)`,
     // so a name no row carries never matches one.
-    request.browserName = browserName;
+    request.instanceName = instanceName;
   }
 
   return request;

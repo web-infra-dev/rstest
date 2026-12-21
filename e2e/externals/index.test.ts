@@ -20,6 +20,24 @@ describe('test externals', () => {
 
     await expectExecSuccess();
   });
+
+  it('uses an explicit CommonJS external for a statically imported Node builtin', async () => {
+    const { expectExecSuccess } = await runRstestCli({
+      command: 'rstest',
+      args: ['run', '-c', './fixtures/rstest.builtin.config.mts'],
+      options: { nodeOptions: { cwd: __dirname } },
+    });
+    await expectExecSuccess();
+  });
+
+  it('honors externalsType for Node builtins and automatically externalized packages', async () => {
+    const { expectExecSuccess } = await runRstestCli({
+      command: 'rstest',
+      args: ['run', '-c', './fixtures/rstest.externalsType.config.mts'],
+      options: { nodeOptions: { cwd: __dirname } },
+    });
+    await expectExecSuccess();
+  });
 });
 
 describe.for(['mutable', 'frozen'])('shared %s externals arrays', (mode) => {
@@ -48,4 +66,19 @@ describe.for(['mutable', 'frozen'])('shared %s externals arrays', (mode) => {
       expect(cli.stdout).toContain('Tests 3 passed');
     },
   );
+});
+
+it('loads Node builtins in CommonJS output', async () => {
+  const { expectExecSuccess } = await runRstestCli({
+    command: 'rstest',
+    args: ['run', './fixtures/builtinImports.test.cjs'],
+    options: {
+      nodeOptions: {
+        cwd: __dirname,
+        env: { RSTEST_OUTPUT_MODULE: 'false' },
+      },
+    },
+  });
+
+  await expectExecSuccess();
 });

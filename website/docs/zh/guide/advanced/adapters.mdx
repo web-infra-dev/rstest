@@ -28,7 +28,7 @@ import { PackageManagerTabs } from '@theme';
 
 `@rstest/core` 负责运行测试，`@rstest/adapter-rsbuild` 负责加载并转换已有的 Rsbuild 配置。
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { withRsbuildConfig } from '@rstest/adapter-rsbuild';
 import { defineConfig } from '@rstest/core';
 
@@ -47,7 +47,7 @@ export default defineConfig({
 
 如果构建配置不在默认位置，可以通过 `configPath` 指定路径。对于配置了多个 environment 的 Rsbuild 项目，可以用 `environmentName` 选择要与公共配置合并的 environment：
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { withRsbuildConfig } from '@rstest/adapter-rsbuild';
 import { defineConfig } from '@rstest/core';
 
@@ -60,7 +60,7 @@ export default defineConfig({
 });
 ```
 
-名称应对应构建配置中实际定义的 environment。Rslib 和 Rspack 中对应的选择选项分别是 `libId` 和 `configName`。如果需要独立测试多套配置，可以为每个 [Rstest project](/guide/basic/projects) 分别设置 `extends`。
+名称应对应构建配置中实际定义的 environment。Rslib 和 Rspack 中对应的选项分别是 `libId` 和 `configName`。如果需要独立测试多套配置，可以为每个 [Rstest project](/guide/basic/projects) 分别设置 `extends`。
 
 完整的选项、配置映射和插件处理方式见对应的参考页：
 
@@ -78,11 +78,11 @@ export default defineConfig({
 
 如果你的工具链使用自己的配置格式，可以编写适配器，将它映射到 Rstest 选项。如果共享预设已经使用 Rstest 配置格式，直接将配置对象传给 [`extends`](/config/test/extends) 即可。
 
-适配器实现 `ExtendConfigFn`：接收用户的 Rstest 配置，返回 `ExtendConfig` 对象或解析为该对象的 Promise。它可以读取用户配置来决定返回值，但不应修改传入的配置。返回的配置不能定义 `projects`。
+适配器实现 `ExtendConfigFn`：接收用户的 Rstest 配置，返回 `ExtendConfig` 对象或产出该对象的 Promise。它可以读取用户配置来决定返回值，但不应修改传入的配置。返回的配置不能定义 `projects`。
 
 例如，某个工具使用以下格式保存别名和编译时常量：
 
-```ts title="my.config.ts"
+```ts filename="my.config.ts"
 export default {
   aliases: {
     '@': './src',
@@ -95,7 +95,7 @@ export default {
 
 将这些字段映射到 Rstest 的 `resolve.alias` 和 `source.define`：
 
-```ts title="my-adapter.ts"
+```ts filename="my-adapter.ts"
 import type { ExtendConfigFn } from '@rstest/core';
 import myConfig from './my.config';
 
@@ -113,7 +113,7 @@ export const withMyConfig: ExtendConfigFn = () => ({
 
 将适配器传给 `extends`，测试专属选项保留在本地配置中：
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 import { withMyConfig } from './my-adapter';
 
@@ -127,7 +127,7 @@ export default defineConfig({
 
 如果需要让调用方定制适配器，可以导出一个接收选项、返回 `ExtendConfigFn` 的函数。例如，下面的版本可以让调用方选择测试环境，同时复用相同的别名和常量：
 
-```ts title="my-adapter.ts"
+```ts filename="my-adapter.ts"
 import type { ExtendConfigFn } from '@rstest/core';
 import myConfig from './my.config';
 

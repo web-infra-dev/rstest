@@ -4,7 +4,9 @@ import type {
   AssetFiles,
   RunWorkerOptions,
   RuntimeRPC,
+  SourceMapContent,
   WorkerContext,
+  WorkerSourceMaps,
 } from '../../../types/worker';
 import { parseInlineSourceMapStr } from '../../../utils/assetFiles';
 import { isVmPoolType } from '../../../utils/workers';
@@ -26,12 +28,16 @@ const getContentSize = (content: AssetFileContent): number => {
   return content.byteLength;
 };
 
-const getSourceMapSize = (content: string): number =>
-  Buffer.byteLength(content);
+const getSourceMapSize = (content: SourceMapContent): number =>
+  typeof content === 'string' ? Buffer.byteLength(content) : content.byteLength;
 
-export type WorkerAssetCache = {
+const isNonEmptySourceMap = (content: unknown): content is SourceMapContent =>
+  (typeof content === 'string' && content.length > 0) ||
+  (content instanceof Uint8Array && content.byteLength > 0);
+
+type WorkerAssetCache = {
   assetFiles: WorkerCacheNamespace<AssetFileContent>;
-  sourceMaps: WorkerCacheNamespace<string>;
+  sourceMaps: WorkerCacheNamespace<SourceMapContent>;
 };
 
 export const createWorkerAssetCache = (
@@ -41,8 +47,7 @@ export const createWorkerAssetCache = (
   sourceMaps: cache.namespace('source-map', getSourceMapSize),
 });
 
-export const workerAssetCache: WorkerAssetCache =
-  createWorkerAssetCache(workerCache);
+const workerAssetCache: WorkerAssetCache = createWorkerAssetCache(workerCache);
 
 type LoadAssets = (
   names: string[],
@@ -54,14 +59,12 @@ const loadDiskAssets = async (
   sourceMapNames: string[],
   sourceMapPaths: Record<string, string>,
 ): ReturnType<LoadAssets> => {
-  const reads = new Map(names.map((name) => [name, readFile(name)]));
-  const [assetEntries, mapEntries] = await Promise.all([
-    Promise.all(
-      Array.from(
-        reads,
-        async ([name, content]) => [name, await content] as const,
-      ),
-    ),
+  const reads = new Map<string, Promise<Buffer>>();
+  for (const name of names) {
+    reads.set(name, readFile(name));
+  }
+  const [contents, mapEntries] = await Promise.all([
+    Promise.all(reads.values()),
     Promise.all(
       sourceMapNames.map(async (name) => {
         const mapPath = sourceMapPaths[name];
@@ -77,7 +80,9 @@ const loadDiskAssets = async (
     ),
   ]);
   return {
-    assetFiles: Object.fromEntries(assetEntries),
+    assetFiles: Object.fromEntries(
+      Array.from(reads.keys(), (name, i) => [name, contents[i]!]),
+    ),
     sourceMaps: Object.fromEntries(
       mapEntries.filter((entry) => entry !== null),
     ),
@@ -90,10 +95,10 @@ export const loadCachedAssets = async (
   loadAssets: LoadAssets,
 ): Promise<{
   assetFiles: AssetFiles;
-  sourceMaps: Record<string, string>;
+  sourceMaps: WorkerSourceMaps;
 }> => {
   const assetFiles: AssetFiles = {};
-  const sourceMaps: Record<string, string> = {};
+  const sourceMaps: WorkerSourceMaps = {};
   const missingAssetNames: string[] = [];
   const missingSourceMapNames: string[] = [];
 
@@ -108,7 +113,7 @@ export const loadCachedAssets = async (
     const sourceMap = cache.sourceMaps.get(name);
     if (sourceMap === undefined) {
       missingSourceMapNames.push(name);
-    } else if (typeof sourceMap === 'string' && sourceMap) {
+    } else if (isNonEmptySourceMap(sourceMap)) {
       sourceMaps[name] = sourceMap;
     }
   }
@@ -119,20 +124,18 @@ export const loadCachedAssets = async (
       : { assetFiles: {}, sourceMaps: {} };
 
   Object.assign(assetFiles, fetched.assetFiles);
-  for (const [name, content] of Object.entries(fetched.sourceMaps)) {
-    if (typeof content === 'string' && content) {
-      sourceMaps[name] = content;
-    }
-  }
 
-  // Populate the LRU only after the task's complete asset set is retained in
-  // the return value. An insertion may evict an earlier hit when one task is
-  // larger than the cache budget, but that must only affect later tasks.
+  // All cache hits are already in the task result, so new entries can safely
+  // evict them even when the task exceeds the cache budget.
   for (const [name, content] of Object.entries(fetched.assetFiles)) {
     cache.assetFiles.set(name, content);
   }
   for (const [name, content] of Object.entries(fetched.sourceMaps)) {
-    cache.sourceMaps.set(name, typeof content === 'string' ? content : '');
+    const hasContent = isNonEmptySourceMap(content);
+    if (hasContent) {
+      sourceMaps[name] = content;
+    }
+    cache.sourceMaps.set(name, hasContent ? content : '');
   }
   for (const name of missingSourceMapNames) {
     if (!(name in fetched.sourceMaps)) {

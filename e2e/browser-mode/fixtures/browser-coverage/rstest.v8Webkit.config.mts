@@ -5,7 +5,7 @@ export default defineConfig({
   browser: {
     enabled: true,
     provider: 'playwright',
-    browser: 'webkit',
+    instances: [{ browserName: 'webkit' }],
     headless: true,
     port: BROWSER_PORTS['browser-coverage-v8-webkit'],
   },

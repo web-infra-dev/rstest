@@ -82,7 +82,7 @@ expect(rs.spyOn(hi, 'sayHi')).toHaveBeenCalled();
 
 :::note 对 re-export 或第三方模块的导出进行 spy
 
-`rs.spyOn` 可以作用于当前导入模块中直接定义的导出，但对从其他模块 **re-export**（`export * from '...'`）或原生/第三方 ES 模块暴露的只读导出不会生效。
+`rs.spyOn` 可以作用于当前导入模块中直接定义的导出，但对从其他模块 **re-export**（`export * from '...'`）或原生/第三方 ESM 暴露的只读导出不会生效。
 
 这种情况下，请改用 [`{ spy: true }`](/api/runtime-api/rstest/mock-modules#with-spy-true-option) 来 mock 该模块，在保留原实现的同时为每个导出装上 spy：
 
@@ -135,7 +135,7 @@ expect(rs.isMockFunction(mocked.method)).toBe(true);
 expect(mocked.method()).toBeUndefined();
 expect(mocked.nested.getValue()).toBeUndefined();
 
-// 可通过标准 Mock 方法配置返回值
+// 可通过标准 mock 方法配置返回值
 mocked.method.mockReturnValue(100);
 expect(mocked.method()).toBe(100);
 
@@ -173,7 +173,7 @@ expect(spied.array).toEqual([1, 2, 3]);
 
 ### Mock 类
 
-传入类构造函数即可 mock 该类。不传 `{ spy: true }` 时，原构造函数逻辑不会执行，原型方法和静态方法会被替换为返回 `undefined` 的 mock 函数（使用 `new` 会返回带有这些 mocked 原型方法的实例）。使用 `{ spy: true }` 时，实例会执行原构造函数并保留原方法作为 spy：
+传入类构造函数即可 mock 该类。不传 `{ spy: true }` 时，原构造函数逻辑不会执行，原型方法和静态方法会被替换为返回 `undefined` 的 mock 函数（使用 `new` 会返回带有这些 mock 原型方法的实例）。使用 `{ spy: true }` 时，实例会执行原构造函数并将原方法以 spy 形式保留：
 
 ```ts
 class UserService {
@@ -223,7 +223,7 @@ import { myModule } from './myModule';
 
 rs.mock('./myModule', { spy: true });
 
-// TypeScript 现在知道 myModule.method 是一个 MockInstance
+// 此时 TypeScript 会将 myModule.method 识别为 MockInstance
 const mockedModule = rs.mocked(myModule);
 
 mockedModule.method.mockReturnValue('mocked');
@@ -236,7 +236,7 @@ mockedModule.method.mockReturnValue('mocked');
 
 清除当前项目中所有 mock 的调用记录（`mock.calls`、`mock.instances`、`mock.contexts`、`mock.invocationCallOrder`、`mock.lastCall`、`mock.results` 和 `mock.settledResults`），保留各 mock 配置的实现和排队等待调用的一次性实现。
 
-只有当 mock 有调用记录时，Rstest 才会调用它的 `mockClear`。需要清除该 mock 的调用记录时，可以在覆写的方法中调用原方法。
+只有当 mock 有调用记录时，Rstest 才会调用它的 `mockClear`。如果重写了 `mockClear`，需在重写的方法中调用原始 `mockClear` 才能清除该 mock 的调用记录。
 
 ## rs.resetAllMocks
 
@@ -245,7 +245,7 @@ mockedModule.method.mockReturnValue('mocked');
 
 清除当前项目中所有 mock 的调用记录，丢弃排队等待调用的一次性实现，并将每个 mock 重置为初始实现。
 
-当 mock 有调用记录，或自上次重置后配置过实现（包括一次性实现）时，Rstest 会调用它的 `mockReset`。需要按默认行为重置该 mock 时，可以在覆写的方法中调用原方法。
+当 mock 有调用记录，或自上次重置后配置过实现（包括一次性实现）时，Rstest 会调用它的 `mockReset`。如果重写了 `mockReset`，需在重写的方法中调用原始 `mockReset` 才能按默认行为重置该 mock。
 
 ## rs.restoreAllMocks
 

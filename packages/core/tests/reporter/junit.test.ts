@@ -447,7 +447,8 @@ describe('JUnitReporter', () => {
         testId: 'test-5',
         status: 'failed',
         name: 'test with <xml> & "quotes" & \'apos\'',
-        fullName: 'test with <xml> & "quotes" & \'apos\'',
+        fullName:
+          'test 🧪\u0000/\uD800/\uDFFF/\uFFFE with <xml> & "quotes" & \'apos\'',
         testPath: '/test/root/test.test.ts',
         relativeTestPath: 'test.test.ts',
         duration: 100,
@@ -496,6 +497,8 @@ describe('JUnitReporter', () => {
       testResults: mockTestResults,
       duration: mockDuration,
     });
+
+    expect(logs.join('\n')).toContain('test 🧪/// with &lt;xml&gt;');
 
     // Verify XML is properly escaped
     expect(logs.some((log) => log.includes('&lt;xml&gt;'))).toBe(true);

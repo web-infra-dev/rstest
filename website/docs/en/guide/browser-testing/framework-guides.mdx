@@ -20,7 +20,6 @@ Currently, Browser Mode only provides out-of-the-box support for React. Other fr
 :::
 
 import { PackageManagerTabs } from '@theme';
-import { ApiMeta } from '@components/ApiMeta';
 
 ## React
 
@@ -40,7 +39,7 @@ import { ApiMeta } from '@components/ApiMeta';
 
 Add the React JSX transform plugin or equivalent configuration to your Rstest config:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { pluginReact } from '@rsbuild/plugin-react';
 import { defineConfig } from '@rstest/core';
 
@@ -57,7 +56,7 @@ export default defineConfig({
 
 `render` mounts a React component into the real browser DOM. Use the [Locator API](/guide/browser-testing/user-interactions#locator-api) (`page` + `expect.element`) to query elements, trigger interactions, and assert rendered output:
 
-```tsx title="src/Counter.test.tsx"
+```tsx filename="src/Counter.test.tsx"
 import { page } from '@rstest/browser';
 import { render } from '@rstest/browser-react';
 import { expect, test } from '@rstest/core';
@@ -88,8 +87,6 @@ test('renders with theme context', async () => {
 
 #### Hydrating server-rendered markup
 
-<ApiMeta addedVersion="0.12.4" />
-
 For a focused hydration test, Browser Mode can create matching markup with `renderToString` and hydrate it without starting a Node server. This exercises React's hydration path, but not Node-specific SSR behavior. To test your app's actual server output, load that output into the container instead. React root options such as `onRecoverableError` go in `createRootOptions`:
 
 ```tsx
@@ -113,7 +110,7 @@ await render(<App />, {
 
 `renderHook` lets you test custom Hooks without writing wrapper components (see [RenderHookResult](/api/runtime-api/browser-mode/react#renderhookresult) for its return fields):
 
-```tsx title="src/useCounter.test.tsx"
+```tsx filename="src/useCounter.test.tsx"
 import { renderHook } from '@rstest/browser-react';
 import { expect, test } from '@rstest/core';
 import { useCounter } from './useCounter';
@@ -154,7 +151,7 @@ For projects without a framework, append DOM elements to `document.body` and tes
 
 ### Testing web components
 
-```ts title="src/my-element.test.ts"
+```ts filename="src/my-element.test.ts"
 import { expect, test } from '@rstest/core';
 import './my-element'; // Register custom element
 

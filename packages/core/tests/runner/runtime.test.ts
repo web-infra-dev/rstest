@@ -359,6 +359,33 @@ describe('RunnerRuntime', () => {
       expect(a!.timeout).toBe(99);
       expect(b!.timeout).toBe(88);
     });
+  });
+
+  describe('screenshot names', () => {
+    it('skips numbering duplicate titles in Node', async () => {
+      const instance = createApi();
+      runtimeAPI.it('repeat', () => {});
+      runtimeAPI.it('repeat', () => {});
+      const tests = await instance.getTests('node');
+      expect(tests).toHaveLength(2);
+      for (const test of tests) {
+        expect(test).not.toHaveProperty('screenshotNameSuffix');
+      }
+    });
+
+    it('numbers all duplicates in order and leaves unique titles unchanged', async () => {
+      const instance = createApi();
+      for (const name of ['repeat', 'unique', 'repeat', 'repeat']) {
+        runtimeAPI.it(name, () => {});
+      }
+      const tests = (await instance.getTests('browser')) as TestCase[];
+      expect(tests.map((test) => test.screenshotNameSuffix)).toEqual([
+        ' [duplicate 1]',
+        undefined,
+        ' [duplicate 2]',
+        ' [duplicate 3]',
+      ]);
+    });
 
     it('marks tests with the same emitted title as duplicate screenshots', async () => {
       const instance = createApi();
@@ -369,7 +396,7 @@ describe('RunnerRuntime', () => {
         runtimeAPI.it('b > c', () => {});
       });
 
-      const tests = (await instance.getTests()) as TestSuite[];
+      const tests = (await instance.getTests('browser')) as TestSuite[];
       const firstTest = tests[0]!.tests[0] as TestCase;
       const secondTest = tests[1]!.tests[0] as TestCase;
 
@@ -466,6 +493,20 @@ describe('RunnerRuntime', () => {
         shared: 'inner',
         inner: true,
       });
+    });
+
+    it('isolates local metadata under a suite without metadata', async () => {
+      const instance = createApi();
+      const meta = { nested: { tags: ['initial'] } };
+      runtimeAPI.describe('suite', () => {
+        runtimeAPI.it('first', { meta }, () => {});
+        runtimeAPI.it('second', { meta }, () => {});
+      });
+      const [suite] = (await instance.getTests()) as TestSuite[];
+      const [first, second] = suite!.tests;
+      meta.nested.tags.push('later');
+      expect(first!.meta).toEqual({ nested: { tags: ['initial'] } });
+      expect(first!.meta!.nested).not.toBe(second!.meta!.nested);
     });
 
     it('does not share inherited metadata objects between siblings', async () => {

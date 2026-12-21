@@ -98,6 +98,26 @@ describe('no tests', () => {
     expect(cli.log).not.toContain('[empty-suite-hook]');
   });
 
+  it('propagates root passWithNoTests config to sub-projects with empty test files', async () => {
+    const { cli, expectExecSuccess } = await runRstestCli({
+      command: 'rstest',
+      args: ['run', '-c', 'rstest.projects.config.mts'],
+      options: {
+        nodeOptions: {
+          cwd: __dirname,
+        },
+      },
+    });
+
+    await expectExecSuccess();
+
+    const logs = cli.stdout.split('\n').filter(Boolean);
+    expect(
+      logs.find((log) => log.includes('Test Files 3 passed')),
+    ).toBeDefined();
+    expect(logs.find((log) => log.includes('Tests no tests'))).toBeDefined();
+  });
+
   it('should not check coverage provider when no tests match', async () => {
     const { cli } = await runRstestCli({
       command: 'rstest',

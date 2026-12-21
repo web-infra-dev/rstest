@@ -5,7 +5,6 @@
     "rootDir": "src",
     "composite": true,
     "isolatedDeclarations": true,
-    "declarationMap": true,
     "jsx": "react-jsx"
   },
   "include": ["src"]

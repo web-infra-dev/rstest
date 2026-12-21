@@ -8,10 +8,11 @@ import {
   fromSerializedError,
   parseErrorStacktrace,
   printError,
+  renderFrameCodeFrame,
   stackIgnores,
   toSerializedError,
 } from '../../src/utils/error';
-import { logger } from '../../src/utils/logger';
+import { color, logger } from '../../src/utils/logger';
 
 describe('error helpers', () => {
   it('uses the mapped method name', async () => {
@@ -150,6 +151,21 @@ describe('error helpers', () => {
       methodName: 'Object../src/server.ts',
       file: '/project/src/server.ts',
     });
+  });
+
+  it('round-trips aggregate members across the worker boundary', () => {
+    const inner = new TypeError('read failed');
+    const outer = new AggregateError([inner], 'cleanup failed', {
+      cause: inner,
+    });
+    outer.errors.push(outer);
+    const serialized = toSerializedError(outer);
+    const restored = fromSerializedError(serialized);
+    expect(restored).toBeInstanceOf(AggregateError);
+    expect(serialized.errors).toEqual([
+      expect.objectContaining({ message: inner.message, stack: inner.stack }),
+    ]);
+    expect(toSerializedError(restored)).toEqual(serialized);
   });
 
   it('keeps the cause chain in toSerializedError', () => {
@@ -299,19 +315,38 @@ describe('error helpers', () => {
     expect(toSerializedError(self)).not.toHaveProperty('cause');
   });
 
-  it('source-maps the cause of a list error', async () => {
+  it('source-maps causes and aggregate members of a list error', async () => {
     const error = await createListTestsError({
-      list: [],
+      list: [
+        {
+          testPath: '/project/a.test.ts',
+          project: 'alpha',
+          tests: [],
+          errors: [
+            {
+              name: 'Error',
+              message: 'file error',
+            },
+          ],
+        },
+      ],
       errors: [
         {
           name: 'Error',
           message: 'wrapper',
           stack: 'Error: wrapper\n    at load (/project/generated.js:1:1)',
           cause: {
-            name: 'TypeError',
+            name: 'AggregateError',
             message: 'root',
             stack:
-              'TypeError: root\n    at connect (/project/generated.js:1:1)',
+              'AggregateError: root\n    at connect (/project/generated.js:1:1)',
+            errors: [
+              {
+                name: 'Error',
+                message: 'member',
+                stack: 'Error: member\n    at open (/project/generated.js:1:1)',
+              },
+            ],
           },
         },
       ],
@@ -327,10 +362,18 @@ describe('error helpers', () => {
     });
 
     const [wrapper] = error.unhandledErrors;
+    expect(error.files).toEqual([
+      {
+        testPath: '/project/a.test.ts',
+        project: 'alpha',
+        errors: [{ name: 'Error', message: 'file error' }],
+      },
+    ]);
     expect(wrapper!.stack).toContain('source.ts:1:');
-    expect(wrapper!.cause!.stack).toContain('TypeError: root');
+    expect(wrapper!.cause!.stack).toContain('AggregateError: root');
     expect(wrapper!.cause!.stack).toContain('source.ts:1:');
     expect(wrapper!.cause!.stack).not.toContain('generated.js');
+    expect(wrapper!.cause!.errors![0]!.stack).toContain('source.ts:1:');
   });
 
   it('does not read the error message as a frame', async () => {
@@ -410,5 +453,35 @@ describe('error helpers', () => {
       'http://localhost:63315/src/db.ts:4',
       'http://localhost:63315/src/db.test.ts:8',
     ]);
+  });
+
+  it('skips directories and invalid file paths in renderFrameCodeFrame', () => {
+    const dirFrame = {
+      file: process.cwd(),
+      methodName: 'test',
+      arguments: [],
+      lineNumber: 1,
+      column: 1,
+    };
+    const relativeFilePrefixFrame = {
+      file: 'file-helper.test.ts',
+      methodName: 'test',
+      arguments: [],
+      lineNumber: 1,
+      column: 1,
+    };
+    const invalidFileUrlFrame = {
+      file: 'file://[::1',
+      methodName: 'test',
+      arguments: [],
+      lineNumber: 1,
+      column: 1,
+    };
+
+    expect(renderFrameCodeFrame(dirFrame, color)).toBeUndefined();
+    expect(
+      renderFrameCodeFrame(relativeFilePrefixFrame, color),
+    ).toBeUndefined();
+    expect(renderFrameCodeFrame(invalidFileUrlFrame, color)).toBeUndefined();
   });
 });

@@ -1,4 +1,5 @@
 import type { PoolWorkerKind } from './types';
+import { isBun } from '../utils/helper';
 import { isError } from '../utils/isError';
 
 const isPlainJsonObject = (value: object): value is Record<string, unknown> => {
@@ -72,10 +73,7 @@ export const assertWorkerEnvironmentOptions = (
     );
   }
 
-  if (
-    process.versions.bun !== undefined &&
-    (workerKind === 'forks' || workerKind === 'vmForks')
-  ) {
+  if (isBun() && (workerKind === 'forks' || workerKind === 'vmForks')) {
     try {
       assertJsonCompatible(options ?? {});
     } catch (error) {

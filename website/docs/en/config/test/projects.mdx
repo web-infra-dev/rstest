@@ -17,7 +17,9 @@ type Projects = (string | InlineProjectConfig)[];
 
 Run multiple test projects in a single Rstest process and combine all results in the output. Each entry in the array can be a directory path, config file path, glob pattern, or inline project configuration object.
 
-```ts title="rstest.config.ts"
+In `projects` paths and glob patterns, [`<rootDir>`](/config/test/root#rootdir-in-multiple-projects) refers to the parent project's root. In a child project's `include`, `exclude`, and `setupFiles`, it refers to that child's root.
+
+```ts filename="rstest.config.ts"
 import { defineConfig, defineInlineProject } from '@rstest/core';
 
 export default defineConfig({

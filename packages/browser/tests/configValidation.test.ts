@@ -268,4 +268,168 @@ describe('browser config validation errors', () => {
     ]);
     expect(() => validateBrowserConfig(context)).not.toThrow();
   });
+
+  it('rejects non-plain browser.providerOptions before resolving instances', () => {
+    const context = makeContext([
+      makeProject('p', {
+        enabled: true,
+        providerOptions: 'invalid',
+      }),
+    ]);
+    expect(() => validateBrowserConfig(context)).toThrow(
+      /browser\.providerOptions must be a plain object/,
+    );
+  });
+
+  it('validates browser.commands shape, handler types, and reserved keys', () => {
+    const nullProtoCommands = Object.assign(Object.create(null), {
+      ping: () => 'pong',
+    });
+    expect(() =>
+      validateBrowserConfig(
+        makeContext([
+          makeProject('p', {
+            enabled: true,
+            commands: { ping: () => 'pong' },
+          }),
+          makeProject('q', {
+            enabled: true,
+            commands: nullProtoCommands,
+          }),
+        ]),
+      ),
+    ).not.toThrow();
+
+    class CustomCommands {}
+    for (const invalid of ['bad', ['fn'], null, new CustomCommands()]) {
+      expect(() =>
+        validateBrowserConfig(
+          makeContext([
+            makeProject('p', {
+              enabled: true,
+              commands: invalid,
+            }),
+          ]),
+        ),
+      ).toThrow(/browser\.commands must be a plain object/);
+    }
+
+    expect(() =>
+      validateBrowserConfig(
+        makeContext([
+          makeProject('p', {
+            enabled: true,
+            commands: { notAFunction: 42 },
+          }),
+        ]),
+      ),
+    ).toThrow(/browser\.commands\.notAFunction must be a function/);
+
+    for (const reserved of ['then', 'constructor', 'toString', 'toJSON']) {
+      expect(() =>
+        validateBrowserConfig(
+          makeContext([
+            makeProject('p', {
+              enabled: true,
+              commands: { [reserved]: () => {} },
+            }),
+          ]),
+        ),
+      ).toThrow(/is reserved and cannot be used as a command name/);
+    }
+
+    expect(() =>
+      validateBrowserConfig(
+        makeContext([
+          makeProject('p', {
+            enabled: true,
+            commands: { '   ': () => {} },
+          }),
+        ]),
+      ),
+    ).toThrow(/browser\.commands keys must be non-empty strings/);
+  });
+
+  it('rejects project-name collisions with multi-browser labels even when filtered to one browser', () => {
+    const colliding = makeProject('web (chromium)', { enabled: false });
+    const unfiltered = makeContext([
+      makeProject('web', {
+        enabled: true,
+        instances: [{ browserName: 'chromium' }, { browserName: 'firefox' }],
+      }),
+      colliding,
+    ]);
+    expect(() => validateBrowserConfig(unfiltered)).toThrow(
+      /Project name "web \(chromium\)" is used twice/,
+    );
+
+    const filtered = makeContext([
+      makeProject('web', {
+        enabled: true,
+        instances: [{ browserName: 'chromium' }, { browserName: 'firefox' }],
+        cliInstances: ['chromium'],
+      }),
+      colliding,
+    ]);
+    expect(() => validateBrowserConfig(filtered)).toThrow(
+      /Project name "web \(chromium\)" is used twice/,
+    );
+  });
+
+  it('accepts v8 coverage across multiple named chromium instances and rejects named non-chromium instances', () => {
+    const v8Coverage = { enabled: true, provider: 'v8' };
+    const multiChromium = makeContext(
+      [
+        makeProject('web', {
+          enabled: true,
+          instances: [
+            { browserName: 'chromium', name: 'desktop' },
+            { browserName: 'chromium', name: 'mobile' },
+          ],
+        }),
+      ],
+      v8Coverage,
+    );
+    expect(() => validateBrowserConfig(multiChromium)).not.toThrow();
+
+    const namedFirefox = makeContext(
+      [
+        makeProject('web', {
+          enabled: true,
+          instances: [{ browserName: 'firefox', name: 'ff-mobile' }],
+        }),
+      ],
+      v8Coverage,
+    );
+    expect(() => validateBrowserConfig(namedFirefox)).toThrow(
+      /Project "web" selects "ff-mobile" \(firefox\)/,
+    );
+  });
+
+  it('rejects reported name collisions involving custom instance names', () => {
+    const singleNamedCollision = makeContext([
+      makeProject('web', {
+        enabled: true,
+        instances: [{ browserName: 'chromium', name: 'mobile' }],
+      }),
+      makeProject('web (mobile)', { enabled: false }),
+    ]);
+    expect(() => validateBrowserConfig(singleNamedCollision)).toThrow(
+      /Project name "web \(mobile\)" is used twice/,
+    );
+
+    const crossProjectInstanceCollision = makeContext([
+      makeProject('web', {
+        enabled: true,
+        instances: [{ browserName: 'chromium', name: 'a) (b' }],
+      }),
+      makeProject('web (a)', {
+        enabled: true,
+        instances: [{ browserName: 'chromium', name: 'b' }],
+      }),
+    ]);
+    expect(() => validateBrowserConfig(crossProjectInstanceCollision)).toThrow(
+      /Project name "web \(a\) \(b\)" is used twice/,
+    );
+  });
 });

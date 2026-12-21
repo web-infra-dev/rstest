@@ -7,7 +7,10 @@ import { type StackFrame, parse as stackTraceParse } from 'stacktrace-parser';
 import type { SerializedError, GetSourcemap } from '../types';
 import { type CodeFrameWindow, generateCodeFrame } from './codeFrame';
 import { globalApis } from './constants';
-import { color, isDebug, logger } from './logger';
+import { walkErrorTree } from './errorTree';
+import { isRelativePath } from './helper';
+import { color, formatErrorText, isDebug, logger } from './logger';
+import { getAggregateErrors } from './isError';
 import { formatTestPath } from './testFiles';
 
 const serializeError = (
@@ -48,6 +51,13 @@ const serializeError = (
     // A getter on the cause can throw while it is read. The error is still
     // reported, without its cause.
   }
+  const members = getAggregateErrors(error, ancestors);
+  if (members) {
+    const parents = new Set(ancestors).add(error);
+    serialized.errors = members.map((member) =>
+      serializeError(member, parents),
+    );
+  }
   return serialized;
 };
 
@@ -56,21 +66,20 @@ export const toSerializedError = (error: unknown): SerializedError =>
   serializeError(error, new Set());
 
 export const fromSerializedError = (serialized: SerializedError): Error => {
-  const { cause, message, name, stack, ...extra } = serialized;
-  const error = new Error(
-    message,
+  const { cause, errors, message, name, stack, ...extra } = serialized;
+  const options =
     cause && cause !== serialized
       ? { cause: fromSerializedError(cause) }
-      : undefined,
-  );
+      : undefined;
+  const error = errors
+    ? new AggregateError(errors.map(fromSerializedError), message, options)
+    : new Error(message, options);
   if (name !== undefined) {
     error.name = name;
   }
   error.stack = stack;
   return Object.assign(error, extra);
 };
-
-const isRelativePath = (p: string): boolean => /^\.\.?\//.test(p);
 
 const isHttpLikeFile = (file: string): boolean => /^https?:\/\//.test(file);
 
@@ -104,12 +113,13 @@ export async function printError(
   getSourcemap: GetSourcemap,
   rootPath: string,
 ): Promise<void> {
-  let current: SerializedError | undefined = error;
-  let label = '';
-  while (current) {
-    await printErrorWithoutCause(current, getSourcemap, rootPath, label);
-    current = current.cause;
-    label = 'Caused by: ';
+  for (const entry of walkErrorTree(error)) {
+    await printErrorWithoutCause(
+      entry.error,
+      getSourcemap,
+      rootPath,
+      entry.indent + entry.label,
+    );
   }
 }
 
@@ -138,11 +148,13 @@ async function printErrorWithoutCause(
   }
 
   logger.stderr(
-    `${color.red(label)}${color.red(color.bold(errorName))}${color.red(`: ${error.message}`)}\n`,
+    formatErrorText(
+      `${color.red(label)}${color.red(color.bold(errorName))}${color.red(`: ${error.message}`)}\n`,
+    ),
   );
 
   if (error.diff) {
-    logger.stderr(error.diff);
+    logger.stderr(formatErrorText(error.diff));
     logger.stderr('');
   }
 
@@ -154,7 +166,7 @@ async function printErrorWithoutCause(
     });
     if (
       !stackFrames.length &&
-      !(error.fullStack || isDebug()) &&
+      !(error.fullStack || isDebug) &&
       !error.stack.endsWith(error.message)
     ) {
       const fullStackFrames = await parseErrorStacktrace({
@@ -195,13 +207,23 @@ export const renderFrameCodeFrame = (
   colors: Colors,
   window?: CodeFrameWindow,
 ): string | undefined => {
-  const filePath = frame.file?.startsWith('file')
-    ? new URL(frame.file)
-    : frame.file;
-  if (!filePath) return undefined;
-  const source = fs.existsSync(filePath)
-    ? fs.readFileSync(filePath, 'utf-8')
-    : undefined;
+  if (!frame.file) return undefined;
+  let filePath: string | URL = frame.file;
+  if (frame.file.startsWith('file://')) {
+    try {
+      filePath = new URL(frame.file);
+    } catch {
+      return undefined;
+    }
+  }
+  let source: string | undefined;
+  try {
+    if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
+      source = fs.readFileSync(filePath, 'utf-8');
+    }
+  } catch {
+    return undefined;
+  }
   if (!source) return undefined;
   return generateCodeFrame(
     source,
@@ -293,7 +315,7 @@ const splitMethodFromFile = (frame: StackFrame): StackFrame => {
 export async function parseErrorStacktrace({
   stack,
   getSourcemap,
-  fullStack = isDebug(),
+  fullStack = isDebug,
   ignore = stackIgnores,
 }: {
   fullStack?: boolean;

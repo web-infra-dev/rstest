@@ -10,7 +10,7 @@ description: 隐藏已跳过的测试用例日志。
 
 隐藏已跳过的测试用例日志。底部的汇总统计仍会包含被跳过的测试数量。
 
-使用 `default` 报告器运行多个测试文件时，默认不会输出单个非失败用例（包括已跳过的用例）。该选项在仅运行单个测试文件，或使用 [verbose 报告器](/guide/basic/reporters#详细报告器) 时生效。
+使用 `default` Reporter 运行多个测试文件时，默认不会输出单个非失败用例（包括已跳过的用例）。该选项在仅运行单个测试文件，或使用 [verbose Reporter](/guide/basic/reporters#verbose-reporter) 时生效。
 
 import { Tab, Tabs } from '@theme';
 
@@ -33,7 +33,7 @@ export default defineConfig({
 
 ## 示例
 
-使用 [verbose 报告器](/guide/basic/reporters#详细报告器)（或运行单个测试文件）时，默认会显示已跳过的测试用例：
+使用 [verbose Reporter](/guide/basic/reporters#verbose-reporter)（或运行单个测试文件）时，默认会显示已跳过的测试用例：
 
 ```bash
  ✓ test/index.test.ts (2) 1ms

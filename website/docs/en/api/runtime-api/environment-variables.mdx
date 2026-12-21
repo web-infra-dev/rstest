@@ -38,7 +38,7 @@ A stringified integer identifying the Node worker running the current test file,
 
 Use it to isolate external resources across concurrent workers — such as database schemas, ports, or temporary directories.
 
-```ts title="db.test.ts"
+```ts filename="db.test.ts"
 import { afterAll, beforeAll, test } from '@rstest/core';
 
 const dbName = `myapp_test_${process.env.RSTEST_WORKER_ID}`;

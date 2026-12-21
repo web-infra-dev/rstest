@@ -1,5 +1,4 @@
 import type {
-  BrowserConsoleMessage,
   BrowserProviderContext,
   BrowserProviderPage,
   BrowserProviderRuntime,
@@ -12,24 +11,13 @@ import { createElementLocatorEngine } from './elementLocatorEngine';
 
 let elementLocatorRegistration: Promise<void> | undefined;
 
-type PlaywrightPageLike = Omit<
-  BrowserProviderPage,
-  'on' | typeof Symbol.asyncDispose
-> & {
-  on: {
-    (event: 'popup', listener: (page: PlaywrightPageLike) => void): void;
-    (
-      event: 'console',
-      listener: (message: BrowserConsoleMessage) => void,
-    ): void;
-    (event: 'crash' | 'close', listener: () => void): void;
-  };
-};
+type PlaywrightPageLike = Omit<BrowserProviderPage, typeof Symbol.asyncDispose>;
 type PlaywrightContextLike = Omit<
   BrowserProviderContext,
-  'newPage' | typeof Symbol.asyncDispose
+  'newPage' | 'pages' | typeof Symbol.asyncDispose
 > & {
   newPage: () => Promise<PlaywrightPageLike>;
+  pages: () => PlaywrightPageLike[];
 };
 
 type AsyncDisposableResource<T> = T & {
@@ -41,7 +29,6 @@ type PlaywrightBrowserLike = Omit<
   typeof Symbol.asyncDispose
 >;
 
-const patchedPages = new WeakSet<PlaywrightPageLike>();
 const patchedContexts = new WeakSet<PlaywrightContextLike>();
 
 const withAsyncDispose = <T extends { close: () => Promise<void> }>(
@@ -63,37 +50,8 @@ const withAsyncDispose = <T extends { close: () => Promise<void> }>(
   return resource as AsyncDisposableResource<T>;
 };
 
-const wrapPage = (page: PlaywrightPageLike): BrowserProviderPage => {
-  if (patchedPages.has(page)) {
-    return withAsyncDispose(page) as BrowserProviderPage;
-  }
-
-  patchedPages.add(page);
-  const originalOn = page.on.bind(page);
-  page.on = ((
-    event: 'popup' | 'console' | 'crash' | 'close',
-    listener:
-      | ((page: BrowserProviderPage) => void)
-      | ((message: BrowserConsoleMessage) => void)
-      | (() => void),
-  ) => {
-    if (event === 'popup') {
-      originalOn(event, (popup) => {
-        (listener as (page: BrowserProviderPage) => void)(wrapPage(popup));
-      });
-      return;
-    }
-
-    if (event === 'crash' || event === 'close') {
-      originalOn(event, listener as () => void);
-      return;
-    }
-
-    originalOn(event, listener as (message: BrowserConsoleMessage) => void);
-  }) as PlaywrightPageLike['on'];
-
-  return withAsyncDispose(page) as BrowserProviderPage;
-};
+const wrapPage = (page: PlaywrightPageLike): BrowserProviderPage =>
+  withAsyncDispose(page) as BrowserProviderPage;
 
 const wrapContext = (
   context: PlaywrightContextLike,
@@ -106,10 +64,8 @@ const wrapContext = (
   const originalNewPage = context.newPage.bind(context);
   context.newPage = async () => wrapPage(await originalNewPage());
 
-  const originalOn = context.on.bind(context);
-  context.on = (event, listener) => {
-    originalOn(event, (page) => listener(wrapPage(page)));
-  };
+  const originalPages = context.pages.bind(context);
+  context.pages = () => originalPages().map(wrapPage);
 
   return withAsyncDispose(context) as BrowserProviderContext;
 };

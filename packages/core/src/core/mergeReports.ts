@@ -6,7 +6,7 @@ import {
   rmSync,
   unlinkSync,
 } from 'node:fs';
-import { isAbsolute, join, relative } from 'pathe';
+import { join, relative } from 'pathe';
 import {
   cleanCoverageReports,
   cloneCoverageMapData,
@@ -18,10 +18,11 @@ import {
   type BlobFileData,
   blobFileKey,
   blobFileKeyProject,
+  DEFAULT_BLOB_DIR,
   isBlobFile,
   parseBlobFile,
 } from '../reporter/blob';
-import { computeSummary } from '../reporter/utils';
+import { computeSummary, needsCoveragePayload } from '../reporter/utils';
 import type {
   Duration,
   SerializedError,
@@ -30,7 +31,7 @@ import type {
   TestResult,
 } from '../types';
 import type { CoverageMap } from '../types/coverage';
-import { color, logger, prettyTime } from '../utils';
+import { color, isSubPath, logger, prettyTime } from '../utils';
 import { toSerializedError } from '../utils/error';
 import {
   notifyReportersOnTestRunEnd,
@@ -43,8 +44,6 @@ import {
   drainReporterHooks,
   type RunnerEventSink,
 } from './execution/runnerEventSink';
-
-const DEFAULT_BLOB_DIR = '.rstest-reports';
 
 function loadBlobFiles(blobDir: string): {
   blobs: BlobData[];
@@ -80,17 +79,12 @@ function cleanBlobReports(blobDir: string, reportsDirectory: string): void {
     return;
   }
 
-  const reportsRelativePath = relative(blobDir, reportsDirectory);
-  const reportsAreInsideBlobDirectory =
-    reportsRelativePath !== '..' &&
-    !reportsRelativePath.startsWith('../') &&
-    !isAbsolute(reportsRelativePath);
-
-  if (!reportsAreInsideBlobDirectory) {
+  if (!isSubPath(blobDir, reportsDirectory)) {
     rmSync(blobDir, { recursive: true });
     return;
   }
 
+  const reportsRelativePath = relative(blobDir, reportsDirectory);
   if (!reportsRelativePath) {
     for (const entry of readdirSync(blobDir)) {
       if (isBlobFile(entry)) {
@@ -348,10 +342,12 @@ export async function mergeReports(
       context,
       blobs.flatMap((blob) => blob.runStart.files),
     )) === undefined;
-  // An aborted replay never dispatches a payload, so its coverage map is not
-  // cloned for reporters in the first place.
+  // Only clone when a reporter consumes `payload.coverage`.
   const mergedCoverage =
-    replayStarted && hasCoverage && mergedCoverageMap
+    replayStarted &&
+    hasCoverage &&
+    mergedCoverageMap &&
+    needsCoveragePayload(context.reporters)
       ? cloneCoverageMapData(mergedCoverageMap)
       : undefined;
 

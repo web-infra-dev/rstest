@@ -89,32 +89,14 @@ function createStandaloneSpy(implementation?: FunctionLike) {
   return spy;
 }
 
-export const initSpy = (
-  // The running file's project key (`workerState.project`). The `rstest`
-  // singleton is shared by a reused worker, which under `isolate: false` can
-  // serve several projects; scoping the registry by project keeps one project's
-  // `*AllMocks` from resetting another project's kept mocks. Defaults to a single
-  // bucket for callers (and unit tests) that don't run multiple projects.
-  // See https://github.com/web-infra-dev/rstest/pull/1376#discussion_r3458343793.
-  getProjectKey: () => string = () => '',
-  getRuntimeGlobal: () => Record<string, unknown> = () => globalThis,
-): Pick<RstestUtilities, 'isMockFunction' | 'spyOn' | 'fn'> & {
-  clearAllMocks: () => void;
-  resetAllMocks: () => void;
-  discardMockState: () => void;
-  restoreAllSpies: () => void;
-  createMockInstance: CreateMockInstanceFn;
-  getInstanceFactory: (receiver: object) => InstanceMethodFactory | undefined;
-  /**
-   * Restart `invocationCallOrder` numbering. The spy state lives for the whole
-   * worker (the `rstest` singleton), so under `isolate: false` the per-file
-   * reset must rewind this counter to mirror the previous per-file rebuild.
-   */
-  resetCallOrder: () => void;
-} => {
+const createSpyState = (
+  getProjectKey: () => string,
+  getRuntimeGlobal: () => Record<string, unknown>,
+  mocksByProject: Map<string, ProjectMocks>,
+  instanceKey: symbol,
+) => {
   let creationOrder = 0;
   let callOrder = 0;
-  const mocksByProject = new Map<string, ProjectMocks>();
   // An overwritten property no longer keeps its spy alive, but its target
   // still needs the original descriptor until the spy is restored.
   const restoresByTarget = new MockWeakMap<object, Set<() => void>>();
@@ -127,13 +109,7 @@ export const initSpy = (
   const spyEntries = new MockWeakMap<FunctionLike, SpyEntry>();
 
   // A transparent proxy and its target must resolve to the same method mock.
-  const instanceKey = Symbol('rstest.automock.instance');
   const instanceFactories = new MockWeakMap<object, InstanceMethodFactory>();
-  const getInstanceFactory = (receiver: object) =>
-    receiver && (typeof receiver === 'object' || typeof receiver === 'function')
-      ? instanceFactories.get(Reflect.get(receiver, instanceKey))
-      : undefined;
-
   const getRealmPromise = (): PromiseConstructor => {
     const promise = getRuntimeGlobal().Promise;
     if (typeof promise !== 'function') {
@@ -284,7 +260,7 @@ export const initSpy = (
 
   const wrapSpy = <T extends FunctionLike>(
     obj: Record<string, any> | undefined,
-    methodName: string | { getter: string } | { setter: string },
+    methodName: PropertyKey | { getter: PropertyKey } | { setter: PropertyKey },
     mockFn?: NormalizedProcedure<T>,
     {
       registerRestore = false,
@@ -299,9 +275,9 @@ export const initSpy = (
     } = {},
   ): Mock<T> => {
     const propertyName =
-      typeof methodName === 'string'
-        ? methodName
-        : Object.values(methodName)[0]!;
+      typeof methodName === 'object'
+        ? Object.values(methodName)[0]!
+        : methodName;
     let existing: FunctionLike | undefined = mockFn;
     if (obj) {
       let descriptor: PropertyDescriptor | undefined;
@@ -312,7 +288,7 @@ export const initSpy = (
         current = Object.getPrototypeOf(current);
       }
       existing =
-        typeof methodName === 'string'
+        typeof methodName !== 'object'
           ? descriptor?.value
           : 'getter' in methodName
             ? descriptor?.get
@@ -339,7 +315,12 @@ export const initSpy = (
     const spyImpl = (
       simple
         ? createStandaloneSpy(mockFn)
-        : internalSpyOn(obj ?? { [propertyName]: mockFn }, methodName, mockFn)
+        : internalSpyOn(
+            obj ?? { [propertyName]: mockFn },
+            // tinyspy types keys as strings, but treats any non-object key as a property.
+            methodName as string | { getter: string } | { setter: string },
+            mockFn,
+          )
     ) as SpyInternalImpl<Parameters<T>, ReturnType<T>>;
     if (!simple) {
       // Rstest owns restoration, including for spies installed in another realm.
@@ -454,7 +435,7 @@ export const initSpy = (
           setMethod(key, value);
         }
       : setMethod;
-    setMethod('getMockName', () => mockName || propertyName);
+    setMethod('getMockName', () => mockName || String(propertyName));
 
     setMethod('mockName', (name: string) => {
       mockName = name;
@@ -762,7 +743,7 @@ export const initSpy = (
         restoresByTarget.set(obj, targetRestores);
       }
       let restoreProperty = spyState.restore;
-      if (typeof methodName !== 'string') {
+      if (typeof methodName === 'object') {
         const side = 'getter' in methodName ? 'get' : 'set';
         let accessors = accessorRestores.get(targetRestores);
         if (!accessors) {
@@ -805,7 +786,7 @@ export const initSpy = (
     }
     const descriptor = Object.getOwnPropertyDescriptor(obj, propertyName);
     if (descriptor) {
-      if (typeof methodName === 'string') {
+      if (typeof methodName !== 'object') {
         if ('value' in descriptor) {
           descriptor.value = realmSpy;
         } else {
@@ -829,6 +810,50 @@ export const initSpy = (
     return realmSpy;
   };
 
+  return {
+    wrapSpy,
+    instanceFactories,
+    resetCallOrder: () => {
+      callOrder = 0;
+    },
+  };
+};
+
+export const initSpy = (
+  // The running file's project key (`workerState.project`). The `rstest`
+  // singleton is shared by a reused worker, which under `isolate: false` can
+  // serve several projects; scoping the registry by project keeps one project's
+  // `*AllMocks` from resetting another project's kept mocks. Defaults to a single
+  // bucket for callers (and unit tests) that don't run multiple projects.
+  // See https://github.com/web-infra-dev/rstest/pull/1376#discussion_r3458343793.
+  getProjectKey: () => string = () => '',
+  getRuntimeGlobal: () => Record<string, unknown> = () => globalThis,
+): Pick<RstestUtilities, 'isMockFunction' | 'spyOn' | 'fn'> & {
+  clearAllMocks: () => void;
+  resetAllMocks: () => void;
+  discardMockState: () => void;
+  restoreAllSpies: () => void;
+  createMockInstance: CreateMockInstanceFn;
+  getInstanceFactory: (receiver: object) => InstanceMethodFactory | undefined;
+  /**
+   * Restart `invocationCallOrder` numbering. The spy state lives for the whole
+   * worker (the `rstest` singleton), so under `isolate: false` the per-file
+   * reset must rewind this counter to mirror the previous per-file rebuild.
+   */
+  resetCallOrder: () => void;
+} => {
+  const mocksByProject = new Map<string, ProjectMocks>();
+  const instanceKey = Symbol('rstest.automock.instance');
+  // Workers that never create a mock can skip the spy registries, even during file cleanup.
+  let state: ReturnType<typeof createSpyState> | undefined;
+  const getState = () =>
+    (state ??= createSpyState(
+      getProjectKey,
+      getRuntimeGlobal,
+      mocksByProject,
+      instanceKey,
+    ));
+
   const restoreAllSpies = (): void => {
     const restores = mocksByProject.get(getProjectKey())?.restores;
     if (!restores) return;
@@ -842,12 +867,18 @@ export const initSpy = (
     }
   };
 
+  const getInstanceFactory = (receiver: object) =>
+    receiver && (typeof receiver === 'object' || typeof receiver === 'function')
+      ? getState().instanceFactories.get(Reflect.get(receiver, instanceKey))
+      : undefined;
+
   const fn: MockFn = <T extends FunctionLike>(mockFn?: T) => {
     if (mockFn !== undefined && typeof mockFn !== 'function') {
       throw new TypeError(
         `rs.fn() expects a function or no argument. Received: ${mockFn === null ? 'null' : typeof mockFn}`,
       );
     }
+    const { wrapSpy } = getState();
     return wrapSpy(undefined, 'rstest.fn()', mockFn);
   };
 
@@ -901,9 +932,10 @@ export const initSpy = (
       ? { [accessTypeMap[accessType]]: methodName }
       : methodName;
 
+    const { wrapSpy } = getState();
     return wrapSpy(
       obj,
-      method as string | { getter: string } | { setter: string },
+      method as PropertyKey | { getter: PropertyKey } | { setter: PropertyKey },
       undefined,
       { registerRestore: true },
     );
@@ -915,6 +947,7 @@ export const initSpy = (
    * and support prototype members for class mocking.
    */
   const createMockInstance: CreateMockInstanceFn = (options) => {
+    const { wrapSpy } = getState();
     const {
       name,
       originalImplementation,
@@ -951,7 +984,7 @@ export const initSpy = (
               // Create a spy for each prototype method
               const methodSpy = wrapSpy(
                 instance,
-                memberName as string,
+                memberName,
                 originalMethod.bind(instance),
               );
               instance[memberName] = methodSpy;
@@ -1024,8 +1057,6 @@ export const initSpy = (
     restoreAllSpies,
     createMockInstance,
     getInstanceFactory,
-    resetCallOrder: () => {
-      callOrder = 0;
-    },
+    resetCallOrder: () => state?.resetCallOrder(),
   };
 };

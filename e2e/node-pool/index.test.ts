@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { describe, expect, it } from '@rstest/core';
-import { runRstestCli } from '../scripts/';
+import { parseMarkerPayload, runRstestCli } from '../scripts/';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -228,4 +228,57 @@ describe('node pool e2e', () => {
       'Node worker pools require `testEnvironment.options` to be structured-cloneable',
     );
   });
+
+  it.for(['forks', 'threads'] as const)(
+    'manages the isolated %s compile cache for run and list and preserves user caches',
+    async (pool, { onTestFinished }) => {
+      const dir = mkdtempSync(join(tmpdir(), 'rstest-compile-cache-'));
+      onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+      const { expectExecSuccess } = await runRstestCli({
+        command: 'node',
+        args: ['worker-compile-cache.mjs', pool, join(dir, 'workers')],
+        onTestFinished,
+        unsetEnv: [
+          'NODE_COMPILE_CACHE',
+          'NODE_COMPILE_CACHE_READONLY',
+          'NODE_COMPILE_CACHE_PORTABLE',
+          'NODE_DISABLE_COMPILE_CACHE',
+          'NODE_V8_COVERAGE',
+        ],
+        options: { nodeOptions: { cwd: join(__dirname, 'fixtures') } },
+      });
+      await expectExecSuccess();
+    },
+  );
+
+  it.for(['forks', 'vmForks'] as const)(
+    'closes reusable %s workers before finalize runs in non-watch mode',
+    async (pool, { onTestFinished }) => {
+      const markerDir = mkdtempSync(join(tmpdir(), 'rstest-early-close-'));
+      const pidFile = join(markerDir, 'worker-pid.txt');
+      onTestFinished(() => rmSync(markerDir, { force: true, recursive: true }));
+
+      const { cli, expectExecSuccess } = await runRstestCli({
+        command: 'node',
+        args: ['run-early-pool-close.mjs', pool, pidFile],
+        onTestFinished,
+        options: {
+          nodeOptions: {
+            cwd: join(__dirname, './fixtures'),
+          },
+        },
+      });
+
+      await expectExecSuccess();
+      const payload = parseMarkerPayload<{
+        status: string;
+        workerPid: number | null;
+        workerAliveAtRunEnd: boolean | null;
+      }>(cli.stdout, '__EARLY_POOL_CLOSE__');
+
+      expect(payload.status).toBe('passed');
+      expect(payload.workerPid).toBeTypeOf('number');
+      expect(payload.workerAliveAtRunEnd).toBe(false);
+    },
+  );
 });

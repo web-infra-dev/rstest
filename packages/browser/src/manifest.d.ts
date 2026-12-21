@@ -10,6 +10,7 @@ declare module '__rstest_virtual_browser_manifest__' {
   export type ManifestTestContext = {
     getTestKeys: () => string[];
     loadTest: (key: string) => Promise<unknown>;
+    resolveTestModuleId: (key: string) => string | number | undefined;
     projectRoot: string;
   };
 
@@ -22,20 +23,12 @@ declare module '__rstest_virtual_browser_manifest__' {
     Array<() => Promise<unknown>>
   >;
 
+  /** Setup module IDs for each project, keyed by project name */
+  export const projectSetupModuleIds: Record<
+    string,
+    Array<string | number | undefined>
+  >;
+
   /** Test contexts for each project, keyed by project name */
   export const projectTestContexts: Record<string, ManifestTestContext>;
-
-  // Backward compatibility exports (use first project as default)
-
-  /** @deprecated Use `projects[0]` instead */
-  export const projectConfig: ManifestProjectConfig;
-
-  /** @deprecated Use `projectSetupLoaders[projectName]` instead */
-  export const setupLoaders: Array<() => Promise<unknown>>;
-
-  /** @deprecated Use `projectTestContexts[projectName].getTestKeys()` instead */
-  export function getTestKeys(): string[];
-
-  /** @deprecated Use `projectTestContexts[projectName].loadTest(key)` instead */
-  export function loadTest(key: string): Promise<unknown>;
 }

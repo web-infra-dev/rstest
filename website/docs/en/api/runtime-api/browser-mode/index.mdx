@@ -15,8 +15,9 @@ import { ApiMeta } from '@components/ApiMeta';
 - [`Locator`](/api/runtime-api/browser-mode/locator): Class for chained element queries and interactions
 - [`BrowserPage`](/api/runtime-api/browser-mode/locator#browserpage): Type definition for `page`
 - [`setTestIdAttribute`](/api/runtime-api/browser-mode/locator#settestidattribute): Configures the attribute name used by `getByTestId()`
+- [`commands`](/api/runtime-api/browser-mode/commands) <ApiMeta sup addedVersion="1.0.0" />: Proxy for invoking custom host-side commands configured in [`browser.commands`](/config/test/browser#commands)
 
-`@rstest/browser` also exports option and assertion types such as `BrowserElementExpect` <ApiMeta sup addedVersion="1.0.0-beta.2" />, `ToMatchScreenshotOptions` <ApiMeta sup addedVersion="1.0.0-beta.2" />, `LocatorClickOptions`, `LocatorGetByRoleOptions`, and `BrowserKeyboard`.
+`@rstest/browser` also exports option, command, and assertion types such as `BrowserCommands` <ApiMeta sup addedVersion="1.0.0" />, `InferBrowserCommands` <ApiMeta sup addedVersion="1.0.0" />, `BrowserElementExpect` <ApiMeta sup addedVersion="1.0.0" />, `ToMatchScreenshotOptions` <ApiMeta sup addedVersion="1.0.0" />, `LocatorClickOptions`, `LocatorGetByRoleOptions`, and `BrowserKeyboard`.
 
 ## Assertion API
 
@@ -27,7 +28,7 @@ Importing `@rstest/browser` in a Browser Mode test extends `@rstest/core`'s `exp
 
 ## Example: query, interaction, and assertion
 
-```ts title="browser-example.test.ts"
+```ts filename="browser-example.test.ts"
 import { page } from '@rstest/browser';
 import { expect, test } from '@rstest/core';
 
@@ -43,4 +44,5 @@ test('submits form', async () => {
 - [Locator](/api/runtime-api/browser-mode/locator)
 - [Keyboard](/api/runtime-api/browser-mode/keyboard)
 - [Assertion](/api/runtime-api/browser-mode/assertion)
+- [Commands](/api/runtime-api/browser-mode/commands): Call custom host-side Node.js commands from browser tests
 - [React](/api/runtime-api/browser-mode/react): Render components and hooks with `@rstest/browser-react`.

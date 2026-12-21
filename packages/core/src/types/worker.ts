@@ -30,7 +30,7 @@ export type EntryInfo = {
   size?: number;
 };
 
-export type Base64AssetFile = {
+type Base64AssetFile = {
   encoding: 'base64';
   data: string;
 };
@@ -39,6 +39,11 @@ export type Base64AssetFile = {
 export type AssetFileContent = string | Uint8Array | Base64AssetFile;
 
 export type AssetFiles = Record<string, AssetFileContent>;
+
+/** Source map representation accepted by every node worker transport. */
+export type SourceMapContent = string | Uint8Array;
+
+export type WorkerSourceMaps = Record<string, SourceMapContent>;
 
 /** Server to Runtime */
 export type ServerRPC = object;
@@ -52,7 +57,7 @@ export type RuntimeRPC = {
     sourceMapNames?: string[],
   ) => Promise<{
     assetFiles: AssetFiles;
-    sourceMaps: Record<string, string>;
+    sourceMaps: WorkerSourceMaps;
   }>;
   onTestSuiteStart: (test: RawTestSuiteInfo) => Promise<void>;
   onTestSuiteResult: (result: RawTestResult) => Promise<void>;
@@ -70,6 +75,7 @@ export type RuntimeConfig = Pick<
   | 'testNamePattern'
   | 'globals'
   | 'passWithNoTests'
+  | 'allowOnly'
   | 'retry'
   | 'repeats'
   | 'clearMocks'
@@ -120,6 +126,8 @@ export type TestEnvironmentModuleReference = {
   resolvedPath: string;
   /** Optional ESM prebundle. Loading falls back to `resolvedPath`. */
   bundlePath?: string;
+  /** Probe jsdom only when forced outside the automatic compatibility matrix. */
+  probeJsdom?: boolean;
 };
 
 export type CurrentTaskInfo = Pick<
@@ -176,12 +184,11 @@ export type RunWorkerOptions = {
      */
     assets?: {
       assetFiles: AssetFiles;
-      sourceMaps: Record<string, string>;
+      sourceMaps: WorkerSourceMaps;
     };
     /** Per-task dispatch metadata like assets, not persistent worker state. */
     knownCoverageStructures?: KnownCoverageStructure[];
   };
-  rpcMethods: RuntimeRPC;
 };
 
 export type WorkerState = WorkerContext & {

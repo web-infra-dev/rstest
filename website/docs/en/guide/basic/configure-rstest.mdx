@@ -17,7 +17,7 @@ When you run the Rstest CLI, Rstest resolves the configuration file in the proje
 
 Use `.ts` or `.mts` with [`defineConfig`](/api/javascript-api/rstest-core#defineconfig) from `@rstest/core` for TypeScript type checking and autocompletion, or `.mjs` for JavaScript projects:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -27,7 +27,7 @@ export default defineConfig({
 
 `defineConfig` also accepts a synchronous or asynchronous factory function when you need to compute configuration dynamically:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig(async () => ({
@@ -41,7 +41,7 @@ For multi-project workspaces and programmatic config composition, `@rstest/core`
 
 Use `--config` (or `-c`) to point Rstest to a relative or absolute config file path:
 
-```json title="package.json"
+```json filename="package.json"
 {
   "scripts": {
     "test": "rstest --config scripts/rstest.config.mjs"
@@ -80,7 +80,7 @@ Rstest transforms JavaScript and TypeScript with Rspack's [builtin:swc-loader](h
 - [source.include](/config/build/source#sourceinclude): additional files to compile with SWC
 - [source.exclude](/config/build/source#sourceexclude): files to skip during SWC compilation
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -119,7 +119,7 @@ if (import.meta.env.RSTEST === 'true') {
 
 When building source code for production, define the expressions you check as `false` in your build configuration (such as `rsbuild.config.ts`) so the bundler eliminates test-only branches as dead code:
 
-```diff title="rsbuild.config.ts"
+```diff filename="rsbuild.config.ts"
 import { defineConfig } from '@rsbuild/core';
 
 export default defineConfig({

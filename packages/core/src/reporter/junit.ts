@@ -12,6 +12,7 @@ import type {
 } from '../types';
 import { logger } from '../utils';
 import { formatStack, parseErrorStacktrace } from '../utils/error';
+import { walkErrorTree } from '../utils/errorTree';
 import { getFileSummary } from '../utils/testSummary';
 import { reporterFileKey } from './utils';
 
@@ -78,6 +79,16 @@ interface JUnitReport {
   };
 }
 
+const xmlEntities: Record<string, string> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&apos;',
+};
+const xmlEntityPattern = /[&<>"']/g;
+const escapeEntity = (ch: string) => xmlEntities[ch]!;
+
 export class JUnitReporter implements Reporter {
   private readonly rootPath: string;
   private readonly outputPath?: string;
@@ -94,34 +105,16 @@ export class JUnitReporter implements Reporter {
   }
 
   private sanitizeXml(text: string): string {
-    let result = '';
-
-    // XML 1.0 valid chars: \x09 | \x0A | \x0D | [\x20-\uD7FF] | [\uE000-\uFFFD] | [\u{10000}-\u{10FFFF}]
-    // Iterate code points to keep valid ones and drop invalid (e.g., 0x1B, other control chars)
-    for (const ch of stripAnsi(text)) {
-      const cp = ch.codePointAt(0)!;
-      const valid =
-        cp === 0x09 ||
-        cp === 0x0a ||
-        cp === 0x0d ||
-        (cp >= 0x20 && cp <= 0xd7ff) ||
-        (cp >= 0xe000 && cp <= 0xfffd) ||
-        (cp >= 0x10000 && cp <= 0x10ffff);
-      if (valid) {
-        result += ch;
-      }
-    }
-    return result;
+    // Keep XML 1.0 characters, including supplementary Unicode code points.
+    return stripAnsi(text).replace(
+      /[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu,
+      '',
+    );
   }
 
   private escapeXml(text: string): string {
     const sanitized = this.sanitizeXml(text);
-    return sanitized
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&apos;');
+    return sanitized.replace(xmlEntityPattern, escapeEntity);
   }
 
   private async formatErrorDetails(
@@ -146,22 +139,27 @@ export class JUnitReporter implements Reporter {
     error: SerializedError,
     getSourcemap: GetSourcemap,
   ): Promise<{ message: string; type: string; details: string }> {
-    let details = await this.formatErrorDetails(error, getSourcemap);
-    for (let cause = error.cause; cause; cause = cause.cause) {
-      const causeDetails = await this.formatErrorDetails(cause, getSourcemap);
-      details += `\nCaused by: ${cause.name || 'Error'}: ${causeDetails}`;
+    const lines: string[] = [];
+    for (const { error: item, indent, label } of walkErrorTree(error)) {
+      const details = await this.formatErrorDetails(item, getSourcemap);
+      lines.push(
+        item === error
+          ? details
+          : `${indent}${label}${item.name || 'Error'}: ${details}`,
+      );
     }
     return {
       message: this.escapeXml(error.message),
       type: this.escapeXml(error.name || 'Error'),
-      details: this.escapeXml(details),
+      details: this.escapeXml(lines.join('\n')),
     };
   }
 
-  private async createJUnitTestCase(
+  private createJUnitTestCase(
     test: TestResult,
     getSourcemap: GetSourcemap,
-  ): Promise<JUnitTestCase> {
+    pendingErrors: Promise<void>[],
+  ): JUnitTestCase {
     const testCase: JUnitTestCase = {
       name: test.fullName,
       classname: test.relativeTestPath,
@@ -169,9 +167,14 @@ export class JUnitReporter implements Reporter {
       status: test.status,
     };
 
-    if (test.errors && test.errors.length > 0) {
-      testCase.errors = await Promise.all(
+    if (test.errors?.length) {
+      const errors = Promise.all(
         test.errors.map((error) => this.formatError(error, getSourcemap)),
+      );
+      pendingErrors.push(
+        errors.then((formatted) => {
+          testCase.errors = formatted;
+        }),
       );
     }
 
@@ -182,11 +185,11 @@ export class JUnitReporter implements Reporter {
     fileResult: JUnitFile,
     getSourcemap: GetSourcemap,
   ): Promise<JUnitTestSuite> {
-    const testCases = await Promise.all(
-      fileResult.results.map(async (test) =>
-        this.createJUnitTestCase(test, getSourcemap),
-      ),
+    const pendingErrors: Promise<void>[] = [];
+    const testCases = fileResult.results.map((test) =>
+      this.createJUnitTestCase(test, getSourcemap, pendingErrors),
     );
+    if (pendingErrors.length) await Promise.all(pendingErrors);
 
     // A file that fails outside of its tests (it throws while loading, or a
     // `beforeAll` / `afterAll` hook fails) has no failed test case to carry the
@@ -228,52 +231,45 @@ export class JUnitReporter implements Reporter {
     const testsuitesXml = `
 <testsuites name="${this.escapeXml(report.testsuites.name)}" tests="${report.testsuites.tests}" failures="${report.testsuites.failures}" errors="${report.testsuites.errors}" skipped="${report.testsuites.skipped}" time="${report.testsuites.time}" timestamp="${this.escapeXml(report.testsuites.timestamp)}">`;
 
-    const testsuiteXmls = report.testsuites.testsuite
-      .map((suite) => {
-        const testsuiteStart = `
-  <testsuite name="${this.escapeXml(suite.name)}" tests="${suite.tests}" failures="${suite.failures}" errors="${suite.errors}" skipped="${suite.skipped}" time="${suite.time}" timestamp="${this.escapeXml(suite.timestamp)}">`;
+    const parts = [xmlDeclaration, testsuitesXml];
+    for (const suite of report.testsuites.testsuite) {
+      parts.push(`
+  <testsuite name="${this.escapeXml(suite.name)}" tests="${suite.tests}" failures="${suite.failures}" errors="${suite.errors}" skipped="${suite.skipped}" time="${suite.time}" timestamp="${this.escapeXml(suite.timestamp)}">`);
 
-        const testcaseXmls = suite.testcases
-          .map((testcase) => {
-            let testcaseXml = `
-    <testcase name="${this.escapeXml(testcase.name)}" classname="${this.escapeXml(testcase.classname)}" time="${testcase.time}">`;
+      for (const testcase of suite.testcases) {
+        parts.push(`
+    <testcase name="${this.escapeXml(testcase.name)}" classname="${this.escapeXml(testcase.classname)}" time="${testcase.time}">`);
 
-            if (testcase.status === 'skipped' || testcase.status === 'todo') {
-              testcaseXml += `
-      <skipped/>`;
-            } else if (
-              (testcase.status === 'failed' || testcase.status === 'error') &&
-              testcase.errors
-            ) {
-              const tag = testcase.status === 'error' ? 'error' : 'failure';
-              testcase.errors.forEach((error) => {
-                testcaseXml += `
-      <${tag} message="${error.message}" type="${error.type}">${error.details || ''}</${tag}>`;
-              });
-            }
+        if (testcase.status === 'skipped' || testcase.status === 'todo') {
+          parts.push(`
+      <skipped/>`);
+        } else if (
+          (testcase.status === 'failed' || testcase.status === 'error') &&
+          testcase.errors
+        ) {
+          const tag = testcase.status === 'error' ? 'error' : 'failure';
+          for (const error of testcase.errors) {
+            parts.push(`
+      <${tag} message="${error.message}" type="${error.type}">${error.details || ''}</${tag}>`);
+          }
+        }
 
-            testcaseXml += `
-    </testcase>`;
-            return testcaseXml;
-          })
-          .join('');
+        parts.push(`
+    </testcase>`);
+      }
 
-        const systemErrXml = suite.systemErr
-          ? `
-    <system-err>${suite.systemErr}</system-err>`
-          : '';
+      if (suite.systemErr) {
+        parts.push(`
+    <system-err>${suite.systemErr}</system-err>`);
+      }
 
-        const testsuiteEnd = `
-  </testsuite>`;
+      parts.push(`
+  </testsuite>`);
+    }
 
-        return testsuiteStart + testcaseXmls + systemErrXml + testsuiteEnd;
-      })
-      .join('');
-
-    const testsuitesEnd = `
-</testsuites>`;
-
-    return xmlDeclaration + testsuitesXml + testsuiteXmls + testsuitesEnd;
+    parts.push(`
+</testsuites>`);
+    return parts.join('');
   }
 
   /** Create directory tree if not exists */

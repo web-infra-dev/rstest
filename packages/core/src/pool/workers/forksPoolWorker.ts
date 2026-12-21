@@ -25,32 +25,14 @@ const SIGKILL_FALLBACK_MS = 500;
 const isBenignIpcError = (err: NodeJS.ErrnoException): boolean =>
   BENIGN_IPC_ERROR_CODES.has(err.code);
 
-type ForksPoolWorkerOptions = {
-  name: string;
-  filename: string;
-  env?: NodeJS.ProcessEnv;
-  execArgv?: string[];
-  forwardStdio?: boolean;
-};
-
 /**
  * `PoolWorker` backed by `node:child_process.fork`. Shares lifecycle plumbing
  * with `ThreadsPoolWorker` via `BasePoolWorker`; only the spawn/send/stop
  * primitives and IPC-specific error filtering live here.
  */
 export class ForksPoolWorker extends BasePoolWorker {
-  private readonly filename: string;
-  private readonly env?: NodeJS.ProcessEnv;
-  private readonly execArgv?: string[];
   private childProcess: ChildProcess | undefined;
   private transportFailed = false;
-
-  constructor(options: ForksPoolWorkerOptions) {
-    super({ name: options.name, forwardStdio: options.forwardStdio });
-    this.filename = options.filename;
-    this.env = options.env;
-    this.execArgv = options.execArgv;
-  }
 
   hasLiveChild(): boolean {
     return this.childProcess !== undefined && !this.exited;

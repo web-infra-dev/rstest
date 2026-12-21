@@ -18,7 +18,7 @@ Controls whether temporary test build files are written to disk. By default, Rst
 
 With `dev.writeToDisk: true`, Node.js workers read the build output directly from disk, which reduces main-process memory usage for large test bundles.
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({

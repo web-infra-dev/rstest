@@ -11,15 +11,25 @@ import type {
   UserConsoleLog,
 } from '../types';
 import { runLifecycleStep } from '../core/execution/finalizeRun';
-import { color, flushOutputStreams, isTTY, logger } from '../utils';
+import {
+  color,
+  determineAgent,
+  flushOutputStreams,
+  isTTY,
+  logger,
+} from '../utils';
 import { NonTTYProgressNotifier } from './nonTtyProgressNotifier';
 import { StatusRenderer } from './statusRenderer';
 import { printSummaryErrorLogs, printSummaryLog } from './summary';
-import { logCase, logFileTitle, logUserConsoleLog } from './utils';
+import {
+  logCase,
+  logFileTitle,
+  logUserConsoleLog,
+  markReporterSkipsStreamFlush,
+  shouldFlushOutputStreams,
+} from './utils';
 
 export class DefaultReporter implements Reporter {
-  readonly flushOutputStreams: boolean;
-
   protected readonly showPrebundleTime: boolean = false;
   protected rootPath: string;
   protected config: NormalizedConfig;
@@ -47,8 +57,10 @@ export class DefaultReporter implements Reporter {
     this.projectConfigs = projectConfigs ?? new Map();
     this.options = options;
     this.testState = testState;
-    this.flushOutputStreams = !options.logger;
-    if (isTTY() || options.logger) {
+    if (options.logger) {
+      markReporterSkipsStreamFlush(this);
+    }
+    if ((isTTY() || options.logger) && !determineAgent().isAgent) {
       this.statusRenderer = new StatusRenderer(testState, options.logger);
     } else {
       this.nonTTYProgressNotifier = new NonTTYProgressNotifier(testState);
@@ -173,7 +185,7 @@ export class DefaultReporter implements Reporter {
       rerunTestPaths,
     });
 
-    if (hasErrorLogs && this.flushOutputStreams) {
+    if (hasErrorLogs && shouldFlushOutputStreams(this)) {
       await flushOutputStreams();
     }
 

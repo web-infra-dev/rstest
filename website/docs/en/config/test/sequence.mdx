@@ -2,8 +2,6 @@
 description: Configure the execution order of lifecycle hooks and setup files.
 ---
 
-import { ApiMeta } from '@components/ApiMeta';
-
 # sequence
 
 - **Type:** `{ hooks?: 'stack' | 'list' | 'parallel'; setupFiles?: 'list' | 'parallel' }`
@@ -12,8 +10,6 @@ import { ApiMeta } from '@components/ApiMeta';
 Configure the execution order of Rstest lifecycle hooks and setup files.
 
 ## sequence.hooks
-
-<ApiMeta addedVersion="0.12.6" />
 
 - **Type:** `'stack' | 'list' | 'parallel'`
 - **Default:** `'stack'`
@@ -34,7 +30,7 @@ In parallel hooks, polling assertions use their configured timeout instead of a 
 
 This option does not change fixture teardown, `onTestFinished`, or `onTestFailed`.
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -45,8 +41,6 @@ export default defineConfig({
 ```
 
 ## sequence.setupFiles
-
-<ApiMeta addedVersion="0.12.6" />
 
 - **Type:** `'list' | 'parallel'`
 - **Default:** `'list'`
@@ -60,7 +54,7 @@ Use `'parallel'` only when setup files do not depend on each other's side effect
 
 If a parallel setup fails, Rstest waits for the other started setups to settle, reports the first failed setup in configuration order, and does not load the test file. This option does not affect `globalSetup`. Hooks registered by setup files follow `sequence.hooks`; their registration order can change when setup files run in parallel.
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({

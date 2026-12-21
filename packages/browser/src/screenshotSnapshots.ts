@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import type { BrowserExpectConfig } from '@rstest/core';
 import type { SnapshotUpdateState } from '@vitest/snapshot';
 import pixelmatch from 'pixelmatch';
 import {
@@ -12,7 +11,11 @@ import {
   resolve,
 } from 'pathe';
 import { PNG } from 'pngjs';
-import type { ScreenshotComparison } from './protocol';
+import type {
+  BrowserScreenshotConfig,
+  ScreenshotComparison,
+  ScreenshotMatchOptions,
+} from './protocol';
 import { createRegionDiff } from './screenshotDiff';
 import type { ScreenshotMatchOutcome } from './rpcProtocol';
 
@@ -26,23 +29,12 @@ export class ScreenshotMismatchError extends Error {
   }
 }
 
-type BrowserScreenshotConfig = NonNullable<
-  BrowserExpectConfig['toMatchScreenshot']
->;
-
-export type ScreenshotMatchOptions = NonNullable<
-  BrowserScreenshotConfig['comparatorOptions']
-> &
-  Omit<
-    BrowserScreenshotConfig,
-    'comparatorOptions' | 'screenshotDirectory' | 'resolveScreenshotPath'
-  >;
-
-export type ScreenshotPathOptions = Parameters<
+type ScreenshotPathOptions = Parameters<
   NonNullable<BrowserScreenshotConfig['resolveScreenshotPath']>
 >[0];
 
 const screenshotNameByteLimit = 240;
+const instanceNameByteLimit = 64;
 const isWindowsReservedName = (name: string): boolean =>
   /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])$/i.test(
     name.replace(/[ .]+$/, '').split('.')[0] ?? '',
@@ -51,6 +43,19 @@ const isSafeScreenshotName = (name: string, assertionSuffix: string): boolean =>
   /^[a-z0-9]+(?: [a-z0-9]+)*$/.test(name) &&
   !isWindowsReservedName(name) &&
   !(assertionSuffix === '' && / [1-9]\d*$/.test(name));
+const sanitizeInstanceNameSegment = (name: string): string => {
+  if (
+    /^[a-z0-9]+$/.test(name) &&
+    Buffer.byteLength(name) <= instanceNameByteLimit
+  ) {
+    return name;
+  }
+  const sanitized = name.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  const hash = `~${createHash('sha256').update(name).digest('hex').slice(0, 16)}`;
+  const prefixLimit = instanceNameByteLimit - hash.length;
+  const prefix = sanitized.slice(0, prefixLimit).replace(/-+$/, '');
+  return prefix ? `${prefix}${hash}` : `instance${hash}`;
+};
 
 const sanitizeScreenshotName = (
   name: string,
@@ -97,6 +102,7 @@ const resolveScreenshotPath = (
   rootPath: string,
   testPath: string,
   projectName: string,
+  instanceName: string,
   testName: string,
   browserName: ScreenshotPathOptions['browserName'],
   platform: string,
@@ -105,9 +111,10 @@ const resolveScreenshotPath = (
   resolvePath?: (options: ScreenshotPathOptions) => string,
 ): string =>
   (() => {
-    const pathOptions = {
+    const pathOptions: ScreenshotPathOptions = {
       testFilePath: testPath,
       projectName,
+      instanceName,
       testName,
       browserName,
       platform,
@@ -129,7 +136,7 @@ const resolveScreenshotPath = (
       screenshotAssertionOrdinal === undefined
         ? ''
         : `-${screenshotAssertionOrdinal}`;
-    const fileSuffix = `-${browserName}-${platform}.png`;
+    const fileSuffix = `-${sanitizeInstanceNameSegment(instanceName)}-${platform}.png`;
     const testDirectory = dirname(testPath);
     const referenceRoot = resolve(
       testDirectory,
@@ -369,6 +376,7 @@ export const matchBrowserScreenshot = async ({
   testPath,
   rootPath = dirname(testPath),
   projectName,
+  instanceName,
   testName,
   browserName,
   captureScreenshot,
@@ -385,6 +393,7 @@ export const matchBrowserScreenshot = async ({
   testPath: string;
   rootPath?: string;
   projectName: string;
+  instanceName?: string;
   testName: string;
   browserName: 'chromium' | 'firefox' | 'webkit';
   /** A null result means the provider accepted the first capture against the reference. */
@@ -406,6 +415,7 @@ export const matchBrowserScreenshot = async ({
     rootPath,
     testPath,
     projectName,
+    instanceName ?? browserName,
     testName,
     browserName,
     platform,

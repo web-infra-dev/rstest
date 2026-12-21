@@ -5,8 +5,7 @@ import {
   readFileSync,
   writeSync,
 } from 'node:fs';
-import type { Rspack } from '@rsbuild/core';
-import { dirname, join, relative, resolve } from 'pathe';
+import { join, relative, resolve } from 'pathe';
 import { logger } from './logger';
 import type { TraceEvent } from './trace';
 
@@ -14,6 +13,7 @@ import type { TraceEvent } from './trace';
 
 export type RssTrace = {
   record: (event: string, args?: TraceEvent['args']) => void;
+  getPoolState?: () => Record<string, number>;
   close: () => void;
 };
 
@@ -61,14 +61,11 @@ export function createRssTrace(
   embedded: boolean,
 ): RssTrace | undefined {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const path = join(
-    rootPath,
-    '.rstest',
-    `trace-rss-${stamp}-${process.pid}.jsonl`,
-  );
+  const directory = join(rootPath, '.rstest');
+  const path = join(directory, `trace-rss-${stamp}-${process.pid}.jsonl`);
   let fd: number;
   try {
-    mkdirSync(dirname(path), { recursive: true });
+    mkdirSync(directory, { recursive: true });
     fd = openSync(path, 'ax');
   } catch (error) {
     logger.warn(`Could not start RSS trace: ${String(error)}`);
@@ -98,6 +95,8 @@ export function createRssTrace(
         !worker &&
         (event === 'start' ||
           event === 'sample' ||
+          event === 'pool:close:start' ||
+          event === 'pool:close:end' ||
           event === 'stop' ||
           event === 'run:error');
       const cgroupMemory: Record<string, number | string | undefined> = {};
@@ -126,6 +125,7 @@ export function createRssTrace(
           event,
           role: 'host',
           ...memory,
+          ...(!worker && trace.getPoolState?.()),
           ...(sampleCgroup ? { cgroup: cgroupMemory } : {}),
           ...args,
         })}\n`,
@@ -135,61 +135,17 @@ export function createRssTrace(
       logger.warn(`RSS trace stopped: ${String(error)}`);
     }
   };
-  timer = setInterval(() => record('sample'), 1000);
-  timer.unref();
-  record('start', { node: process.version, cgroupPath: cgroup });
-  if (closed) return undefined;
-  if (!embedded) logger.log(`RSS trace file: ${path}`);
-  return {
+  const trace: RssTrace = {
     record,
     close: () => {
       record('stop');
       close();
     },
   };
-}
-
-export async function recordProjectAssets(
-  compilation: Rspack.Compilation,
-  project: string,
-  record: RssTrace['record'],
-): Promise<void> {
-  try {
-    const outputPath = compilation.compiler.outputPath;
-    const outputFileSystem = compilation.compiler.outputFileSystem;
-    const assets = compilation.getAssets();
-    const sizes = {
-      assetCount: assets.length,
-      jsBytes: 0,
-      sourceMapBytes: 0,
-      otherBytes: 0,
-      totalBytes: 0,
-      unavailableAssetCount: 0,
-    };
-    // Stat emitted files without materializing native asset sources as Buffers.
-    if (!outputFileSystem?.stat) {
-      sizes.unavailableAssetCount = assets.length;
-    } else {
-      await Promise.all(
-        assets.map(
-          ({ name }) =>
-            new Promise<void>((resolve) => {
-              outputFileSystem.stat!(join(outputPath, name), (error, stat) => {
-                if (error || !stat) sizes.unavailableAssetCount++;
-                else {
-                  sizes.totalBytes += stat.size;
-                  if (name.endsWith('.map')) sizes.sourceMapBytes += stat.size;
-                  else if (/\.[cm]?js$/.test(name)) sizes.jsBytes += stat.size;
-                  else sizes.otherBytes += stat.size;
-                }
-                resolve();
-              });
-            }),
-        ),
-      );
-    }
-    record('project:assets', { project, outputPath, ...sizes });
-  } catch (error) {
-    logger.warn(`Could not record RSS trace assets: ${String(error)}`);
-  }
+  timer = setInterval(() => record('sample'), 1000);
+  timer.unref();
+  record('start', { node: process.version, cgroupPath: cgroup });
+  if (closed) return undefined;
+  if (!embedded) logger.log(`RSS trace file: ${path}`);
+  return trace;
 }

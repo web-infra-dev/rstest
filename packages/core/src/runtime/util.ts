@@ -1,3 +1,4 @@
+import { getAggregateErrors } from '../utils/isError';
 import { stringify } from '@vitest/utils/display';
 import type { SerializedError, Test, TestOptions } from '../types';
 import { formatTitleValue } from './formatTitleValue';
@@ -191,6 +192,15 @@ export const formatTestErrors = async (
         // still reported, without its cause.
       }
 
+      const members = getAggregateErrors(error, ancestors);
+      if (members) {
+        errObj.errors = await formatTestErrors(
+          members,
+          test,
+          new Set(ancestors).add(error),
+        );
+      }
+
       return errObj;
     }),
   );
@@ -274,14 +284,14 @@ export const formatName = (
   return formatTemplate(templateStr, param);
 };
 
-function getValue(source: any, path: string, defaultValue = undefined): any {
+function getValue(source: any, path: string): any {
   // a[3].b -> a.3.b
   const paths = path.replace(/\[(\d+)\]/g, '.$1').split('.');
   let result = source;
   for (const p of paths) {
     result = result?.[p];
     if (result === undefined) {
-      return defaultValue;
+      return undefined;
     }
   }
   return result;

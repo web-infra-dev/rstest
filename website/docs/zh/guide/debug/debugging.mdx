@@ -1,5 +1,5 @@
 ---
-description: 使用 DEBUG=rstest、worker 调试参数、浏览器模式有头运行、VS Code 断点及泄漏检测功能调试 Rstest 构建与测试。
+description: 使用 DEBUG=rstest、worker 调试参数、浏览器模式 headed 运行、VS Code 断点及泄漏检测功能调试 Rstest 构建与测试。
 ---
 
 import { Prompt } from '@rspress/core/theme';
@@ -13,6 +13,8 @@ import { Prompt } from '@rspress/core/theme';
 ```bash
 DEBUG=rstest pnpm test
 ```
+
+Rstest 在启动时读取 `DEBUG`。在 watch 模式下切换调试模式需要重启 Rstest。
 
 在调试模式下，Rstest 会：
 
@@ -31,7 +33,7 @@ DEBUG=rstest pnpm test
 
 默认配置下，`dist/.rstest-temp/.rsbuild/rstest.config.mjs` 的内容大致如下：
 
-```js title="dist/.rstest-temp/.rsbuild/rstest.config.mjs"
+```js filename="dist/.rstest-temp/.rsbuild/rstest.config.mjs"
 export default {
   root: '/path/to/project',
   name: 'rstest',
@@ -48,7 +50,7 @@ export default {
 
 ### 查看构建产物的覆盖率 \{#inspect-bundle-coverage}
 
-如果 Node.js 测试的 bundle 比预期大，可以开启 [V8 覆盖率](/config/test/coverage#v8-provider) 并设置 `DEBUG=rstest:bundle-coverage`，查看测试运行器加载了哪些构建产物以及实际执行的代码范围：
+如果 Node.js 测试的 bundle 比预期大，可以开启 [V8 覆盖率](/config/test/coverage#v8-provider) 并设置 `DEBUG=rstest:bundle-coverage`，查看测试 runner 加载了哪些构建产物以及实际执行的代码范围：
 
 ```bash
 DEBUG=rstest:bundle-coverage pnpm rstest run --coverage --coverage.provider v8
@@ -58,7 +60,7 @@ Rstest 会在项目根目录的 `.rstest` 下写入 `bundle-coverage-<timestamp>
 
 被 `rs.mock()` 完全替换的依赖仍可能被打包，可通过 [`output.externals`](/config/build/output#outputexternals) 将其排除在 bundle 之外。
 
-如果你的 Coding Agent 支持 Skills，可以先安装 `rstest-debugging`，再使用下面的 prompt：
+如果你的 Coding Agent 支持 Skills，可以先安装 `rstest-debugging`，再使用下面的 Prompt：
 
 ```bash
 npx skills add rstackjs/agent-skills --skill rstest-debugging
@@ -66,8 +68,8 @@ npx skills add rstackjs/agent-skills --skill rstest-debugging
 
 <Prompt
   title="排查构建产物覆盖率"
-  description="复制这段 prompt 并发给你的 Coding Agent。"
-  prompt="请用 rstest-debugging skill 分析本项目 Node.js 测试的构建产物覆盖率，查清体积较大的依赖为什么会被打包，并用同一批测试验证建议的改动。"
+  description="复制这段 Prompt 并发给你的 Coding Agent。"
+  prompt="请用 rstest-debugging Skill 分析本项目 Node.js 测试的构建产物覆盖率，查清体积较大的依赖为什么会被打包，并用同一批测试验证建议的改动。"
 />
 
 ## 调试测试 worker
@@ -103,7 +105,7 @@ npx rstest run --browser.headless=false
 
 也可以在 `.vscode/launch.json` 中添加启动配置，通过 `F5` 或 `Run and Debug` 面板调试当前打开的测试文件：
 
-```json title=".vscode/launch.json"
+```json filename=".vscode/launch.json"
 {
   "version": "0.2.0",
   "configurations": [

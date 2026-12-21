@@ -16,16 +16,16 @@ const options: NormalizedCoverageOptions = {
 };
 
 describe('transformCoverage', () => {
-  it('can read the compact initial coverage generated for untested files', async () => {
+  it('can read compact initial coverage when an untested file uses global JSON', async () => {
     const result = await transformCoverage(
       'unregistered',
-      'export function value(input: number) { return input > 0 ? input : 0; }',
+      'export function value(input: number) { return input > 0 ? JSON.stringify(input) : 0; }',
       'compact.ts',
       options,
     );
 
-    expect(result.code).toMatch(/statementMap:\s*JSON\.parse\(/);
     const coverage = readInitialCoverage(result.code)!;
+    expect(result.code).toMatch(/statementMap:\s*JSON\.parse\(/);
     expect(Object.values(coverage.f)).toEqual([0]);
     expect(Object.values(coverage.b)).toEqual([[0, 0]]);
   });

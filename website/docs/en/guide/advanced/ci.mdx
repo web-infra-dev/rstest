@@ -10,7 +10,7 @@ Rstest uses the same CLI in CI as it does locally. The main difference is that C
 
 Use `rstest` in CI so the process exits after one test pass. If your project already has a `test` script, keep CI calling that script and make the script run `rstest`.
 
-```json title="package.json"
+```json filename="package.json"
 {
   "scripts": {
     "test": "rstest"
@@ -20,7 +20,7 @@ Use `rstest` in CI so the process exits after one test pass. If your project alr
 
 A minimal GitHub Actions workflow uses a supported Node.js runtime (`^20.19.0` or `>=22.12.0`), installs dependencies, restores the package-manager cache, and runs the test script:
 
-```yaml title=".github/workflows/test.yml"
+```yaml filename=".github/workflows/test.yml"
 name: Test
 
 on:
@@ -116,7 +116,7 @@ On a standard GitHub-hosted runner, pass the Chrome channel through the Browser 
 
 To keep the same optimization behind an environment check in `rstest.config.ts`, configure the provider instead:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -147,7 +147,7 @@ pnpm add @rstest/playwright playwright -D
 
 Configure [@rstest/playwright](/guide/basic/e2e-testing) launch defaults in `rstest.config.ts`:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 import { definePlaywrightConfig } from '@rstest/playwright/config';
 
@@ -216,7 +216,7 @@ Each shard writes a blob file to `.rstest-reports/`, and the merge job combines 
 
 CI tools often need structured report files in addition to terminal output. Add reporters when you need XML, JSON, Markdown, or blob output:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({

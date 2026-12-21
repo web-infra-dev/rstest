@@ -42,6 +42,7 @@ import type {
   TestCaseStartPayload,
   TestFileReadyPayload,
   TestSelection,
+  ThemeMode,
   VersionedTestFileSet,
 } from './types';
 import type {
@@ -49,6 +50,7 @@ import type {
   CaseStatus,
   ContainerWindow,
   FileState,
+  TestStatus,
 } from './utils/constants';
 import { logger } from './utils/logger';
 import {
@@ -71,8 +73,6 @@ const getDisplayName = (testFile: string): string => {
 // ============================================================================
 // App Component
 // ============================================================================
-
-type ThemeMode = 'dark' | 'light' | 'system';
 
 const BrowserRunner: React.FC<{
   options: BrowserHostConfig;
@@ -109,7 +109,7 @@ const BrowserRunner: React.FC<{
     (projectName: string) => {
       const storageId =
         options.projects?.find((project) => project.name === projectName)
-          ?.instanceName || projectName;
+          ?.reportedName || projectName;
       // Keep key stable but reasonably unique per workspace and browser instance.
       let hash = 5381;
       for (let i = 0; i < options.rootPath.length; i++) {
@@ -271,6 +271,26 @@ const BrowserRunner: React.FC<{
     [markFileRunning],
   );
 
+  const handleTestFilesSkipped = useCallback((files: string[]) => {
+    if (files.length === 0) {
+      return;
+    }
+    setFileStates((prev) => {
+      const next = { ...prev };
+      for (const file of files) {
+        next[file] = { status: 'skipped' };
+      }
+      return next;
+    });
+    setCaseMap((prev) => {
+      const next = { ...prev };
+      for (const file of files) {
+        next[file] = {};
+      }
+      return next;
+    });
+  }, []);
+
   const containerId =
     options.containerId ??
     new URLSearchParams(window.location.search).get('containerId') ??
@@ -282,6 +302,7 @@ const BrowserRunner: React.FC<{
     handleReloadTestFile,
     containerId,
     options?.wsToken,
+    handleTestFilesSkipped,
   );
 
   // Consolidated effect for handling testFiles changes
@@ -528,12 +549,19 @@ const BrowserRunner: React.FC<{
         const payload = message.payload;
         const testPath = payload.testPath;
         if (typeof testPath === 'string') {
-          const passed =
-            payload.status === 'passed' || payload.status === 'skipped';
+          let status: TestStatus = 'failed';
+          if (payload.status === 'passed') {
+            status = 'passed';
+          } else if (
+            payload.status === 'skipped' ||
+            payload.status === 'todo'
+          ) {
+            status = 'skipped';
+          }
           setFileStates((prev) => ({
             ...prev,
             [testPath]: {
-              status: passed ? 'passed' : 'failed',
+              status,
               errors: payload.errors,
             },
           }));
@@ -682,7 +710,7 @@ const BrowserRunner: React.FC<{
 
   // Generate instance-specific storage key for split position
   const projectKey =
-    options.projects?.[0]?.instanceName ||
+    options.projects?.[0]?.reportedName ||
     options.projects?.[0]?.name ||
     options.rootPath.split('/').filter(Boolean).pop() ||
     'default';
@@ -707,7 +735,7 @@ const BrowserRunner: React.FC<{
   const activeViewport = useMemo<ViewportSelection>(() => {
     if (active && testViewports[active]) return testViewports[active];
     if (!activeProjectName) {
-      return { mode: 'full' };
+      return selectionFromConfig(undefined);
     }
     return (
       viewportByProject[activeProjectName] ??
@@ -777,7 +805,7 @@ const BrowserRunner: React.FC<{
               isConnected={connected}
               token={token}
               counts={caseCounts}
-              instanceLabel={options.projects?.[0]?.instanceName}
+              instanceLabel={options.projects?.[0]?.reportedName}
             />
 
             <TestFilesHeader
@@ -940,11 +968,11 @@ const BrowserRunner: React.FC<{
                         payload: {
                           ...runnerOptions,
                           testFile: fileInfo.testPath,
-                          // Frames resolve their `(project, browser)` runtime
+                          // Frames resolve their `(project, instance)` runtime
                           // row through both ids.
-                          ...(fileInfo.browserName === undefined
+                          ...(fileInfo.instanceName === undefined
                             ? {}
-                            : { browserName: fileInfo.browserName }),
+                            : { instanceName: fileInfo.instanceName }),
                           runId: currentLease.runId,
                         },
                       },
@@ -1063,15 +1091,15 @@ const App: React.FC = () => {
   }
 
   const isDark = theme === 'dark';
-  const instanceName =
-    options.projects?.[0]?.instanceName ||
+  const instanceLabel =
+    options.projects?.[0]?.reportedName ||
     options.projects?.[0]?.name ||
     options.rootPath.split('/').filter(Boolean).pop() ||
     'rstest';
 
   useEffect(() => {
-    document.title = `${instanceName} [RSTEST BROWSER]`;
-  }, [instanceName]);
+    document.title = `${instanceLabel} [RSTEST BROWSER]`;
+  }, [instanceLabel]);
 
   return (
     <ConfigProvider

@@ -23,9 +23,8 @@ import type {
   TestEnvironmentModuleReference,
 } from '../../src/types';
 import { castArray, TEMP_RSTEST_OUTPUT_DIR } from '../../src/utils';
+import { decompressSourceMap } from '../../src/utils/assetFiles';
 import { withTempDir } from '../helpers/tempDir';
-
-process.env.DEBUG = 'false';
 
 const rootPath = join(__dirname, '../..');
 
@@ -74,12 +73,10 @@ const createTestRsbuildServer = (
     rsbuildInstance,
     inspectedConfig,
     isWatchMode: false,
-    rootPath,
   });
 
-const poolTestEnvironmentModules: Array<
-  ReadonlyMap<string, TestEnvironmentModuleReference> | undefined
-> = [];
+let collectedEnvironmentModule: TestEnvironmentModuleReference | undefined;
+let poolCreateCount = 0;
 let poolCollectError: Error | undefined;
 let poolCloseCount = 0;
 
@@ -116,11 +113,6 @@ rs.mock('../../src/core/browser/loader', () => {
     close: async () => undefined,
   });
   return {
-    loadBrowserModule: async () => ({
-      validateBrowserConfig: () => undefined,
-      createBrowserExecutor,
-      runBrowserTests: async () => undefined,
-    }),
     runBrowserDiscovery: async (
       _context: InternalContext,
       browserProjects: InternalContext['projects'],
@@ -153,15 +145,8 @@ rs.mock('../../src/core/browser/loader', () => {
 });
 
 rs.mock('../../src/pool', () => ({
-  createPool: async ({
-    testEnvironmentModules,
-  }: {
-    testEnvironmentModules?: ReadonlyMap<
-      string,
-      TestEnvironmentModuleReference
-    >;
-  }) => {
-    poolTestEnvironmentModules.push(testEnvironmentModules);
+  createPool: async () => {
+    poolCreateCount += 1;
     return {
       close: async () => {
         poolCloseCount += 1;
@@ -169,11 +154,13 @@ rs.mock('../../src/pool', () => ({
       collectTests: async ({
         entries,
         project,
+        testEnvironmentModule,
       }: Parameters<
         Awaited<
           ReturnType<typeof import('../../src/pool').createPool>
         >['collectTests']
       >[0]) => {
+        collectedEnvironmentModule = testEnvironmentModule;
         if (poolCollectError) {
           throw poolCollectError;
         }
@@ -225,7 +212,8 @@ describe('prepareRsbuild', () => {
     browserExecutorLoads.length = 0;
     browserDiscoveryBoots.length = 0;
     validateBrowserConfigCalls = 0;
-    poolTestEnvironmentModules.length = 0;
+    collectedEnvironmentModule = undefined;
+    poolCreateCount = 0;
     poolCloseCount = 0;
   });
 
@@ -334,7 +322,7 @@ describe('prepareRsbuild', () => {
         environments: {
           node: {
             getStats: async () => ({
-              compilation: { options: {} },
+              compilation: { options: {}, namedChunks: new Map() },
               toJson: () => ({
                 outputPath: '/out',
                 chunks: [],
@@ -356,7 +344,6 @@ describe('prepareRsbuild', () => {
         globalSetupFiles: {},
         rsbuildInstance,
         isWatchMode,
-        rootPath,
       });
       const { getAssetFiles } = await getRsbuildStats({
         environmentName: 'node',
@@ -368,24 +355,271 @@ describe('prepareRsbuild', () => {
     },
   );
 
+  it('keeps initial and async JS chunks in entry files while excluding static assets', async () => {
+    const { rsbuildInstance } = createFakeRsbuild({
+      compiler: {
+        outputFileSystem: {},
+      } as unknown as Rspack.Compiler,
+      environments: {
+        node: {
+          getStats: async () => ({
+            compilation: {
+              options: {},
+              namedChunks: new Map([
+                [
+                  'node-runtime',
+                  { files: new Set(['rstest-runtime-node.mjs']) },
+                ],
+              ]),
+            },
+            toJson: (options: Rspack.StatsOptions) => {
+              expect(options).toEqual({
+                all: false,
+                entrypoints: true,
+                outputPath: true,
+                assets: true,
+                cachedAssets: true,
+                chunks: false,
+              });
+              return {
+                outputPath: '/out',
+                assets: [],
+                entrypoints: {
+                  testEntry: { assets: [{ name: 'testEntry.mjs' }] },
+                  setupEntry: { assets: [{ name: 'setupEntry.mjs' }] },
+                  globalSetupEntry: {
+                    assets: [{ name: 'globalSetupEntry.mjs' }],
+                  },
+                },
+              };
+            },
+          }),
+          context: {
+            config: { dev: { writeToDisk: false } },
+            manifest: {
+              entries: {
+                testEntry: {
+                  initial: {
+                    js: ['rstest-runtime-node.mjs', '/out/testEntry.mjs'],
+                    css: ['testEntry.css'],
+                  },
+                  async: {
+                    js: ['async-chunk.mjs'],
+                    css: ['async-chunk.css'],
+                  },
+                  assets: [
+                    'static/image/icon.png',
+                    'static/font/app.woff2',
+                    'static/asset/message.txt',
+                    'static/asset/worker.js',
+                    'testEntry.mjs.map',
+                  ],
+                },
+                setupEntry: {
+                  initial: {
+                    js: ['rstest-runtime-node.mjs', 'setupEntry.mjs'],
+                  },
+                  assets: ['static/image/setup.png'],
+                },
+                globalSetupEntry: {
+                  initial: {
+                    js: ['globalSetupEntry.mjs'],
+                  },
+                  assets: ['static/asset/global.txt'],
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    const { getRsbuildStats } = await createRsbuildServer({
+      globTestSourceEntries: async () => ({
+        testEntry: '/project/src/example.test.ts',
+      }),
+      setupFiles: {
+        node: { setupEntry: '/project/src/setup.ts' },
+      },
+      globalSetupFiles: {
+        node: { globalSetupEntry: '/project/src/globalSetup.ts' },
+      },
+      rsbuildInstance,
+      isWatchMode: false,
+    });
+
+    const { entries, setupEntries, globalSetupEntries } = await getRsbuildStats(
+      {
+        environmentName: 'node',
+      },
+    );
+
+    expect(entries[0]?.runtimeDistPath).toBe('/out/rstest-runtime-node.mjs');
+    expect(setupEntries[0]?.runtimeDistPath).toBe(
+      '/out/rstest-runtime-node.mjs',
+    );
+    expect(globalSetupEntries[0]?.runtimeDistPath).toBeUndefined();
+    expect(entries.map((entry) => entry.files)).toEqual([
+      [
+        '/out/rstest-runtime-node.mjs',
+        '/out/testEntry.mjs',
+        '/out/async-chunk.mjs',
+      ],
+    ]);
+    expect(setupEntries.map((entry) => entry.files)).toEqual([
+      ['/out/rstest-runtime-node.mjs', '/out/setupEntry.mjs'],
+    ]);
+    expect(globalSetupEntries.map((entry) => entry.files)).toEqual([
+      ['/out/globalSetupEntry.mjs'],
+    ]);
+  });
+
+  const createSourceMapStatsServer = async (
+    devtool: string,
+    assets: Array<{ name: string; info?: Record<string, unknown> }>,
+    getFile: (name: string) => string,
+    isWatchMode = false,
+  ) => {
+    const readFile = rs.fn(
+      (name: string, cb: (err: Error | null, data?: Buffer) => void) => {
+        try {
+          cb(null, Buffer.from(getFile(name)));
+        } catch (err) {
+          cb(err as Error);
+        }
+      },
+    );
+    const { rsbuildInstance } = createFakeRsbuild({
+      compiler: {
+        outputFileSystem: { readFile },
+      } as unknown as Rspack.Compiler,
+      environments: {
+        node: {
+          getStats: async () => ({
+            compilation: { options: { devtool }, namedChunks: new Map() },
+            toJson: () => ({
+              outputPath: '/out',
+              chunks: [],
+              entrypoints: {},
+              assets: assets.map(({ name, info = {} }) => ({
+                name,
+                size: 1,
+                info,
+              })),
+            }),
+          }),
+          context: {
+            config: { dev: { writeToDisk: false } },
+            manifest: { entries: {} },
+          },
+        },
+      },
+    });
+    const { getRsbuildStats } = await createRsbuildServer({
+      globTestSourceEntries: async () => ({}),
+      setupFiles: {},
+      globalSetupFiles: {},
+      isWatchMode,
+      rsbuildInstance,
+    });
+    return {
+      readFile,
+      getStats: () => getRsbuildStats({ environmentName: 'node' }),
+    };
+  };
+
+  it('returns each asset once in input order when names repeat', async () => {
+    const { getStats } = await createSourceMapStatsServer(
+      'nosources-source-map',
+      [],
+      (name) => name,
+    );
+    const { getAssetFiles } = await getStats();
+    const files = await getAssetFiles(['/out/b.js', '/out/a.js', '/out/b.js']);
+    expect(Object.keys(files)).toEqual(['/out/b.js', '/out/a.js']);
+    expect(files['/out/b.js']!.toString()).toBe('/out/b.js');
+  });
+
+  it('caches compressed external source maps per compile round and reuses them for getSourceMaps', async () => {
+    let mapJson = `{"version":3,"sources":["a.ts"],"mappings":"${'AAAA;'.repeat(40)}"}`;
+    let failOnce = true;
+    const { readFile, getStats } = await createSourceMapStatsServer(
+      'nosources-source-map',
+      [
+        { name: 'a.js', info: { related: { sourceMap: ['a.js.map'] } } },
+        { name: 'plain.js' },
+      ],
+      (name) => {
+        if (name === '/out/a.js.map' && failOnce) {
+          failOnce = false;
+          throw new Error('transient read error');
+        }
+        return name === '/out/a.js.map' ? mapJson : 'export const a = 1;';
+      },
+      true,
+    );
+
+    const round1 = await getStats();
+    await expect(round1.getCompressedSourceMaps(['/out/a.js'])).rejects.toThrow(
+      'transient read error',
+    );
+    const [first, second] = await Promise.all([
+      round1.getCompressedSourceMaps(['/out/a.js', '/out/plain.js']),
+      round1.getCompressedSourceMaps(['/out/a.js']),
+    ]);
+    expect(Object.keys(first)).toEqual(['/out/a.js']);
+    expect(first['/out/a.js']).toBeInstanceOf(Uint8Array);
+    expect(first['/out/a.js']).toBe(second['/out/a.js']);
+    expect(decompressSourceMap(first['/out/a.js']!)).toBe(mapJson);
+    expect(await round1.getSourceMaps(['/out/a.js', '/out/plain.js'])).toEqual({
+      '/out/a.js': mapJson,
+    });
+    expect(readFile).toHaveBeenCalledTimes(2);
+
+    mapJson = `{"version":3,"sources":["a.ts"],"mappings":"${'BBBB;'.repeat(40)}"}`;
+    const rebuilt = await (
+      await getStats()
+    ).getCompressedSourceMaps(['/out/a.js']);
+    expect(decompressSourceMap(rebuilt['/out/a.js']!)).toBe(mapJson);
+    expect(readFile).toHaveBeenCalledTimes(3);
+  });
+
+  it('compresses inline source maps, omits assets without one, and shares bundle reads', async () => {
+    const inlineMap = `{"version":3,"sources":["inline.ts"],"mappings":"${'AAAA;'.repeat(40)}"}`;
+    const files: Record<string, string> = {
+      '/out/inline.js': `export const x = 1;\n//# sourceMappingURL=data:application/json;base64,${Buffer.from(inlineMap).toString('base64')}`,
+      '/out/no-map.js': 'export const y = 2;',
+    };
+    const { readFile, getStats } = await createSourceMapStatsServer(
+      'inline-source-map',
+      [{ name: 'inline.js' }, { name: 'no-map.js' }],
+      (name) => files[name]!,
+    );
+    const { getAssetFiles, getCompressedSourceMaps, getSourceMaps } =
+      await getStats();
+    const names = ['/out/inline.js', '/out/no-map.js'];
+
+    await getAssetFiles(names);
+    const compressed = await getCompressedSourceMaps(names);
+    expect(Object.keys(compressed)).toEqual(['/out/inline.js']);
+    expect(compressed['/out/inline.js']).toBeInstanceOf(Uint8Array);
+    expect(decompressSourceMap(compressed['/out/inline.js']!)).toBe(inlineMap);
+    expect(await getSourceMaps(names)).toEqual({ '/out/inline.js': inlineMap });
+    expect(readFile).toHaveBeenCalledTimes(2);
+  });
+
   it('closes the dev server when config inspection fails', async () => {
-    const debug = process.env.DEBUG;
     const { close, rsbuildInstance } = createFakeRsbuild({
       inspectConfigError: new Error('config inspection failed'),
     });
-    process.env.DEBUG = 'rstest';
 
-    try {
-      await expect(
-        createTestRsbuildServer(rsbuildInstance, {
-          ...withDefaultConfig({ root: rootPath }),
-          projects: [],
-        }),
-      ).rejects.toThrow('config inspection failed');
-      expect(close).toHaveBeenCalledOnce();
-    } finally {
-      process.env.DEBUG = debug;
-    }
+    await expect(
+      createTestRsbuildServer(rsbuildInstance, {
+        ...withDefaultConfig({ root: rootPath }),
+        projects: [],
+      }),
+    ).rejects.toThrow('config inspection failed');
+    expect(close).toHaveBeenCalledOnce();
   });
 
   it('should list browser shard entries after node modifyRstestConfig hooks', async () => {
@@ -791,15 +1025,12 @@ describe('prepareRsbuild', () => {
       const result = await listTests(context, {});
       await result.close();
 
-      const dependency = poolTestEnvironmentModules
-        .at(-1)
-        ?.get(context.projects[0]!.environmentName);
-      expect(dependency).toMatchObject({
+      expect(collectedEnvironmentModule).toMatchObject({
         name: 'jsdom',
         packageName: 'jsdom',
         resolvedPath: realpathSync(join(packageRoot, 'index.js')),
       });
-      expect(dependency?.bundlePath).toBeUndefined();
+      expect(collectedEnvironmentModule?.bundlePath).toBeUndefined();
     });
   });
 
@@ -827,9 +1058,7 @@ describe('prepareRsbuild', () => {
       const { list } = result;
       expect(list).toEqual([]);
 
-      // The plan resolves the zero-entry project out, so no pool is created
-      // at all — not even one with an empty environment-module map.
-      expect(poolTestEnvironmentModules).toHaveLength(0);
+      expect(poolCreateCount).toBe(0);
     });
   });
 
@@ -3002,6 +3231,44 @@ describe('prepareRsbuild', () => {
   });
 
   it.each([
+    ['run', false, undefined, false],
+    ['list', false, undefined, false],
+    ['watch', false, undefined, undefined],
+    ['run', true, undefined, undefined],
+    ['run', false, true, true],
+  ] as const)(
+    'resolves compareBeforeEmit for %s (writeToDisk=%s, override=%s)',
+    async (command, writeToDisk, override, expected) => {
+      const normalizedConfig = withDefaultConfig({
+        root: rootPath,
+        dev: { writeToDisk },
+        tools: { rspack: { output: { compareBeforeEmit: override } } },
+      });
+      const rsbuildInstance = await prepareRsbuild({
+        context: {
+          rootPath,
+          command,
+          normalizedConfig,
+          projects: [
+            {
+              name: 'test',
+              environmentName: 'test',
+              rootPath,
+              normalizedConfig,
+            },
+          ],
+        } as unknown as InternalContext,
+        globTestSourceEntries: async () => ({}),
+      });
+
+      const { origin } = await rsbuildInstance.inspectConfig();
+      expect(origin.bundlerConfigs[0]?.output?.compareBeforeEmit).toBe(
+        expected,
+      );
+    },
+  );
+
+  it.each([
     { command: 'run', nativeWatcher: undefined },
     { command: 'run', nativeWatcher: false },
     { command: 'run', nativeWatcher: true },
@@ -3493,6 +3760,14 @@ describe('prepareRsbuild', () => {
         name: 'projects',
         modify: (config: Record<string, unknown>) => {
           config.projects = [];
+        },
+      },
+      {
+        name: 'browser.commands',
+        modify: (config: Record<string, unknown>) => {
+          (config.browser as Record<string, unknown>).commands = {
+            addedByPlugin: () => 'nope',
+          };
         },
       },
     ];

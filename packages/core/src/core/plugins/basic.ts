@@ -11,7 +11,7 @@ import type { InternalContext } from '../../types';
 import { getTempRstestOutputDir, resolveProjectBuildCache } from '../../utils';
 import { getNumCpus, isVmPoolType } from '../../utils/workers';
 import { runtimeChunkNameForEnvironment } from '../build/runtimeChunk';
-import { isNodeProject } from '../environment/isBrowserProject';
+import { isBrowserProject } from '../environment/isBrowserProject';
 import { createRequireBanner } from './esmRequireBanner';
 import {
   applyDefaultRuntimeMode,
@@ -132,12 +132,11 @@ export const pluginBasic: (context: InternalContext) => RsbuildPlugin = (
             },
           },
           tools: {
-            rspack: (config, { isProd, rspack }) => {
-              // One-shot builds have no rebuild that can reuse checkpoints.
-              if (
-                (context.command === 'run' || context.command === 'list') &&
-                isNodeProject(project)
-              ) {
+            rspack: (config, { isProd, rspack, environment }) => {
+              const oneShot =
+                context.command === 'run' || context.command === 'list';
+              // Browser globalSetup uses a one-shot Node compiler even in watch mode.
+              if (oneShot || isBrowserProject(project)) {
                 config.incremental ??= false;
               }
 
@@ -147,6 +146,10 @@ export const pluginBasic: (context: InternalContext) => RsbuildPlugin = (
               config.mode = isProd ? 'production' : 'development';
               config.output ??= {};
               config.output.iife = false;
+              // Each environment has its own output directory in the fresh memfs.
+              if (oneShot && !environment.config.dev.writeToDisk) {
+                config.output.compareBeforeEmit ??= false;
+              }
               if (federation) {
                 // Module Federation's Node preset makes chunk loading fs-based
                 // (`readFileVm`), but the bundle's assets only exist in the
@@ -213,8 +216,6 @@ export const pluginBasic: (context: InternalContext) => RsbuildPlugin = (
                     ? importMetaHook(RSTEST_IMPORT_META_RESOLVE_HOOK)
                     : RSTEST_IMPORT_META_RESOLVE_HOOK,
                 },
-                updateImportMockAPI: true,
-                updateRequireMockAPI: true,
               };
 
               config.plugins.push(

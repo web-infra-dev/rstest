@@ -19,7 +19,7 @@ const WORKER_SLICE_CATS = new Set(['phase', 'suite', 'case', 'file']);
 // ---------------------------------------------------------------------------
 
 /** One aggregated row: slices sharing a `name`, summed. */
-export interface TraceSummaryGroup {
+interface TraceSummaryGroup {
   name: string;
   /** Sum of slice durations (microseconds). */
   totalUs: number;
@@ -30,7 +30,7 @@ export interface TraceSummaryGroup {
 }
 
 /** One test file's wall time, derived from its phase slices. */
-export interface TraceFileEntry {
+interface TraceFileEntry {
   /** Path relative to `rootPath` when inside it, else absolute. */
   path: string;
   totalUs: number;
@@ -38,13 +38,13 @@ export interface TraceFileEntry {
 }
 
 /** One test case slice (a leaf in the call tree). */
-export interface TraceCaseEntry {
+interface TraceCaseEntry {
   name: string;
   path: string;
   durUs: number;
 }
 
-export interface TraceSummary {
+interface TraceSummary {
   /** Per-file lifecycle phases (`cat: 'phase'`), grouped by phase name. */
   phases: TraceSummaryGroup[];
   /**
@@ -195,7 +195,7 @@ const truncated = <T>(
   };
 };
 
-export interface FormatTraceSummaryOptions {
+interface FormatTraceSummaryOptions {
   /** Max rows in the slowest-files table (default 10). */
   topFiles?: number;
   /** Max rows in the slowest-cases table (default 10). */

@@ -446,6 +446,22 @@ describe('mockObject autospy', () => {
     expect(instance.greet.mock.calls).toHaveLength(1);
   });
 
+  it('spies on symbol-keyed prototype methods of class instances', () => {
+    const { run, isMockFunction } = make('autospy');
+    class Bag {
+      items = [1, 2];
+      *[Symbol.iterator]() {
+        yield* this.items;
+      }
+    }
+    const result = run({ Bag });
+
+    const bag = new result.Bag();
+    expect(isMockFunction(bag[Symbol.iterator])).toBe(true);
+    expect([...bag]).toEqual([1, 2]);
+    expect(bag[Symbol.iterator]).toHaveBeenCalledTimes(1);
+  });
+
   it('snapshots nested object properties before access', () => {
     const { run, isMockFunction } = make('autospy');
     let enumerated = false;

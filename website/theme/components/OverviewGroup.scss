@@ -1,0 +1,30 @@
+// cspell:word grokbot
+.rp-overview-group {
+  .rp-overview-group__item__title__icon {
+    display: none;
+  }
+
+  .rp-overview-group__item:first-child
+    > .rp-overview-group__item__title::after {
+    content: '';
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    height: 68px;
+    aspect-ratio: 1;
+    transform: translate(8%, 12%) rotate(-50deg) scale(1.15);
+    pointer-events: none;
+    background: url('./rstest-logo-grokbot.webp') center / contain no-repeat;
+    mask: url('./rstest-logo-grokbot-mask.png') center / contain no-repeat;
+    filter: grayscale(1) brightness(0.72);
+    mix-blend-mode: multiply;
+    opacity: 0.11;
+
+    .rp-dark & {
+      mask-image: linear-gradient(to right, transparent, black 22%);
+      filter: grayscale(1) contrast(1.4);
+      mix-blend-mode: screen;
+      opacity: 0.07;
+    }
+  }
+}

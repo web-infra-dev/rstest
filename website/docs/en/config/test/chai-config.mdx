@@ -30,7 +30,7 @@ Customize the [Chai config](https://github.com/chaijs/chai/blob/5.x.x/lib/chai/c
 
 Maximum number of characters to display for objects and arrays in assertion failure messages. Values exceeding this threshold are truncated.
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -61,7 +61,7 @@ AssertionError: expected [ 1, 2, [ 3, [ 4 ], { a: 1, length: 1 } ] ] to strictly
 
 Show a diff of expected vs. actual values in assertion failures.
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({

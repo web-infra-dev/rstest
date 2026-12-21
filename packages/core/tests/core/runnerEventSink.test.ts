@@ -109,6 +109,25 @@ const gate = () => {
 };
 
 describe('createRunnerEventSink', () => {
+  it('keeps concurrent cases in start order when a case restarts or finishes', async () => {
+    const { context, projectConfig } = makeContext();
+    const state = new TestStateManager();
+    context.stateManager = state;
+    const sink = createRunnerEventSink(context, projectConfig);
+    const second = { ...caseInfo, testId: 'case:b' };
+    const third = { ...caseInfo, testId: 'case:c' };
+    await sink.onTestCaseStart(caseInfo);
+    await sink.onTestCaseStart(second);
+    await sink.onTestCaseStart(third);
+    await sink.onTestCaseStart(second);
+    const [file] = state.runningModules.values();
+    const running = () => file!.runningTests.map((test) => test.testId);
+    expect(running()).toEqual(['case:a', 'case:c', 'case:b']);
+    await sink.onTestCaseResult({ ...caseInfo, status: 'passed' });
+    await sink.onTestCaseResult({ ...second, status: 'passed' });
+    expect(running()).toEqual(['case:c']);
+  });
+
   it('defers reporter case-result handlers without allowing file results to overtake them', async () => {
     const { context, projectConfig } = makeContext();
     const onStateCaseResult = rs.fn();
@@ -234,6 +253,31 @@ describe('createRunnerEventSink', () => {
     });
   });
 
+  it('starts multiple async reporters before joining their hooks', async () => {
+    const { context, projectConfig } = makeContext();
+    const first = gate();
+    const events: string[] = [];
+    context.reporters = [
+      {
+        async onTestCaseStart() {
+          events.push('first');
+          await first.promise;
+        },
+      },
+      {
+        async onTestCaseStart() {
+          events.push('second');
+        },
+      },
+    ];
+    const sink = createRunnerEventSink(context, projectConfig);
+    const start = sink.onTestCaseStart(caseInfo);
+    expect(events).toEqual(['first', 'second']);
+    first.release();
+    await start;
+    expect(await drainReporterHooks(context)).toEqual([]);
+  });
+
   it('starts arriving hooks immediately and joins them before the file result', async () => {
     const { context, projectConfig } = makeContext();
     const start = gate();
@@ -305,6 +349,29 @@ describe('createRunnerEventSink', () => {
     expect(runFinished).toBe(true);
   });
 
+  it('drains async work started from a synchronous reporter', async () => {
+    const { context, projectConfig } = makeContext();
+    const pending = gate();
+    const events: string[] = [];
+    const sink = createRunnerEventSink(context, projectConfig);
+    context.reporters.push({
+      onTestCaseStart() {
+        void sink.onConsoleLog(log('nested'));
+      },
+      async onUserConsoleLog() {
+        await pending.promise;
+        events.push('logged');
+      },
+    });
+    await sink.onTestCaseStart(caseInfo);
+    const drain = drainReporterHooks(context).then(() =>
+      events.push('drained'),
+    );
+    pending.release();
+    await drain;
+    expect(events).toEqual(['logged', 'drained']);
+  });
+
   it('records sync and async failures with reporter and hook attribution', async () => {
     const { context, projectConfig } = makeContext();
     class BrokenReporter {
@@ -351,10 +418,14 @@ describe('createRunnerEventSink', () => {
         updated: 0,
       },
       results: [],
+      coverageRaw: { secret: true },
+      traceEvents: [],
     };
 
     const enriched = await sink.onTestFileResult(result);
 
+    expect(enriched).not.toHaveProperty('coverageRaw');
+    expect(enriched).not.toHaveProperty('traceEvents');
     expect(calls.stateFileResult).toEqual([enriched]);
     expect(calls.reporterFileResult).toEqual([enriched]);
     expect(calls.snapshotAdd).toEqual([result.snapshotResult]);

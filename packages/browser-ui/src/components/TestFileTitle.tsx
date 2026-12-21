@@ -1,6 +1,7 @@
 import { Button, Tooltip } from 'antd';
 import { RotateCw, SquareArrowOutUpRight } from 'lucide-react';
-import React, { useEffect, useRef, useState } from 'react';
+import React from 'react';
+import { useStatusFlash } from '../hooks/useStatusFlash';
 import type { TestStatus } from '../utils/constants';
 
 type TestFileTitleProps = {
@@ -15,7 +16,7 @@ type TestFileTitleProps = {
 };
 
 /** Statuses that trigger a flash animation on icon change */
-const FLASH_STATUSES: TestStatus[] = ['passed', 'failed'];
+const FLASH_STATUSES: TestStatus[] = ['passed', 'failed', 'skipped'];
 
 export const TestFileTitle: React.FC<TestFileTitleProps> = ({
   icon,
@@ -27,28 +28,14 @@ export const TestFileTitle: React.FC<TestFileTitleProps> = ({
   onRerun,
   textColor,
 }) => {
-  const prevStatusRef = useRef<TestStatus | null>(null);
-  const [flashKey, setFlashKey] = useState(0);
-
-  const shouldFlash = FLASH_STATUSES.includes(status);
-
-  useEffect(() => {
-    // Only trigger flash when status actually changes to a flash-worthy status
-    if (
-      shouldFlash &&
-      prevStatusRef.current !== null &&
-      prevStatusRef.current !== status
-    ) {
-      setFlashKey((k) => k + 1);
-    }
-    prevStatusRef.current = status;
-  }, [status, shouldFlash]);
+  const flashKey = useStatusFlash(status, FLASH_STATUSES);
 
   return (
     <div
       className="group grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2"
       data-testid="test-file-title"
       data-test-file={filePath}
+      data-test-status={status}
     >
       <span
         key={flashKey}

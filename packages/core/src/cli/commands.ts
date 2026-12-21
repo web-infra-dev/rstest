@@ -15,9 +15,7 @@ import type { PackageInstallerConfirm } from '../utils/packageInstaller';
 import { setHostExitCode } from './exitCode';
 import type { CommonOptions } from './init';
 import { renderListTests, type ListCommandOptions } from './listRenderer';
-import { showRstest } from './prepare';
-
-export type { CommonOptions } from './init';
+import { setCliColor, showRstest } from './prepare';
 
 let cliPrompts: Promise<typeof import('@clack/prompts')> | undefined;
 const cliPackageInstallerConfirm: PackageInstallerConfirm = async (options) => {
@@ -113,6 +111,10 @@ const runtimeOptionDefinitions: OptionDefinition[] = [
     'Allows the test suite to pass when no files are found',
   ],
   [
+    '--allowOnly',
+    'Allow tests and suites that are marked as only (default: false in CI)',
+  ],
+  [
     '--silent [value]',
     'Silence intercepted test console output (true | false | passed-only)',
   ],
@@ -176,11 +178,7 @@ const runtimeOptionDefinitions: OptionDefinition[] = [
   ['--browser.enabled', 'Run tests in browser mode'],
   [
     '--browser.instances <name>',
-    'Run only the configured browser instances with these browserName values: chromium, firefox, webkit — comma-separated and/or repeat the flag (default: all configured instances)',
-  ],
-  [
-    '--browser.name <name>',
-    'Single browser to use (deprecated: use --browser.instances)',
+    'Run only the configured browser instances matching these instance names or browserName values (chromium, firefox, webkit) — comma-separated and/or repeat the flag (default: all configured instances)',
   ],
   ['--browser.headless', 'Run browser in headless mode (default: true in CI)'],
   [screenshotFlag, 'Save a screenshot when a browser test fails'],
@@ -539,7 +537,6 @@ const normalizeCliArgs = (argv: string[]): string[] =>
 const allowedWildcardOptions = {
   browser: new Set([
     'enabled',
-    'name',
     'instances',
     'headless',
     'screenshotFailures',
@@ -599,6 +596,11 @@ const normalizeMixedCliOptions = (cli: CAC): void => {
       ...options,
       run: false,
     });
+    if (run && parsed.options.color !== undefined) {
+      const { color: flag } = parsed.options;
+      setCliColor(Array.isArray(flag) ? flag.at(-1) : flag);
+      delete parsed.options.color;
+    }
     validateWildcardOptions(parsed.options as Record<string, unknown>);
     validateRequiredDotOptionValues(cli);
     if (run) {
@@ -668,7 +670,9 @@ const toRunOptions = (options: CommonOptions): RunOptions => {
     teardownTimeout: _teardownTimeout,
     ...runOptions
   } = options;
-  return runOptions;
+  // `cac` hands raw CLI strings/scalars (e.g. `--coverage.enabled=false`,
+  // single/repeated flags) that `mergeWithCLIOptions` normalizes inside `run()`.
+  return runOptions as RunOptions;
 };
 
 const runOnce = async ({
@@ -707,7 +711,7 @@ const runOnce = async ({
   }
 };
 
-export const runWatch = async ({
+const runWatch = async ({
   options,
   filters,
 }: {
@@ -722,6 +726,10 @@ export const runWatch = async ({
     logger.error(
       'The `--related`, `--findRelatedTests`, and `--changed` options are not supported in watch mode. Use `rstest run` for a one-shot related run — watch already reruns tests affected by file changes.',
     );
+    process.exit(1);
+  }
+  if (options.shard !== undefined) {
+    logger.error('Test sharding is not supported in watch mode.');
     process.exit(1);
   }
 
@@ -764,9 +772,15 @@ export const runWatch = async ({
         await runWatch({ options, filters });
       },
     });
+    const {
+      related: _related,
+      changed: _changed,
+      shard: _shard,
+      ...watchRunOptions
+    } = toRunOptions(options);
     startup = rstest.watch({
       filters: filters.length ? filters : undefined,
-      ...toRunOptions(options),
+      ...watchRunOptions,
     });
     await startup;
   } catch (err) {
@@ -776,6 +790,7 @@ export const runWatch = async ({
 
 export function createCli(): CAC {
   const cli = cac('rstest');
+  cli.option('--color', 'Force color output (use --no-color to disable)');
 
   // Internal parser-helper wildcards, hidden from every command's help.
   const hiddenHelpPrefixes = ['--source.*', '--dev.*', '--output.*'];

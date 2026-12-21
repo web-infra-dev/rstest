@@ -40,7 +40,7 @@ export const applyRstestWatchIgnored = (
 };
 
 /** Chunk hashes for one entry: stable chunk key -> chunk hash. */
-export type EntryChunkHashes = Record<string, string>;
+type EntryChunkHashes = Record<string, string>;
 
 /** Entry id (test/setup path) -> that entry's chunk hashes, for one compile. */
 export type EntryHashSnapshot = Map<string, EntryChunkHashes>;
@@ -51,7 +51,7 @@ export type WatchInvalidationState = {
   setupHashes?: EntryHashSnapshot;
 };
 
-export type WatchInvalidationOutcome = {
+type WatchInvalidationOutcome = {
   /** A setup entry changed or disappeared: every entry must rerun. */
   rerunAll: boolean;
   /** Entries whose chunk hashes changed or newly appeared since the baseline. */

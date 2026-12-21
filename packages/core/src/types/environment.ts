@@ -16,11 +16,3 @@ export interface TestEnvironmentContext {
    */
   scope: 'file' | 'worker';
 }
-export interface TestEnvironment<Global = any, Options = Record<string, any>> {
-  name: string;
-  setup: (
-    global: Global,
-    options: Options,
-    context: TestEnvironmentContext,
-  ) => MaybePromise<TestEnvironmentReturn>;
-}

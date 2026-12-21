@@ -4,9 +4,10 @@ import type {
   CollectTaskResult,
   TestEnvironmentModuleFallback,
 } from './protocol';
-import type { PoolOptions, PoolTask } from './types';
+import { createWorkerCompileCache } from './compileCache';
+import type { PoolOptions, PoolTask, PoolWorkerKind } from './types';
 import { createPoolWorker } from './workers';
-import { isError } from '../utils/isError';
+import { toError } from '../utils/helper';
 
 /** Attempts per file when fork workers are killed by SIGKILL; the last runs alone. */
 export const MAX_OOM_ATTEMPTS = 3;
@@ -20,6 +21,9 @@ export const MAX_OOM_ATTEMPTS = 3;
  */
 export class Pool {
   private readonly options: PoolOptions;
+  private minWorkers: number;
+  private prewarmed?: PoolRunner;
+  private readonly compileCache?: ReturnType<typeof createWorkerCompileCache>;
   private readonly idleRunners: PoolRunner[] = [];
   private readonly activeRunners = new Set<PoolRunner>();
   /**
@@ -56,6 +60,11 @@ export class Pool {
   private readonly reportedEnvironmentFallbacks = new Set<string>();
   private isClosing = false;
   private isClosed = false;
+  private closePromise: Promise<void> | undefined;
+
+  get compileCacheDir(): string | undefined {
+    return this.compileCache?.directory;
+  }
 
   get closing(): boolean {
     return this.isClosing;
@@ -63,7 +72,30 @@ export class Pool {
 
   constructor(options: PoolOptions) {
     this.options = options;
+    this.minWorkers = Math.max(options.minWorkers, 0);
     this.ceiling = options.maxWorkers;
+    if (options.isolate && options.prewarm) {
+      this.compileCache = createWorkerCompileCache(options.prewarm);
+      if (this.compileCache) {
+        // Isolated runners never enter the idle reuse queue. Their first task
+        // supplies the project environment, so no affinity keys are needed.
+        this.prewarmed = this.createRunner(options.prewarm, '', '');
+        // Dispatch observes the same start promise, including startup failures.
+        void this.prewarmed.start('prime').catch(() => undefined);
+      }
+    }
+    if (options.rss) {
+      options.rss.getPoolState = () => ({
+        queued: this.slotWaiters.length,
+        prewarmed: this.prewarmed ? 1 : 0,
+        // A claimed slot can still be starting or loading assets.
+        assigned: this.activeRunners.size,
+        idle: this.idleRunners.length,
+        stopping: this.stoppingRunners.size,
+        ceiling: this.ceiling,
+      });
+      options.rss.record('pool:create');
+    }
   }
 
   private readonly handleTestEnvironmentFallback = (
@@ -97,7 +129,7 @@ export class Pool {
           await runner.cleanupWorkerFixtures();
           return undefined;
         } catch (error) {
-          return isError(error) ? error : new Error(String(error));
+          return toError(error);
         }
       }),
     );
@@ -185,16 +217,60 @@ export class Pool {
     });
   }
 
+  private createRunner(
+    workerKind: PoolWorkerKind,
+    environmentKey: string,
+    reuseKey: string,
+    readOnlyCache = false,
+  ): PoolRunner {
+    const workerId = this.acquireWorkerId();
+    const worker = createPoolWorker(
+      workerKind,
+      this.options,
+      workerId,
+      this.compileCacheDir,
+      readOnlyCache,
+    );
+    const { rss } = this.options;
+    const runner = new PoolRunner(worker, {
+      workerId,
+      recordRss: rss
+        ? (event, args) =>
+            rss.record(event, { workerId, pool: workerKind, ...args })
+        : undefined,
+      environmentKey,
+      reuseKey,
+      memoryLimit: this.options.memoryLimit,
+      memoryMetric: workerKind === 'forks' ? 'rss' : 'heapUsed',
+      onTestEnvironmentFallback: this.handleTestEnvironmentFallback,
+      onOomKill:
+        workerKind === 'forks' || workerKind === 'vmForks'
+          ? () => {
+              if (
+                !this.isClosing &&
+                this.claimEpochs.get(runner) === this.epoch
+              ) {
+                const liveCount = [...this.activeRunners].filter(
+                  (active) => active === runner || active.worker.hasLiveChild(),
+                ).length;
+                this.ceiling = Math.max(1, Math.floor(liveCount / 2));
+                this.successes = 0;
+                this.epoch++;
+              }
+            }
+          : undefined,
+    });
+    return runner;
+  }
+
   private wakeWaiters(): void {
     while (this.slotWaiters.length > 0 && !this.isClosing && !this.isClosed) {
       const waiter = this.slotWaiters[0]!;
       const { task, exclusive } = waiter;
       const {
         reuseKey,
-        worker: pool,
         options: { environmentKey },
       } = task;
-      const fork = pool === 'forks' || pool === 'vmForks';
       // Idle workers keep their heaps; the exclusive attempt waits for them to
       // exit like any stopping worker.
       if (exclusive) {
@@ -249,46 +325,24 @@ export class Pool {
 
       // Reserve capacity before startup; dispatch owns release even when the
       // child dies before its start acknowledgement.
-      const workerId = this.acquireWorkerId();
-      const worker = createPoolWorker(task, this.options, workerId);
-      const runner = new PoolRunner(worker, {
-        workerId,
-        environmentKey,
-        reuseKey,
-        recordRss: this.options.recordRss
-          ? (event, args) =>
-              this.options.recordRss?.(event, {
-                workerId,
-                pool,
-                ...args,
-              })
-          : undefined,
-        memoryLimit: this.options.memoryLimit,
-        memoryMetric: pool === 'forks' ? 'rss' : 'heapUsed',
-        onTestEnvironmentFallback: this.handleTestEnvironmentFallback,
-        onOomKill: fork
-          ? () => {
-              if (
-                !this.isClosing &&
-                this.claimEpochs.get(runner) === this.epoch
-              ) {
-                const liveCount = [...this.activeRunners].filter(
-                  (active) => active === runner || active.worker.hasLiveChild(),
-                ).length;
-                this.ceiling = Math.max(1, Math.floor(liveCount / 2));
-                this.successes = 0;
-                this.epoch++;
-              }
-            }
-          : undefined,
-      });
+      const runner =
+        this.prewarmed ??
+        this.createRunner(
+          task.worker,
+          environmentKey,
+          reuseKey,
+          this.compileCache?.readOnlyReuse,
+        );
+      this.prewarmed = undefined;
       this.claimEpochs.set(runner, this.epoch);
       this.activeRunners.add(runner);
       if (exclusive) this.exclusiveRunner = runner;
       this.slotWaiters.shift();
       // Queue start before close can queue stop. Dispatch observes the same
       // promise and retains the runner on startup failure for ordered retry.
-      void runner.start().catch(() => undefined);
+      void runner
+        .start(this.compileCache ? 'reuse' : undefined)
+        .catch(() => undefined);
       waiter.resolve(runner);
     }
   }
@@ -354,12 +408,11 @@ export class Pool {
     // Otherwise the idle pool is already at the floor, so shed this runner.
     //
     // Only workers that can serve the same tasks count toward the idle floor.
-    const minWorkers = Math.max(this.options.minWorkers, 0);
     const hasWaiter = this.slotWaiters.length > 0;
     if (
       hasWaiter ||
       this.idleRunners.filter((idle) => idle.reuseKey === runner.reuseKey)
-        .length < minWorkers
+        .length < this.minWorkers
     ) {
       this.idleRunners.push(runner);
       if (hasWaiter) {
@@ -385,9 +438,7 @@ export class Pool {
     const stopPromise: Promise<void> = runner
       .stop(options)
       .catch((error: unknown) => {
-        this.workerStopErrors.push(
-          isError(error) ? error : new Error(String(error)),
-        );
+        this.workerStopErrors.push(toError(error));
       })
       .finally(() => {
         this.stoppingRunners.delete(runner);
@@ -400,6 +451,25 @@ export class Pool {
         }
       });
     this.stoppingPromises.add(stopPromise);
+  }
+
+  /**
+   * Drop the idle-runner retention floor once all tasks for a one-shot run
+   * have entered the queue, so workers exit as soon as demand drains.
+   */
+  drainIdle(): void {
+    this.minWorkers = 0;
+    if (
+      this.isClosing ||
+      this.isClosed ||
+      this.slotWaiters.length > 0 ||
+      this.idleRunners.length === 0
+    ) {
+      return;
+    }
+    for (const idle of this.idleRunners.splice(0)) {
+      this.disposeRunnerInBackground(idle);
+    }
   }
 
   /**
@@ -416,24 +486,40 @@ export class Pool {
   }
 
   async close(): Promise<void> {
-    if (this.isClosed) return;
-    this.interrupt();
-    const runners = [...this.activeRunners, ...this.idleRunners];
-    await Promise.all(
-      runners.map((runner) =>
-        runner.stop().catch((error: unknown) => {
-          this.workerStopErrors.push(
-            isError(error) ? error : new Error(String(error)),
-          );
-        }),
-      ),
-    );
-    // Drain background-stopping runners — `isolate: true` releases hand
-    // children off here, and `close()` must not return until they are gone.
-    await Promise.all([...this.stoppingPromises]);
-    this.idleRunners.length = 0;
-    this.activeRunners.clear();
-    this.isClosed = true;
+    // Memoize the stop work (not error throwing) so concurrent or repeated
+    // callers share one teardown and only the first caller consumes stop errors.
+    if (!this.closePromise) {
+      this.closePromise = (async () => {
+        this.options.rss?.record('pool:close:start');
+        this.interrupt();
+        if (this.prewarmed) {
+          this.disposeRunnerInBackground(this.prewarmed, { force: true });
+          this.prewarmed = undefined;
+        }
+        const runners = [...this.activeRunners, ...this.idleRunners];
+        await Promise.all(
+          runners.map((runner) =>
+            runner.stop().catch((error: unknown) => {
+              this.workerStopErrors.push(toError(error));
+            }),
+          ),
+        );
+        // Drain background-stopping runners — `isolate: true` releases hand
+        // children off here, and `close()` must not return until they are gone.
+        while (this.stoppingPromises.size > 0) {
+          await Promise.all([...this.stoppingPromises]);
+        }
+        this.idleRunners.length = 0;
+        this.activeRunners.clear();
+        this.isClosed = true;
+        this.compileCache?.cleanup();
+        if (this.options.rss) {
+          this.options.rss.record('pool:close:end');
+          this.options.rss.getPoolState = undefined;
+        }
+      })();
+    }
+    await this.closePromise;
     const errors = this.workerStopErrors.splice(0);
     if (errors.length === 1) throw errors[0];
     if (errors.length > 1) {

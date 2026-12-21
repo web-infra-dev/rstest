@@ -1,7 +1,7 @@
 import { Link } from '@rspress/core/theme';
 import styles from './ApiMeta.module.scss';
 
-export interface ApiMetaProps {
+interface ApiMetaProps {
   addedVersion?: string;
   deprecatedVersion?: string;
   removedVersion?: string;

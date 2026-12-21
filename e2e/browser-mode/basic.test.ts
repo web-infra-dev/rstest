@@ -109,6 +109,27 @@ describe('browser mode - basic', () => {
     expect(cli.stdout).not.toContain('RSTEST_BROWSER_WORKER_SETUP_2');
   });
 
+  it.each([
+    { label: 'headless --isolate=false', args: ['--isolate=false'] },
+    ...(shouldRunHeadedBrowserTests
+      ? [{ label: 'headed', args: ['--browser.headless', 'false'] }]
+      : []),
+  ])(
+    'keeps popups alive during a file and closes them at teardown ($label)',
+    async ({ args }) => {
+      const { expectExecSuccess, cli } = await runBrowserCli('basic', {
+        args: [
+          ...args,
+          '--pool.maxWorkers=1',
+          'tests/popupA.test.ts',
+          'tests/popupB.test.ts',
+        ],
+      });
+      await expectExecSuccess();
+      expect(cli.stdout).toMatch(/Test Files\s+2 passed/);
+    },
+  );
+
   it.runIf(shouldRunHeadedBrowserTests)(
     'should run headed mode and exit with code 0',
     async () => {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from '@rstest/core';
+import { parseWorkers } from '@rstest/core/internal/browser';
 import {
   getHeadlessConcurrency,
-  parseWorkers,
   resolveDefaultHeadlessWorkers,
 } from '../src/concurrency';
 

@@ -1,7 +1,7 @@
 import type { RsbuildConfig } from '@rsbuild/core';
 import type { SnapshotStateOptions } from '@vitest/snapshot';
 import type { config } from 'chai';
-import type { BrowserInstanceConfig } from './browser';
+import type { BrowserCommand, BrowserInstanceConfig } from './browser';
 import type { CoverageOptions, NormalizedCoverageOptions } from './coverage';
 import type {
   BuiltInReporterNames,
@@ -176,6 +176,9 @@ export type ProjectConfig = Omit<
   | 'resolveSnapshotPath'
   | 'onConsoleLog'
   | 'bail'
+  | 'onlyFailures'
+  | 'update'
+  | 'passWithNoTests'
   | 'output'
 > & {
   output?: Omit<RstestOutputConfig, 'distPath'>;
@@ -232,6 +235,11 @@ export type BrowserScreenshotPathOptions = {
   /** Absolute path to the test file. */
   testFilePath: string;
   projectName: string;
+  /**
+   * Effective name of the browser instance (`browser.instances[].name`, or
+   * `browserName` when `name` is omitted).
+   */
+  instanceName: string;
   testName: string;
   browserName: BrowserName;
   platform: string;
@@ -322,10 +330,6 @@ export type BrowserModeConfig = {
    */
   instances?: BrowserInstanceConfig[];
   /**
-   * @deprecated Use `instances: [{ browserName: '...' }]` instead. Will be removed in 1.0.
-   */
-  browser?: BrowserName;
-  /**
    * Run browser in headless mode.
    *
    * @default Inferred from CI environment. `true` in CI, `false` otherwise.
@@ -350,9 +354,9 @@ export type BrowserModeConfig = {
   port?: number;
 
   /**
-   * Default runner iframe viewport.
+   * Default viewport for Browser Mode tests in both headless and headed modes.
    *
-   * When not specified, the browser UI fills the preview panel.
+   * @default { width: 1280, height: 720 }
    */
   viewport?: BrowserViewport;
   /**
@@ -370,6 +374,21 @@ export type BrowserModeConfig = {
   providerOptions?: Record<string, unknown>;
   /** Global defaults and path settings for Browser Mode screenshot assertions. */
   expect?: BrowserExpectConfig;
+  /**
+   * Custom host-side Node commands callable from browser tests via
+   * `import { commands } from '@rstest/browser'`.
+   *
+   * Each command receives a {@link BrowserCommandContext} as its first
+   * argument followed by JSON-serializable arguments passed from the browser
+   * test. Under Playwright, `ctx.provider` exposes
+   * `{ name, page, context, root, frame }` (see {@link BrowserCommandProvider}).
+   * Command names cannot be empty or collide with `then`, `toJSON`, or
+   * `Object.prototype` properties.
+   *
+   * @default undefined
+   * @see https://rstest.rs/api/runtime-api/browser-mode/commands
+   */
+  commands?: Record<string, BrowserCommand>;
 };
 
 type SnapshotFormat = Omit<
@@ -506,6 +525,13 @@ export interface RstestConfig {
    * @default false
    */
   passWithNoTests?: boolean;
+  /**
+   * Allow tests and suites that are marked with `.only`.
+   * When `false`, encountering any `.only` modifier fails the test run.
+   *
+   * @default !isCI
+   */
+  allowOnly?: boolean;
   /**
    * Run only the test files that failed in the previous run, backed by the
    * persistent results cache. File-level granularity: the whole failed test
@@ -801,13 +827,26 @@ export interface RstestConfig {
  */
 export type ShardConfig = { count: number; index: number };
 
+type CliBrowserFilterFields = {
+  cliInstances?: string[];
+};
+
 /**
  * `RstestConfig` after CLI options are merged in. Carries the resolved
  * `shard` value, which the CLI injects but the public config type omits.
  */
 export type ResolvedRstestConfig = RstestConfig & {
   shard?: ShardConfig;
-  browser?: { cliInstances?: string[]; cliBrowserName?: string };
+};
+
+/**
+ * Internal resolved config carrying raw CLI browser selection flags before
+ * normalization.
+ *
+ * @internal
+ */
+export type InternalResolvedRstestConfig = ResolvedRstestConfig & {
+  browser?: CliBrowserFilterFields;
 };
 
 type OptionalKeys =
@@ -823,23 +862,23 @@ type OptionalKeys =
   | 'resolveSnapshotPath'
   | 'extends';
 
-export type NormalizedBrowserModeConfig = {
-  enabled: boolean;
-  provider: BrowserProvider;
-  // `instances`/`browser`/`cliInstances`/`cliBrowserName` hold the raw user and
-  // CLI values; only `resolveBrowserInstances` resolves them.
-  instances?: BrowserModeConfig['instances'];
-  browser?: BrowserModeConfig['browser'];
-  cliInstances?: string[];
-  cliBrowserName?: string;
-  headless: boolean;
-  screenshotFailures: NonNullable<BrowserModeConfig['screenshotFailures']>;
-  port?: number;
-  strictPort: boolean;
-  viewport?: BrowserViewport;
-  providerOptions: Record<string, unknown>;
-  expect?: BrowserExpectConfig;
-};
+type OptionalBrowserKeys =
+  'instances' | 'port' | 'viewport' | 'expect' | 'commands';
+
+// `instances` holds the raw user value; only `resolveBrowserInstances` resolves it.
+export type NormalizedBrowserModeConfig = Required<
+  Omit<BrowserModeConfig, OptionalBrowserKeys>
+> &
+  Pick<BrowserModeConfig, OptionalBrowserKeys>;
+
+/**
+ * Internal normalized browser config carrying raw CLI selection flags consumed
+ * only by `resolveBrowserInstances` and `selectCliInstanceProjects`.
+ *
+ * @internal
+ */
+export type InternalNormalizedBrowserModeConfig = NormalizedBrowserModeConfig &
+  CliBrowserFilterFields;
 
 // Exported from `/api` as `RstestContext.config`; shape changes are public API changes.
 export type NormalizedConfig = Required<
@@ -878,9 +917,14 @@ export type NormalizedConfig = Required<
     output: NormalizedOutputConfig;
   };
 
+/** @internal */
+export type InternalNormalizedConfig = Omit<NormalizedConfig, 'browser'> & {
+  browser: InternalNormalizedBrowserModeConfig;
+};
+
 export type NormalizedProjectConfig = Required<
   Omit<
-    NormalizedConfig,
+    InternalNormalizedConfig,
     | OptionalKeys
     | 'projects'
     | 'reporters'
@@ -892,7 +936,7 @@ export type NormalizedProjectConfig = Required<
     | 'output'
   >
 > &
-  Pick<NormalizedConfig, OptionalKeys> & {
+  Pick<InternalNormalizedConfig, OptionalKeys> & {
     setupFiles: string[];
     globalSetup: string[];
     output?: Omit<NormalizedOutputConfig, 'distPath'>;

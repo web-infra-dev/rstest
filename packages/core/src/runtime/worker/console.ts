@@ -230,10 +230,6 @@ export function createCustomConsole({
     override warn(firstArg: unknown, ...args: unknown[]): void {
       this._log('warn', format(firstArg, ...args), 'stderr');
     }
-
-    getBuffer(): undefined {
-      return undefined;
-    }
   }
 
   const console = new CustomConsole(nullWritable, nullWritable);

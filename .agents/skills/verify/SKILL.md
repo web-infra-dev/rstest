@@ -32,16 +32,16 @@ If verification is genuinely impossible (needs real CI, a specific OS, a headed 
 
 ## What to observe, by change shape
 
-| Change touches                      | Minimum real observation                                                                     |
-| ----------------------------------- | -------------------------------------------------------------------------------------------- |
-| Core runtime / runner / pool        | A targeted e2e run plus its exit code, on a fixture that exercises the changed behavior      |
-| Reporter / console output           | The actual stdout/stderr the CLI prints, not just assertion results                          |
-| CLI flags / config options          | Two runs — with and without the option — confirming the behavior differs                     |
-| Browser mode                        | A browser e2e run (headless is the default; see `testing` → Browser E2E)                     |
-| Adapters (rsbuild / rslib / rspack) | A fixture run through the adapter, confirming the transformed config takes effect at runtime |
-| Coverage providers                  | The emitted report content, not just "the run succeeded"                                     |
-| Watch mode                          | An actual watch session reacting to a file change, not a one-shot run                        |
-| Lint rules / hooks / gates          | The gate firing on an injected violation with the intended message, then passing when clean  |
+| Change touches                      | Minimum real observation                                                                                                                    |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Core runtime / runner / pool        | A targeted e2e run plus its exit code, on a fixture that exercises the changed behavior                                                     |
+| Reporter / console output           | The actual stdout/stderr the CLI prints, not just assertion results                                                                         |
+| CLI flags / config options          | Two runs — with and without the option — confirming the behavior differs                                                                    |
+| Browser mode                        | A browser e2e run (headless is the default; `@rstest/browser-ui` changes require `RSTEST_E2E_RUN_HEADED=true`; see `testing` → Browser E2E) |
+| Adapters (rsbuild / rslib / rspack) | A fixture run through the adapter, confirming the transformed config takes effect at runtime                                                |
+| Coverage providers                  | The emitted report content, not just "the run succeeded"                                                                                    |
+| Watch mode                          | An actual watch session reacting to a file change, not a one-shot run                                                                       |
+| Lint rules / hooks / gates          | The gate firing on an injected violation with the intended message, then passing when clean                                                 |
 
 ## False-signal gotchas
 

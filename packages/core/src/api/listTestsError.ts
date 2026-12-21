@@ -2,12 +2,15 @@ import type { SerializedError } from '@rstest/core';
 import type { ListCommandCollectionResult } from '../types';
 import { parseErrorStacktrace } from '../utils/error';
 
-/** @experimental Subject to change until 1.0.0. */
 export class ListTestsError extends Error {
   override readonly name = 'ListTestsError';
 
   constructor(
-    public files: { testPath: string; errors: SerializedError[] }[],
+    public files: {
+      testPath: string;
+      project: string;
+      errors: SerializedError[];
+    }[],
     public unhandledErrors: SerializedError[],
   ) {
     super('Failed to list tests.');
@@ -21,9 +24,12 @@ export const createListTestsError = async (
     error: SerializedError,
   ): Promise<SerializedError> => {
     const serialized = { ...error };
+    // Source-map the whole tree while the source maps are still open.
     if (error.cause) {
-      // Source-map the whole chain while the source maps are still open.
       serialized.cause = await serialize(error.cause);
+    }
+    if (error.errors) {
+      serialized.errors = await Promise.all(error.errors.map(serialize));
     }
     if (error.stack) {
       const frames = await parseErrorStacktrace({
@@ -57,6 +63,7 @@ export const createListTestsError = async (
         .filter((file) => file.errors?.length)
         .map(async (file) => ({
           testPath: file.testPath,
+          project: file.project,
           errors: await Promise.all(file.errors!.map(serialize)),
         })),
     ),

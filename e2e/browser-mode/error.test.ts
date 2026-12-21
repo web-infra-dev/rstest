@@ -1,7 +1,29 @@
 import { describe, expect, it } from '@rstest/core';
-import { runBrowserCli, shouldRunHeadedBrowserTests } from './utils';
+import {
+  replayLaunchLog,
+  runBrowserCli,
+  shouldRunHeadedBrowserTests,
+} from './utils';
 
 describe('browser mode - error handling', () => {
+  it('prints plain browser diffs and GitHub annotations in CI', async () => {
+    const { cli, expectExecFailed } = await runBrowserCli('error', {
+      args: ['tests/assertionError.test.ts'],
+      env: {
+        CI: 'true',
+        GITHUB_ACTIONS: 'true',
+        RSTEST_NO_AGENT: '1',
+      },
+      unsetEnv: ['NO_COLOR', 'FORCE_COLOR'],
+      stripAnsi: false,
+    });
+
+    await expectExecFailed();
+    expect(cli.stderr).toContain('- 2\n+ 1');
+    expect(cli.stdout).toContain('::error');
+    expect(cli.stdout).not.toContain('\u001b');
+  });
+
   it('reports a test entry load failure as a failed file', async () => {
     const { cli, expectExecFailed } = await runBrowserCli('error', {
       args: ['tests/loadError.test.ts'],
@@ -65,6 +87,19 @@ describe('browser mode - error handling', () => {
     );
     expect(output).toContain('Caused by: TypeError: session already ended');
     expect(output).not.toContain('Unhandled Reporter Error');
+  });
+
+  it('removes colors from browser assertion diffs with --no-color', async () => {
+    const { cli, expectExecFailed } = await runBrowserCli('error', {
+      args: ['--no-color', 'tests/assertionError.test.ts'],
+      env: { RSTEST_NO_AGENT: '1', FORCE_COLOR: '1' },
+      unsetEnv: ['NO_COLOR'],
+      stripAnsi: false,
+    });
+
+    await expectExecFailed();
+    expect(cli.stderr).toContain('- 2\n+ 1');
+    expect(cli.stdout + cli.stderr).not.toContain('\u001b');
   });
 
   it('should handle runtime, assertion, and timeout errors', async () => {
@@ -206,6 +241,7 @@ describe('browser mode - error handling', () => {
   it('fails startup when the browser config phase throws', async () => {
     const { cli } = await runBrowserCli('error', {
       args: ['-c', 'rstest.startupError.config.mts'],
+      env: { DEBUG: 'rstest' },
     });
 
     await cli.exec;
@@ -216,6 +252,26 @@ describe('browser mode - error handling', () => {
     expect(output).not.toContain('Failed to run Rstest.');
     expect(output).toContain('Unhandled Error');
     expect(output).not.toMatch(/Test Files.*passed/);
+    // Config-phase failure happens before prewarm runs, so no browser is launched.
+    const { launched, closed } = replayLaunchLog(cli.log);
+    expect(launched).toBe(0);
+    expect(closed).toBe(0);
+  });
+
+  it('closes prewarmed browsers when the initial compile fails', async () => {
+    const { cli } = await runBrowserCli('error', {
+      args: ['-c', 'rstest.compileError.config.mts'],
+      env: { DEBUG: 'rstest' },
+    });
+
+    await cli.exec;
+
+    const output = `${cli.stdout}\n${cli.stderr}`;
+    expect(cli.exec.exitCode).toBe(1);
+    expect(output).toContain('Browser compile failed intentionally');
+    const { launched, closed } = replayLaunchLog(cli.log);
+    expect(launched).toBe(1);
+    expect(closed).toBe(1);
   });
 
   it('should fail the file when an unhandled rejection escapes a test', async () => {
@@ -232,6 +288,32 @@ describe('browser mode - error handling', () => {
     expect(output).toContain('Error: UNHANDLED_BROWSER_REJECTION');
     // Each escaped error is reported on its own, not as one list.
     expect(output).not.toContain('Unknown Error');
+  });
+
+  it('completes when a test file leaves fake timers enabled', async () => {
+    for (const args of [
+      ['tests/fakeTimersUnrestored.test.ts'],
+      ['tests/fakeTimersUnrestored.test.ts', '--isolate=false'],
+    ]) {
+      const { cli, expectExecSuccess } = await runBrowserCli('error', {
+        args,
+      });
+
+      await expectExecSuccess();
+      expect(cli.stdout).toContain('Test Files 1 passed');
+    }
+  });
+
+  it('reports an unhandled rejection when a test file leaves fake timers enabled', async () => {
+    const { cli } = await runBrowserCli('error', {
+      args: ['tests/fakeTimersUnhandledRejection.test.ts'],
+    });
+
+    await cli.exec;
+
+    expect(cli.exec.exitCode).not.toBe(0);
+    const output = `${cli.stdout}\n${cli.stderr}`;
+    expect(output).toContain('Error: UNHANDLED_FAKE_TIMER_REJECTION');
   });
 
   it('logs browser error events without an error object without failing the file', async () => {

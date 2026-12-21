@@ -1,3 +1,4 @@
+import nodeModule from 'node:module';
 import { pathToFileURL } from 'node:url';
 import {
   probeBundledDependency,
@@ -19,16 +20,22 @@ try {
     process.argv[2]!,
   );
   const bundlePath = await buildTestEnvironmentModule(options);
-  if (options.reference.name === 'jsdom') {
-    // Probe jsdom once in this short-lived child so its `.probe-ok` marker is
-    // on disk before the first wave of pool workers boots concurrently, and
-    // the OS reclaims the probe's heap when this process exits.
+  if (options.reference.probeJsdom) {
+    // Probe once in this disposable child so the first wave of workers can
+    // reuse both the .probe-ok marker and jsdom bytecode. Enable the cache
+    // after the build to keep build dependencies out of the pool directory.
+    if (options.compileCacheDir) {
+      nodeModule.enableCompileCache(options.compileCacheDir);
+    }
     const loaded = validateBuiltinDependency(
       options.reference,
       bundlePath,
       await import(pathToFileURL(bundlePath).href),
     );
     probeBundledDependency(loaded, bundlePath);
+    if (options.compileCacheDir) {
+      nodeModule.flushCompileCache();
+    }
   }
   message = { bundlePath };
 } catch (error) {

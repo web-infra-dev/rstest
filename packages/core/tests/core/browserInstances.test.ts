@@ -1,10 +1,9 @@
-import { describe, expect, it, rs } from '@rstest/core';
+import { describe, expect, it } from '@rstest/core';
 import {
   resolveBrowserInstances,
   selectCliInstanceProjects,
 } from '../../src/core/browser/browserInstances';
 import type { InternalProjectContext } from '../../src/types';
-import { logger } from '../../src/utils/logger';
 
 const makeProject = (
   browser: Record<string, unknown> = {},
@@ -29,6 +28,7 @@ describe('resolveBrowserInstances', () => {
     expect(resolveBrowserInstances(makeProject())).toEqual([
       {
         name: 'p',
+        instanceName: 'chromium',
         browserName: 'chromium',
         headless: true,
         screenshotFailures: true,
@@ -50,6 +50,7 @@ describe('resolveBrowserInstances', () => {
     ).toEqual([
       {
         name: 'p (chromium)',
+        instanceName: 'chromium',
         browserName: 'chromium',
         headless: false,
         screenshotFailures: false,
@@ -58,6 +59,7 @@ describe('resolveBrowserInstances', () => {
       },
       {
         name: 'p (firefox)',
+        instanceName: 'firefox',
         browserName: 'firefox',
         headless: false,
         screenshotFailures: false,
@@ -67,17 +69,112 @@ describe('resolveBrowserInstances', () => {
     ]);
   });
 
-  it('merges per-entry overrides over the project-level defaults per providerOptions key', () => {
+  it('supports multiple instances of the same browser when distinguished by name', () => {
+    expect(
+      resolveBrowserInstances(
+        makeProject({
+          instances: [
+            {
+              browserName: 'chromium',
+              name: 'desktop',
+              viewport: { width: 1280, height: 720 },
+            },
+            {
+              browserName: 'chromium',
+              name: 'mobile',
+              viewport: 'iPhone12Pro',
+            },
+          ],
+        }),
+      ),
+    ).toEqual([
+      {
+        name: 'p (desktop)',
+        instanceName: 'desktop',
+        browserName: 'chromium',
+        headless: true,
+        screenshotFailures: true,
+        viewport: { width: 1280, height: 720 },
+        providerOptions: {},
+      },
+      {
+        name: 'p (mobile)',
+        instanceName: 'mobile',
+        browserName: 'chromium',
+        headless: true,
+        screenshotFailures: true,
+        viewport: 'iPhone12Pro',
+        providerOptions: {},
+      },
+    ]);
+
+    // An unnamed browser can coexist with a custom-named sibling of the same browser.
+    expect(
+      resolveBrowserInstances(
+        makeProject({
+          instances: [
+            { browserName: 'chromium' },
+            { browserName: 'chromium', name: 'mobile' },
+          ],
+        }),
+      ).map(({ name, instanceName, browserName }) => ({
+        name,
+        instanceName,
+        browserName,
+      })),
+    ).toEqual([
+      {
+        name: 'p (chromium)',
+        instanceName: 'chromium',
+        browserName: 'chromium',
+      },
+      { name: 'p (mobile)', instanceName: 'mobile', browserName: 'chromium' },
+    ]);
+  });
+
+  it('qualifies a single instance project name when an explicit custom name is set', () => {
+    expect(
+      resolveBrowserInstances(
+        makeProject({
+          instances: [{ browserName: 'chromium', name: 'mobile' }],
+        }),
+      ),
+    ).toMatchObject([
+      {
+        name: 'p (mobile)',
+        instanceName: 'mobile',
+        browserName: 'chromium',
+      },
+    ]);
+  });
+
+  it('deep-merges per-entry plain providerOptions and expect overrides over project defaults', () => {
     const entries = resolveBrowserInstances(
       makeProject({
         viewport: 'iPhone12Pro',
+        expect: {
+          toMatchScreenshot: {
+            screenshotDirectory: 'baselines',
+            comparatorOptions: { threshold: 0.1 },
+          },
+        },
         providerOptions: {
           launch: { channel: 'chromium', args: ['--no-sandbox'] },
-          context: { locale: 'en-US' },
+          context: { locale: 'en-US', timezoneId: 'Pacific/Honolulu' },
         },
         instances: [
           { browserName: 'chromium' },
-          { browserName: 'firefox', headless: false, viewport: 'GalaxyZFold5' },
+          {
+            browserName: 'firefox',
+            headless: false,
+            viewport: 'GalaxyZFold5',
+            expect: {
+              toMatchScreenshot: {
+                comparatorOptions: { maxDiffPixelRatio: 0.02 },
+              },
+            },
+            providerOptions: { context: { locale: 'fr-FR' } },
+          },
           {
             browserName: 'webkit',
             providerOptions: { launch: { channel: 'webkit-nightly' } },
@@ -92,23 +189,81 @@ describe('resolveBrowserInstances', () => {
         browserName: 'firefox',
         headless: false,
         viewport: 'GalaxyZFold5',
+        expect: {
+          toMatchScreenshot: {
+            screenshotDirectory: 'baselines',
+            comparatorOptions: { threshold: 0.1, maxDiffPixelRatio: 0.02 },
+          },
+        },
         providerOptions: {
           launch: { channel: 'chromium', args: ['--no-sandbox'] },
-          context: { locale: 'en-US' },
+          context: { locale: 'fr-FR', timezoneId: 'Pacific/Honolulu' },
         },
       },
       {
         browserName: 'webkit',
         headless: true,
         viewport: 'iPhone12Pro',
-        // Entry providerOptions replace per top-level key: `launch` replaced
-        // wholesale, sibling `context` kept.
         providerOptions: {
-          launch: { channel: 'webkit-nightly' },
-          context: { locale: 'en-US' },
+          launch: { channel: 'webkit-nightly', args: ['--no-sandbox'] },
+          context: { locale: 'en-US', timezoneId: 'Pacific/Honolulu' },
         },
       },
     ]);
+  });
+
+  it('replaces arrays, functions, and class instances as leaves when merging entry overrides', () => {
+    class Logger {
+      log() {
+        return 'logged';
+      }
+    }
+    const logger = new Logger();
+    const baseLog = () => {};
+    const overrideLog = () => {};
+    const resolveScreenshotPath = ({ testName }: { testName: string }) =>
+      `${testName}.png`;
+
+    const [firefox] = resolveBrowserInstances(
+      makeProject({
+        expect: {
+          toMatchScreenshot: { resolveScreenshotPath },
+        },
+        providerOptions: {
+          launch: {
+            args: ['--no-sandbox'],
+            logger,
+            hooks: { onLog: baseLog },
+          },
+        },
+        instances: [
+          {
+            browserName: 'firefox',
+            expect: {
+              toMatchScreenshot: { comparatorOptions: { threshold: 0.2 } },
+            },
+            providerOptions: {
+              launch: {
+                args: ['--headless'],
+                hooks: { onLog: overrideLog },
+              },
+            },
+          },
+        ],
+      }),
+    );
+
+    const launch = firefox!.providerOptions.launch as {
+      args: string[];
+      logger: unknown;
+      hooks: { onLog: unknown };
+    };
+    expect(launch.args).toEqual(['--headless']);
+    expect(launch.logger).toBe(logger);
+    expect(launch.hooks.onLog).toBe(overrideLog);
+    expect(firefox!.expect?.toMatchScreenshot?.resolveScreenshotPath).toBe(
+      resolveScreenshotPath,
+    );
   });
 
   it('inherits the screenshot cleanup policy unless the instance overrides it', () => {
@@ -129,48 +284,69 @@ describe('resolveBrowserInstances', () => {
     ]);
   });
 
-  it('resolves the deprecated browser.browser into a single entry and warns once', () => {
-    const warn = rs.spyOn(logger, 'warn').mockImplementation(() => {});
-    try {
-      expect(
-        resolveBrowserInstances(makeProject({ browser: 'firefox' })),
-      ).toMatchObject([{ browserName: 'firefox', providerOptions: {} }]);
-      resolveBrowserInstances(makeProject({ browser: 'webkit' }));
-      const deprecation = warn.mock.calls.filter(([message]) =>
-        String(message).includes('`browser.browser` is deprecated'),
-      );
-      // Once per process, not once per project.
-      expect(deprecation.length).toBeLessThanOrEqual(1);
-    } finally {
-      warn.mockRestore();
-    }
-  });
-
-  it('rejects setting browser.browser together with browser.instances', () => {
-    expect(() =>
-      resolveBrowserInstances(
-        makeProject({
-          browser: 'chromium',
-          instances: [{ browserName: 'firefox' }],
-        }),
-      ),
-    ).toThrow(/cannot be set together/);
-  });
-
   it('rejects an empty instances list', () => {
     expect(() =>
       resolveBrowserInstances(makeProject({ instances: [] })),
     ).toThrow(/must not be empty/);
   });
 
-  it('rejects duplicate browser names within one project', () => {
+  it('rejects duplicate effective instance names within one project', () => {
     expect(() =>
       resolveBrowserInstances(
         makeProject({
           instances: [{ browserName: 'chromium' }, { browserName: 'chromium' }],
         }),
       ),
-    ).toThrow(/appears twice/);
+    ).toThrow(
+      /Browser instance name 'chromium' appears twice.*Set a distinct `name`/,
+    );
+
+    expect(() =>
+      resolveBrowserInstances(
+        makeProject({
+          instances: [
+            { browserName: 'chromium', name: 'mobile' },
+            { browserName: 'webkit', name: 'mobile' },
+          ],
+        }),
+      ),
+    ).toThrow(/Browser instance name 'mobile' appears twice/);
+  });
+
+  it('validates custom instance names', () => {
+    for (const invalid of ['', '   ', 123, null]) {
+      expect(() =>
+        resolveBrowserInstances(
+          makeProject({
+            instances: [{ browserName: 'chromium', name: invalid }],
+          }),
+        ),
+      ).toThrow(/Browser instance `name` must be a non-empty string/);
+    }
+
+    expect(() =>
+      resolveBrowserInstances(
+        makeProject({
+          instances: [{ browserName: 'chromium', name: ' mobile ' }],
+        }),
+      ),
+    ).toThrow(/must not have leading or trailing whitespace/);
+
+    expect(() =>
+      resolveBrowserInstances(
+        makeProject({
+          instances: [{ browserName: 'chromium', name: 'desktop,mobile' }],
+        }),
+      ),
+    ).toThrow(/must not contain commas/);
+
+    expect(() =>
+      resolveBrowserInstances(
+        makeProject({
+          instances: [{ browserName: 'firefox', name: 'chromium' }],
+        }),
+      ),
+    ).toThrow(/conflicts with another browser name/);
   });
 
   it('rejects unknown browser names in config', () => {
@@ -193,18 +369,48 @@ describe('resolveBrowserInstances', () => {
     ).toThrow(/must be an array of objects/);
   });
 
+  it('rejects non-plain providerOptions on an instance entry', () => {
+    for (const invalid of ['bad', ['--flag'], null]) {
+      expect(() =>
+        resolveBrowserInstances(
+          makeProject({
+            instances: [{ browserName: 'chromium', providerOptions: invalid }],
+          }),
+        ),
+      ).toThrow(
+        /Browser instance 'chromium' `providerOptions` must be a plain object/,
+      );
+    }
+  });
+
   describe('CLI selection', () => {
     const configured = [
       { browserName: 'chromium' },
       { browserName: 'firefox', headless: false },
     ];
 
-    it('keeps the configured instance (with overrides) of a selected browser', () => {
+    it('keeps the configured instance name and overrides when filtering a multi-browser project', () => {
       expect(
         resolveBrowserInstances(
           makeProject({ instances: configured, cliInstances: ['firefox'] }),
         ),
-      ).toMatchObject([{ name: 'p', browserName: 'firefox', headless: false }]);
+      ).toMatchObject([
+        { name: 'p (firefox)', browserName: 'firefox', headless: false },
+      ]);
+    });
+
+    it('keeps the plain project name when filtering a single-browser project', () => {
+      expect(
+        resolveBrowserInstances(
+          makeProject({
+            instances: [{ browserName: 'chromium' }],
+            cliInstances: ['chromium'],
+          }),
+        ),
+      ).toMatchObject([{ name: 'p', browserName: 'chromium' }]);
+      expect(
+        resolveBrowserInstances(makeProject({ cliInstances: ['chromium'] })),
+      ).toMatchObject([{ name: 'p', browserName: 'chromium' }]);
     });
 
     it('never creates an instance from a name: unmatched names select nothing', () => {
@@ -226,23 +432,47 @@ describe('resolveBrowserInstances', () => {
       ).toEqual(['chromium']);
     });
 
-    it('selects the instance of the deprecated browser.browser', () => {
+    it('selects custom-named instances by name or by browserName without duplicates', () => {
+      const namedInstances = [
+        { browserName: 'chromium', name: 'desktop' },
+        { browserName: 'chromium', name: 'mobile' },
+        { browserName: 'firefox' },
+      ];
+
       expect(
         resolveBrowserInstances(
-          makeProject({ browser: 'webkit', cliInstances: ['webkit'] }),
-        ).map((instance) => instance.browserName),
-      ).toEqual(['webkit']);
-      expect(
-        resolveBrowserInstances(
-          makeProject({ browser: 'webkit', cliInstances: ['chromium'] }),
+          makeProject({
+            instances: namedInstances,
+            cliInstances: ['mobile'],
+          }),
         ),
-      ).toEqual([]);
+      ).toMatchObject([
+        { name: 'p (mobile)', instanceName: 'mobile', browserName: 'chromium' },
+      ]);
+
+      expect(
+        resolveBrowserInstances(
+          makeProject({
+            instances: namedInstances,
+            cliInstances: ['chromium'],
+          }),
+        ).map((entry) => entry.name),
+      ).toEqual(['p (desktop)', 'p (mobile)']);
+
+      expect(
+        resolveBrowserInstances(
+          makeProject({
+            instances: namedInstances,
+            cliInstances: ['chromium', 'mobile'],
+          }),
+        ).map((entry) => entry.name),
+      ).toEqual(['p (desktop)', 'p (mobile)']);
     });
 
-    it('rejects unknown names', () => {
-      expect(() =>
+    it('returns empty for an unmatched custom filter at single-project level', () => {
+      expect(
         resolveBrowserInstances(makeProject({ cliInstances: ['safari'] })),
-      ).toThrow(/Unknown browser value "safari"/);
+      ).toEqual([]);
     });
 
     it('rejects a duplicated selection', () => {
@@ -251,33 +481,6 @@ describe('resolveBrowserInstances', () => {
           makeProject({ cliInstances: ['chromium', 'chromium'] }),
         ),
       ).toThrow(/appears twice/);
-    });
-  });
-
-  describe('deprecated --browser.name', () => {
-    it('runs the configured instance with its overrides', () => {
-      expect(
-        resolveBrowserInstances(
-          makeProject({
-            instances: [
-              { browserName: 'chromium' },
-              { browserName: 'firefox', headless: false },
-            ],
-            cliBrowserName: 'firefox',
-          }),
-        ),
-      ).toMatchObject([{ name: 'p', browserName: 'firefox', headless: false }]);
-    });
-
-    it('falls back to a plain instance with project defaults', () => {
-      expect(
-        resolveBrowserInstances(
-          makeProject({
-            instances: [{ browserName: 'chromium', headless: false }],
-            cliBrowserName: 'webkit',
-          }),
-        ),
-      ).toMatchObject([{ browserName: 'webkit', headless: true }]);
     });
   });
 });
@@ -299,12 +502,15 @@ describe('selectCliInstanceProjects', () => {
 
   it('skips a browser project with no matching instance and keeps node projects', () => {
     const web = named('web', {
-      instances: [{ browserName: 'chromium' }, { browserName: 'webkit' }],
-      cliInstances: ['webkit'],
+      instances: [
+        { browserName: 'chromium', name: 'desktop' },
+        { browserName: 'chromium', name: 'mobile' },
+      ],
+      cliInstances: ['mobile'],
     });
     const other = named('other', {
       instances: [{ browserName: 'chromium' }],
-      cliInstances: ['webkit'],
+      cliInstances: ['mobile'],
     });
     expect(selectCliInstanceProjects([web, other, nodeProject])).toEqual([
       web,
@@ -312,13 +518,16 @@ describe('selectCliInstanceProjects', () => {
     ]);
   });
 
-  it('errors on a name no browser project configures, naming the configured browsers', () => {
+  it('errors on a filter no browser project configures, naming the configured instances', () => {
     const web = named('web', {
-      instances: [{ browserName: 'chromium' }, { browserName: 'webkit' }],
+      instances: [
+        { browserName: 'chromium', name: 'desktop' },
+        { browserName: 'webkit' },
+      ],
       cliInstances: ['firefox'],
     });
     expect(() => selectCliInstanceProjects([web])).toThrow(
-      /Browser "firefox" from `--browser\.instances` is not configured by any selected browser project\. Configured browsers per project: "web": chromium, webkit\./,
+      /Browser instance "firefox" from `--browser\.instances` is not configured by any selected browser project\. Configured instances per project: "web": desktop \(chromium\), webkit\./,
     );
   });
 });

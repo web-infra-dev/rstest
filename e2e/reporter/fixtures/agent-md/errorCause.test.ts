@@ -8,7 +8,11 @@ const loadUser = () => {
   try {
     connect();
   } catch (error) {
-    throw new Error('Failed to load user', { cause: error });
+    throw new AggregateError(
+      [new TypeError('Invalid cached user')],
+      'Failed to load user',
+      { cause: error },
+    );
   }
 };
 

@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, rstest } from '@rstest/core';
+import { setRealTimers } from '@rstest/core/internal/browser-runtime';
 import {
   DISPATCH_MESSAGE_TYPE,
   DISPATCH_NAMESPACE_RUNNER,
+  DISPATCH_RESPONSE_TYPE,
   DISPATCH_RPC_REQUEST_TYPE,
   NO_RPC_TIMEOUT,
 } from '../src/protocol';
@@ -174,4 +176,194 @@ describe('dispatch transport', () => {
     expect(getRpcTimeout()).toBe(NO_RPC_TIMEOUT);
     expect(getRpcTimeout('framework')).toBe(30_000);
   });
+
+  it.each([
+    {
+      name: 'top-level',
+      setup: () => {
+        const pending = new Map<string, (value: unknown) => void>();
+        const win: any = {
+          __rstest_dispatch_rpc__: rstest.fn(
+            (req: { requestId: string }) =>
+              new Promise((resolve) => {
+                pending.set(req.requestId, resolve);
+              }),
+          ),
+        };
+        win.parent = win;
+        rstest.stubGlobal('window', win);
+        return (requestId: string, result: string) => {
+          pending.get(requestId)?.({ requestId, result });
+        };
+      },
+    },
+    {
+      name: 'iframe',
+      setup: () => {
+        const listeners = new Map<string, (event: MessageEvent) => void>();
+        rstest.stubGlobal('window', {
+          addEventListener: (
+            type: string,
+            handler: (event: MessageEvent) => void,
+          ) => {
+            listeners.set(type, handler);
+          },
+          removeEventListener: (type: string) => {
+            listeners.delete(type);
+          },
+          parent: { postMessage: rstest.fn() },
+        });
+        return (requestId: string, result: string) => {
+          listeners.get('message')?.({
+            data: {
+              type: DISPATCH_RESPONSE_TYPE,
+              payload: { requestId, result },
+            },
+          } as MessageEvent);
+        };
+      },
+    },
+  ])(
+    'keeps $name RPC timeouts on real timers when fake timers are enabled',
+    async ({ name, setup }) => {
+      setRealTimers();
+      rstest.useFakeTimers();
+      let dispose: (() => void) | undefined;
+      try {
+        const deliver = setup();
+        const { dispatchRpc, disposeDispatchTransport } = await loadModule();
+        dispose = disposeDispatchTransport;
+
+        const dispatch = <T>(requestId: string, timeoutMs: number) =>
+          dispatchRpc<T>({
+            requestId,
+            request: {
+              requestId,
+              namespace: DISPATCH_NAMESPACE_RUNNER,
+              method: 'file-ready',
+              args: undefined,
+            },
+            timeoutMs,
+            timeoutMessage: `${name} timed out`,
+            staleMessage: `${name} stale`,
+          });
+
+        const requestId = `rpc-${name}`;
+        const requestPromise = dispatch<string>(requestId, 1_000);
+        expect(rstest.getTimerCount()).toBe(0);
+        await rstest.advanceTimersByTimeAsync(60_000);
+
+        deliver(requestId, 'ok');
+        await expect(requestPromise).resolves.toBe('ok');
+
+        const timeoutPromise = dispatch<void>(`rpc-${name}-timeout`, 20);
+        expect(rstest.getTimerCount()).toBe(0);
+        await expect(timeoutPromise).rejects.toThrow(`${name} timed out`);
+      } finally {
+        dispose?.();
+        rstest.useRealTimers();
+      }
+    },
+  );
+
+  it('uses the cached native crypto.randomUUID when tests spy on it', async () => {
+    rstest.stubGlobal('window', { parent: {} });
+    const { createRequestId } = await loadModule();
+
+    const spy = rstest
+      .spyOn(globalThis.crypto, 'randomUUID')
+      .mockReturnValue('00000000-0000-0000-0000-000000000000');
+    try {
+      const first = createRequestId('rpc');
+      const second = createRequestId('rpc');
+
+      expect(first).not.toBe('00000000-0000-0000-0000-000000000000');
+      expect(second).not.toBe('00000000-0000-0000-0000-000000000000');
+      expect(second).not.toBe(first);
+
+      // Re-importing after resetModules while the spy is active must still use
+      // the native function captured onto globalThis.
+      rstest.resetModules();
+      const reloaded = await loadModule();
+      const third = reloaded.createRequestId('rpc');
+      expect(third).not.toBe('00000000-0000-0000-0000-000000000000');
+      expect(third).not.toBe(first);
+      expect(third).not.toBe(second);
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it.each([
+    {
+      name: 'top-level',
+      setup: () => {
+        const win: any = {
+          __rstest_dispatch_rpc__: rstest.fn(
+            async (req: { requestId: string }) => ({
+              requestId: req.requestId,
+              error: '',
+            }),
+          ),
+        };
+        win.parent = win;
+        rstest.stubGlobal('window', win);
+      },
+    },
+    {
+      name: 'iframe',
+      setup: () => {
+        const listeners = new Map<string, (event: MessageEvent) => void>();
+        rstest.stubGlobal('window', {
+          addEventListener: (
+            type: string,
+            handler: (event: MessageEvent) => void,
+          ) => {
+            listeners.set(type, handler);
+          },
+          removeEventListener: (type: string) => {
+            listeners.delete(type);
+          },
+          parent: {
+            postMessage: rstest.fn((envelope: any) => {
+              const requestId = envelope.payload.message.payload.requestId;
+              queueMicrotask(() => {
+                listeners.get('message')?.({
+                  data: {
+                    type: DISPATCH_RESPONSE_TYPE,
+                    payload: { requestId, error: '' },
+                  },
+                } as MessageEvent);
+              });
+            }),
+          },
+        });
+      },
+    },
+  ])(
+    'rejects empty-string error responses on $name transport instead of resolving undefined',
+    async ({ name, setup }) => {
+      setup();
+      const { dispatchRpc, disposeDispatchTransport } = await loadModule();
+      try {
+        await expect(
+          dispatchRpc({
+            requestId: `empty-err-${name}`,
+            request: {
+              requestId: `empty-err-${name}`,
+              namespace: DISPATCH_NAMESPACE_RUNNER,
+              method: 'file-ready',
+              args: undefined,
+            },
+            timeoutMs: 1_000,
+            timeoutMessage: 'timeout',
+            staleMessage: 'stale',
+          }),
+        ).rejects.toBeInstanceOf(Error);
+      } finally {
+        disposeDispatchTransport();
+      }
+    },
+  );
 });

@@ -30,7 +30,6 @@ const createProject = (): InternalProjectContext => ({
     browser: {
       enabled: false,
       provider: 'playwright',
-      browser: 'chromium',
       headless: true,
       strictPort: false,
       providerOptions: {},

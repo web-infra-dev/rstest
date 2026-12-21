@@ -83,7 +83,7 @@ rstest -t 'suite-bar.*test-baz'
 
 例如，对于以下测试文件及其输出：
 
-```ts title="foo.test.ts"
+```ts filename="foo.test.ts"
 import { describe, test } from '@rstest/core';
 
 describe('suite-foo', () => {
@@ -117,7 +117,7 @@ rstest foo.test.ts -t 'suite-foo > suite-bar > test-baz'
 
 ### 按正则表达式匹配
 
-因为模式会按正则表达式求值，可以使用起止锚点 `^` 和 `$` 精确匹配完整测试名称，避免命中包含该子串的其他测试：
+因为模式会按正则表达式解析，可以使用起止锚点 `^` 和 `$` 精确匹配完整测试名称，避免命中包含该子串的其他测试：
 
 ```bash
 rstest foo.test.ts -t '^suite-foo > suite-bar > test-baz$'
@@ -149,7 +149,7 @@ rstest --project '!@test/a'
 
 ## 失败重跑、变更检测与分片 \{#failed-tests-changes-and-shards}
 
-- **重跑失败的测试文件**：传入 `-f` 或 `--onlyFailures`（详见 [`onlyFailures`](/config/test/only-failures)），仅重新运行上一次完整运行中失败的测试文件。
+- **重跑失败的测试文件**：传入 `-f` 或 `--onlyFailures`（详见 [`onlyFailures`](/config/test/only-failures)），仅重新运行上次完整运行中失败的测试文件。
 - **运行源文件关联的测试**：传入 `--related`（或 `--findRelatedTests`）和源文件路径，仅运行依赖这些源文件的测试；详见[运行相关测试](/guide/basic/cli#运行相关测试)。
 - **运行 Git 变更相关的测试**：传入 `--changed`，运行受本地或指定提交范围内 Git 变更影响的测试；详见[运行变更相关测试](/guide/basic/cli#运行变更相关测试)。
 - **在 CI 中分片执行**：传入 `--shard <index>/<count>` 将测试文件拆分到多个并行任务中；详见[运行分片](/guide/basic/cli#sharding-tests)。
@@ -169,7 +169,7 @@ rstest --include "test/**/*.test.ts" --exclude "test/legacy/**" --testNamePatter
 
 在测试代码中，可以通过 [`test`](/api/runtime-api/test-api/test) 和 [`describe`](/api/runtime-api/test-api/describe) 的修饰符控制要执行的套件或用例：
 
-- `.only`：仅运行当前文件内标记了 `.only` 的套件或测试用例（只调试单个文件时可配合 CLI 文件过滤使用）。
+- `.only`：仅运行当前文件内标记了 `.only` 的套件或测试用例（只调试单个文件时可配合 CLI 文件过滤使用）。在 CI 环境中默认禁用，详见 [`allowOnly`](/config/test/allow-only)。
 - `.skip` / `.todo`：跳过套件或测试用例，或将其标记为待实现。
 - `.skipIf(condition)` / `.runIf(condition)`：根据布尔表达式按条件跳过或运行套件和测试用例。
 - `context.skip()`：在测试执行过程中动态跳过当前测试。

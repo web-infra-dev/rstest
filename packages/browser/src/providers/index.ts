@@ -1,3 +1,4 @@
+import type { BrowserCommandProvider } from '@rstest/core';
 import type { BrowserProvider } from '@rstest/core/internal/browser';
 import type { BrowserRpcRequest } from '../rpcProtocol';
 import { playwrightProviderImplementation } from './playwright';
@@ -41,10 +42,7 @@ export type BrowserProviderPage = {
   goto: (url: string, options?: { waitUntil?: 'load' }) => Promise<unknown>;
   exposeFunction: (name: string, fn: (...args: any[]) => any) => Promise<void>;
   addInitScript: (script: string) => Promise<void>;
-  /** Evaluates an expression string in the page's main frame. */
-  evaluate: (pageFunction: string) => Promise<unknown>;
   on: {
-    (event: 'popup', listener: (page: BrowserProviderPage) => void): void;
     (
       event: 'console',
       listener: (message: BrowserConsoleMessage) => void,
@@ -80,7 +78,7 @@ export type BrowserV8CoverageCollector = {
 /** Minimal browser context API surface required by hostController. */
 export type BrowserProviderContext = {
   newPage: () => Promise<BrowserProviderPage>;
-  on: (event: 'page', listener: (page: BrowserProviderPage) => void) => void;
+  pages: () => BrowserProviderPage[];
   close: () => Promise<void>;
   [Symbol.asyncDispose]: () => Promise<void>;
 };
@@ -101,14 +99,14 @@ export type BrowserProviderRuntime = {
 };
 
 /** Input contract for browser launch. */
-export type LaunchBrowserInput = {
+type LaunchBrowserInput = {
   browserName: 'chromium' | 'firefox' | 'webkit';
   headless: boolean | undefined;
   providerOptions: Record<string, unknown>;
 };
 
 /** Input contract for provider-side browser RPC dispatch. */
-export type DispatchBrowserRpcInput = {
+type DispatchBrowserRpcInput = {
   containerPage?: BrowserProviderPage;
   runnerPage?: BrowserProviderPage;
   request: BrowserRpcRequest;
@@ -118,12 +116,22 @@ export type DispatchBrowserRpcInput = {
   timeoutFallbackMs: number;
 };
 
+/** Input contract for provider-side custom browser command context assembly. */
+export type CreateCommandProviderInput = {
+  containerPage?: BrowserProviderPage;
+  runnerPage?: BrowserProviderPage;
+  testPath: string;
+  projectName: string;
+  timeoutFallbackMs: number;
+};
+
 /**
  * Core provider implementation contract.
  *
  * Any new built-in provider must:
  * - launch browser runtime for test execution
  * - execute browser RPC requests (locator actions + assertions)
+ * - assemble provider handles for custom host commands
  */
 export type BrowserProviderImplementation = {
   name: BrowserProvider;
@@ -132,6 +140,9 @@ export type BrowserProviderImplementation = {
     browserName: LaunchBrowserInput['browserName'];
   }) => BrowserV8CoverageCollector | null;
   dispatchRpc: (input: DispatchBrowserRpcInput) => Promise<unknown>;
+  createCommandProvider: (
+    input: CreateCommandProviderInput,
+  ) => Promise<BrowserCommandProvider>;
 };
 
 const providerImplementations: Record<

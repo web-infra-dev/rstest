@@ -12,7 +12,7 @@ Rstest 使用 Rspack 打包测试代码，可以在构建阶段跳过未使用�
 
 模块加载时，除了提供导出值，还会改变外部状态的行为，就是这里所说的副作用。例如：
 
-```ts title="test/register-mocks.ts"
+```ts filename="test/register-mocks.ts"
 import { rs } from '@rstest/core';
 
 rs.mock('../src/api', () => ({
@@ -20,11 +20,11 @@ rs.mock('../src/api', () => ({
 }));
 ```
 
-这个模块没有导出值，但执行它会注册 mock。其他常见的副作用还包括修改全局变量、安装 polyfill 和注册事件监听器。
+这个模块没有导出值，但执行它会注册 mock。其他常见的副作用还包括修改全局变量、注入 polyfill 和注册事件监听器。
 
 下面的 bare import 用来执行模块的初始化代码：
 
-```ts title="test/user.test.ts"
+```ts filename="test/user.test.ts"
 import './register-mocks';
 ```
 
@@ -32,14 +32,14 @@ import './register-mocks';
 
 `package.json` 中的 `sideEffects: false` 告诉 bundler：这个包中的文件可以在不使用其导出值时跳过执行。
 
-```json title="package.json"
+```json filename="package.json"
 {
   "name": "my-project",
   "sideEffects": false
 }
 ```
 
-当这个声明适用于注册模块，且启用相应优化时，即使源码写了 `import './register-mocks'`，这个导入仍可能被移除。`sideEffects` 是构建工具会信任的声明；文件中实际包含注册代码，并不意味着它一定会被保留。
+如果注册模块受该声明影响，且启用了相关优化，即使源码写了 `import './register-mocks'`，这个导入仍可能被移除。构建工具会直接信任 `sideEffects` 声明，不会因为文件里实际包含注册代码就自动保留它。
 
 详见 Rspack 的 [tree shaking 文档](https://rspack.rs/zh/guide/optimization/tree-shaking)。
 
@@ -47,12 +47,12 @@ import './register-mocks';
 
 Rstest 使用 Rspack 构建测试代码，默认启用 `lazyBarrel` 优化，无需切换到生产模式。当 barrel 文件（`index.ts`）重导出多个模块且声明为无副作用时，Rspack 只构建测试实际用到的重导出分支，跳过未使用的分支。
 
-```ts title="src/utils/index.ts"
+```ts filename="src/utils/index.ts"
 export { sum } from './sum';
 export { formatDate } from './format-date';
 ```
 
-```ts title="test/sum.test.ts"
+```ts filename="test/sum.test.ts"
 import { expect, test } from '@rstest/core';
 import { sum } from '../src/utils';
 
@@ -63,7 +63,7 @@ test('sum', () => {
 
 如果 `src/utils/index.ts` 声明为无副作用且构建图中没有其他模块使用 `formatDate`，Rspack 会跳过 `format-date.ts` 及其专属依赖的转换和解析。使用 `export *` 重导出时，Rspack 可能需要检查更多模块才能确定导出来源，优化收益会受限。
 
-由于 `lazyBarrel` 和 tree shaking 直接依据 `sideEffects` 声明判断，而不会预先分析所有模块体，不准确的 `sideEffects: false` 会导致所需的初始化代码被跳过——既包括 barrel 重导出，也包括 `import './register-mocks'` 这类 bare import。详见 Rspack 的 [barrel 文件优化](https://rspack.rs/zh/guide/advanced/lazy-barrel)。
+由于 `lazyBarrel` 和 tree shaking 直接依据 `sideEffects` 声明判断，而不会预先分析每个模块的具体实现，不准确的 `sideEffects: false` 会导致所需的初始化代码被跳过——既包括 barrel 重导出，也包括 `import './register-mocks'` 这类 bare import。详见 Rspack 的 [barrel 文件优化](https://rspack.rs/zh/guide/advanced/lazy-barrel)。
 
 ## 声明需要执行的模块 \{#declare-modules-with-side-effects}
 
@@ -73,7 +73,7 @@ test('sum', () => {
 
 如果项目原来声明了 `sideEffects: false`，但部分文件需要执行初始化，可以改用数组列出这些文件：
 
-```json title="package.json"
+```json filename="package.json"
 {
   "name": "my-project",
   "sideEffects": ["./src/polyfills.ts", "./test/support/**"]
@@ -88,7 +88,7 @@ test('sum', () => {
 
 如果只想在测试构建中覆盖无副作用声明，可以通过 [tools.rspack](/config/build/tools) 为指定目录设置 `sideEffects: true`：
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({

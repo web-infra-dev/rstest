@@ -1,8 +1,9 @@
-import { isAbsolute, join, normalize } from 'node:path';
+import { normalize } from 'node:path';
 import { loadConfig, type RslibConfig, mergeRslibConfig } from '@rslib/core';
 import type { ExtendConfigFn } from '@rstest/core';
 import {
   applyModifyConfig,
+  resolveAdapterConfig,
   resolveBuildCache,
 } from '@rstest/core/internal/adapter';
 
@@ -47,31 +48,21 @@ export function withRslibConfig(
       cwd = process.cwd(),
     } = options;
 
-    let rslibConfig: RslibConfig;
-    let filePath: string | undefined;
-
-    if (inlineConfig) {
-      rslibConfig = inlineConfig;
-      if (configPath) {
-        filePath = configPath;
-        if (!isAbsolute(configPath)) {
-          filePath = join(cwd, configPath);
-        }
-      }
-    } else {
-      const loadedConfig = await loadConfig({
-        cwd,
-        path: configPath,
-      });
-      rslibConfig = loadedConfig.content;
-      if (loadedConfig.filePath) {
-        filePath = loadedConfig.filePath;
-      }
-    }
-
-    if (!filePath && !inlineConfig) {
+    const resolvedOrPromise = resolveAdapterConfig({
+      inlineConfig,
+      configPath,
+      cwd,
+      loadConfig,
+    });
+    const resolved =
+      resolvedOrPromise instanceof Promise
+        ? await resolvedOrPromise
+        : resolvedOrPromise;
+    if (!resolved) {
       return {};
     }
+
+    const { config: rslibConfig, filePath } = resolved;
 
     const { lib, ...rawLibConfig } = rslibConfig;
 

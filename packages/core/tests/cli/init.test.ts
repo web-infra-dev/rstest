@@ -53,6 +53,32 @@ describe('mergeWithCLIOptions', () => {
     expect(mergeWithCLIOptions({ repeats: 2 }, {}).repeats).toBe(2);
   });
 
+  it('merges and coerces allowOnly CLI overrides across projects', async () => {
+    expect(mergeWithCLIOptions({}, { allowOnly: true }).allowOnly).toBe(true);
+    expect(mergeWithCLIOptions({}, { allowOnly: false }).allowOnly).toBe(false);
+    expect(mergeWithCLIOptions({}, { allowOnly: 'true' }).allowOnly).toBe(true);
+    expect(mergeWithCLIOptions({}, { allowOnly: 'false' }).allowOnly).toBe(
+      false,
+    );
+    expect(mergeWithCLIOptions({ allowOnly: false }, {}).allowOnly).toBe(false);
+
+    const projects = await resolveProjects({
+      config: {
+        allowOnly: true,
+        projects: [
+          { name: 'strict', allowOnly: false },
+          { name: 'relaxed', allowOnly: true },
+        ],
+      },
+      root: rootPath,
+      options: { allowOnly: false },
+    });
+    expect(projects.map((project) => project.config.allowOnly)).toEqual([
+      false,
+      false,
+    ]);
+  });
+
   it('creates simple nested build config objects from CLI', () => {
     const config = mergeWithCLIOptions(
       {},
@@ -623,7 +649,10 @@ describe('resolveProjects', () => {
             browser: {
               enabled: true,
               provider: 'playwright',
-              browser: 'chromium',
+              instances: [
+                { browserName: 'chromium' },
+                { browserName: 'firefox' },
+              ],
               headless: true,
               port: 5000,
             },
@@ -635,13 +664,13 @@ describe('resolveProjects', () => {
         config,
         root: rootPath,
         options: {
-          browser: { name: 'firefox', port: 6000 },
+          browser: { instances: 'firefox', port: 6000 },
         },
       });
 
       expect(projects[0]!.config.browser).toMatchObject({
         enabled: true, // preserved from config
-        cliBrowserName: 'firefox', // selected by CLI (deprecated --browser.name)
+        cliInstances: ['firefox'], // selected by CLI
         headless: true, // preserved from config
         port: 6000, // overridden by CLI
       });
@@ -784,15 +813,6 @@ describe('resolveProjects', () => {
       expect(projects[0]!.config.browser).toMatchObject({
         cliInstances: ['chromium', 'firefox', 'not-a-browser'],
       });
-    });
-
-    it('should reject --browser.name together with --browser.instances', () => {
-      expect(() =>
-        mergeWithCLIOptions(
-          { browser: { enabled: true, provider: 'playwright' } },
-          { browser: { instances: 'firefox', name: 'chromium' } },
-        ),
-      ).toThrow(/deprecated alias|cannot be set together/);
     });
   });
 

@@ -6,6 +6,7 @@ import {
   stat,
   writeFile,
 } from 'node:fs/promises';
+import nodeModule from 'node:module';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -35,13 +36,9 @@ type RssRecord = {
   pool: string;
   rss: number;
   heapUsed: number;
-  outputPath: string;
-  assetCount: number;
-  jsBytes: number;
-  sourceMapBytes: number;
-  otherBytes: number;
-  totalBytes: number;
-  unavailableAssetCount: number;
+  compiling?: number;
+  queued?: number;
+  assigned?: number;
 };
 
 const readRecords = async (path: string): Promise<RssRecord[]> =>
@@ -73,7 +70,7 @@ describe('experimental memory diagnostics', () => {
     for (const event of [
       'compile:start',
       'compile:end',
-      'project:assets',
+      'pool:enqueued',
       'worker:task:start',
     ]) {
       const projects = records
@@ -81,40 +78,95 @@ describe('experimental memory diagnostics', () => {
         .map((r) => r.project);
       expect(new Set(projects)).toEqual(new Set(['@scope/first', 'second']));
     }
-    expect(records.some((r) => r.name === 'host:pool-run-test')).toBe(true);
+    expect(records.some((r) => r.event === 'project:assets')).toBe(false);
+    expect(
+      records.filter((r) => r.event === 'compile:end').at(-1)?.compiling,
+    ).toBe(0);
+    expect(
+      records.find(
+        (r) => r.event === 'pool:enqueued' && r.project === '@scope/first',
+      ),
+    ).toMatchObject({
+      files: 2,
+      ceiling: 1,
+    });
+    expect(records.some((r) => (r.queued ?? 0) > 0)).toBe(true);
+    expect(
+      records
+        .filter((r) => r.event.startsWith('pool:close:'))
+        .map((r) => r.event),
+    ).toEqual(['pool:close:start', 'pool:close:end']);
+    expect(records.find((r) => r.event === 'pool:close:end')).toMatchObject({
+      assigned: 0,
+      queued: 0,
+      idle: 0,
+      stopping: 0,
+      prewarmed: 0,
+    });
     expect(
       records
         .filter((r) => r.event !== 'worker:exit')
         .every((r) => r.rss > 0 && r.heapUsed > 0),
     ).toBe(true);
-    const projects = records.filter((r) => r.event === 'project:assets');
-    expect(projects).toHaveLength(2);
-    for (const project of projects) {
-      const files = await readdir(project.outputPath, { recursive: true });
-      let totalBytes = 0;
-      let sourceMapBytes = 0;
-      let fileCount = 0;
-      for (const file of files) {
-        const info = await stat(join(project.outputPath, file));
-        if (!info.isFile()) continue;
-        fileCount++;
-        totalBytes += info.size;
-        if (file.endsWith('.map')) sourceMapBytes += info.size;
-      }
-      expect(project.totalBytes).toBe(totalBytes);
-      expect(project.sourceMapBytes).toBe(sourceMapBytes);
-      expect(project.assetCount).toBe(fileCount);
-      expect(project.jsBytes).toBeGreaterThan(0);
-      expect(project.sourceMapBytes).toBeGreaterThan(0);
-      expect(project.otherBytes).toBeGreaterThan(0);
-      expect(
-        project.jsBytes + project.sourceMapBytes + project.otherBytes,
-      ).toBe(project.totalBytes);
-      expect(project.unavailableAssetCount).toBe(0);
-    }
     expect(await readdir(join(fixtureRoot, '.rstest'))).toEqual([
       path!.split(/[/\\]/).at(-1),
     ]);
+  });
+
+  it.runIf(typeof nodeModule.flushCompileCache === 'function')(
+    'distinguishes a prewarmed fork from an assigned task',
+    async () => {
+      const { cli, expectExecSuccess } = await runRstestCli({
+        command: 'rstest',
+        args: ['run', '--pool.type=forks', '--isolate', 'true'],
+        unsetEnv: [
+          'NODE_COMPILE_CACHE',
+          'NODE_COMPILE_CACHE_READONLY',
+          'NODE_COMPILE_CACHE_PORTABLE',
+          'NODE_DISABLE_COMPILE_CACHE',
+          'NODE_V8_COVERAGE',
+        ],
+        options: {
+          nodeOptions: { cwd: fixtureRoot, env: { DEBUG: 'rstest:memory' } },
+        },
+      });
+      await expectExecSuccess();
+      const path = cli.stdout.match(/RSS trace file: (.+\.jsonl)/)?.[1];
+      const records = await readRecords(path!);
+      expect(records.find((r) => r.event === 'compile:start')).toMatchObject({
+        prewarmed: 1,
+        assigned: 0,
+        compiling: 1,
+      });
+      expect(records.find((r) => r.event === 'pool:enqueued')).toMatchObject({
+        prewarmed: 0,
+        assigned: 1,
+      });
+      const firstWorker = records.find((r) => r.event === 'worker:start');
+      expect(firstWorker).toBeDefined();
+      expect(records.find((r) => r.event === 'worker:task:start')?.pid).toBe(
+        firstWorker!.pid,
+      );
+    },
+  );
+
+  it('finishes pool teardown before coverage and skips unused coverage payloads', async () => {
+    const { cli, expectExecSuccess } = await runRstestCli({
+      command: 'rstest',
+      args: ['run', '--coverage.enabled', '--isolate', 'false'],
+      options: {
+        nodeOptions: { cwd: fixtureRoot, env: { DEBUG: 'rstest:memory' } },
+      },
+    });
+    await expectExecSuccess();
+    const path = cli.stdout.match(/RSS trace file: (.+\.jsonl)/)?.[1];
+    const records = await readRecords(path!);
+    const closed = records.findIndex((r) => r.event === 'pool:close:end');
+    expect(closed).toBeGreaterThan(0);
+    expect(
+      records.findIndex((r) => r.name === 'coverage:generate-reports'),
+    ).toBeGreaterThan(closed);
+    expect(records.some((r) => r.name === 'coverage:clone-map')).toBe(false);
   });
 
   it.each(['forks', 'threads', 'vmForks', 'vmThreads'])(
@@ -380,7 +432,9 @@ describe('experimental memory diagnostics', () => {
         if (stage === 'tests') {
           await expect
             .poll(async () =>
-              (await readRecords(path!)).some((r) => r.event === 'sample'),
+              (await readRecords(path!)).some(
+                (r) => r.event === 'sample' && r.assigned === 1,
+              ),
             )
             .toBe(true);
         }
@@ -417,12 +471,13 @@ describe('experimental memory diagnostics', () => {
           expect(
             records.some(
               (r) =>
-                r.name === 'host:pool-run-test' && r.event === 'span:start',
+                r.event === 'worker:task:start' &&
+                r.testPath?.endsWith('basic.test.ts'),
             ),
           ).toBe(true);
-          const assets = records.find((r) => r.event === 'project:assets');
-          expect(assets?.sourceMapBytes).toBeGreaterThan(0);
-          expect(assets?.unavailableAssetCount).toBe(0);
+          expect(
+            records.some((r) => r.event === 'sample' && r.assigned === 1),
+          ).toBe(true);
         }
       } finally {
         await cli.killProcessTree();

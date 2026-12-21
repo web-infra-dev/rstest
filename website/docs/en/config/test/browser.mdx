@@ -40,8 +40,6 @@ type DevicePreset =
 type BrowserModeConfig = {
   enabled?: boolean;
   provider: 'playwright';
-  /** @deprecated Use `instances` instead. Will be removed in 1.0. */
-  browser?: BrowserName;
   headless?: boolean;
   screenshotFailures?: boolean | { clean?: boolean };
   port?: number;
@@ -51,13 +49,21 @@ type BrowserModeConfig = {
   /** @default [{ browserName: 'chromium' }] */
   instances?: BrowserInstanceConfig[];
   expect?: BrowserExpectConfig;
+  commands?: Record<string, BrowserCommand>;
 };
+
+type BrowserCommand<
+  TContext extends BrowserCommandContext = BrowserCommandContext,
+  TArgs extends readonly unknown[] = readonly unknown[],
+  TResult = unknown,
+> = (ctx: TContext, ...args: TArgs) => TResult | Promise<TResult>;
 
 type BrowserExpectConfig = {
   toMatchScreenshot?: BrowserScreenshotMatcherConfig;
 };
 
 type BrowserInstanceConfig = {
+  name?: string;
   browserName: BrowserName;
   headless?: boolean;
   viewport?: BrowserViewport;
@@ -69,6 +75,7 @@ type BrowserInstanceConfig = {
 type BrowserScreenshotPathOptions = {
   testFilePath: string;
   projectName: string;
+  instanceName: string;
   testName: string;
   browserName: BrowserName;
   platform: string;
@@ -86,7 +93,7 @@ const defaultBrowser = {
   headless: true, // CI environment; false for local development
   screenshotFailures: true, // Defaults to browser.headless (true in CI, false locally)
   port: undefined, // Random available port
-  viewport: undefined, // Browser UI fills the preview panel
+  viewport: { width: 1280, height: 720 },
   strictPort: false,
   providerOptions: {},
 };
@@ -104,7 +111,7 @@ Configures Browser Mode so tests run in a real browser instead of Node.js.
 
 Enable Browser Mode.
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -132,7 +139,7 @@ npx playwright install chromium
 
 Browser driver provider. Currently only [Playwright](https://playwright.dev/) is supported. `provider` is required in `BrowserModeConfig` TypeScript types; at runtime it defaults to `'playwright'`.
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -145,15 +152,15 @@ export default defineConfig({
 
 ### instances
 
-<ApiMeta addedVersion="0.13.0" />
+<ApiMeta addedVersion="1.0.0" />
 
 - **Type:** `BrowserInstanceConfig[]`
 - **Default:** `[{ browserName: 'chromium' }]`
 - **CLI:** `--browser.instances <names>` (comma-separated and/or repeatable; filters the configured instances)
 
-Browser instances this project runs on, one per browser. Every instance in a project shares one build and one dev server, so multi-browser runs do not multiply build time.
+Browser instances this project runs on. Every instance in a project shares one build and one dev server, so running multiple browsers or device setups does not multiply build time.
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -165,9 +172,9 @@ export default defineConfig({
 });
 ```
 
-Each entry is a `BrowserInstanceConfig` object: `browserName` is required, and all other fields override the project-level value for that browser. A bare string such as `instances: ['chromium']` is a config error; write `{ browserName: 'chromium' }`:
+Each entry is a `BrowserInstanceConfig` object: `browserName` is required, `name` is an optional custom instance identifier (required when configuring multiple instances of the same `browserName`, such as desktop and mobile Chromium), and all other fields override the project-level value for that instance. A bare string such as `instances: ['chromium']` is a config error; write `{ browserName: 'chromium' }`:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -179,14 +186,20 @@ export default defineConfig({
       context: { locale: 'en-US' },
     },
     instances: [
-      { browserName: 'firefox' },
       {
         browserName: 'chromium',
-        viewport: { width: 800, height: 600 },
+        name: 'desktop',
+        viewport: { width: 1280, height: 720 },
         providerOptions: {
           launch: { channel: 'chrome' },
         },
       },
+      {
+        browserName: 'chromium',
+        name: 'mobile',
+        viewport: 'iPhone12Pro',
+      },
+      { browserName: 'firefox' },
     ],
   },
 });
@@ -196,6 +209,7 @@ export default defineConfig({
 
 | Field                | Default                              |
 | -------------------- | ------------------------------------ |
+| `name`               | `browserName`                        |
 | `browserName`        | required                             |
 | `headless`           | project `browser.headless`           |
 | `viewport`           | project `browser.viewport`           |
@@ -203,31 +217,18 @@ export default defineConfig({
 | `expect`             | project `browser.expect`             |
 | `providerOptions`    | project `browser.providerOptions`    |
 
-Merge precedence per instance: instance field > project-level `browser.*` > built-in default. `providerOptions` merges per top-level key (`launch`, `context`) rather than deep-merging inside them: setting `launch` on an instance replaces the project `launch` object (Playwright options can contain functions and class instances), while unset keys keep the project value. In the example above, `chromium` launches with `channel: 'chrome'` alone and keeps `locale: 'en-US'` from the project `context`.
+Merge precedence per instance: instance field > project-level `browser.*` > built-in default. `providerOptions` and `expect` deep-merge plain objects with the project-level values while replacing arrays, functions, and class instances as leaves — matching config-layer merging. In the example above, `desktop` launches with `{ slowMo: 100, channel: 'chrome' }` and keeps `locale: 'en-US'` from the project `context`.
 
 Each instance runs the project's test files independently and reports results under its own project label — see [Multi-browser reporting](#multi-browser-reporting).
 
 Validation rules:
 
-- Each `browserName` may appear at most once per project.
+- Each instance in a project must have a unique effective name (`name ?? browserName`). To configure multiple instances of the same `browserName`, set a distinct `name` on them.
+- `name` must be a non-empty string without leading/trailing whitespace or commas, and cannot match a different `browserName` (for example, naming a `firefox` instance `'chromium'` is rejected).
 - `instances` cannot be empty — omit the option to run the default Chromium instance.
 - [`coverage.provider: 'v8'`](/config/test/coverage) requires every selected browser to be Chromium; see [Launch rules](#launch-rules).
 
-### browser (deprecated) \{#browser-deprecated}
-
-<ApiMeta addedVersion="0.13.0" />
-
-:::warning Deprecated
-`browser.browser` is deprecated and will be removed in 1.0. Use [`instances`](#instances) instead, e.g. `instances: [{ browserName: 'firefox' }]`. Rstest prints a deprecation warning once per run when this field is set. `--browser.name` is the deprecated CLI form.
-:::
-
-- **Type:** `'chromium' | 'firefox' | 'webkit'`
-- **Default:** `'chromium'`
-- **CLI:** `--browser.name <name>` (deprecated)
-
-Single browser type to use for testing. Normalized to `instances: [{ browserName: browser }]`.
-
-Setting both `browser` and `instances` on a project is a config error.
+Supported `browserName` values:
 
 - `chromium`: Google Chrome, Microsoft Edge
 - `firefox`: Mozilla Firefox
@@ -243,7 +244,7 @@ Install the matching Playwright browser (for example, `npx playwright install fi
 
 Run browsers in headless mode (without a UI window). Items in [`instances`](#instances) can override this per browser; see [Launch rules](#launch-rules) for how headed and headless instances run together.
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -258,8 +259,6 @@ export default defineConfig({
 Set `headless: process.env.CI === 'true'` if you want headed mode locally and headless mode in CI. See [CI setup](/guide/advanced/ci) for GitHub Actions workflow examples.
 
 ### screenshotFailures
-
-<ApiMeta addedVersion="0.12.4" />
 
 - **Type:** `boolean | { clean?: boolean }`
 - **Default:** `browser.headless`
@@ -279,16 +278,14 @@ Removing a test file in watch mode also clears its screenshots unless `clean` is
 
 ### viewport
 
-<ApiMeta addedVersion="0.8.4" />
-
 - **Type:** `BrowserViewport`
-- **Default:** `undefined`
+- **Default:** `{ width: 1280, height: 720 }`
 
-Default runner iframe viewport for Browser Mode tests. When unset, the Browser UI fills the preview panel. Items in [`instances`](#instances) can override this per browser.
+Default viewport for Browser Mode tests in both headless and headed modes. When omitted, tests run at `1280 x 720` CSS pixels (matching Playwright's default); in headed mode, you can still switch to `Full` in the Browser UI toolbar to fill the preview panel while debugging. Items in [`instances`](#instances) can override this per browser.
 
 Pass explicit dimensions or a built-in device preset:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -325,7 +322,7 @@ Supported presets:
 | `NestHubMax`            | 1280 x 800  |
 
 :::tip
-`browser.viewport` controls the test runner iframe viewport. Configure Playwright context options such as locale, color scheme, or permissions via [`providerOptions.context`](#provider-options).
+`browser.viewport` controls the Browser Mode test viewport. Configure Playwright context options such as locale, color scheme, or permissions via [`providerOptions.context`](#provider-options).
 :::
 
 ### port
@@ -336,7 +333,7 @@ Supported presets:
 
 Port number for the Browser Mode dev server.
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -358,7 +355,7 @@ When `port` is already in use, [`strictPort`](#strictport) determines whether Rs
 
 When `port` is specified, fail if the port is already in use (`true`), or fall back to another available port (`false`).
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -373,19 +370,17 @@ export default defineConfig({
 
 ### providerOptions
 
-<ApiMeta addedVersion="0.9.3" />
-
 - **Type:** `Record<string, unknown>`
 - **Default:** `{}`
 - **CLI:** `--browser.providerOptions.*`
 
 Options forwarded as-is to the browser provider for browser launch and context creation. Rstest does not validate or interpret these fields.
 
-Each `BrowserInstanceConfig` in [`instances`](#instances) can define its own `providerOptions`: top-level keys (`launch`, `context`) replace the project-level keys on that instance, while unset keys inherit the project-level values.
+Each `BrowserInstanceConfig` in [`instances`](#instances) can define its own `providerOptions`: plain objects deep-merge over the project-level `providerOptions` (for example, overriding `launch.channel` keeps project-level `launch.slowMo`), while arrays, functions, and class instances replace as leaves.
 
 See [Playwright provider options](#provider-options) for the supported fields.
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -408,8 +403,6 @@ npx rstest --browser.providerOptions.launch.channel=chrome
 ```
 
 ### expect.toMatchScreenshot
-
-<ApiMeta addedVersion="0.12.4" />
 
 - **Type:** `BrowserScreenshotMatcherConfig`
 - **Default:**
@@ -436,16 +429,16 @@ A relative `screenshotDirectory` resolves from each test file's directory (defau
 Default reference path layout:
 
 ```text
-<test-directory>/__screenshots__/<test-file>/<reference-name>-<browser>-<platform>.png
+<test-directory>/__screenshots__/<test-file>/<reference-name>-<instance>-<platform>.png
 ```
 
-The reference name comes from the explicit name or the sanitized test name (with a stable suffix if sanitization could collide). Every unnamed assertion receives a sequence number starting at `1` (for example, `<test-name>-1`), even when a test has only one screenshot; explicitly named assertions have no sequence number.
+The reference name comes from the explicit name or the sanitized test name (with a stable suffix if sanitization could collide). `<instance>` is the effective instance name (`browser.instances[].name`, defaulting to `browserName`), sanitized with a stable hash when custom names contain hyphens, spaces, uppercase letters, or path-unsafe characters. Every unnamed assertion receives a sequence number starting at `1` (for example, `<test-name>-1`), even when a test has only one screenshot; explicitly named assertions have no sequence number.
 
-Because project names are not included in the default layout, projects sharing a test file, screenshot name, browser, and platform share one reference. Use `resolveScreenshotPath` to isolate per-project references. Existing references from Rstest's previous hashed layout are not migrated automatically—move them or regenerate them with `--update`.
+Because project names are not included in the default layout, projects sharing a test file, screenshot name, instance name, and platform share one reference. Use `resolveScreenshotPath` to isolate per-project references. Existing references from Rstest's previous hashed layout are not migrated automatically—move them or regenerate them with `--update`.
 
-`resolveScreenshotPath` receives the absolute test file path, project and test names, browser, platform, and an optional ordinal for unnamed assertions (`undefined` for the first unnamed assertion, starting at `2` afterward). Return an absolute path or a path relative to the project root. When set, it takes precedence over `screenshotDirectory`.
+`resolveScreenshotPath` receives the absolute test file path, project name, effective instance name (`instanceName`), test name, browser name (`browserName`), platform, and an optional ordinal for unnamed assertions (`undefined` for the first unnamed assertion, starting at `2` afterward). Return an absolute path or a path relative to the project root. When set, it takes precedence over `screenshotDirectory`.
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import path from 'node:path';
 import { defineConfig } from '@rstest/core';
 
@@ -478,6 +471,39 @@ export default defineConfig({
 });
 ```
 
+### commands
+
+<ApiMeta addedVersion="1.0.0" />
+
+- **Type:** `Record<string, BrowserCommand>`
+- **Default:** `undefined`
+
+Custom host-side Node.js functions callable from browser tests via `import { commands } from '@rstest/browser'`. Use custom commands when a test needs capabilities that only exist in the host process, such as Playwright `Page`/`BrowserContext` APIs (`emulateMedia`, permissions, cookies, CDP sessions), reading fixtures from disk, or seeding test state.
+
+Each command receives a [`BrowserCommandContext`](/api/runtime-api/browser-mode/commands#browsercommandcontext) as its first argument followed by the arguments passed from the browser test. See [Browser Mode commands](/api/runtime-api/browser-mode/commands) for `ctx.provider` Playwright handles, JSON serialization, and TypeScript typing.
+
+```ts filename="rstest.config.ts"
+import { defineConfig, type BrowserCommandContext } from '@rstest/core';
+import type { Page } from 'playwright';
+
+export default defineConfig({
+  browser: {
+    enabled: true,
+    provider: 'playwright',
+    commands: {
+      async emulateReducedMotion(
+        ctx: BrowserCommandContext<{ page: Page }>,
+        reducedMotion: 'reduce' | 'no-preference',
+      ) {
+        await ctx.provider.page.emulateMedia({ reducedMotion });
+      },
+    },
+  },
+});
+```
+
+`BrowserCommand`, `BrowserCommandContext`, and `BrowserCommandProvider` are exported from `@rstest/core`.
+
 ## Launch rules
 
 Each `rstest` run launches one browser process per unique `(provider, browserName, headless, providerOptions.launch)` combination across all Browser Mode projects. Projects with matching launch keys share one browser instance; differing `providerOptions.launch` or `headless` values produce separate launches. Within a project, all browsers share one build and one dev server.
@@ -503,31 +529,30 @@ npx rstest --browser.instances webkit
 
 ## CLI browser filters
 
-`--browser.instances <names>` (repeatable and/or comma-separated) filters configured instances by `browserName`, like `--project`; it never creates new instances. The default Chromium instance (when `instances` is omitted) and an instance from the deprecated `browser.browser` field count as configured instances.
+`--browser.instances <names>` (repeatable and/or comma-separated) filters configured instances by effective instance name (`name ?? browserName`) or by `browserName`, like `--project`; it never creates new instances. The default Chromium instance (when `instances` is omitted) counts as a configured instance.
 
+- Passing a custom `name` (such as `--browser.instances mobile`) selects only instances with that name; passing a `browserName` (such as `--browser.instances chromium`) selects every configured instance running on that browser.
 - A browser project with no matching instances is skipped for the run; Node projects are unaffected.
-- Listing a browser name that no selected browser project configures throws an error naming the invalid name and each project's configured browsers.
-- Duplicate names and names other than `chromium`, `firefox`, and `webkit` are errors.
-
-`--browser.name <name>` remains as a deprecated alias and prints a deprecation warning once per run. It selects that single browser (reusing the matching configured `instances` entry's overrides if present, or project-level defaults otherwise) and cannot be combined with `--browser.instances`.
+- Listing a filter that matches no instance in any selected browser project throws an error naming the invalid filter and each project's configured instances.
+- Duplicate filter values are errors.
 
 ## Multi-browser reporting
 
-Reporters are browser-agnostic. When a project runs more than one browser, each `(project, browser)` pair reports as its own project named `<project> (<browserName>)`, such as `web (chromium)` and `web (firefox)`. A project running a single browser keeps its configured name.
+Reporters are browser-agnostic. When a project configures more than one instance — or sets an explicit `name` on an instance — each instance reports as its own project named `<project> (<instanceName>)`, such as `web (chromium)`, `web (firefox)`, `web (desktop)`, or `web (mobile)` — even when narrowed to one instance via `--browser.instances` or `RunOptions.browser.instances`. A project configuring a single unnamed browser (including the default Chromium when `instances` is omitted) keeps its configured name.
 
-- Reporter payloads, `rstest list` output, and blob reports use this name as `project`, so running one file across two browsers produces two distinct results (for example, `✓ [web (chromium)] tests/basic.test.ts`).
-- This naming is reporting-only: all browsers in a project still share one build and one dev server, and `--project` filters by the configured project name.
-- Configured project names must not collide with a generated `<project> (<browserName>)` name; collisions are a config error.
+- Reporter payloads, `rstest list` output, and blob reports use this name as `project`, so running one file across two instances — or merging separate per-instance CI matrix blobs — produces two distinct results (for example, `✓ [web (desktop)] tests/basic.test.ts` and `✓ [web (mobile)] tests/basic.test.ts`).
+- This naming is reporting-only: all instances in a project still share one build and one dev server, and `--project` filters by the configured project name.
+- Reported names across projects and instances must be unique; collisions with another project or instance are a config error.
 
 ## Multi-project config isolation
 
-With `projects` in Browser Mode, each project compiles and runs with its own build config (`plugins`, `include`, framework setup, etc.). Build-scoped options (`provider`, `port`, `strictPort`) remain per-project, while instances, defaults, and per-browser overrides (`instances`, `headless`, `viewport`, `screenshotFailures`, `expect`, `providerOptions`) are owned by each project. See [Projects in browser mode](/guide/basic/projects#projects-in-browser-mode) for a multi-project config example.
+With `projects` in Browser Mode, each project compiles and runs with its own build config (`plugins`, `include`, framework setup, etc.). Build-scoped options (`provider`, `port`, `strictPort`) remain per-project, while instances, defaults, custom commands, and per-browser overrides (`instances`, `headless`, `viewport`, `screenshotFailures`, `expect`, `providerOptions`, `commands`) are owned by each project. See [Projects in browser mode](/guide/basic/projects#projects-in-browser-mode) for a multi-project config example.
 
 ## Mixing with node tests
 
 Browser tests and Node.js tests can run together in one config:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -560,7 +585,7 @@ With `provider: 'playwright'`, `providerOptions` recognizes:
 
 Because `providerOptions` is typed as `Record<string, unknown>`, import Playwright's types and use `satisfies` for IntelliSense and type checking:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import type { LaunchOptions, BrowserContextOptions } from 'playwright';
 import { defineConfig } from '@rstest/core';
 

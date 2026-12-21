@@ -11,8 +11,14 @@ import type {
 import type { ToMatchScreenshotOptions } from './augmentExpect';
 import type { BrowserElementExpect } from './augmentExpect';
 import { callBrowserRpc } from './browserRpc';
+import {
+  type BrowserCommands,
+  commands,
+  type InferBrowserCommands,
+} from './commands';
 import { isDomElement } from './elementLocator';
 import {
+  getLocatorIr,
   isLocator,
   isBrowserPage,
   Locator,
@@ -63,7 +69,7 @@ const createElementExpect = (
     const matcherOptions = options ? pickDefinedOptions(options) : undefined;
     await callBrowserRpc<void>({
       kind: 'expect',
-      locator: locator.ir,
+      locator: getLocatorIr(locator),
       method,
       args: matcherOptions ? [...args, matcherOptions] : args,
       isNot,
@@ -366,7 +372,7 @@ expect.extend({
 
     await callBrowserRpc<ScreenshotMatchOutcome>({
       kind: 'screenshot',
-      locator: receivedLocator?.ir ?? { steps: [] },
+      locator: receivedLocator ? getLocatorIr(receivedLocator) : { steps: [] },
       method: 'toMatchScreenshot',
       ...(isPageScreenshot ? { screenshotTarget: 'page' as const } : {}),
       timeout: getCurrentTestTimeout(
@@ -376,7 +382,7 @@ expect.extend({
       ),
       args: [
         screenshotName,
-        { ...serializedOptions, mask: mask.map((item) => item.ir) },
+        { ...serializedOptions, mask: mask.map((item) => getLocatorIr(item)) },
         ...(screenshotAssertionOrdinal === undefined
           ? []
           : [screenshotAssertionOrdinal]),
@@ -387,9 +393,10 @@ expect.extend({
   },
 });
 
+export type { BrowserPage, FrameLocator } from './locator';
 export type {
-  BrowserPage,
   BrowserSerializable,
+  FilePayload,
   LocatorAriaRole,
   LocatorBlurOptions,
   LocatorCheckOptions,
@@ -422,4 +429,5 @@ export type {
   BrowserKeyboardPressOptions,
   BrowserKeyboardTabOptions,
 } from './keyboard';
-export { Locator, page, setTestIdAttribute };
+export type { BrowserCommands, InferBrowserCommands };
+export { commands, Locator, page, setTestIdAttribute };

@@ -12,7 +12,9 @@ import type { RuntimeConfig, TestResult } from '../types';
 import { TEST_DELIMITER } from './constants';
 import { color } from './logger';
 import { wrapRegex } from './regexpWireFormat';
-import { isError } from './isError';
+import { isError, toError } from './isError';
+
+export { toError };
 
 export const isQuotedFilter = (filter: string): boolean =>
   filter.length >= 2 &&
@@ -140,9 +142,6 @@ export function formatError(error: unknown): Error | string {
   return String(error);
 }
 
-export const toError = (err: unknown): Error =>
-  isError(err) ? err : new Error(String(err));
-
 export const prettyTime = (milliseconds: number): string => {
   if (milliseconds < 1000) {
     return `${Math.round(milliseconds)}ms`;
@@ -176,14 +175,22 @@ export const prettyTime = (milliseconds: number): string => {
   return time;
 };
 
-const getTaskNames = (
-  test: Pick<TestResult, 'name' | 'parentNames'>,
-): string[] => (test.parentNames || []).concat(test.name).filter(Boolean);
-
 export const getTaskNameWithPrefix = (
   test: Pick<TestResult, 'name' | 'parentNames'>,
   delimiter: string = TEST_DELIMITER,
-): string => getTaskNames(test).join(delimiter ? ` ${delimiter} ` : ' ');
+): string => {
+  const separator = delimiter ? ` ${delimiter} ` : ' ';
+  let name = '';
+  for (const parent of test.parentNames || []) {
+    if (parent) {
+      name = name ? name + separator + parent : parent;
+    }
+  }
+  if (test.name) {
+    name = name ? name + separator + test.name : test.name;
+  }
+  return name;
+};
 
 /**
  * Single source of truth for the `file:` task-id grammar. The value is an
@@ -215,35 +222,10 @@ export const serializableConfig = <
   };
 };
 
-const getNodeVersion = (): {
-  major: number;
-  minor: number;
-  patch: number;
-} => {
-  if (typeof process.versions?.node === 'string') {
-    const [major = 0, minor = 0, patch = 0] = process.versions.node
-      .split('.')
-      .map(Number);
-    return { major, minor, patch };
-  }
-  return { major: 0, minor: 0, patch: 0 };
-};
-
-export const needFlagExperimentalDetectModule = (): boolean => {
-  const { major, minor } = getNodeVersion();
-  // `--experimental-detect-module` is introduced in Node.js 20.10.0.
-  if (major === 20 && minor >= 10) return true;
-  // `--experimental-detect-module` is enabled by default since Node.js 22.7.0.
-  if (major === 22 && minor < 7) return true;
-  return false;
-};
-
-export const ADDITIONAL_NODE_BUILTINS: (string | RegExp)[] = [
-  /^node:/,
-  // cspell:word pnpapi
-  // Yarn PnP adds pnpapi as "builtin"
-  'pnpapi',
-];
+// cspell:word pnpapi
+// Yarn PnP exposes pnpapi as a built-in module.
+export const isAdditionalNodeBuiltin = (request: string): boolean =>
+  request.startsWith('node:') || request === 'pnpapi';
 
 type BackgroundColor =
   | 'bgBlack'
@@ -275,22 +257,33 @@ export const isTTY = (type: 'stdin' | 'stdout' = 'stdout'): boolean => {
 export const isDeno: boolean =
   typeof process !== 'undefined' && process.versions?.deno !== undefined;
 
+export const isBun = (): boolean =>
+  typeof process !== 'undefined' && process.versions?.bun !== undefined;
+
+export const isRelativePath = (p: string): boolean => /^\.\.?\//.test(p);
+
+export const isSubPath = (parentPath: string, targetPath: string): boolean => {
+  const rel = relative(parentPath, targetPath);
+  return rel !== '..' && !rel.startsWith('../') && !isAbsolute(rel);
+};
+
+export const escapeRegExp = (value: string): string =>
+  value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 export const getWorkerSerialization = (): 'advanced' | 'json' => {
-  return typeof process !== 'undefined' && process.versions?.bun !== undefined
-    ? 'json'
-    : 'advanced';
+  return isBun() ? 'json' : 'advanced';
 };
 
 export type Deferred<T = void> = {
   promise: Promise<T>;
-  resolve: (value: T) => void;
-  reject: (err: Error) => void;
+  resolve: (value: T | PromiseLike<T>) => void;
+  reject: (reason?: unknown) => void;
 };
 
 /** A promise plus its settle functions, for hand-off points with no callback. */
 export const createDeferred = <T = void>(): Deferred<T> => {
-  let resolve!: (value: T) => void;
-  let reject!: (err: Error) => void;
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
   const promise = new Promise<T>((res, rej) => {
     resolve = res;
     reject = rej;

@@ -3,6 +3,7 @@ import type {
   BrowserLocatorIR,
   BrowserLocatorText,
   BrowserRpcRequest,
+  SerializedFilePayload,
 } from '../rpcProtocol';
 import { callBrowserRpc } from './browserRpc';
 import { registerElementLocator } from './elementLocator';
@@ -223,6 +224,12 @@ export type LocatorSelectOptionOptions = {
   timeout?: number;
 };
 
+export type FilePayload = {
+  name: string;
+  mimeType: string;
+  buffer: Uint8Array;
+};
+
 export type LocatorSetInputFilesOptions = {
   timeout?: number;
 };
@@ -250,7 +257,7 @@ const requireFilterLocator = (
       `${methodName}({ ${optionName} }) expects a Locator returned from @rstest/browser page.getBy* APIs.`,
     );
   }
-  return value.ir;
+  return getLocatorIr(value);
 };
 
 const serializeFilterOptions = (
@@ -305,11 +312,66 @@ const isSelectOptionItem = (
   );
 };
 
-export class Locator {
-  readonly ir: BrowserLocatorIR;
+const readBase64 = (blob: Blob): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(reader.error);
+    reader.onload = () => {
+      const url = String(reader.result);
+      resolve(url.slice(url.lastIndexOf(',') + 1));
+    };
+    reader.readAsDataURL(blob);
+  });
 
-  constructor(ir: BrowserLocatorIR) {
-    this.ir = ir;
+// Files and byte views can come from a different window.
+const isFile = (value: unknown): value is File =>
+  Object.prototype.toString.call(value) === '[object File]';
+
+const isBlobPart = (bytes: Uint8Array): bytes is Uint8Array<ArrayBuffer> =>
+  Object.prototype.toString.call(bytes.buffer) === '[object ArrayBuffer]';
+
+const serializeFile = async (
+  file: string | File | FilePayload,
+): Promise<SerializedFilePayload> => {
+  if (isFile(file)) {
+    return {
+      name: file.name,
+      mimeType: file.type,
+      base64: await readBase64(file),
+    };
+  }
+  if (
+    typeof file === 'string' ||
+    !ArrayBuffer.isView(file?.buffer) ||
+    Object.prototype.toString.call(file.buffer) !== '[object Uint8Array]'
+  ) {
+    throw new TypeError(
+      'Locator.setInputFiles() expects file paths or in-memory files, without mixing the two.',
+    );
+  }
+  const { name, mimeType, buffer } = file;
+  const base64 =
+    typeof buffer.toBase64 === 'function'
+      ? buffer.toBase64()
+      : await readBase64(
+          new Blob([isBlobPart(buffer) ? buffer : new Uint8Array(buffer)]),
+        );
+  return { name, mimeType, base64 };
+};
+
+let createLocator!: (ir: BrowserLocatorIR) => Locator;
+let readLocatorIr!: (locator: Locator) => BrowserLocatorIR;
+
+export class Locator {
+  readonly #ir: BrowserLocatorIR;
+
+  private constructor(ir: BrowserLocatorIR) {
+    this.#ir = ir;
+  }
+
+  static {
+    createLocator = (ir) => new Locator(ir);
+    readLocatorIr = (locator) => locator.#ir;
   }
 
   getByRole(
@@ -318,7 +380,7 @@ export class Locator {
   ): Locator {
     const next = {
       steps: [
-        ...this.ir.steps,
+        ...this.#ir.steps,
         {
           type: 'getByRole',
           role,
@@ -340,7 +402,7 @@ export class Locator {
   locator(selector: string, options?: LocatorOptions): Locator {
     return new Locator({
       steps: [
-        ...this.ir.steps,
+        ...this.#ir.steps,
         options === undefined
           ? { type: 'locator', selector }
           : {
@@ -352,10 +414,22 @@ export class Locator {
     });
   }
 
+  frameLocator(selector: string): FrameLocator {
+    return this.locator(selector).contentFrame();
+  }
+
+  contentFrame(): FrameLocator {
+    return createQueries(
+      new Locator({
+        steps: [...this.#ir.steps, { type: 'contentFrame' }],
+      }),
+    );
+  }
+
   getByText(text: string | RegExp, options?: LocatorTextOptions): Locator {
     return new Locator({
       steps: [
-        ...this.ir.steps,
+        ...this.#ir.steps,
         { type: 'getByText', text: serializeText(text), options },
       ],
     });
@@ -364,7 +438,7 @@ export class Locator {
   getByLabel(text: string | RegExp, options?: LocatorTextOptions): Locator {
     return new Locator({
       steps: [
-        ...this.ir.steps,
+        ...this.#ir.steps,
         { type: 'getByLabel', text: serializeText(text), options },
       ],
     });
@@ -376,7 +450,7 @@ export class Locator {
   ): Locator {
     return new Locator({
       steps: [
-        ...this.ir.steps,
+        ...this.#ir.steps,
         { type: 'getByPlaceholder', text: serializeText(text), options },
       ],
     });
@@ -385,7 +459,7 @@ export class Locator {
   getByAltText(text: string | RegExp, options?: LocatorTextOptions): Locator {
     return new Locator({
       steps: [
-        ...this.ir.steps,
+        ...this.#ir.steps,
         { type: 'getByAltText', text: serializeText(text), options },
       ],
     });
@@ -394,7 +468,7 @@ export class Locator {
   getByTitle(text: string | RegExp, options?: LocatorTextOptions): Locator {
     return new Locator({
       steps: [
-        ...this.ir.steps,
+        ...this.#ir.steps,
         { type: 'getByTitle', text: serializeText(text), options },
       ],
     });
@@ -403,7 +477,7 @@ export class Locator {
   getByTestId(text: string | RegExp): Locator {
     return new Locator({
       steps: [
-        ...this.ir.steps,
+        ...this.#ir.steps,
         { type: 'getByTestId', text: serializeText(text) },
       ],
     });
@@ -412,7 +486,7 @@ export class Locator {
   filter(options: LocatorFilterOptions): Locator {
     return new Locator({
       steps: [
-        ...this.ir.steps,
+        ...this.#ir.steps,
         {
           type: 'filter',
           options: {
@@ -433,7 +507,7 @@ export class Locator {
       );
     }
     return new Locator({
-      steps: [...this.ir.steps, { type: 'and', locator: other.ir }],
+      steps: [...this.#ir.steps, { type: 'and', locator: other.#ir }],
     });
   }
 
@@ -444,24 +518,24 @@ export class Locator {
       );
     }
     return new Locator({
-      steps: [...this.ir.steps, { type: 'or', locator: other.ir }],
+      steps: [...this.#ir.steps, { type: 'or', locator: other.#ir }],
     });
   }
 
   nth(index: number): Locator {
-    return new Locator({ steps: [...this.ir.steps, { type: 'nth', index }] });
+    return new Locator({ steps: [...this.#ir.steps, { type: 'nth', index }] });
   }
 
   first(): Locator {
-    return new Locator({ steps: [...this.ir.steps, { type: 'first' }] });
+    return new Locator({ steps: [...this.#ir.steps, { type: 'first' }] });
   }
 
   last(): Locator {
-    return new Locator({ steps: [...this.ir.steps, { type: 'last' }] });
+    return new Locator({ steps: [...this.#ir.steps, { type: 'last' }] });
   }
 
   count(): Promise<number> {
-    return this.callLocator<number>('count', []);
+    return this.#callLocator<number>('count', []);
   }
 
   async all(): Promise<Locator[]> {
@@ -470,11 +544,11 @@ export class Locator {
   }
 
   async click(options?: LocatorClickOptions): Promise<void> {
-    await this.callLocator('click', options === undefined ? [] : [options]);
+    await this.#callLocator('click', options === undefined ? [] : [options]);
   }
 
   async dblclick(options?: LocatorDblclickOptions): Promise<void> {
-    await this.callLocator('dblclick', options === undefined ? [] : [options]);
+    await this.#callLocator('dblclick', options === undefined ? [] : [options]);
   }
 
   async dragTo(target: Locator, options?: LocatorDragToOptions): Promise<void> {
@@ -483,25 +557,25 @@ export class Locator {
         'Locator.dragTo() expects a target Locator returned from @rstest/browser page.getBy* APIs.',
       );
     }
-    await this.callLocator(
+    await this.#callLocator(
       'dragTo',
-      options === undefined ? [target.ir] : [target.ir, options],
+      options === undefined ? [target.#ir] : [target.#ir, options],
     );
   }
 
   async fill(value: string, options?: LocatorFillOptions): Promise<void> {
-    await this.callLocator(
+    await this.#callLocator(
       'fill',
       options === undefined ? [value] : [value, options],
     );
   }
 
   async hover(options?: LocatorHoverOptions): Promise<void> {
-    await this.callLocator('hover', options === undefined ? [] : [options]);
+    await this.#callLocator('hover', options === undefined ? [] : [options]);
   }
 
   async press(key: string, options?: LocatorPressOptions): Promise<void> {
-    await this.callLocator(
+    await this.#callLocator(
       'press',
       options === undefined ? [key] : [key, options],
     );
@@ -511,43 +585,43 @@ export class Locator {
     text: string,
     options?: LocatorPressOptions,
   ): Promise<void> {
-    await this.callLocator(
+    await this.#callLocator(
       'pressSequentially',
       options === undefined ? [text] : [text, options],
     );
   }
 
   async clear(options?: LocatorClearOptions): Promise<void> {
-    await this.callLocator('clear', options === undefined ? [] : [options]);
+    await this.#callLocator('clear', options === undefined ? [] : [options]);
   }
 
   async check(options?: LocatorCheckOptions): Promise<void> {
-    await this.callLocator('check', options === undefined ? [] : [options]);
+    await this.#callLocator('check', options === undefined ? [] : [options]);
   }
 
   async uncheck(options?: LocatorCheckOptions): Promise<void> {
-    await this.callLocator('uncheck', options === undefined ? [] : [options]);
+    await this.#callLocator('uncheck', options === undefined ? [] : [options]);
   }
 
   async focus(options?: LocatorFocusOptions): Promise<void> {
-    await this.callLocator('focus', options === undefined ? [] : [options]);
+    await this.#callLocator('focus', options === undefined ? [] : [options]);
   }
 
   async blur(options?: LocatorBlurOptions): Promise<void> {
-    await this.callLocator('blur', options === undefined ? [] : [options]);
+    await this.#callLocator('blur', options === undefined ? [] : [options]);
   }
 
   async scrollIntoViewIfNeeded(
     options?: LocatorScrollIntoViewIfNeededOptions,
   ): Promise<void> {
-    await this.callLocator(
+    await this.#callLocator(
       'scrollIntoViewIfNeeded',
       options === undefined ? [] : [options],
     );
   }
 
   async waitFor(options?: LocatorWaitForOptions): Promise<void> {
-    await this.callLocator('waitFor', options === undefined ? [] : [options]);
+    await this.#callLocator('waitFor', options === undefined ? [] : [options]);
   }
 
   async dispatchEvent(
@@ -566,7 +640,7 @@ export class Locator {
     } else if (eventInit !== undefined) {
       args.push(eventInit);
     }
-    await this.callLocator('dispatchEvent', args);
+    await this.#callLocator('dispatchEvent', args);
   }
 
   async selectOption(
@@ -585,42 +659,42 @@ export class Locator {
         'Locator.selectOption() expects null, a string, { value?, label?, index? }, string[], or an array of { value?, label?, index? } in browser mode.',
       );
     }
-    return await this.callLocator<string[]>(
+    return await this.#callLocator<string[]>(
       'selectOption',
       options === undefined ? [values] : [values, options],
     );
   }
 
   async setInputFiles(
-    files: string | string[],
+    files: string | string[] | FilePayload | File | (FilePayload | File)[],
     options?: LocatorSetInputFilesOptions,
   ): Promise<void> {
-    if (
-      typeof files !== 'string' &&
-      !(Array.isArray(files) && files.every((v) => typeof v === 'string'))
-    ) {
-      throw new TypeError(
-        'Locator.setInputFiles() only supports file path string or string[] in browser mode.',
-      );
-    }
-    await this.callLocator(
+    const items = Array.isArray(files) ? files : [files];
+    const serialized = items.every((item) => typeof item === 'string')
+      ? items
+      : await Promise.all(items.map(serializeFile));
+    await this.#callLocator(
       'setInputFiles',
-      options === undefined ? [files] : [files, options],
+      options === undefined ? [serialized] : [serialized, options],
     );
   }
 
-  private callLocator<T = void>(method: string, args: unknown[]): Promise<T> {
+  #callLocator<T = void>(method: string, args: unknown[]): Promise<T> {
     return callBrowserRpc<T>({
       kind: 'locator',
-      locator: this.ir,
+      locator: this.#ir,
       method,
       args,
     } satisfies Omit<BrowserRpcRequest, 'id' | 'testPath' | 'projectName'>);
   }
 }
 
+export const getLocatorIr = (locator: Locator): BrowserLocatorIR =>
+  readLocatorIr(locator);
+
 const browserPageQueryMethods = [
   'locator',
+  'frameLocator',
   'getByRole',
   'getByText',
   'getByLabel',
@@ -630,35 +704,35 @@ const browserPageQueryMethods = [
   'getByTestId',
 ] as const;
 
-type BrowserPageQueryMethod = (typeof browserPageQueryMethods)[number];
+export type FrameLocator = Pick<
+  Locator,
+  (typeof browserPageQueryMethods)[number]
+>;
 
-export type BrowserPage = Pick<Locator, BrowserPageQueryMethod> & {
+export type BrowserPage = FrameLocator & {
   elementLocator: (element: Element) => Locator;
   keyboard: BrowserKeyboard;
   /** Resize the layout viewport for the current test attempt. */
   viewport: (width: number, height: number) => Promise<void>;
 };
 
-const rootLocator = new Locator({ steps: [] });
-
-const createBrowserPage = (): BrowserPage => {
-  const queries = Object.fromEntries(
+const createQueries = (root: Locator): FrameLocator =>
+  // Object.fromEntries loses the individual method signatures.
+  Object.fromEntries(
     browserPageQueryMethods.map((methodName) => {
-      return [methodName, rootLocator[methodName].bind(rootLocator)];
+      return [methodName, root[methodName].bind(root)];
     }),
-  ) as Pick<Locator, BrowserPageQueryMethod>;
-  return {
-    ...queries,
-    keyboard,
-    viewport,
-    elementLocator: (element) =>
-      new Locator({
-        steps: [{ type: 'element', id: registerElementLocator(element) }],
-      }),
-  };
-};
+  ) as FrameLocator;
 
-export const page: BrowserPage = createBrowserPage();
+export const page: BrowserPage = {
+  ...createQueries(createLocator({ steps: [] })),
+  keyboard,
+  viewport,
+  elementLocator: (element) =>
+    createLocator({
+      steps: [{ type: 'element', id: registerElementLocator(element) }],
+    }),
+};
 
 export const isBrowserPage = (value: unknown): value is BrowserPage =>
   value === page;

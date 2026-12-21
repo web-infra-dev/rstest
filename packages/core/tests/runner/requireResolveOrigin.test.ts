@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import vm from 'node:vm';
@@ -15,6 +15,7 @@ import {
   loadModule,
   wrapperLength,
 } from '../../src/runtime/worker/loadModule';
+import { RSTEST_REQUIRE_RESOLVE_HOOK } from '../../src/runtime/worker/runtimeHooks';
 import { workerCache } from '../../src/runtime/worker/vm/cache';
 import { loadVmExternalModules } from '../../src/runtime/worker/vm/externalModulesLoader';
 
@@ -48,6 +49,61 @@ describe('require.resolve origin runtime helper', () => {
     });
 
     expect(exports).toEqual(createRequire(testPath).resolve.paths('foo'));
+  });
+
+  it('preserves MODULE_NOT_FOUND for file:// URLs in CommonJS require.resolve', () => {
+    const dir = path.join(
+      os.tmpdir(),
+      `rstest-cjs-require-resolve-file-url-${Date.now()}`,
+    );
+    mkdirSync(dir, { recursive: true });
+    onTestFinished(() => {
+      rmSync(dir, { recursive: true, force: true });
+    });
+
+    const testPath = path.join(dir, 'test.spec.ts');
+    const distPath = path.join(dir, 'bundle.js');
+    const codeContent = `
+      const captureCode = (fn) => {
+        try {
+          fn();
+          return 'RESOLVED';
+        } catch (err) {
+          return err && err.code;
+        }
+      };
+      module.exports = {
+        requireResolve: captureCode(() => require.resolve('file:///some/a%2Fb.js')),
+        hookResolve: captureCode(() => ${RSTEST_REQUIRE_RESOLVE_HOOK}('file:///some/a%2Fb.js')),
+      };
+    `;
+
+    const directResult = loadModule({
+      codeContent,
+      distPath,
+      testPath,
+      rstestContext: {},
+      assetFiles: {},
+      interopDefault: true,
+    });
+    expect(directResult).toEqual({
+      requireResolve: 'MODULE_NOT_FOUND',
+      hookResolve: 'MODULE_NOT_FOUND',
+    });
+
+    const vmResult = loadModule({
+      codeContent,
+      distPath,
+      testPath,
+      rstestContext: {},
+      assetFiles: {},
+      interopDefault: true,
+      vmContext: vm.createContext({}),
+    });
+    expect(vmResult).toEqual({
+      requireResolve: 'MODULE_NOT_FOUND',
+      hookResolve: 'MODULE_NOT_FOUND',
+    });
   });
 
   it('binds top-level this to exports in CommonJS modules', () => {

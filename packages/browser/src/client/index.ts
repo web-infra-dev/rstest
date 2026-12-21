@@ -1,5 +1,3 @@
-import './augmentExpect';
-
 export type {
   BrowserElementExpect,
   ToMatchScreenshotOptions,

@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import {
-  createDeferredPromise,
-  type DeferredPromise,
+  createDeferred,
+  type Deferred,
   toError,
-} from './hostPayloads';
+} from '@rstest/core/internal/browser';
 
 /**
  * How long a minted run may go without a single message before it is settled
@@ -46,7 +46,7 @@ type RunRecord = {
   testPath: string;
   epoch: number;
   phase: RunPhase;
-  deferred: DeferredPromise<void>;
+  deferred: Deferred<void>;
   bootTimer: ReturnType<typeof setTimeout>;
   cleanupTimer?: ReturnType<typeof setTimeout>;
 };
@@ -119,7 +119,7 @@ export const createHeadedRunRegistry = () => {
         testPath,
         epoch: transportEpoch,
         phase: 'open',
-        deferred: createDeferredPromise<void>(),
+        deferred: createDeferred<void>(),
         bootTimer,
       };
       runsById.set(runId, record);

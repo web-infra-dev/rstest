@@ -3,7 +3,11 @@ import {
   resolveAndMergeRawCoverage,
 } from '../../coverage';
 import { BlobReporter } from '../../reporter/blob';
-import { computeSummary } from '../../reporter/utils';
+import {
+  computeSummary,
+  needsCoveragePayload,
+  shouldFlushOutputStreams,
+} from '../../reporter/utils';
 import type {
   Duration,
   ExecutorCycleOutcome,
@@ -173,7 +177,7 @@ export const notifyReportersOnTestRunEnd = async ({
         formatReporterError(reporter, index, 'onTestRunEnd', error),
       );
     } finally {
-      if (reporter.flushOutputStreams !== false) {
+      if (shouldFlushOutputStreams(reporter)) {
         await flushOutputStreams();
       }
     }
@@ -196,8 +200,6 @@ export const notifyReportersOnTestRunEnd = async ({
   }
 };
 
-const isLifecycleDebugEnabled = isDebug();
-
 type LifecycleStepOptions = {
   slowAfter?: number;
   slowMessage?: string;
@@ -218,7 +220,7 @@ export const runLifecycleStep = async <T>(
       }, slowAfter ?? 1000)
     : undefined;
 
-  if (!isLifecycleDebugEnabled) {
+  if (!isDebug) {
     try {
       const result = await fn();
       if (didShowSlowMessage && slowDoneMessage) {
@@ -391,9 +393,13 @@ export async function finalizeRunCycle(
     context.exitCode.raise(1);
   }
 
-  // Only a dispatched payload can hand coverage to reporters.
+  // Only clone when a reporter (blob, custom, or programmatic API capture)
+  // consumes `payload.coverage`; built-in CLI reporters ignore it.
   const collectedCoverage =
-    !getInterruptSignal() && reportersStarted && mergedCoverageMap
+    !getInterruptSignal() &&
+    reportersStarted &&
+    mergedCoverageMap &&
+    needsCoveragePayload(context.reporters)
       ? await traceRun.span('coverage:clone-map', 'coverage', () =>
           cloneCoverageMapData(mergedCoverageMap),
         )

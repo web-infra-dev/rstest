@@ -1,8 +1,6 @@
 import type {
   DotReporterOptions,
-  NormalizedProjectConfig,
   Reporter,
-  RstestTestState,
   TestResult,
   TestResultStatus,
   TestRunEndPayload,
@@ -10,7 +8,11 @@ import type {
 } from '../types';
 import { color, flushOutputStreams } from '../utils';
 import { printSummaryErrorLogs, printSummaryLog } from './summary';
-import { logUserConsoleLog } from './utils';
+import {
+  logUserConsoleLog,
+  markReporterSkipsStreamFlush,
+  shouldFlushOutputStreams,
+} from './utils';
 
 const DOT_BY_STATUS = {
   failed: 'x',
@@ -19,16 +21,14 @@ const DOT_BY_STATUS = {
   todo: '*',
 } as const satisfies Record<TestResultStatus, string>;
 
-const COLOR_BY_STATUS: Record<TestResultStatus, (message: string) => string> = {
-  failed: color.red,
-  passed: color.green,
-  skipped: color.yellow,
-  todo: color.gray,
-};
+const COLOR_BY_STATUS = {
+  failed: 'red',
+  passed: 'green',
+  skipped: 'yellow',
+  todo: 'gray',
+} as const satisfies Record<TestResultStatus, keyof typeof color>;
 
 export class DotReporter implements Reporter {
-  readonly flushOutputStreams: boolean;
-
   private readonly rootPath: string;
   private readonly options: DotReporterOptions;
   private readonly outputStream: NonNullable<
@@ -45,12 +45,12 @@ export class DotReporter implements Reporter {
   }: {
     rootPath: string;
     options: DotReporterOptions;
-    testState: RstestTestState;
-    projectConfigs?: Map<string, NormalizedProjectConfig>;
   }) {
     this.rootPath = rootPath;
     this.options = options;
-    this.flushOutputStreams = !options.logger;
+    if (options.logger) {
+      markReporterSkipsStreamFlush(this);
+    }
     this.outputStream = options.logger?.outputStream ?? process.stdout;
     this.getColumns =
       options.logger?.getColumns ??
@@ -58,7 +58,9 @@ export class DotReporter implements Reporter {
   }
 
   onTestCaseResult(result: TestResult): void {
-    const marker = COLOR_BY_STATUS[result.status](DOT_BY_STATUS[result.status]);
+    const marker = color[COLOR_BY_STATUS[result.status]](
+      DOT_BY_STATUS[result.status],
+    );
     this.outputStream.write(marker);
     this.currentColumn += 1;
 
@@ -103,7 +105,7 @@ export class DotReporter implements Reporter {
       rerunTestPaths,
     });
 
-    if (hasErrorLogs && this.flushOutputStreams) {
+    if (hasErrorLogs && shouldFlushOutputStreams(this)) {
       await flushOutputStreams();
     }
 

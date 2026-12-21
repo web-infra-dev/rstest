@@ -1,4 +1,7 @@
-import type { BrowserViewport } from '@rstest/browser/protocol';
+import {
+  DEFAULT_BROWSER_VIEWPORT,
+  type BrowserViewport,
+} from '@rstest/browser/protocol';
 import {
   type DevicePreset,
   getPresetInfo,
@@ -13,6 +16,9 @@ export type ViewportSelection =
       preset: DevicePreset;
       orientation: 'portrait' | 'landscape';
     };
+
+export const clamp = (n: number, min: number, max: number): number =>
+  Math.min(max, Math.max(min, n));
 
 export const viewportSizeOf = (
   selection: ViewportSelection,
@@ -44,11 +50,6 @@ export const isPositiveFiniteSize = (width: number, height: number): boolean =>
 export const selectionFromConfig = (
   viewport: BrowserViewport | undefined,
 ): ViewportSelection => {
-  // Default: fill the preview panel.
-  if (!viewport) {
-    return { mode: 'full' };
-  }
-
   if (typeof viewport === 'string' && isDevicePreset(viewport)) {
     return {
       mode: 'preset',
@@ -58,6 +59,7 @@ export const selectionFromConfig = (
   }
 
   if (
+    viewport &&
     typeof viewport === 'object' &&
     typeof viewport.width === 'number' &&
     typeof viewport.height === 'number' &&
@@ -71,5 +73,5 @@ export const selectionFromConfig = (
     };
   }
 
-  return { mode: 'full' };
+  return { mode: 'responsive', ...DEFAULT_BROWSER_VIEWPORT };
 };

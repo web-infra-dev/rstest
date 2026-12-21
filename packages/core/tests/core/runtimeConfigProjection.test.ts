@@ -7,6 +7,7 @@ const baseNormalizedConfig = {
   testNamePattern: undefined as RegExp | string | undefined,
   testTimeout: 5000,
   passWithNoTests: false,
+  allowOnly: true,
   retry: 0,
   repeats: 0,
   globals: false,
@@ -72,6 +73,17 @@ describe('projectRuntimeConfig', () => {
     expect(
       projectRuntimeConfig(project, { envMode: 'static' }).federation,
     ).toBe(true);
+  });
+
+  it('preserves allowOnly for node and browser workers', () => {
+    const project = makeProject({ allowOnly: false });
+
+    expect(
+      projectRuntimeConfig(project, { envMode: 'inherit' }).allowOnly,
+    ).toBe(false);
+    expect(projectRuntimeConfig(project, { envMode: 'static' }).allowOnly).toBe(
+      false,
+    );
   });
 
   it('static (browser) wire omits node-only fields', () => {

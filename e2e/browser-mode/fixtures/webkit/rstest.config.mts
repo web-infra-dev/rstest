@@ -6,7 +6,7 @@ export default defineConfig({
     enabled: true,
     provider: 'playwright',
     headless: true,
-    browser: 'webkit',
+    instances: [{ browserName: 'webkit' }],
     port: BROWSER_PORTS.webkit,
   },
   include: ['tests/**/*.test.ts'],

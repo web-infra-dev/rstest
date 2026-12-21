@@ -2,7 +2,6 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type {
   JsonReporterOptions,
-  NormalizedConfig,
   Reporter,
   SerializedError,
   SnapshotSummary,
@@ -48,13 +47,7 @@ export class JsonReporter implements Reporter {
   private readonly outputPath?: string;
   private readonly logs = new PerFileEventBuffer<UserConsoleLog>();
 
-  constructor({
-    options,
-  }: {
-    config: NormalizedConfig;
-    rootPath: string;
-    options?: JsonReporterOptions;
-  }) {
+  constructor({ options }: { options?: JsonReporterOptions }) {
     this.outputPath = options?.outputPath;
   }
 
@@ -71,10 +64,8 @@ export class JsonReporter implements Reporter {
 
   private normalizeTest(test: TestResult): JsonTestResult {
     const { relativeTestPath, ...result } = test;
-    return {
-      ...result,
-      testPath: relativeTestPath,
-    };
+    result.testPath = relativeTestPath;
+    return result;
   }
 
   private createReport({
@@ -87,6 +78,7 @@ export class JsonReporter implements Reporter {
     status,
   }: TestRunEndPayload): JsonReport {
     const logs = this.logs.get();
+    const normalizedTests = new Map<TestResult, JsonTestResult>();
     return {
       tool: 'rstest',
       version: RSTEST_VERSION,
@@ -102,10 +94,16 @@ export class JsonReporter implements Reporter {
         return {
           ...file,
           testPath: relativeTestPath,
-          results: fileResult.results.map((test) => this.normalizeTest(test)),
+          results: fileResult.results.map((test) => {
+            const normalized = this.normalizeTest(test);
+            normalizedTests.set(test, normalized);
+            return normalized;
+          }),
         };
       }),
-      tests: testResults.map((test) => this.normalizeTest(test)),
+      tests: testResults.map(
+        (test) => normalizedTests.get(test) ?? this.normalizeTest(test),
+      ),
       consoleLogs: logs.length
         ? logs.map(({ relativeTestPath, ...log }) => ({
             ...log,

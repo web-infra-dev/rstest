@@ -36,8 +36,6 @@ export const LAYOUTS = {
   },
 } satisfies Record<string, Layout>;
 
-export type LayoutName = keyof typeof LAYOUTS;
-
 export interface TemplateOptions {
   version: string;
   description?: string;

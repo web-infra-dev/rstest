@@ -6,16 +6,25 @@ import vm from 'node:vm';
 import path from 'pathe';
 import type { AssetFiles } from '../../types/worker';
 import { getAssetText } from '../../utils/assetFiles';
+import { isRelativePath } from '../../utils/helper';
 import { logger } from '../../utils/logger';
-import { clearCacheCleaners, clearSyntheticModuleCache } from './interop';
+import { createVmContextCache } from './interop';
+import {
+  clearLoaderCache,
+  defineRstestRequireResolve,
+} from './moduleLoaderUtils';
 import {
   createImportMetaResolve,
+  dynamicMockLookups,
+  type DynamicMockLookup,
+  importRegisteredMock,
   finalizeDynamicImport,
   loadWasm,
   resolveImportSpecifier,
 } from './resolveDynamicImport';
 import {
   RSTEST_DYNAMIC_IMPORT_HOOK,
+  RSTEST_REGISTER_MOCK_LOOKUP,
   RSTEST_IMPORT_META_RESOLVE_HOOK,
   RSTEST_REQUIRE_RESOLVE_HOOK,
 } from './runtimeHooks';
@@ -24,10 +33,10 @@ import { getVmExternalModules } from './vm/externalModulesLoader';
 import { createVmTimersLoader } from './vm/timers';
 import { isError } from '../../utils/isError';
 
-const CJS_WRAPPER_PREFIX = "'use strict';return function(){\n";
+// Parentheses encourage V8 to eagerly compile the immediately invoked wrapper.
+// Replacing the space after return keeps the coverage offset unchanged.
+const CJS_WRAPPER_PREFIX = "'use strict';return(function(){\n";
 export const wrapperLength: number = CJS_WRAPPER_PREFIX.length;
-
-const isRelativePath = (p: string) => /^\.\.?\//.test(p);
 
 const getAssetName = (
   assetFiles: AssetFiles,
@@ -44,52 +53,6 @@ const getAssetName = (
   return undefined;
 };
 
-const defineRstestRequireResolve =
-  ({
-    testPath,
-    distPath,
-    assetFiles,
-    vmContext,
-  }: {
-    testPath: string;
-    distPath: string;
-    assetFiles: AssetFiles;
-    vmContext?: vm.Context;
-  }) =>
-  (
-    specifier: string,
-    optionsOrOrigin?: string | { paths?: string[] },
-    maybeOrigin?: string,
-  ): string => {
-    const options =
-      typeof optionsOrOrigin === 'string' ? undefined : optionsOrOrigin;
-    // `origin` is the absolute path of the source module that produced the
-    // `require.resolve()` call, injected by rspack's `RstestPlugin` when
-    // `injectRequireResolveOrigin` is enabled. Falling back keeps native
-    // `require.resolve` semantics for un-rewritten calls.
-    const origin =
-      typeof optionsOrOrigin === 'string' ? optionsOrOrigin : maybeOrigin;
-    const resolveBase = origin ?? testPath;
-
-    const currentDirectory = path.dirname(origin ?? distPath);
-    const joinedPath = isRelativePath(specifier)
-      ? path.join(currentDirectory, specifier)
-      : specifier;
-    const normalizedPath = path.normalize(joinedPath);
-
-    if (assetFiles[normalizedPath] !== undefined) {
-      return normalizedPath;
-    }
-
-    return vmContext
-      ? getVmExternalModules(vmContext).resolveRequire(
-          specifier,
-          resolveBase,
-          options,
-        )
-      : createNativeRequire(resolveBase).resolve(specifier, options);
-  };
-
 const createRequire = (
   filename: string,
   distPath: string,
@@ -99,6 +62,7 @@ const createRequire = (
   vmContext?: vm.Context,
   cacheCompilation = false,
   parentModule?: Module,
+  runtimeDistPath?: string,
 ): NodeJS.Require => {
   const _require = (() => {
     try {
@@ -135,6 +99,7 @@ const createRequire = (
         return cacheableLoadModule({
           codeContent: getAssetText(assetFiles, assetName),
           testPath: joinedPath,
+          runtimeDistPath,
           distPath: joinedPath,
           rstestContext,
           assetFiles,
@@ -176,9 +141,11 @@ const defineRstestDynamicImport =
     testPath,
     interopDefault,
     returnModule = false,
+    runtimeDistPath,
     vmContext,
   }: {
     returnModule?: boolean;
+    runtimeDistPath?: string;
     testPath: string;
     interopDefault: boolean;
     vmContext?: vm.Context;
@@ -188,6 +155,16 @@ const defineRstestDynamicImport =
     importAttributes: ImportCallOptions,
     origin?: string,
   ) => {
+    if (runtimeDistPath && (origin || returnModule)) {
+      const mocked = importRegisteredMock(
+        getModuleCache(vmContext).get(runtimeDistPath),
+        specifier,
+        returnModule,
+        importAttributes,
+        vmContext,
+      );
+      if (mocked) return mocked;
+    }
     const modulePath = resolveImportSpecifier({
       specifier,
       origin,
@@ -238,6 +215,7 @@ const keptRuntimeChunks = new Set<string>();
 export const loadModule = ({
   codeContent,
   distPath,
+  runtimeDistPath,
   testPath,
   rstestContext,
   assetFiles: assetFilesArg,
@@ -248,6 +226,7 @@ export const loadModule = ({
   interopDefault: boolean;
   codeContent: string;
   distPath: string;
+  runtimeDistPath?: string;
   testPath: string;
   rstestContext: Record<string, any>;
   assetFiles: AssetFiles;
@@ -272,7 +251,9 @@ export const loadModule = ({
     path: fileDir,
   });
 
+  let lookupMock: DynamicMockLookup | undefined;
   const dynamicImport = defineRstestDynamicImport({
+    runtimeDistPath,
     testPath,
     interopDefault,
     vmContext,
@@ -289,7 +270,11 @@ export const loadModule = ({
       vmContext,
       cacheCompilation,
       vmParentModule,
+      runtimeDistPath,
     ),
+    [RSTEST_REGISTER_MOCK_LOOKUP]: (lookup: DynamicMockLookup) => {
+      lookupMock = lookup;
+    },
     // A bundled CJS external calls this host hook as its import(). Its promise
     // must belong to the caller's realm, just like a native dynamic import.
     [RSTEST_DYNAMIC_IMPORT_HOOK]: vmContext
@@ -314,7 +299,7 @@ export const loadModule = ({
     vmParentModule.require = context.require;
   }
 
-  const code = `${CJS_WRAPPER_PREFIX}${codeContent}\n}`;
+  const code = `${CJS_WRAPPER_PREFIX}${codeContent}\n})`;
 
   const params = Object.keys(context);
   const cached = cacheCompilation ? compilationCache.get(distPath) : undefined;
@@ -330,6 +315,7 @@ export const loadModule = ({
     importAttributes: ImportAttributes,
   ) => {
     return defineRstestDynamicImport({
+      runtimeDistPath,
       testPath,
       interopDefault,
       returnModule: true,
@@ -364,25 +350,14 @@ export const loadModule = ({
   }
   fn(...Object.values(context)).call(localModule.exports);
   localModule.loaded = true;
+  if (lookupMock) dynamicMockLookups.set(localModule.exports, lookupMock);
 
   return localModule.exports;
 };
 
-const moduleCache = new Map<string, any>();
-const vmModuleCaches = new WeakMap<vm.Context, Map<string, any>>();
-
-const getModuleCache = (vmContext?: vm.Context): Map<string, any> => {
-  if (!vmContext) {
-    return moduleCache;
-  }
-
-  let cache = vmModuleCaches.get(vmContext);
-  if (!cache) {
-    cache = new Map();
-    vmModuleCaches.set(vmContext, cache);
-  }
-  return cache;
-};
+const moduleCaches = createVmContextCache<any>();
+const moduleCache = moduleCaches.defaultCache;
+const getModuleCache = moduleCaches.get;
 
 // V8 cached data is safe to instantiate in multiple realms; module exports are
 // deliberately not stored here, so setup dependencies keep file isolation.
@@ -399,9 +374,10 @@ const compilationCache = workerCache.namespace<CommonJsCompilationCacheEntry>(
     cachedData.byteLength,
 );
 
-export const cacheableLoadModule = ({
+const cacheableLoadModule = ({
   codeContent,
   distPath,
+  runtimeDistPath,
   testPath,
   rstestContext,
   assetFiles,
@@ -412,6 +388,7 @@ export const cacheableLoadModule = ({
   interopDefault: boolean;
   codeContent: string;
   distPath: string;
+  runtimeDistPath?: string;
   testPath: string;
   rstestContext: Record<string, any>;
   assetFiles: AssetFiles;
@@ -425,6 +402,7 @@ export const cacheableLoadModule = ({
   const mod = loadModule({
     codeContent,
     distPath,
+    runtimeDistPath,
     testPath,
     rstestContext,
     assetFiles,
@@ -446,24 +424,17 @@ export const cacheableLoadModule = ({
  * chunk is accumulated and kept — see `keptRuntimeChunks`.
  * See https://github.com/web-infra-dev/rstest/issues/1373.
  */
-export const clearModuleCache = (keep?: string): void => {
-  if (keep) {
-    keptRuntimeChunks.add(keep);
-    for (const key of moduleCache.keys()) {
-      if (!keptRuntimeChunks.has(key)) {
-        moduleCache.delete(key);
-      }
-    }
-  } else {
-    moduleCache.clear();
-    keptRuntimeChunks.clear();
-    // Nothing is kept, so no hook holds a reference to the accumulated assets.
-    for (const key of Object.keys(accumulatedAssetFiles)) {
-      delete accumulatedAssetFiles[key];
-    }
-    clearCacheCleaners();
-  }
-  clearSyntheticModuleCache();
+export const clearModuleCache = (
+  keep?: string,
+  evictAssetPaths?: readonly string[],
+): void => {
+  clearLoaderCache({
+    cache: moduleCache,
+    keptRuntimeChunks,
+    accumulatedAssetFiles,
+    keep,
+    evictAssetPaths,
+  });
 };
 
 export const clearCompilationCache = (): void => {

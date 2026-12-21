@@ -9,8 +9,13 @@ import {
   type ShardCounts,
 } from '../../utils';
 import {
+  formatEnvironmentName,
+  formatGroupName,
   getEnvironmentKey,
+  getSourceEnvironmentName,
+  getSourceProjectName,
   groupProjectEntriesByEnvironment,
+  hasEntries,
 } from './environmentGroups';
 import { isBrowserProject } from './isBrowserProject';
 
@@ -31,34 +36,16 @@ type RefreshEnvironmentPartitionEntry = {
   testPath: string;
 };
 
-const getSourceEnvironmentName = (project: InternalProjectContext): string =>
-  project._environmentGroup?.sourceEnvironmentName ?? project.environmentName;
-
-const getSourceProjectName = (project: InternalProjectContext): string =>
-  project._environmentGroup?.sourceProjectName ?? project.name;
-
 const getSourceProjectKey = (project: InternalProjectContext): string =>
   `${isBrowserProject(project) ? 'browser' : 'node'}:${getSourceEnvironmentName(project)}`;
-
-const hasEntries = (
-  entriesCache: Map<string, ProjectEntries>,
-  environmentName: string,
-): boolean =>
-  Object.keys(entriesCache.get(environmentName)?.entries || {}).length > 0;
 
 const getSyntheticEnvironmentName = (
   sourceEnvironmentName: string,
   index: number,
 ): string =>
-  `${sourceEnvironmentName}-environment-${index}`.replace(
-    /[^a-zA-Z0-9\-_$]/g,
-    '_',
-  );
+  formatEnvironmentName(formatGroupName(sourceEnvironmentName, index));
 
-const getSyntheticProjectName = (
-  sourceProjectName: string,
-  index: number,
-): string => `${sourceProjectName}-environment-${index}`;
+const getSyntheticProjectName = formatGroupName;
 
 const getUniqueEnvironmentName = (
   environmentName: string,

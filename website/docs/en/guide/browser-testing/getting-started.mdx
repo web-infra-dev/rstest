@@ -92,7 +92,7 @@ npx playwright install
 
 Create or update your `rstest.config.ts` configuration file:
 
-```ts title="rstest.config.ts"
+```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
@@ -107,7 +107,7 @@ export default defineConfig({
 
 Create a browser test file. The recommended approach is to use the Locator API for element queries and interactions:
 
-```ts title="tests/counter.test.ts"
+```ts filename="tests/counter.test.ts"
 import { page } from '@rstest/browser';
 import { expect, test } from '@rstest/core';
 

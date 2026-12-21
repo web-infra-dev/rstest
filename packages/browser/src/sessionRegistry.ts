@@ -5,11 +5,10 @@ type RunnerSessionRecord = {
   testFile: string;
   projectName: string;
   runToken: number;
-  mode: 'headless-page' | 'headed-iframe';
+  mode: 'headless-page';
   createdAt: number;
   context?: BrowserProviderContext;
   page?: BrowserProviderPage;
-  metadata?: Record<string, unknown>;
 };
 
 type RunnerSessionInput = Omit<RunnerSessionRecord, 'id' | 'createdAt'> & {
@@ -41,10 +40,6 @@ export class RunnerSessionRegistry {
 
   getById(id: string): RunnerSessionRecord | undefined {
     return this.sessionsById.get(id);
-  }
-
-  list(): RunnerSessionRecord[] {
-    return Array.from(this.sessionsById.values());
   }
 
   deleteById(id: string): boolean {

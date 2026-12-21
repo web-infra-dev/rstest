@@ -1,12 +1,11 @@
 import {
   traverseUpdateTest,
-  traverseUpdateTestRunMode,
   updateTestModes,
 } from '../../src/runtime/runner/task';
 import type { TestCase, TestSuite } from '../../src/types';
 
 describe('traverseUpdateTest', () => {
-  describe('traverseUpdateTestRunMode', () => {
+  describe('updateTestModes', () => {
     it('should set the suite to run when some tests are run', () => {
       const testA = {
         name: 'testA',
@@ -26,7 +25,7 @@ describe('traverseUpdateTest', () => {
         ],
       };
 
-      traverseUpdateTestRunMode(testA as TestSuite, 'run', false);
+      updateTestModes([testA as TestSuite], undefined);
 
       expect(testA.runMode).toBe('run');
       expect((testA as TestSuite).hasRunnableTests).toBe(true);
@@ -46,7 +45,7 @@ describe('traverseUpdateTest', () => {
         ],
       };
 
-      traverseUpdateTestRunMode(testA as TestSuite, 'run', false);
+      updateTestModes([testA as TestSuite], undefined);
 
       expect(testA.runMode).toBe('skip');
       expect((testA as TestSuite).hasRunnableTests).toBe(false);
@@ -83,7 +82,7 @@ describe('traverseUpdateTest', () => {
         ],
       };
 
-      traverseUpdateTestRunMode(testA as TestSuite, 'run', false);
+      updateTestModes([testA as TestSuite], undefined);
 
       expect(testA.runMode).toBe('run');
       expect(testA.tests[2]?.runMode).toBe('skip');
@@ -109,7 +108,7 @@ describe('traverseUpdateTest', () => {
         tests: [emptySuite],
       };
 
-      traverseUpdateTestRunMode(testA, 'run', false);
+      updateTestModes([testA], undefined);
 
       expect(testA.runMode).toBe('run');
       expect(emptySuite.runMode).toBe('run');
@@ -432,5 +431,69 @@ describe('traverseUpdateTest', () => {
     traverseUpdateTest(globalRegexTests, /2-1/g);
 
     expect(globalRegexTests).toEqual(stringPatternTests);
+  });
+
+  it('ignores .only inside skipped or todo suites while preserving the only marker', () => {
+    const skippedSuite = {
+      name: 'level A',
+      runMode: 'skip',
+      type: 'suite',
+      tests: [
+        {
+          name: 'only in skip',
+          type: 'case',
+          runMode: 'only',
+        },
+        {
+          name: 'nested only suite in skip',
+          type: 'suite',
+          runMode: 'only',
+          tests: [
+            {
+              name: 'nested child',
+              type: 'case',
+              runMode: 'run',
+            },
+          ],
+        },
+      ],
+    } as TestSuite;
+    const todoSuite = {
+      name: 'level B',
+      runMode: 'todo',
+      type: 'suite',
+      tests: [
+        {
+          name: 'only in todo',
+          type: 'case',
+          runMode: 'only',
+        },
+      ],
+    } as TestSuite;
+    const activeSuite = {
+      name: 'level E',
+      runMode: 'run',
+      type: 'suite',
+      tests: [
+        {
+          name: 'sibling test',
+          type: 'case',
+          runMode: 'run',
+        },
+      ],
+    } as TestSuite;
+
+    updateTestModes([skippedSuite, todoSuite, activeSuite]);
+
+    expect(skippedSuite.runMode).toBe('skip');
+    expect(skippedSuite.tests[0]?.runMode).toBe('skip');
+    expect(skippedSuite.tests[0]?.only).toBe(true);
+    expect(skippedSuite.tests[1]?.runMode).toBe('skip');
+    expect(skippedSuite.tests[1]?.only).toBe(true);
+    expect(todoSuite.runMode).toBe('todo');
+    expect(todoSuite.tests[0]?.runMode).toBe('todo');
+    expect(todoSuite.tests[0]?.only).toBe(true);
+    expect(activeSuite.runMode).toBe('run');
+    expect(activeSuite.tests[0]?.runMode).toBe('run');
   });
 });

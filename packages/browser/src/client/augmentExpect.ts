@@ -1,4 +1,4 @@
-import type { BrowserExpectConfig } from '@rstest/core';
+import type { ScreenshotMatchOptions } from '../protocol';
 import type { Locator, LocatorAriaRole } from './locator';
 
 export type BrowserElementExpect = {
@@ -103,33 +103,9 @@ export type BrowserElementExpect = {
   ) => Promise<void>;
 };
 
-type BrowserScreenshotConfig = NonNullable<
-  BrowserExpectConfig['toMatchScreenshot']
->;
-
-export type ToMatchScreenshotOptions = NonNullable<
-  BrowserScreenshotConfig['comparatorOptions']
-> &
-  Omit<
-    BrowserScreenshotConfig,
-    'comparatorOptions' | 'screenshotDirectory' | 'resolveScreenshotPath'
-  > & {
-    /** Mask dynamic content with browser-mode Locators. */
-    mask?: Locator[];
-    /** Capture the full page instead of the viewport. Only supported by page assertions. */
-    fullPage?: boolean;
-  };
-
-declare module '@rstest/core' {
-  interface Assertion {
-    toMatchScreenshot(options?: ToMatchScreenshotOptions): Promise<void>;
-    toMatchScreenshot(
-      name?: string,
-      options?: ToMatchScreenshotOptions,
-    ): Promise<void>;
-  }
-
-  interface ExpectStatic {
-    element: (locator: Locator | Element) => BrowserElementExpect;
-  }
-}
+export type ToMatchScreenshotOptions = ScreenshotMatchOptions & {
+  /** Mask dynamic content with browser-mode Locators. */
+  mask?: Locator[];
+  /** Capture the full page instead of the viewport. Only supported by page assertions. */
+  fullPage?: boolean;
+};

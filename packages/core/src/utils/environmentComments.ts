@@ -181,7 +181,7 @@ export const parseEnvironmentComment = (
   code: string,
   filePath = '<inline>',
 ): EnvironmentComment | null => {
-  if (!code.includes('@') || !code.includes('environment')) {
+  if (!/@(?:rstest|vitest|jest)-environment/.test(code)) {
     return null;
   }
 

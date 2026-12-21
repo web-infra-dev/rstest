@@ -248,7 +248,7 @@ const startTraceServer = (initialPath: string): Promise<TraceServerHandle> => {
 export type TraceOutput = { tracePath: string; summaryPath: string };
 
 export interface TraceRun {
-  recordRss?: RssTrace['record'];
+  rss?: RssTrace;
   /**
    * Pass to `pool.runTests` as `onTraceEvents`. `undefined` when tracing is
    * disabled, so the pool layer skips collecting events entirely.
@@ -264,7 +264,7 @@ export interface TraceRun {
 }
 
 export interface TraceController {
-  recordRss?: RssTrace['record'];
+  rss?: RssTrace;
   /** Begin a per-run handle that buffers events until `finalize`. */
   beginRun: () => TraceRun;
   /** Files written by the most recent `finalize` that collected events. */
@@ -316,13 +316,22 @@ export const createTraceController = (options: {
     }
     const events: TraceEvent[] = [];
     const pushHostSlice: TraceSpan = async (name, cat, fn, args) => {
+      // Per-file scheduling spans include queue time. Keep them in Perfetto
+      // without taking a synchronous memory sample for every queued file.
+      const memory =
+        cat === 'coverage' ||
+        name === 'host:plan' ||
+        name === 'host:global-setup'
+          ? rss
+          : undefined;
+      if (!enabled && !memory) return fn();
       const start = Date.now();
-      rss?.record('span:start', { name, cat, ...args });
+      memory?.record('span:start', { name, cat, ...args });
       try {
         return await fn();
       } finally {
         const end = Date.now();
-        rss?.record('span:end', { name, cat, ...args });
+        memory?.record('span:end', { name, cat, ...args });
         if (enabled)
           events.push({
             name,
@@ -341,7 +350,7 @@ export const createTraceController = (options: {
       }
     };
     return {
-      recordRss: rss?.record,
+      rss,
       // Iterate instead of spreading: a single file with thousands of cases
       // can hand `chunk` a very large array, and `push(...chunk)` would then
       // exceed V8's argument-list limit and throw `RangeError: Maximum call
@@ -426,7 +435,7 @@ export const createTraceController = (options: {
   };
 
   const controller: TraceController = {
-    recordRss: rss?.record,
+    rss,
     beginRun,
     get lastOutput() {
       return lastOutput;

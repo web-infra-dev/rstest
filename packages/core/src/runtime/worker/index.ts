@@ -11,6 +11,7 @@ import {
 import { LOST_IPC_MESSAGE_HINT } from '../../utils/constants';
 import { ENV } from '../../utils/env';
 import { channel } from './channels';
+import { initWorkerCompileCache } from './compileCache';
 import { runInPool } from './runInPool';
 import { cleanupWorkerFixtures } from '../runner/fixtures';
 import { getRealNow, getRealTimers, setRealTimers } from '../realTimers';
@@ -136,6 +137,7 @@ channel.onLostWrite = (err) => {
 };
 
 const handleStart = (request: Extract<WorkerRequest, { type: 'start' }>) => {
+  initWorkerCompileCache(request.compileCache);
   process.env[ENV.WORKER_ID] = String(request.workerId);
   traceRss = request.traceRss === true;
   if (traceRss) {
@@ -181,8 +183,8 @@ const runTask = async (
       onFileCleanupEnd: () => {
         send({ type: 'fileCleanupFinished', taskId: request.taskId });
       },
-      onWorkerCleanupStart: () => {
-        send({ type: 'workerCleanupStarted', taskId: request.taskId });
+      onWorkerCleanupStart: (result) => {
+        send({ type: 'workerCleanupStarted', taskId: request.taskId, result });
       },
       onWorkerCleanupEnd: (error) => {
         send({

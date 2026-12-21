@@ -7,7 +7,7 @@ import { ApiMeta } from '@components/ApiMeta';
 
 # Fake timers
 
-Fake timers 会替换全局定时器函数与 `Date`，让测试无需等待真实超时即可控制时间推进，底层基于 [@sinonjs/fake-timers](https://github.com/sinonjs/fake-timers)。
+Fake timers 会替换全局定时器函数与 `Date`，让测试无需等待真实时间流逝即可控制时间推进，底层基于 [@sinonjs/fake-timers](https://github.com/sinonjs/fake-timers)。
 
 ## rs.useFakeTimers
 
@@ -20,11 +20,9 @@ Fake timers 会替换全局定时器函数与 `Date`，让测试无需等待真�
 rs.useFakeTimers();
 ```
 
-传入 `config`（`FakeTimerInstallOpts`，从 `@rstest/core` 导出 <ApiMeta sup addedVersion="1.0.0-beta.2" />）可将配置透传给 `@sinonjs/fake-timers`：例如用 `toFake` / `toNotFake` 指定要接管的定时器 API，用 `now` 设置初始模拟时间，或用 `shouldAdvanceTime` / `advanceTimeDelta` 开启自动推进。
+传入 `config`（`FakeTimerInstallOpts`，从 `@rstest/core` 导出 <ApiMeta sup addedVersion="1.0.0" />）可将配置透传给 `@sinonjs/fake-timers`：例如用 `toFake` / `toNotFake` 指定要接管的定时器 API，用 `now` 设置初始模拟时间，或用 `shouldAdvanceTime` / `advanceTimeDelta` 开启自动推进。
 
 - **`using` 语法**
-
-<ApiMeta addedVersion="0.10.3" />
 
 `rs.useFakeTimers()` 返回一个 `Disposable`，在 `using` 代码块退出时自动恢复真实定时器（`using` 语法要求声明变量，例如 `_timers`）：
 
@@ -93,8 +91,6 @@ const realTime = rs.getRealSystemTime();
 
 ## rs.getRealTimers
 
-<ApiMeta addedVersion="0.11.1" />
-
 - **别名：** `rstest.getRealTimers`
 - **类型：** `() => { setTimeout: typeof globalThis.setTimeout; clearTimeout: typeof globalThis.clearTimeout; setImmediate?: typeof globalThis.setImmediate }`
 
@@ -115,7 +111,7 @@ clearTimeout(timeout);
 - **别名：** `rstest.runAllTicks`
 - **类型：** `() => RstestUtilities`
 
-执行所有由被模拟的微任务 API（如通过 `toFake` 启用的 `process.nextTick` 和 `queueMicrotask`）排队的微任务。
+执行队列中所有已调度的模拟微任务（适用于通过 `toFake` 接管的 `process.nextTick`、`queueMicrotask` 等微任务 API）。
 
 ## rs.runAllTimers
 
@@ -129,7 +125,7 @@ clearTimeout(timeout);
 - **别名：** `rstest.runAllTimersAsync`
 - **类型：** `() => Promise<RstestUtilities>`
 
-异步执行所有待运行的定时器，并在每个定时器回调之间刷新微任务。
+异步执行所有待运行的定时器，并在每个定时器回调之间清空微任务队列。
 
 ## rs.runOnlyPendingTimers
 
@@ -143,7 +139,7 @@ clearTimeout(timeout);
 - **别名：** `rstest.runOnlyPendingTimersAsync`
 - **类型：** `() => Promise<RstestUtilities>`
 
-异步执行当前待运行的定时器，并在每个定时器回调之间刷新微任务。
+异步执行当前待运行的定时器，并在每个定时器回调之间清空微任务队列。
 
 ## rs.advanceTimersByTime
 
@@ -159,7 +155,7 @@ clearTimeout(timeout);
 - **别名：** `rstest.advanceTimersByTimeAsync`
 - **类型：** `(ms: number | string | TemporalDuration) => Promise<RstestUtilities>`
 
-异步快进 fake timers 指定时长，并在每个定时器回调之间刷新微任务。
+异步快进 fake timers 指定时长，并在每个定时器回调之间清空微任务队列。
 
 ## rs.advanceTimersToNextTimer
 
@@ -184,12 +180,10 @@ clearTimeout(timeout);
 
 ## rs.jumpTimersByTime
 
-<ApiMeta addedVersion="0.11.0" />
-
 - **别名：** `rstest.jumpTimersByTime`
 - **类型：** `(ms: number | string | TemporalDuration) => RstestUtilities`
 
-将模拟时钟直接跳过指定时长，每个受影响的定时器回调最多只触发一次（跳过中间的 interval tick，类似于模拟进程休眠后唤醒）。
+将模拟时钟直接向前跳转指定时长，每个受影响的定时器回调最多只触发一次（跳过中间的 interval tick，类似于模拟进程休眠后唤醒）。
 
 ```ts
 rs.useFakeTimers({ now: 0 });

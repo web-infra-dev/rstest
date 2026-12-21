@@ -65,8 +65,8 @@ describe('mergeReports', () => {
 
   beforeEach(() => {
     rootPath = mkdtempSync(join(tmpdir(), 'rstest-merge-reports-'));
-    mkdirSync(join(rootPath, '.rstest-reports'));
-    writeFileSync(join(rootPath, '.rstest-reports/blob.json'), '{}');
+    mkdirSync(join(rootPath, 'blobs'));
+    writeFileSync(join(rootPath, 'blobs/blob.json'), '{}');
     ensureCoverageProviderInstalledSpy.mockClear();
     prepareRsbuildSpy.mockClear();
     cleanCoverageReportsSpy.mockClear();
@@ -88,7 +88,7 @@ describe('mergeReports', () => {
       exitCode: createExitCode(),
     } as unknown as Rstest;
 
-    await mergeReports(context);
+    await mergeReports(context, { path: 'blobs' });
 
     expect(ensureCoverageProviderInstalledSpy).toHaveBeenCalledWith(
       context.normalizedConfig.coverage,

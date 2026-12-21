@@ -1,3 +1,4 @@
+import { markReporterSkipsStreamFlush } from '../reporter/utils';
 import type { InternalContext, Reporter } from '../types';
 import type { TestRunResult, WatchOptions } from './types';
 
@@ -45,8 +46,7 @@ export function createResultReporter(
   });
 
   return {
-    reporter: {
-      flushOutputStreams: false,
+    reporter: markReporterSkipsStreamFlush({
       onTestRunEnd({ getSourcemap: _getSourcemap, ...payload }) {
         captured = {
           ...payload,
@@ -60,7 +60,7 @@ export function createResultReporter(
         resolveResult = undefined;
         removeCycleEndListener();
       },
-    },
+    }),
     nextResult: () =>
       new Promise<TestRunResult>((resolve) => {
         resolveResult = resolve;

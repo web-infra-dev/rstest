@@ -1,5 +1,3 @@
-import { setFlagsFromString } from 'node:v8';
-
 let vmCompilationCacheDisabled = false;
 
 export const disableVmCompilationCache = (): void => {
@@ -8,6 +6,8 @@ export const disableVmCompilationCache = (): void => {
   }
   // V8's isolate-wide compilation cache is unbounded and retains scripts from
   // every disposed Context. VM pools use the bounded worker cache instead.
-  setFlagsFromString('--no-compilation-cache');
+  process
+    .getBuiltinModule('node:v8')
+    .setFlagsFromString('--no-compilation-cache');
   vmCompilationCacheDisabled = true;
 };

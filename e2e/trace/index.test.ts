@@ -50,5 +50,12 @@ describe('performance trace', () => {
       .map((line) => JSON.parse(line));
     expect(memory[0].event).toBe('start');
     expect(memory.at(-1).event).toBe('stop');
+    for (const name of [
+      'host:build-task',
+      'host:get-assets-by-entry',
+      'host:pool-run-test',
+    ]) {
+      expect(memory.some((r) => r.name === name)).toBe(false);
+    }
   });
 });

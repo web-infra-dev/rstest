@@ -4,7 +4,7 @@ import { launchPlaywrightBrowser } from '../src/providers/playwright/runtime';
 
 type FakeContext = {
   newPage: () => Promise<FakePage>;
-  on: () => void;
+  pages: () => FakePage[];
   close: () => Promise<void>;
   setDefaultTimeout: (...args: unknown[]) => void;
   setDefaultNavigationTimeout: (...args: unknown[]) => void;
@@ -36,7 +36,9 @@ describe('launchPlaywrightBrowser', () => {
       async newPage() {
         throw new Error('unused in this test');
       },
-      on() {},
+      pages() {
+        return [];
+      },
       async close() {},
       setDefaultTimeout(...args: unknown[]) {
         defaultTimeoutCalls.push(args);
@@ -164,7 +166,9 @@ describe('launchPlaywrightBrowser', () => {
       async newPage() {
         return fakePage;
       },
-      on() {},
+      pages() {
+        return [fakePage];
+      },
       async close() {
         closeCalls.push('context');
       },
@@ -194,6 +198,7 @@ describe('launchPlaywrightBrowser', () => {
     const page = await context.newPage();
 
     expect((page as unknown as FakePage).getByRole()).toBe('locator');
+    expect(context.pages()).toEqual([page]);
 
     await page[Symbol.asyncDispose]();
     await context[Symbol.asyncDispose]();

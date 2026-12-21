@@ -1,10 +1,10 @@
 import type { Agent } from 'package-manager-detector';
 import { resolveCommand } from 'package-manager-detector/commands';
-import { detect as detectPackageManager } from 'package-manager-detector/detect';
 import { relative } from 'pathe';
 import { parse as stackTraceParse } from 'stacktrace-parser';
 import type {
   Duration,
+  Reporter,
   SerializedError,
   TestFileResult,
   TestFileSummary,
@@ -13,7 +13,15 @@ import type {
   TestRunSummary,
   UserConsoleLog,
 } from '../types';
-import { color, logger, prettyTestPath, prettyTime } from '../utils';
+import {
+  color,
+  escapeRegExp,
+  formatErrorText,
+  logger,
+  prettyTestPath,
+  prettyTime,
+} from '../utils';
+import { walkErrorTree } from '../utils/errorTree';
 
 export const computeSummary = (
   results: readonly TestFileResult[],
@@ -30,13 +38,12 @@ export const computeSummary = (
     files: { total: results.length, failed: 0 },
   };
 
+  const counters = Object.keys(summary.tests) as (keyof TestFileSummary)[];
   for (const file of results) {
     if (file.status === 'failed') {
       summary.files.failed++;
     }
-    for (const counter of Object.keys(
-      summary.tests,
-    ) as (keyof TestFileSummary)[]) {
+    for (const counter of counters) {
       summary.tests[counter] += file.summary[counter];
     }
   }
@@ -100,6 +107,34 @@ export const toReportDuration = (duration: Duration): ReportDuration => ({
 export const reporterFileKey = (project: string, testPath: string): string =>
   `${project}\u0000${testPath}`;
 
+const reportersSkippingCoveragePayload = new WeakSet<Reporter>();
+
+export const markReporterSkipsCoveragePayload = <T extends Reporter>(
+  reporter: T,
+): T => {
+  reportersSkippingCoveragePayload.add(reporter);
+  return reporter;
+};
+
+export const needsCoveragePayload = (reporters: readonly Reporter[]): boolean =>
+  reporters.some(
+    (reporter) =>
+      Boolean(reporter.onTestRunEnd) &&
+      !reportersSkippingCoveragePayload.has(reporter),
+  );
+
+const reportersSkippingStreamFlush = new WeakSet<Reporter>();
+
+export const markReporterSkipsStreamFlush = <T extends Reporter>(
+  reporter: T,
+): T => {
+  reportersSkippingStreamFlush.add(reporter);
+  return reporter;
+};
+
+export const shouldFlushOutputStreams = (reporter: Reporter): boolean =>
+  !reportersSkippingStreamFlush.has(reporter);
+
 type FileIdentity = { project: string; testPath: string };
 
 export class PerFileEventBuffer<T> {
@@ -141,6 +176,7 @@ export class PerFileEventBuffer<T> {
   }
 
   prune(files: FileIdentity[]): void {
+    if (this.files.size === 0) return;
     const keys = new Set(
       files.map((file) => reporterFileKey(file.project, file.testPath)),
     );
@@ -177,19 +213,15 @@ export const createUnknownFailure = (): SerializedError => ({
   message: 'Unknown error',
 });
 
-const statusColor: Record<TestResultStatus, (str: string) => string> = {
-  failed: color.red,
-  passed: color.green,
-  todo: color.gray,
-  skipped: color.gray,
-};
+const statusColor = {
+  failed: 'red',
+  passed: 'green',
+  todo: 'gray',
+  skipped: 'gray',
+} as const satisfies Record<TestResultStatus, keyof typeof color>;
 
-const statusColorfulStr: Record<TestResultStatus, string> = {
-  failed: statusColor.failed(statusStr.failed),
-  passed: statusColor.passed(statusStr.passed),
-  todo: statusColor.todo(statusStr.todo),
-  skipped: statusColor.skipped(statusStr.skipped),
-};
+const statusIcon = (status: TestResultStatus): string =>
+  color[statusColor[status]](statusStr[status]);
 
 export const logCase = (
   result: TestResult,
@@ -207,7 +239,7 @@ export const logCase = (
   const icon =
     isSlowCase && result.status === 'passed'
       ? color.yellow(statusStr[result.status])
-      : statusColorfulStr[result.status];
+      : statusIcon(result.status);
   const nameStr = result.fullName;
   const duration =
     typeof result.duration !== 'undefined'
@@ -224,13 +256,20 @@ export const logCase = (
 
   const errors =
     result.status === 'passed' ? result.retryErrors : result.errors;
-  if (errors) {
-    for (const error of errors) {
-      const message =
-        result.status === 'passed'
-          ? `Previous failure: ${error.message}`
-          : error.message;
-      logger.log(color.red(`    ${message}`));
+  const prefix = result.status === 'passed' ? 'Previous failure: ' : '';
+  for (const error of errors ?? []) {
+    const message = error.message || (error.errors ? 'AggregateError' : '');
+    logger.log(color.red(formatErrorText(`    ${prefix}${message}`)));
+    for (const member of error.errors ?? []) {
+      for (const { error: nested, indent, label } of walkErrorTree(member)) {
+        logger.log(
+          color.red(
+            formatErrorText(
+              `      ${indent}${label}${nested.name || 'Error'}: ${nested.message}`,
+            ),
+          ),
+        );
+      }
     }
   }
 };
@@ -299,13 +338,6 @@ const quoteShellArg = (value: string, alwaysQuote = false): string => {
   return value;
 };
 
-export const detectPackageManagerAgent = async (
-  cwd: string,
-): Promise<Agent> => {
-  const result = await detectPackageManager({ cwd });
-  return result?.agent ?? 'npm';
-};
-
 export const buildPackageManagerReproCommand = (
   relativePath: string,
   fullName: string,
@@ -316,10 +348,7 @@ export const buildPackageManagerReproCommand = (
 
   if (includeTestName && fullName) {
     // `--testNamePattern` is a RegExp, so escape the name to match it literally.
-    args.push(
-      '--testNamePattern',
-      fullName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
-    );
+    args.push('--testNamePattern', escapeRegExp(fullName));
   }
 
   const resolved = resolveCommand(agent, 'execute-local', args);
@@ -353,10 +382,10 @@ export const logFileTitle = (
   alwaysShowTime = false,
   showProjectName = false,
 ): void => {
-  let title = ` ${color.bold(statusColorfulStr[test.status])}`;
+  let title = ` ${color.bold(statusIcon(test.status))}`;
 
   if (showProjectName && test.project) {
-    title += ` ${statusColor[test.status](`[${test.project}]`)}`;
+    title += ` ${color[statusColor[test.status]](`[${test.project}]`)}`;
   }
 
   title += ` ${prettyTestPath(relativePath)}`;

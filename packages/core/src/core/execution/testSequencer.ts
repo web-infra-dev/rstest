@@ -12,7 +12,7 @@
  *   4. `testPath.localeCompare` as the final tie-break for full determinism.
  */
 
-export type SequenceHint = { duration?: number; failed?: boolean };
+type SequenceHint = { duration?: number; failed?: boolean };
 export type SequenceHints = Map<string, SequenceHint>;
 
 const EMPTY_HINT: SequenceHint = {};
@@ -22,10 +22,12 @@ export const sortTestEntries = <T extends { testPath: string; size?: number }>(
   hints: SequenceHints,
   getKey: (testPath: string) => string,
 ): T[] => {
-  const decorated = entries.map((entry) => ({
-    entry,
-    hint: hints.get(getKey(entry.testPath)) ?? EMPTY_HINT,
-  }));
+  const decorated = hints.size
+    ? entries.map((entry) => ({
+        entry,
+        hint: hints.get(getKey(entry.testPath)) ?? EMPTY_HINT,
+      }))
+    : entries.map((entry) => ({ entry, hint: EMPTY_HINT }));
 
   decorated.sort((a, b) => {
     const aFailed = a.hint.failed === true;

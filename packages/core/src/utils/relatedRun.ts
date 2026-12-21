@@ -33,7 +33,7 @@ export const getNoTestFilesMessage = ({
   return `No test files found for ${filterLabel}, exiting with code ${code}.`;
 };
 
-export const formatForceRerunTriggerFiles = (files: string[]): string => {
+const formatForceRerunTriggerFiles = (files: string[]): string => {
   const [firstFile, ...otherFiles] = files;
 
   if (!firstFile) {
