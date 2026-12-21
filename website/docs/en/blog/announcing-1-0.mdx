@@ -1,0 +1,301 @@
+---
+description: 'Announcing Rstest 1.0: the Rspack-powered JavaScript testing framework reaches stability, covering unit tests, real browser component tests, Module Federation, and Playwright E2E testing with faster execution and lower memory usage.'
+date: 2026-12-18 16:00:00
+sidebar: false
+authors:
+  - name: 9aoy
+    avatar: 'https://github.com/9aoy.png'
+    github: '9aoy'
+  - name: Max
+    avatar: 'https://github.com/fi3ework.png'
+    github: 'fi3ework'
+---
+
+import { BenchBars } from '@components/BenchBars';
+import { MdOnly } from '@components/MdOnly';
+import { WebOnly } from '@components/WebOnly';
+import { BlogAuthors } from '@rstackjs/doc-ui/blog-authors';
+
+# Announcing Rstest 1.0: faster testing with Rspack
+
+_December 18, 2026_
+
+<BlogAuthors />
+
+<img
+  src="https://assets.rspack.rs/rstest/rstest-banner-v1-0.png"
+  alt="Rstest 1.0"
+  style={{
+    boxShadow: '0 2px 6px rgba(0, 0, 0, 0.08)',
+  }}
+/>
+
+We are excited to announce the release of Rstest 1.0!
+
+Rstest is a JavaScript testing framework powered by Rspack, providing familiar Jest- and Vitest-compatible APIs with out-of-the-box support for TypeScript, ESM, and CJS. With 1.0, the core testing capabilities, JavaScript API, and Reporter API are now officially stable.
+
+- **[Faster with lower memory usage](#rspack-powered-execution)**: Moves dependency analysis and test environment prebundle into the build phase. In [real-world migrations](#real-world-adoption), Redpanda Console cut integration test time by **72%**, and Khan Academy Perseus cut test time by **30%–47%** after migrating from Jest.
+- **[Reuse your existing build config](#reuse-build-config)**: Inherit Rsbuild, Rslib, Rspack, or custom toolchain configuration via adapters to avoid maintaining duplicate configs.
+- **[One setup from unit tests to E2E](#from-unit-to-e2e)**: Cover Node.js, DOM, real browser component testing, Module Federation, and Playwright E2E under a single configuration.
+- **[1.0 stability and performance gains](#towards-stable-1-0)**: Stable Reporter API and JavaScript API, with 7%–25% faster execution across typical benchmarks and over 27% lower peak memory in jsdom compared to 0.12.6.
+
+## From real-world projects to 1.0 \{#real-world-adoption}
+
+`@rstest/core` has surpassed **360,000** [weekly npm downloads](https://api.npmjs.org/downloads/point/2026-12-07:2026-12-13/%40rstest%2Fcore). Beyond Rstack projects such as Rspack, Rsbuild, and Rslib, community projects and teams including SWC, Khan Academy, and Redpanda have adopted Rstest.
+
+Timing comparisons from public migration PRs and CI runs:
+
+<WebOnly>
+  <img
+    src="/blog/announcing-1-0/benchmark-real-world.png"
+    alt="Real-world speedup and execution time comparisons when migrating to Rstest"
+    className="rstest-light-only"
+  />
+  <img
+    src="/blog/announcing-1-0/benchmark-real-world-dark.png"
+    alt="Real-world speedup and execution time comparisons when migrating to Rstest"
+    className="rstest-dark-only"
+  />
+</WebOnly>
+
+<MdOnly>
+
+| Project                                                                | Before              | Scope                                    | Before Time |        Rstest Time | Time Reduction |
+| ---------------------------------------------------------------------- | ------------------- | ---------------------------------------- | ----------: | -----------------: | -------------: |
+| [Redpanda Console](https://github.com/redpanda-data/console/pull/2619) | Vitest v4 (`forks`) | Full integration suite, local warm cache |      97.81s | 27.49s (`threads`) |        **72%** |
+| [Geti](https://github.com/open-edge-platform/geti/pull/7803)           | Vitest v5 (`forks`) | 237 files, 1,708 tests                   |      77.22s |   34.80s (`forks`) |        **55%** |
+| [SEED Design](https://github.com/daangn/seed-design/pull/2889)         | Vitest v5 (`forks`) | 40 Lynx packages, 1,846 tests, CI runs   |     126.05s |   77.04s (`forks`) |       **~39%** |
+| [Khan Academy Perseus](https://github.com/Khan/perseus/pull/4591)      | Jest v30            | Full test suite, local                   |      56–74s |   ~39s (`vmForks`) |    **30%–47%** |
+
+</MdOnly>
+
+These figures come from actual migration measurements and CI logs ([Redpanda Console #2619](https://github.com/redpanda-data/console/pull/2619), [Geti #7803](https://github.com/open-edge-platform/geti/pull/7803), [SEED Design #2889](https://github.com/daangn/seed-design/pull/2889), [Khan Academy Perseus #4591](https://github.com/Khan/perseus/pull/4591)); results vary by project.
+
+Beyond speed, these migrations also simplified their testing setups in practice:
+
+- **Redpanda Console**: Uses Rstest across integration tests, Module Federation remote tests, and Playwright E2E tests in CI.
+- **Daangn SEED Design**: Reuses `pluginReactLynx` across 40 Lynx packages under one config, removing workarounds previously maintained for Vitest.
+- **Physical AI Studio** ([PR #1298](https://github.com/open-edge-platform/physical-ai-studio/pull/1298)): Reuses its Rsbuild configuration and dropped the separate Vite dependency from its test toolchain.
+
+## Why we built Rstest \{#why-rstest}
+
+As more projects adopted Rspack for building applications, we noticed many of them still had to wire up Jest or Vitest separately for testing. That meant maintaining a second set of module resolution rules, transforms, and plugins—and updating build and test configs separately whenever project settings changed.
+
+Test execution also carries its own overhead. Before running assertions, a test framework has to resolve and transform dependencies and load the test environment. As a project grows, this setup touches more and more modules, while the Rspack build pipeline already in the project was not being put to work for testing.
+
+That led us to build a testing framework directly on Rspack: letting builds and tests share existing configs and plugins, while bringing Rspack's module graph analysis and build optimizations to testing.
+
+## Rspack-powered test execution \{#rspack-powered-execution}
+
+Unlike test runners that transform files on demand at runtime, Rstest uses a bundle-based testing architecture: starting from test files as entries, Rspack analyzes the dependency graph, compiles and optimizes test bundles, and hands them off to the test runtime. Moving module processing into the build phase lets tests directly benefit from Rspack's optimizations and reduces runtime loading overhead.
+
+<img
+  src="/blog/announcing-1-0/execution-model.png"
+  alt="Comparison between runtime transformation and Rstest bundle-based execution"
+  className="rstest-light-only"
+/>
+<img
+  src="/blog/announcing-1-0/execution-model-dark.png"
+  alt="Comparison between runtime transformation and Rstest bundle-based execution"
+  className="rstest-dark-only"
+/>
+
+Barrel files are a clear example. When a test only uses a handful of re-exported functions from a barrel entry and side-effect conditions allow it, Rspack skips unused dependency branches and tree-shakes away dead code. In a barrel-import benchmark with 3,233 modules:
+
+<WebOnly>
+  <BenchBars
+    groups={[
+      {
+        label: 'Large (3,233 modules)',
+        bars: [
+          { label: 'Barrel optimization off', value: 1.47 },
+          {
+            label: 'Barrel optimization on',
+            value: 0.487,
+            highlight: true,
+            note: '-66.9%',
+          },
+        ],
+      },
+    ]}
+  />
+</WebOnly>
+
+<MdOnly>
+
+| Configuration           | Total Time |     Change |
+| ----------------------- | ---------: | ---------: |
+| Barrel optimization off |     1.470s |          — |
+| Barrel optimization on  |  ⚡ 0.487s | **-66.9%** |
+
+</MdOnly>
+
+Test environments also benefit from build-time prebundle. Before workers start, Rstest bundles `jsdom` or `happy-dom` and their dependencies into an ESM bundle, avoiding file-by-file runtime loading. In a 100-file, 1,000-test benchmark, this reduced `jsdom` time by **37.8%** and `happy-dom` time by **53.0%** (see the [Rstest 0.12 release blog](/blog/announcing-0-12#prebundle) for details).
+
+In cross-framework cold-cache benchmarks from [rstackjs/rstest-benchmarks](https://github.com/rstackjs/rstest-benchmarks/actions/runs/49231355588), Rstest shows strong speed advantages in complex dependency graphs and large file counts:
+
+<WebOnly>
+  <img
+    src="/blog/announcing-1-0/benchmark-frameworks-time.png"
+    alt="Cross-framework cold-cache execution time comparison (Barrel and Many files)"
+    className="rstest-light-only"
+  />
+  <img
+    src="/blog/announcing-1-0/benchmark-frameworks-time-dark.png"
+    alt="Cross-framework cold-cache execution time comparison (Barrel and Many files)"
+    className="rstest-dark-only"
+  />
+</WebOnly>
+
+<MdOnly>
+
+| Scenario   | Rstest (vmForks) | Jest + SWC | Vitest (vmForks) | Rstest (forks) | Vitest (forks) |
+| ---------- | ---------------: | ---------: | ---------------: | -------------: | -------------: |
+| Barrel     |        **0.73s** |      10.5s |            12.4s |      **1.57s** |          16.4s |
+| Many files |        **3.53s** |      5.14s |            6.77s |      **16.1s** |          24.6s |
+
+</MdOnly>
+
+See [rstest-benchmarks](https://github.com/rstackjs/rstest-benchmarks) for the full report.
+
+## Reuse your existing build config \{#reuse-build-config}
+
+Rstest supports config adapters via `extends`, letting you reuse path aliases, compiler options, and plugins directly from your project. Rsbuild, Rslib, and Rspack projects can use the official adapters (for example, [@rstest/adapter-rsbuild](https://github.com/web-infra-dev/rstest/tree/main/packages/adapter-rsbuild)):
+
+<img
+  src="/blog/announcing-1-0/config-reuse.png"
+  alt="Reusing Rsbuild configuration through the Rstest config adapter"
+  className="rstest-light-only"
+/>
+<img
+  src="/blog/announcing-1-0/config-reuse-dark.png"
+  alt="Reusing Rsbuild configuration through the Rstest config adapter"
+  className="rstest-dark-only"
+/>
+
+Adapters extract compatible build settings on demand while letting you override test-specific options locally. Projects using other toolchains or cross-platform frameworks can write custom adapters or shared presets with `ExtendConfigFn` (such as Daangn SEED Design reusing `pluginReactLynx` across 40 Lynx packages), or configure Rstest standalone.
+
+> See [Config Adapters](/guide/advanced/adapters) to learn more.
+
+## From unit tests to full-app verification \{#from-unit-to-e2e}
+
+Rstest includes assertions, mocking, snapshots, lifecycle hooks, multi-project workspaces, and code coverage, and lets you switch between Node.js, jsdom, happy-dom, and real browser environments to cover everything from unit tests to full-application verification.
+
+### Component testing in real browsers
+
+When tests rely on real browser APIs, CSS layout, or complex interactions, Browser Mode runs tests directly in Chromium, Firefox, or WebKit via Playwright, paired with component utilities like [@rstest/browser-react](https://github.com/web-infra-dev/rstest/tree/main/packages/browser-react) for rendering and user interaction.
+
+In 1.0, Browser Mode expands multi-scenario debugging and verification: run multiple browsers and viewports in a single project with `browser.instances`, inspect test results, failure details, and visual screenshot diffs directly in the Headed UI, and use expanded interaction capabilities including iframe locators and in-memory file uploads.
+
+<div
+  style={{
+    width: '100%',
+    borderRadius: 8,
+    overflow: 'hidden',
+    aspectRatio: '160 / 82',
+  }}
+>
+  <video
+    src="https://assets.rspack.rs/rstest/assets/browser-mode-intro.mp4#t=0.5"
+    controls
+    playsInline
+    preload="metadata"
+    style={{ width: '100%', height: '100%', display: 'block' }}
+  />
+</div>
+
+> See [Browser Mode](/guide/browser-testing) to learn more.
+
+### Module Federation testing
+
+With [@module-federation/rstest](https://github.com/module-federation/core), Rstest can load real built Module Federation providers across Node.js, jsdom, and Browser Mode to verify remote module loading, shared dependency resolution, and runtime behavior:
+
+```ts filename="remote-provider.test.ts"
+import { expect, test } from '@rstest/core';
+
+test('calls the federated formatPrice module', async () => {
+  const { default: formatPrice } = await import('remote/formatPrice');
+
+  expect(formatPrice(1250)).toBe('$12.50');
+});
+```
+
+Providers keep their own build setup (such as Rslib), while consumer tests import remote specifiers directly and can also run in Browser Mode to test remote components in a real browser. Redpanda Console runs these tests in CI to verify remote application loading and rendering.
+
+> See [Module Federation Testing](/guide/advanced/module-federation) to learn more.
+
+### End-to-end testing with Playwright
+
+With [@rstest/playwright](https://github.com/web-infra-dev/rstest/tree/main/packages/playwright), you can use Playwright fixtures such as `page` and `context` along with web-first assertions directly in Rstest to test local dev servers or deployed apps:
+
+```ts filename="e2e.test.ts"
+import { expect, test } from '@rstest/playwright';
+
+test('page title', async ({ page }) => {
+  await page.goto('https://example.com');
+
+  await expect(page).toHaveTitle(/Example/);
+  await expect(page.locator('h1')).toHaveText('Example Domain');
+});
+```
+
+Unit tests and E2E tests share one runner, config, and reporting workflow. When diagnosing failures, you can enable Playwright traces on demand (disabled by default) and use `trace.zip` alongside debug summaries to pinpoint page issues.
+
+> See [E2E Testing](/guide/basic/e2e-testing) to learn more.
+
+## Towards a stable 1.0 \{#towards-stable-1-0}
+
+For tooling integrations, the Reporter API is now stable ([#1875](https://github.com/web-infra-dev/rstest/pull/1875)), and `@rstest/core/api` types and configuration override semantics have been finalized ([#2326](https://github.com/web-infra-dev/rstest/pull/2326)), giving editor extensions, CI platforms, and internal tools a reliable contract.
+
+1.0 also delivers notable improvements in execution speed and memory usage:
+
+<WebOnly>
+  <img
+    src="/blog/announcing-1-0/benchmark-v1-upgrade.png"
+    alt="Execution time and peak memory comparison from Rstest 0.12.6 to 1.0.0-rc.1"
+    className="rstest-light-only"
+  />
+  <img
+    src="/blog/announcing-1-0/benchmark-v1-upgrade-dark.png"
+    alt="Execution time and peak memory comparison from Rstest 0.12.6 to 1.0.0-rc.1"
+    className="rstest-dark-only"
+  />
+</WebOnly>
+
+<MdOnly>
+
+| Scenario       | Time (0.12.6 → 1.0.0-rc.1) | Time Change | Peak Memory (0.12.6 → 1.0.0-rc.1) | Memory Change |
+| -------------- | -------------------------: | ----------: | --------------------------------: | ------------: |
+| Barrel (large) |          1.89s → **1.42s** |  **-24.7%** |             146 MiB → **142 MiB** |         -2.6% |
+| Many files     |        23.81s → **19.71s** |  **-17.2%** |             224 MiB → **203 MiB** |     **-9.4%** |
+| Module graph   |          3.55s → **2.97s** |  **-16.3%** |             286 MiB → **240 MiB** |    **-16.1%** |
+| React + jsdom  |          7.89s → **7.32s** |   **-7.3%** |             597 MiB → **433 MiB** |    **-27.5%** |
+| Vue + jsdom    |          6.43s → **5.99s** |   **-6.8%** |             597 MiB → **408 MiB** |    **-31.6%** |
+
+</MdOnly>
+
+See [rstest-benchmarks](https://github.com/rstackjs/rstest-benchmarks/actions/runs/50042005390) for the full comparison.
+
+### Upgrading from 0.x to 1.0
+
+Update your `@rstest/*` packages to `1.0.0`. See the [Upgrade Guide](/guide/basic/upgrade-rstest) and the breaking changes section in the [v1.0.0 release notes](https://github.com/web-infra-dev/rstest/releases/tag/v1.0.0) for details.
+
+## Getting started \{#getting-started}
+
+- **New projects**: Follow the [Quick Start](/guide/start/quick-start) to set up Node.js, DOM, or browser testing; Rstack projects can reuse existing build configs with [Config Adapters](/guide/advanced/adapters).
+- **Migrating from another framework**: Check the [Jest Migration Guide](/guide/migration/jest) and [Vitest Migration Guide](/guide/migration/vitest) for config and API differences.
+- **Using coding agents**: Follow the [AI Guide](/guide/start/ai) to use starter prompts and the `migrate-to-rstest` skill to detect existing Jest, Vitest, or Playwright Test setups and assist with migration, or pair with the Markdown Reporter (`--reporters=md`) when debugging failures.
+
+## What's next \{#whats-next}
+
+Next, we will keep improving execution speed and memory usage for large projects and explore combining bundle mode with dynamic runtime loading so tests can retain module-graph optimization benefits while supporting more flexible loading patterns. We will also continue improving type testing, browser testing, and failure diagnostics.
+
+If you run into migration compatibility issues or performance bottlenecks in real projects, please share them in [GitHub Issues](https://github.com/web-infra-dev/rstest/issues) to help us prioritize.
+
+## Acknowledgements \{#acknowledgements}
+
+Thank you to the open-source projects and contributors behind Jest, Vitest, and Playwright. Their work on test APIs, assertions, mocking, snapshots, and browser automation provided important inspiration and foundations for Rstest. Thank you also to all early adopters who tried Rstest, migrated real projects, and shared feedback along the way to 1.0.
+
+---
+
+For the complete list of changes, see the [v1.0.0 release notes](https://github.com/web-infra-dev/rstest/releases/tag/v1.0.0).
