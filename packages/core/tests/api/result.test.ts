@@ -4,6 +4,7 @@ import type { TestRunResult } from '@rstest/core/api';
 import { join } from 'pathe';
 import { createResultReporter } from '../../src/api/result';
 import { Rstest } from '../../src/core/rstest';
+import { getWorkerReporterOptions } from '../../src/reporter/utils';
 import { emptyFileSummary, emptyRunEndPayload } from '../reporter/helpers';
 
 type TestFileResult = TestRunResult['results'][number];
@@ -57,6 +58,26 @@ const createPayload = (
 });
 
 describe('createResultReporter', () => {
+  it('keeps unused worker notifications disabled with the default reporter', async ({
+    onTestFinished,
+  }) => {
+    const context = new Rstest(
+      { cwd: rootPath, command: 'run', projects: [] },
+      { reporters: ['default'] },
+    );
+    await context.initializeReporters();
+    const { reporter } = createResultReporter(context);
+    const reporters = [...context.reporters, reporter];
+    onTestFinished(async () => {
+      for (const item of reporters) await item.onExit?.();
+    });
+
+    expect(getWorkerReporterOptions(reporters)).toEqual({
+      skipFileReady: true,
+      skipSuiteEvents: true,
+    });
+  });
+
   it('captures the reporter payload without its resolver and stabilizes live arrays', () => {
     const context = new Rstest(
       {

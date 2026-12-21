@@ -13,10 +13,7 @@ import {
   resolveRunnerOperationInputs,
 } from '../core/config/resolveConfig';
 import { exitReporters } from '../reporter';
-import {
-  markInternalReporter,
-  markReporterSkipsCoveragePayload,
-} from '../reporter/utils';
+import { markReporterSkipsCoveragePayload } from '../reporter/utils';
 import type {
   InternalContext,
   ListCommandResult,
@@ -41,6 +38,7 @@ import type {
   RstestInstance,
   RunOptions,
   TestRunResult,
+  WatchOptions,
 } from './types';
 
 type HostRuntime = {
@@ -212,6 +210,19 @@ export async function createRstestInstance(
       }
     }
   };
+
+  const registerResultReporter = (
+    context: InternalContext,
+    onResult?: WatchOptions['onResult'],
+  ): ResultReporter => {
+    const capture = createResultReporter(context, { onResult });
+    if (!runtime.embedded) {
+      markReporterSkipsCoveragePayload(capture.reporter);
+    }
+    context.reporters.push(capture.reporter);
+    return capture;
+  };
+
   const withCapturedResult = async (
     command: 'run' | 'merge-reports',
     runOptions: RunOptions,
@@ -219,12 +230,7 @@ export async function createRstestInstance(
     operation: (engine: Engine) => Promise<void>,
   ): Promise<TestRunResult> => {
     return withEngine(command, runOptions, commonOptions, async (engine) => {
-      const capture = createResultReporter(engine.context);
-      if (!runtime.embedded) {
-        markReporterSkipsCoveragePayload(capture.reporter);
-      }
-      markInternalReporter(capture.reporter);
-      engine.context.reporters.push(capture.reporter);
+      const capture = registerResultReporter(engine.context);
       const result = capture.nextResult();
       await operation(engine);
       return await result;
@@ -254,16 +260,11 @@ export async function createRstestInstance(
         );
       }
       const engine = await build('watch', watchOptions, commonOptions);
-      let capture: ResultReporter;
       try {
-        capture = createResultReporter(engine.context, {
-          onResult: watchOptions.onResult,
-        });
-        if (!runtime.embedded) {
-          markReporterSkipsCoveragePayload(capture.reporter);
-        }
-        markInternalReporter(capture.reporter);
-        engine.context.reporters.push(capture.reporter);
+        const capture = registerResultReporter(
+          engine.context,
+          watchOptions.onResult,
+        );
         applySnapshotUpdateOption(engine.context, watchOptions.update);
         const initialResult = capture.nextResult();
         await engine.runTests();

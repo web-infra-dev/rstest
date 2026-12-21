@@ -115,8 +115,25 @@ export function markInternalReporter(reporter: Reporter): void {
   internalReporters.add(reporter);
 }
 
-export const isInternalReporter = (reporter: Reporter): boolean =>
-  internalReporters.has(reporter);
+export function getWorkerReporterOptions(reporters: readonly Reporter[]): {
+  skipFileReady: boolean;
+  skipSuiteEvents: boolean;
+} {
+  let skipFileReady = true;
+  let skipSuiteEvents = true;
+  for (const reporter of reporters) {
+    if (!internalReporters.has(reporter)) {
+      return { skipFileReady: false, skipSuiteEvents: false };
+    }
+    if ('onTestFileReady' in reporter) {
+      skipFileReady = false;
+    }
+    if ('onTestSuiteStart' in reporter || 'onTestSuiteResult' in reporter) {
+      skipSuiteEvents = false;
+    }
+  }
+  return { skipFileReady, skipSuiteEvents };
+}
 
 const reportersSkippingCoveragePayload = new WeakSet<Reporter>();
 
