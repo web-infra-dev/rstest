@@ -15,6 +15,7 @@ import type {
 } from '../../types/coverage';
 import {
   color,
+  isDebug,
   logger,
   toError,
   toSelectedTestFile,
@@ -31,7 +32,11 @@ import {
 import { applyOnlyFailuresSelection } from './onlyFailures';
 import type { ProjectPlan } from './projectPlan';
 import type { RunTimer } from './runTimer';
-import { CompileFailedError, createRsbuildServer } from '../build/rsbuild';
+import {
+  CompileFailedError,
+  createRsbuildServer,
+  getInspectedConfig,
+} from '../build/rsbuild';
 import {
   readResultsCache,
   sequenceKey,
@@ -227,7 +232,9 @@ export function createNodeExecutor(
         }) => Promise<RsbuildStats>;
         closeServer: () => Promise<void>;
         pool: Awaited<ReturnType<typeof createPool>>;
-        cleanupTestEnvironmentModules: () => Promise<void>;
+        testEnvironmentModules: Awaited<
+          ReturnType<typeof prepareTestEnvironmentModules>
+        >;
       }
     | undefined;
   // In-flight guard: in watch mode the dev server's first compile fires
@@ -278,6 +285,7 @@ export function createNodeExecutor(
   > => {
     const { nodeProjectsToRun: projects, entriesCache } = getPlan();
     await validateRunDependencies();
+    const pool = await createPool({ context });
     // The prebundle runs in a child process and `createRsbuildServer` does not
     // await the first compile, so build them together. Watch projects stay
     // prepared even before they have entries: adding a matching file must reuse
@@ -289,13 +297,11 @@ export function createNodeExecutor(
       modules: prepareTestEnvironmentModules({
         projects,
         rootPath,
+        compileCacheDir: pool.compileCacheDir,
         onPrebundle: timer.recordPrebundle,
       }),
       server: createRsbuildServer({
-        inspectedConfig: {
-          ...context.normalizedConfig,
-          projects: projects.map((p) => p.normalizedConfig),
-        },
+        inspectedConfig: getInspectedConfig(context, projects),
         isWatchMode,
         globTestSourceEntries,
         setupFiles: setupFileState.setupFiles,
@@ -303,6 +309,9 @@ export function createNodeExecutor(
         rsbuildInstance,
         onCompileFailed: (hint) => notifyCompileFailed?.(hint),
       }),
+    }).catch(async (error) => {
+      await pool.close();
+      throw error;
     });
 
     try {
@@ -311,21 +320,16 @@ export function createNodeExecutor(
         [],
       );
 
-      const pool = await createPool({
-        context,
-        testEnvironmentModules: testEnvironmentModules.modules,
-      });
-
       runResources = {
         getRsbuildStats,
         closeServer,
         pool,
-        cleanupTestEnvironmentModules: testEnvironmentModules.cleanup,
+        testEnvironmentModules,
       };
       return runResources;
     } catch (error) {
       try {
-        await closeServer();
+        await Promise.all([pool.close(), closeServer()]);
       } finally {
         await testEnvironmentModules.cleanup();
       }
@@ -349,7 +353,8 @@ export function createNodeExecutor(
       pendingBuildTime = undefined;
     }
     const cycleStart = Date.now();
-    const { getRsbuildStats, pool } = await ensureRunResources();
+    const { getRsbuildStats, pool, testEnvironmentModules } =
+      await ensureRunResources();
     const { nodeProjectsToRun: projects } = getPlan();
 
     let testStart: number | undefined;
@@ -452,33 +457,29 @@ export function createNodeExecutor(
 
         currentDeletedEntries.push(...deletedEntries);
 
-        let finalEntries: EntryInfo[] = entries;
-        if (mode === 'on-demand') {
-          if (
-            shouldRunGlobalSetup(p, entries.length, globalSetupEntries.length)
-          ) {
-            // No entry of this project has run under a successful setup yet,
-            // so the cycle that runs setup covers the whole project.
-            finalEntries = entries;
+        // The first cycle that runs global setup covers the whole project.
+        const onlyAffected =
+          mode === 'on-demand' &&
+          !shouldRunGlobalSetup(p, entries.length, globalSetupEntries.length);
+        const finalEntries = onlyAffected ? affectedEntries : entries;
+
+        if (isDebug && onlyAffected) {
+          if (affectedEntries.length === 0) {
+            logger.debug(
+              color.yellow(
+                `No test files need re-run in project(${p.environmentName}).`,
+              ),
+            );
           } else {
-            if (affectedEntries.length === 0) {
-              logger.debug(
-                color.yellow(
-                  `No test files need re-run in project(${p.environmentName}).`,
-                ),
-              );
-            } else {
-              logger.debug(
-                color.yellow(
-                  `Test files to re-run in project(${p.environmentName}):\n`,
-                ) +
-                  affectedEntries.map((e) => e.testPath).join('\n') +
-                  '\n',
-              );
-            }
-            finalEntries = affectedEntries;
+            logger.debug(
+              color.yellow(
+                `Test files to re-run in project(${p.environmentName}):\n`,
+              ) +
+                affectedEntries.map((e) => e.testPath).join('\n') +
+                '\n',
+            );
           }
-        } else {
+        } else if (isDebug && mode !== 'on-demand') {
           logger.debug(
             color.yellow(
               fileFilters?.length
@@ -545,6 +546,9 @@ export function createNodeExecutor(
             currentEntries.push(...sortedEntries);
             const { results, testResults, bundleCoverage } =
               await pool.runTests({
+                testEnvironmentModule: testEnvironmentModules.modules.get(
+                  p.environmentName,
+                ),
                 entries: sortedEntries,
                 assetNames,
                 getSourceMaps,
@@ -856,7 +860,7 @@ export function createNodeExecutor(
         try {
           await resources.closeServer();
         } finally {
-          await resources.cleanupTestEnvironmentModules();
+          await resources.testEnvironmentModules.cleanup();
         }
       }
     }

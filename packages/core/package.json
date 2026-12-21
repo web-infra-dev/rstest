@@ -1,6 +1,6 @@
 {
   "name": "@rstest/core",
-  "version": "1.0.0-rc.0",
+  "version": "1.0.0-rc.1",
   "description": "The Rsbuild-based test tool.",
   "keywords": [
     "rstest",
@@ -72,7 +72,7 @@
     "@antfu/install-pkg": "^1.1.0",
     "@clack/prompts": "^1.9.0",
     "@jridgewell/trace-mapping": "0.3.31",
-    "@microsoft/api-extractor": "^7.60.2",
+    "@microsoft/api-extractor": "^7.61.1",
     "@rsbuild/plugin-less": "catalog:",
     "@rsbuild/plugin-node-polyfill": "catalog:",
     "@rsbuild/plugin-sass": "catalog:",

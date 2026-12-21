@@ -33,6 +33,7 @@ const useGithubActionsChrome = (fixtureName?: string): boolean =>
 /** Fixtures that declare the channel per chromium entry (mixed browser sets). */
 const SELF_MANAGED_CHANNEL_FIXTURES = new Set([
   'viewport',
+  'commands',
   'multi-browser',
   'hybrid-headed',
   'launch-cap',
@@ -202,6 +203,8 @@ export const runBrowserCli = async (
     command?: 'run' | 'list';
     args?: string[];
     env?: Record<string, string>;
+    unsetEnv?: string[];
+    stripAnsi?: boolean;
   },
 ) => {
   const args = extra?.args || [];
@@ -211,6 +214,8 @@ export const runBrowserCli = async (
   const result = await runRstestCli({
     command: 'rstest',
     args: [extra?.command ?? 'run', ...args],
+    unsetEnv: extra?.unsetEnv,
+    stripAnsi: extra?.stripAnsi,
     options: {
       nodeOptions: {
         cwd: join(__dirname, 'fixtures', fixtureName),

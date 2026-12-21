@@ -195,7 +195,7 @@ const settlePendingRequest = (response: BrowserDispatchResponse): void => {
     pending.reject(new Error(pending.staleMessage));
     return;
   }
-  if (response.error) {
+  if (response.error !== undefined) {
     const error = new Error(response.error);
     if (response.screenshotComparisonId) {
       Object.assign(error, {
@@ -253,7 +253,7 @@ const unwrapDispatchBridgeResult = <T>(
   if (result.stale) {
     throw new Error(staleMessage);
   }
-  if (result.error) {
+  if (result.error !== undefined) {
     throw new Error(result.error);
   }
   return result.result as T;

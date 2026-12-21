@@ -119,6 +119,28 @@ describe('requiredDotOptions (derived from option definitions)', () => {
   });
 });
 
+describe('CLI color flags', () => {
+  it.each([
+    { args: [], expected: undefined },
+    { args: ['--color'], expected: true },
+    { args: ['--no-color'], expected: false },
+    { args: ['--', '--no-color'], expected: undefined },
+  ])('parses $args without consuming file filters', ({ args, expected }) => {
+    const parsed = createCli().parse(
+      ['node', 'rstest', 'run', 'example.test.ts', ...args],
+      { run: false },
+    );
+    expect(parsed.options.color).toBe(expected);
+    expect(parsed.args).toEqual(['example.test.ts']);
+  });
+
+  it('shows both flags in command help', () => {
+    const help = renderHelp(['node', 'rstest', 'run', '--help']);
+    expect(help).toContain('--color');
+    expect(help).toContain('--no-color');
+  });
+});
+
 describe('CLI help output', () => {
   it('shows list-specific options for list help', () => {
     const help = renderHelp(['node', 'rstest', 'list', '--help']);

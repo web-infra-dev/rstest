@@ -3,12 +3,37 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from '@rstest/core';
-import { runRstestCli } from '../scripts/';
+import { prepareFixtures, runRstestCli } from '../scripts/';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
 describe('test build config', () => {
+  it.for(['rstest', ''])(
+    'keeps startup DEBUG=%s when the config changes process.env.DEBUG',
+    async (debug, { onTestFinished }) => {
+      const cwd = join(__dirname, 'fixtures-test-debug');
+      const { fs: fixture } = await prepareFixtures({
+        fixturesPath: join(__dirname, 'fixtures/define'),
+        fixturesTargetPath: cwd,
+      });
+      fixture.update(
+        join(cwd, 'rstest.config.mts'),
+        (config) =>
+          `process.env.DEBUG = '${debug ? '' : 'rstest'}';\n${config}`,
+      );
+
+      const { cli, expectExecSuccess } = await runRstestCli({
+        command: 'rstest',
+        args: ['run'],
+        options: { nodeOptions: { cwd, env: { DEBUG: debug } } },
+        onTestFinished,
+      });
+      await expectExecSuccess();
+      expect(cli.stdout.includes('config inspection completed')).toBe(!!debug);
+    },
+  );
+
   it.concurrent.for([
     { name: 'define' },
     { name: 'alias' },
@@ -39,6 +64,28 @@ describe('test build config', () => {
     },
   );
 
+  it('skips output comparisons for a single in-memory project', async ({
+    onTestFinished,
+  }) => {
+    const { cli, expectExecSuccess } = await runRstestCli({
+      command: 'rstest',
+      args: [
+        'run',
+        '--config',
+        'rstest.incremental.config.mts',
+        '--project',
+        'default',
+      ],
+      onTestFinished,
+      options: {
+        nodeOptions: { cwd: join(__dirname, 'fixtures/tools/rspack') },
+      },
+    });
+
+    await expectExecSuccess();
+    expect(cli.stdout).toContain('compareBeforeEmit default: false');
+  });
+
   it.for(['run', 'list'] as const)(
     'applies Node compiler defaults and explicit overrides for %s',
     async (command, { onTestFinished }) => {
@@ -55,6 +102,7 @@ describe('test build config', () => {
 
       await expectExecSuccess();
 
+      expect(cli.stdout).toContain('compareBeforeEmit default: false');
       expect(cli.stdout).toContain('incremental default: false');
       expect(cli.stdout).toContain('incremental explicit-object: true');
       expect(cli.stdout).toContain('incremental explicit-callback: true');
@@ -62,6 +110,7 @@ describe('test build config', () => {
         'watch filesystem default: NativeWatchFileSystem',
       );
       for (const project of ['explicit-object', 'explicit-callback']) {
+        expect(cli.stdout).toContain(`compareBeforeEmit ${project}: true`);
         expect(cli.stdout).toContain(
           `watch filesystem ${project}: NodeWatchFileSystem`,
         );

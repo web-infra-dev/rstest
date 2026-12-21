@@ -1,6 +1,6 @@
 {
   "name": "@rstest/browser",
-  "version": "1.0.0-rc.0",
+  "version": "1.0.0-rc.1",
   "description": "Browser mode support for Rstest testing framework.",
   "keywords": [
     "rstest",
@@ -49,7 +49,7 @@
     "pixelmatch": "5.3.0",
     "pngjs": "6.0.0",
     "sirv": "^3.0.2",
-    "ws": "^8.23.1"
+    "ws": "^8.23.3"
   },
   "devDependencies": {
     "@rstest/browser-ui": "workspace:*",
@@ -63,7 +63,7 @@
     "@vitest/snapshot": "^4.1.12",
     "birpc": "^4.2.0",
     "picomatch": "^4.0.7",
-    "playwright": "^1.65.2",
+    "playwright": "^1.66.0",
     "rstack": "catalog:"
   },
   "peerDependencies": {

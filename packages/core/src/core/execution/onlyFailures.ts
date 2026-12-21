@@ -1,4 +1,4 @@
-import { color, logger } from '../../utils';
+import { color, isDebug, logger } from '../../utils';
 import { type ResultsCacheData, sequenceKey } from './resultsCache';
 import { filterFailedEntries, type SequenceHints } from './testSequencer';
 
@@ -56,7 +56,9 @@ export const applyOnlyFailuresSelection = <E extends { testPath: string }>(
       sequenceHints,
       (testPath) => sequenceKey(plan.p.name, rootPath, testPath),
     );
-    if (!covered && plan.finalEntries.length) {
+    if (covered) {
+      failedCount += kept.length;
+    } else if (isDebug && plan.finalEntries.length) {
       // The cache doesn't record this project (e.g. browser results are written
       // on a separate path). Run all of its files rather than silently
       // deselecting everything.
@@ -65,8 +67,6 @@ export const applyOnlyFailuresSelection = <E extends { testPath: string }>(
           `onlyFailures: project(${plan.p.name}) has no results in the sequence cache; running all its test files.`,
         ),
       );
-    } else if (covered) {
-      failedCount += kept.length;
     }
     selectedCount += kept.length;
     return kept;

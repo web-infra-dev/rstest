@@ -11,7 +11,13 @@ import type {
   UserConsoleLog,
 } from '../types';
 import { runLifecycleStep } from '../core/execution/finalizeRun';
-import { color, flushOutputStreams, isTTY, logger } from '../utils';
+import {
+  color,
+  determineAgent,
+  flushOutputStreams,
+  isTTY,
+  logger,
+} from '../utils';
 import { NonTTYProgressNotifier } from './nonTtyProgressNotifier';
 import { StatusRenderer } from './statusRenderer';
 import { printSummaryErrorLogs, printSummaryLog } from './summary';
@@ -54,7 +60,7 @@ export class DefaultReporter implements Reporter {
     if (options.logger) {
       markReporterSkipsStreamFlush(this);
     }
-    if (isTTY() || options.logger) {
+    if ((isTTY() || options.logger) && !determineAgent().isAgent) {
       this.statusRenderer = new StatusRenderer(testState, options.logger);
     } else {
       this.nonTTYProgressNotifier = new NonTTYProgressNotifier(testState);

@@ -1,6 +1,6 @@
 {
   "name": "@rstest/browser-react",
-  "version": "1.0.0-rc.0",
+  "version": "1.0.0-rc.1",
   "description": "React component testing support for Rstest browser mode",
   "keywords": [
     "rstest",
@@ -36,7 +36,7 @@
   "devDependencies": {
     "@rstest/core": "workspace:*",
     "@rstest/tsconfig": "workspace:*",
-    "@types/react": "^19.3.3",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

@@ -132,13 +132,11 @@ export const pluginBasic: (context: InternalContext) => RsbuildPlugin = (
             },
           },
           tools: {
-            rspack: (config, { isProd, rspack }) => {
+            rspack: (config, { isProd, rspack, environment }) => {
+              const oneShot =
+                context.command === 'run' || context.command === 'list';
               // Browser globalSetup uses a one-shot Node compiler even in watch mode.
-              if (
-                context.command === 'run' ||
-                context.command === 'list' ||
-                isBrowserProject(project)
-              ) {
+              if (oneShot || isBrowserProject(project)) {
                 config.incremental ??= false;
               }
 
@@ -148,6 +146,10 @@ export const pluginBasic: (context: InternalContext) => RsbuildPlugin = (
               config.mode = isProd ? 'production' : 'development';
               config.output ??= {};
               config.output.iife = false;
+              // Each environment has its own output directory in the fresh memfs.
+              if (oneShot && !environment.config.dev.writeToDisk) {
+                config.output.compareBeforeEmit ??= false;
+              }
               if (federation) {
                 // Module Federation's Node preset makes chunk loading fs-based
                 // (`readFileVm`), but the bundle's assets only exist in the

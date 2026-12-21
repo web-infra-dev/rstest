@@ -1,5 +1,6 @@
+import { stripVTControlCharacters } from 'node:util';
 import { ENV } from '../utils/env';
-import { logger } from '../utils/logger';
+import { logger, setColorOverride } from '../utils/logger';
 
 function initNodeEnv() {
   if (!process.env.NODE_ENV) {
@@ -32,6 +33,31 @@ export function prepareCli(): void {
   ) {
     logger.log();
   }
+}
+
+export function setCliColor(enabled: boolean): void {
+  setColorOverride(enabled);
+
+  // Rsbuild and rslog read the process environment independently of picocolors.
+  if (enabled) {
+    delete process.env.NO_COLOR;
+    process.env.FORCE_COLOR = '1';
+    return;
+  }
+
+  delete process.env.FORCE_COLOR;
+  process.env.NO_COLOR = '1';
+
+  // Browser assertions and replayed reports can already contain ANSI styling.
+  const { log, stderr } = logger;
+  logger.greet = log;
+  logger.log = (message, ...args) =>
+    log(
+      typeof message === 'string' ? stripVTControlCharacters(message) : message,
+      ...args,
+    );
+  logger.stderr = (message, ...args) =>
+    stderr(stripVTControlCharacters(message), ...args);
 }
 
 export function showRstest(): void {

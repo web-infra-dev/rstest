@@ -7,6 +7,7 @@ import {
   createDeferred,
   createFileCleanupTimeoutResult,
   FIXTURE_CLEANUP_TIMEOUT_MS,
+  isDebug,
   logger,
   toError,
 } from '@rstest/core/internal/browser';
@@ -290,8 +291,10 @@ export const createHeadedScheduler = async ({
       }
       // The runner logs nothing before its config handshake, so a frame that
       // dies during load is indistinguishable from one that never navigated.
-      // Keep non-protocol output reachable under `--debug`.
-      logger.debug(`[Browser Console] ${text}`);
+      // Keep non-protocol output reachable with `DEBUG=rstest`.
+      if (isDebug) {
+        logger.debug(`[Browser Console] ${text}`);
+      }
     });
   };
 
@@ -522,7 +525,9 @@ export const createHeadedScheduler = async ({
       // outcome — success or the error propagating past this block — is the
       // truth about the run, and a take failure here must not replace it.
       await collectCoverage().catch((error) => {
-        logger.debug(`[Headed] Failed to flush coverage: ${error}`);
+        if (isDebug) {
+          logger.debug(`[Headed] Failed to flush coverage: ${error}`);
+        }
       });
     }
   };
@@ -581,9 +586,11 @@ export const createHeadedScheduler = async ({
         request.namespace === DISPATCH_NAMESPACE_RUNNER &&
         (method === 'file-complete' || method === 'fatal');
       if (!runId || !runs.admit(runId, isTerminal)) {
-        logger.debug(
-          `[Headed] Dropped stale "${method}" from run ${runId ?? '(none)'}`,
-        );
+        if (isDebug) {
+          logger.debug(
+            `[Headed] Dropped stale "${method}" from run ${runId ?? '(none)'}`,
+          );
+        }
         return { requestId: request.requestId, stale: true };
       }
       // The coverage session ends with the run that started it, taken while
@@ -603,6 +610,7 @@ export const createHeadedScheduler = async ({
           ...request.target,
           sessionId: undefined,
           projectName: headedRow.name,
+          instanceName: headedRow.instanceName,
         },
       });
       if (!isTerminal) {
@@ -740,9 +748,11 @@ export const createHeadedScheduler = async ({
       // deadline. (The set can change again during the reload itself;
       // `runs.retainPaths` settles that run at the commit.)
       if (!isCurrentTestFile(file.testPath)) {
-        logger.debug(
-          `[Browser UI] Skipping reload for removed test file: ${file.testPath}`,
-        );
+        if (isDebug) {
+          logger.debug(
+            `[Browser UI] Skipping reload for removed test file: ${file.testPath}`,
+          );
+        }
         return;
       }
       // Multi-lane runs share one file budget, so the headed file runs only

@@ -1,3 +1,4 @@
+import type { BrowserCommandProvider } from '@rstest/core';
 import type { BrowserProvider } from '@rstest/core/internal/browser';
 import type { BrowserRpcRequest } from '../rpcProtocol';
 import { playwrightProviderImplementation } from './playwright';
@@ -115,12 +116,22 @@ type DispatchBrowserRpcInput = {
   timeoutFallbackMs: number;
 };
 
+/** Input contract for provider-side custom browser command context assembly. */
+export type CreateCommandProviderInput = {
+  containerPage?: BrowserProviderPage;
+  runnerPage?: BrowserProviderPage;
+  testPath: string;
+  projectName: string;
+  timeoutFallbackMs: number;
+};
+
 /**
  * Core provider implementation contract.
  *
  * Any new built-in provider must:
  * - launch browser runtime for test execution
  * - execute browser RPC requests (locator actions + assertions)
+ * - assemble provider handles for custom host commands
  */
 export type BrowserProviderImplementation = {
   name: BrowserProvider;
@@ -129,6 +140,9 @@ export type BrowserProviderImplementation = {
     browserName: LaunchBrowserInput['browserName'];
   }) => BrowserV8CoverageCollector | null;
   dispatchRpc: (input: DispatchBrowserRpcInput) => Promise<unknown>;
+  createCommandProvider: (
+    input: CreateCommandProviderInput,
+  ) => Promise<BrowserCommandProvider>;
 };
 
 const providerImplementations: Record<

@@ -283,7 +283,7 @@ describe('createRstest', () => {
 
   it('reports zero-match status according to the operation semantics', async () => {
     await withTempDir('rstest-api-zero-match-', async (root) => {
-      const rstest = await createRstest({
+      const rstest = await createBuiltRstest({
         cwd: root,
         config: {
           include: ['*.test.js'],

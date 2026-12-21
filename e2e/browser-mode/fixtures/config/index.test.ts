@@ -49,6 +49,11 @@ describe('expect config', () => {
     ).rejects.toThrow('Matcher did not succeed in 200ms');
 
     let attempts = 0;
-    await rstestExpect.poll(() => ++attempts).toBe(3);
+    await rstestExpect
+      .poll(() => ++attempts)
+      .toBe(3)
+      .finally(() => {
+        expect(attempts).toBe(3);
+      });
   });
 });
