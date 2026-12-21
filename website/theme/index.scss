@@ -19,6 +19,25 @@
   --rstest-on-brand: #012b20;
 }
 
+// Restore Rspress's brand-tinted active sidebar and TOC highlights (overridden
+// to neutral tones by @rstackjs/doc-ui/theme.css).
+.rp-sidebar-item--active,
+.rp-sidebar-item--active:hover {
+  color: var(--rp-c-link);
+  background-color: var(--rp-c-brand-tint);
+}
+
+.dark .rp-sidebar-item--active,
+.dark .rp-sidebar-item--active:hover {
+  color: #4fd1a5;
+  background-color: #31a28129;
+}
+
+.rp-toc-item--active .rp-toc-item__text,
+.rp-toc-item--active .rp-toc-item__text code {
+  color: var(--rp-c-link);
+}
+
 // Homepage-only flat architectural tokens. Scoped to `.rstest-home` so docs
 // pages keep Rspress defaults untouched.
 .rstest-home {
