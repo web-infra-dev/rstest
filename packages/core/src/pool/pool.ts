@@ -84,6 +84,18 @@ export class Pool {
         void this.prewarmed.start('prime').catch(() => undefined);
       }
     }
+    if (options.rss) {
+      options.rss.getPoolState = () => ({
+        queued: this.slotWaiters.length,
+        prewarmed: this.prewarmed ? 1 : 0,
+        // A claimed slot can still be starting or loading assets.
+        assigned: this.activeRunners.size,
+        idle: this.idleRunners.length,
+        stopping: this.stoppingRunners.size,
+        ceiling: this.ceiling,
+      });
+      options.rss.record('pool:create');
+    }
   }
 
   private readonly handleTestEnvironmentFallback = (
@@ -219,8 +231,13 @@ export class Pool {
       this.compileCacheDir,
       readOnlyCache,
     );
+    const { rss } = this.options;
     const runner = new PoolRunner(worker, {
       workerId,
+      recordRss: rss
+        ? (event, args) =>
+            rss.record(event, { workerId, pool: workerKind, ...args })
+        : undefined,
       environmentKey,
       reuseKey,
       memoryLimit: this.options.memoryLimit,
@@ -473,6 +490,7 @@ export class Pool {
     // callers share one teardown and only the first caller consumes stop errors.
     if (!this.closePromise) {
       this.closePromise = (async () => {
+        this.options.rss?.record('pool:close:start');
         this.interrupt();
         if (this.prewarmed) {
           this.disposeRunnerInBackground(this.prewarmed, { force: true });
@@ -495,6 +513,10 @@ export class Pool {
         this.activeRunners.clear();
         this.isClosed = true;
         this.compileCache?.cleanup();
+        if (this.options.rss) {
+          this.options.rss.record('pool:close:end');
+          this.options.rss.getPoolState = undefined;
+        }
       })();
     }
     await this.closePromise;

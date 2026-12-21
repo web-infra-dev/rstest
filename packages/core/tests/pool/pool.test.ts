@@ -61,6 +61,33 @@ const createTask = (
 // ── basic run ───────────────────────────────────────────────────────────────
 
 describe('Pool - basic', () => {
+  it('samples queue and reuse state without retaining the closed pool', async () => {
+    const rss: NonNullable<PoolOptions['rss']> = {
+      record: rs.fn(),
+      close: rs.fn(),
+    };
+    const pool = new Pool(
+      createPoolOptions({ maxWorkers: 1, minWorkers: 1, isolate: false, rss }),
+    );
+    try {
+      const files = [pool.runTest(createTask()), pool.runTest(createTask())];
+      expect(rss.getPoolState?.()).toMatchObject({
+        assigned: 1,
+        queued: 1,
+        idle: 0,
+      });
+      await Promise.all(files);
+      expect(rss.getPoolState?.()).toMatchObject({
+        assigned: 0,
+        queued: 0,
+        idle: 1,
+      });
+    } finally {
+      await pool.close();
+    }
+    expect(rss.getPoolState).toBeUndefined();
+  });
+
   it('samples known structures after queued tasks acquire a slot', async () => {
     const pool = new Pool(createPoolOptions({ maxWorkers: 1 }));
     let knownCoverageStructures: KnownCoverageStructure[] = [];

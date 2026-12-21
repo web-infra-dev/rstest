@@ -1,3 +1,4 @@
+import type { RssTrace } from '../utils/traceRss';
 import { fileURLToPath } from 'node:url';
 import type { SnapshotUpdateState } from '@vitest/snapshot';
 import { dirname, resolve } from 'pathe';
@@ -391,8 +392,10 @@ const workerErrorToResult = (
 
 export const createPool = async ({
   context,
+  rss,
 }: {
   context: InternalContext;
+  rss?: RssTrace;
 }): Promise<{
   readonly compileCacheDir: string | undefined;
   runTests: (
@@ -484,6 +487,7 @@ export const createPool = async ({
     memoryLimit,
     maxWorkers,
     minWorkers,
+    rss,
     // Node keeps the last value of a single-value flag, so user flags follow
     // host flags; rstest's required flags stay last so users cannot disable them.
     execArgv: [
@@ -589,6 +593,12 @@ export const createPool = async ({
           );
 
           task.onRetry = (attempt, ceiling) => {
+            rss?.record('worker:retry', {
+              ...traceArgs,
+              attempt,
+              ceiling,
+              signal: 'SIGKILL',
+            });
             sink.discardAttempt(entryInfo.testPath);
             logger.warn(
               `${entryInfo.testPath}: worker killed by SIGKILL (likely OOM), attempt ${attempt}/${MAX_OOM_ATTEMPTS}; re-running with concurrency ceiling ${ceiling}`,

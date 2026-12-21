@@ -64,6 +64,20 @@ Rstest 会向 `<rootPath>/.rstest/` 写入两个文件，并在 watch 模式每�
 借助 Coding Agent 排查性能问题时，把两个文件都交给它：摘要给出排序结果，trace 包含完整事件数据。可配合 [rstest-debugging](#使用-agent-skills) Skill 使用。
 :::
 
+## 实验性内存诊断 \{#experimental-memory-diagnostics}
+
+测试运行时内存不足，可以在原命令前加上 `DEBUG=rstest:memory`。保留原来的覆盖率和 worker 设置，看看同样条件下内存在哪个阶段上涨。
+
+```bash
+DEBUG=rstest:memory npx rstest run
+```
+
+CLI 会打印 JSONL 文件路径，里面记录了主进程和 Node.js worker 的内存用量。即使进程被杀，已写入的记录也能读取。建议在 CI 任务失败时也保存这份文件。
+
+可以让 [rstest-debugging](https://github.com/rstackjs/agent-skills/blob/main/skills/rstest-debugging/references/runtime-output-memory.md#memory) 汇总文件，对比首个测试任务开始前和全程的主进程 RSS 峰值。例如，[一次内存上限为 8 GiB 的运行](https://github.com/web-infra-dev/rstest/issues/2103#issuecomment-6983173374)中，这两个值分别是 7,731 MiB 和 7,959 MiB。虽然后来启动了 15 个测试任务，内存在编译期间就已接近峰值，建议先查编译。
+
+日志末尾缺少 `stop` 表示采集提前中断。要确认是否发生 OOM，可以在进程退出后查看内核日志，或检查 cgroup 的 `oom_kill` 计数是否增加。
+
 ## 使用 Rsdoctor
 
 [Rsdoctor](https://rsdoctor.rs/) 是一款专为 Rspack 生态设计的构建分析工具。

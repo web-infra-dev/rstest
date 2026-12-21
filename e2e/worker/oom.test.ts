@@ -29,6 +29,7 @@ describe.skipIf(process.platform === 'win32')('worker SIGKILL recovery', () => {
           nodeOptions: {
             cwd: fixtureDir,
             env: {
+              DEBUG: alwaysKill ? 'rstest:memory' : '',
               RSTEST_KILL_ATTEMPTS: attempts,
               RSTEST_ALWAYS_KILL: String(alwaysKill),
             },
@@ -44,6 +45,21 @@ describe.skipIf(process.platform === 'win32')('worker SIGKILL recovery', () => {
         'attempt 1/3; re-running with concurrency ceiling',
       );
       if (alwaysKill) {
+        const path = cli.stdout.match(/RSS trace file: (.+\.jsonl)/)?.[1];
+        const retries = readFileSync(path!, 'utf8')
+          .trim()
+          .split('\n')
+          .map((line) => JSON.parse(line))
+          .filter((r) => r.event === 'worker:retry');
+        expect(retries).toHaveLength(2);
+        for (const [index, retry] of retries.entries()) {
+          expect(retry).toMatchObject({
+            attempt: index + 1,
+            ceiling: 1,
+            signal: 'SIGKILL',
+            testPath: expect.stringContaining('worker.kill'),
+          });
+        }
         expect(cli.log).toContain(
           'SIGKILL even when running alone after 3 attempts',
         );

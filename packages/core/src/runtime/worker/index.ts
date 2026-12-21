@@ -1,10 +1,11 @@
-import { isMainThread } from 'node:worker_threads';
+import { isMainThread, threadId } from 'node:worker_threads';
 import {
   isWorkerRequestEnvelope,
   serializeError,
   type WorkerMemoryReport,
   type WorkerRequest,
   type WorkerResponse,
+  type WorkerRssSample,
   wrapWorkerResponse,
 } from '../../pool/protocol';
 import { LOST_IPC_MESSAGE_HINT } from '../../utils/constants';
@@ -13,6 +14,7 @@ import { channel } from './channels';
 import { initWorkerCompileCache } from './compileCache';
 import { runInPool } from './runInPool';
 import { cleanupWorkerFixtures } from '../runner/fixtures';
+import { getRealNow, getRealTimers, setRealTimers } from '../realTimers';
 import {
   installForkTerminationPolicy,
   installGracefulExit,
@@ -23,6 +25,38 @@ installGracefulExit();
 
 const send = (response: WorkerResponse): void => {
   channel.send(wrapWorkerResponse(response));
+};
+
+const memoryUsage = process.memoryUsage.bind(process);
+let traceRss = false;
+let memoryTask:
+  Pick<WorkerRssSample, 'taskId' | 'project' | 'testPath'> | undefined;
+const recordWorkerRss = (event: WorkerRssSample['event']) => {
+  if (!traceRss) return;
+  try {
+    send({
+      type: 'memory',
+      sample: {
+        ...memoryUsage(),
+        pid: process.pid,
+        threadId,
+        sampledAt: getRealNow(),
+        event,
+        ...memoryTask,
+      },
+    });
+  } catch {
+    // Diagnostics must not turn a sampler failure into a failed test file.
+    traceRss = false;
+  }
+};
+const scheduleMemorySample = () => {
+  if (!traceRss) return;
+  const timer = getRealTimers().setTimeout!(() => {
+    recordWorkerRss('sample');
+    scheduleMemorySample();
+  }, 1000);
+  timer.unref();
 };
 
 let taskHandlesErrors = false;
@@ -105,7 +139,17 @@ channel.onLostWrite = (err) => {
 const handleStart = (request: Extract<WorkerRequest, { type: 'start' }>) => {
   initWorkerCompileCache(request.compileCache);
   process.env[ENV.WORKER_ID] = String(request.workerId);
-  send({ type: 'started', pid: process.pid });
+  traceRss = request.traceRss === true;
+  if (traceRss) {
+    setRealTimers();
+    scheduleMemorySample();
+  }
+  send({
+    type: 'started',
+    pid: process.pid,
+    ...(traceRss ? { threadId } : {}),
+  });
+  recordWorkerRss('start');
 };
 
 const sampleMemory = (
@@ -120,6 +164,14 @@ const sampleMemory = (
 const runTask = async (
   request: Extract<WorkerRequest, { type: 'run' | 'collect' }>,
 ): Promise<void> => {
+  if (traceRss) {
+    memoryTask = {
+      taskId: request.taskId,
+      project: request.options.context.project,
+      testPath: request.options.entryInfo.testPath,
+    };
+    recordWorkerRss('task:start');
+  }
   try {
     const lifecycleHooks: NonNullable<Parameters<typeof runInPool>[1]> = {
       onTaskErrorHandlingChange: (active) => {
@@ -145,23 +197,23 @@ const runTask = async (
         send({ type: 'testEnvironmentFallback', fallback });
       },
     };
-    if (request.type === 'run') {
-      const result = await runInPool(request.options, lifecycleHooks);
-      send({
-        type: 'runFinished',
-        taskId: request.taskId,
-        result,
-        memory: sampleMemory(request.memoryMetric),
-      });
-    } else {
-      const result = await runInPool(request.options, lifecycleHooks);
-      send({
-        type: 'collectFinished',
-        taskId: request.taskId,
-        result,
-        memory: sampleMemory(request.memoryMetric),
-      });
-    }
+    const response =
+      request.type === 'run'
+        ? {
+            type: 'runFinished' as const,
+            result: await runInPool(request.options, lifecycleHooks),
+          }
+        : {
+            type: 'collectFinished' as const,
+            result: await runInPool(request.options, lifecycleHooks),
+          };
+    recordWorkerRss('task:end');
+    memoryTask = undefined;
+    send({
+      ...response,
+      taskId: request.taskId,
+      memory: sampleMemory(request.memoryMetric),
+    });
   } catch (err) {
     // runInPool's own uncaughtException handler funnels per-test errors into
     // the result; reaching this catch means the worker's internal state is
@@ -180,7 +232,9 @@ const runTask = async (
 
 const cleanupWorker = async (): Promise<void> => {
   try {
+    recordWorkerRss('cleanup:start');
     await cleanupWorkerFixtures();
+    recordWorkerRss('cleanup:end');
     send({ type: 'cleanupFinished' });
   } catch (error) {
     send({ type: 'cleanupFinished', error: serializeError(error) });
