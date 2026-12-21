@@ -305,6 +305,12 @@ const buildTask = async ({
             isInternalReporter(reporter) && !('onTestFileReady' in reporter),
         ),
         updateSnapshot,
+        skipSuiteEvents: context.reporters.every(
+          (reporter) =>
+            isInternalReporter(reporter) &&
+            !('onTestSuiteStart' in reporter) &&
+            !('onTestSuiteResult' in reporter),
+        ),
       },
       rpcMethods: {
         ...rpcMethods,

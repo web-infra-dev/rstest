@@ -1223,7 +1223,9 @@ export async function runInPool(
         trackRunnerHook(
           (async () => {
             tracker.recordSuiteStart(test);
-            await rpc.onTestSuiteStart(test);
+            if (!options.skipSuiteEvents) {
+              await rpc.onTestSuiteStart(test);
+            }
           })(),
         ),
       onTestSuiteResult: (result) =>
@@ -1237,7 +1239,9 @@ export async function runInPool(
               taskType: 'suite',
               testPath: result.testPath,
             });
-            await rpc.onTestSuiteResult(result);
+            if (!options.skipSuiteEvents) {
+              await rpc.onTestSuiteResult(result);
+            }
           })(),
         ),
       onTestCaseStart: (test) =>
