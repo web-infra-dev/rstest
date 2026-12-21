@@ -1,7 +1,12 @@
+import { writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
 import { runInContext } from 'node:vm';
 import { promisify } from 'node:util';
-import { expect, test } from '@rstest/core';
+import { expect, rs, test } from '@rstest/core';
 import type { DOMWindow } from 'jsdom';
+import { withTempDir } from '../../../helpers/tempDir';
+import { loadTestEnvironmentModule } from '../../../../src/runtime/worker/env/testEnvironmentModule';
 import {
   forwardVirtualConsole,
   setupEnvironment,
@@ -21,6 +26,115 @@ const createTestGlobal = (): typeof globalThis =>
     URL: globalThis.URL,
     URLSearchParams: globalThis.URLSearchParams,
   }) as typeof globalThis;
+
+const resolvedPath = createRequire(import.meta.url).resolve('jsdom');
+
+const createBrokenBundle = (root: string) => {
+  const bundlePath = join(root, 'bundle.mjs');
+  writeFileSync(
+    bundlePath,
+    `
+      export class VirtualConsole {}
+      export class CookieJar {}
+      export class JSDOM {
+        constructor() { throw new Error('broken bundle'); }
+      }
+    `,
+  );
+  return {
+    name: 'jsdom',
+    packageName: 'jsdom',
+    bundlePath,
+    resolvedPath,
+  } as const;
+};
+
+test('retries early construction once with the resolved jsdom and reuses it in later VM files', async () => {
+  await withTempDir('rstest-jsdom-constructor-', async (root) => {
+    const reference = createBrokenBundle(root);
+    const { bundlePath } = reference;
+    const onFallback = rs.fn();
+    const beforeParse = rs.fn();
+    for (let i = 0; i < 2; i++) {
+      const loaded = await loadTestEnvironmentModule(reference, onFallback);
+      if (loaded?.name !== 'jsdom') {
+        throw new Error('Expected the jsdom dependency.');
+      }
+      const { context, teardown } = await setupVM(
+        { beforeParse, html: '<p>ok</p>' },
+        { scope: 'file' },
+        loaded,
+      );
+      try {
+        expect(runInContext('document.body.textContent', context)).toBe('ok');
+        expect(beforeParse).toHaveBeenCalledTimes(i + 1);
+      } finally {
+        teardown();
+      }
+    }
+    expect(onFallback).toHaveBeenCalledTimes(1);
+    expect(onFallback).toHaveBeenCalledWith({
+      packageName: 'jsdom',
+      bundlePath,
+      resolvedPath,
+      reason: 'Error: broken bundle',
+    });
+  });
+});
+
+test('does not replace the cached bundle if native construction also fails', async () => {
+  await withTempDir('rstest-jsdom-invalid-options-', async (root) => {
+    const reference = createBrokenBundle(root);
+    const loaded = await loadTestEnvironmentModule(reference);
+    if (loaded?.name !== 'jsdom') {
+      throw new Error('Expected the jsdom dependency.');
+    }
+    const beforeParse = rs.fn();
+    await expect(
+      setupVM({ beforeParse, url: 'invalid url' }, { scope: 'file' }, loaded),
+    ).rejects.toThrow(/invalid url/i);
+    expect(beforeParse).not.toHaveBeenCalled();
+    expect(await loadTestEnvironmentModule(reference)).toBe(loaded);
+  });
+});
+
+test.for(['during', 'after'])(
+  'does not retry an error %s beforeParse',
+  async (stage) => {
+    const jsdom = await import('jsdom');
+    const failure = new Error('user initialization failed');
+    const beforeParse = rs.fn((window: DOMWindow) => {
+      if (stage === 'during') {
+        window.close();
+        throw failure;
+      }
+    });
+    class FailingJSDOM extends jsdom.JSDOM {
+      constructor(...args: ConstructorParameters<typeof jsdom.JSDOM>) {
+        super(...args);
+        this.window.close();
+        throw failure;
+      }
+    }
+    const retryWithNative = rs.fn(async () => {
+      throw new Error('Unexpected retry');
+    });
+    await expect(
+      setupEnvironment(
+        createTestGlobal(),
+        { beforeParse },
+        { scope: 'file' },
+        {
+          module: { ...jsdom, JSDOM: FailingJSDOM },
+          resolvedPath,
+          retryWithNative,
+        },
+      ),
+    ).rejects.toBe(failure);
+    expect(beforeParse).toHaveBeenCalledTimes(1);
+    expect(retryWithNative).not.toHaveBeenCalled();
+  },
+);
 
 test('bridges Node AbortSignal to jsdom event listeners', async () => {
   const testGlobal = createTestGlobal();

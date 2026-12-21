@@ -92,7 +92,7 @@ Rstest 可以在 worker 加载测试环境前对其进行预打包。当大量�
 - `true`：强制预打包选中的内置环境。
 - `false`：关闭预打包，使用原生方式加载环境。
 
-当前 `'auto'` 模式支持预打包的版本范围为 jsdom 15–26、29–30 以及 happy-dom 20–21。其他大版本默认走原生加载，除非显式设置 `prebundle: true`。
+自动预打包支持 jsdom 15–26、29–30、`31.0.x` 到 `31.3.x` 的稳定版本，以及 happy-dom 20–21。jsdom 31 的新次版本在通过兼容性验证前默认使用原生加载。对于上述范围以外的版本，可以显式设置 `prebundle: true` 尝试预打包。
 
 ```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';
@@ -111,7 +111,7 @@ export default defineConfig({
 
 预打包仅用于测试环境本身。测试代码及依赖中导入的 `jsdom` 或 `happy-dom` 仍遵循正常的打包与 external 规则，不会复用测试环境的预打包产物，因此这些导入提供的 DOM 构造函数可能与测试环境中的构造函数不同。
 
-如果 Rstest 无法构建、加载或验证预打包产物，会自动回退到原生加载。验证只覆盖已知问题，无法检查每个 API：
+如果预打包构建或导入失败，或者产物缺少必要的导出，Rstest 会回退到原生加载。对于 `auto` 支持的 jsdom 版本，即使设置了 `prebundle: true`，Rstest 也会跳过额外的 DOM 和 CSS 检查。如果预打包的 jsdom 在进入 `beforeParse` 前构造失败，Rstest 会用原生包重试一次。一旦进入 `beforeParse`，Rstest 会直接抛出后续错误，避免重复执行用户回调或页面脚本。
 
 - 即使 bundle 能成功导入，打包仍可能影响环境解析运行时资源、辅助可执行文件、可选依赖或原生依赖的方式。
 - 例如，jsdom 27 和 28 在打包后解析可选 CSS 实现的方式可能发生变化，导致 `getComputedStyle()` 失败。`auto` 对这些版本使用原生加载；使用 `prebundle: true` 时，Rstest 会检测这一已知问题，并在验证失败时自动回退。

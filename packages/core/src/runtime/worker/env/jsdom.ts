@@ -28,14 +28,19 @@ type JSDOMBlobImpl = {
   _bytes?: Uint8Array;
 };
 
-type JSDOMDependency = {
+export type JSDOMDependency = {
+  retryWithNative?: <T>(
+    error: unknown,
+    construct: (native: JSDOMDependency) => T,
+  ) => Promise<T>;
   module: JSDOMModule;
   resolvedPath: string;
   blobConvert?: (globalObject: unknown, wrapper: unknown) => unknown;
 };
 
-type JSDOMBlobUtils = {
-  implForWrapper: (wrapper: unknown) => JSDOMBlobImpl | undefined;
+type JSDOMBlobModule = {
+  is: (value: unknown) => boolean;
+  convert: (globalObject: unknown, wrapper: unknown) => JSDOMBlobImpl;
 };
 
 type VirtualConsoleForwarder =
@@ -189,15 +194,13 @@ const loadJSDOM = async (
   };
 };
 
-const createJSDOM = (
-  dependency: JSDOMDependency,
+const createJSDOM = async (
+  dependency: JSDOMDependency | undefined,
   options: Record<string, any>,
   context: TestEnvironmentContext,
   enableVirtualConsole: boolean,
   virtualConsoleTarget?: Console,
 ) => {
-  const { CookieJar, JSDOM, ResourceLoader, VirtualConsole } =
-    dependency.module;
   const {
     html = '<!DOCTYPE html>',
     userAgent,
@@ -212,49 +215,66 @@ const createJSDOM = (
     beforeParse,
     ...restOptions
   } = options as JSDOMOptions;
-  let cleanupObjectURLs = () => {};
-  const virtualConsole =
-    console && enableVirtualConsole ? new VirtualConsole() : undefined;
-  const deferredConsole =
-    virtualConsole && !virtualConsoleTarget
-      ? createDeferredConsole()
-      : undefined;
-  if (virtualConsole) {
-    forwardVirtualConsole(
-      virtualConsole,
-      virtualConsoleTarget ?? deferredConsole!.console,
-    );
-  }
-  const dom = new JSDOM(html, {
-    pretendToBeVisual,
-    resources:
-      resources ?? (userAgent ? new ResourceLoader({ userAgent }) : undefined),
-    runScripts,
-    url,
-    virtualConsole,
-    cookieJar: cookieJar ? new CookieJar() : undefined,
-    includeNodeLocations,
-    contentType,
-    userAgent,
-    ...restOptions,
-    beforeParse(window) {
-      beforeParse?.(window);
-      cleanupObjectURLs = installJSDOMObjectURL(
-        window,
-        context,
-        dependency.resolvedPath,
-        dependency.blobConvert,
+  let parsingStarted = false;
+  const construct = (jsdom: JSDOMDependency) => {
+    const { CookieJar, JSDOM, ResourceLoader, VirtualConsole } = jsdom.module;
+    let cleanupObjectURLs = () => {};
+    const virtualConsole =
+      console && enableVirtualConsole ? new VirtualConsole() : undefined;
+    const deferredConsole =
+      virtualConsole && !virtualConsoleTarget
+        ? createDeferredConsole()
+        : undefined;
+    if (virtualConsole) {
+      forwardVirtualConsole(
+        virtualConsole,
+        virtualConsoleTarget ?? deferredConsole!.console,
       );
-    },
-  });
+    }
+    const dom = new JSDOM(html, {
+      pretendToBeVisual,
+      resources:
+        resources ??
+        (userAgent ? new ResourceLoader({ userAgent }) : undefined),
+      runScripts,
+      url,
+      virtualConsole,
+      cookieJar: cookieJar ? new CookieJar() : undefined,
+      includeNodeLocations,
+      contentType,
+      userAgent,
+      ...restOptions,
+      beforeParse(window) {
+        // From here on, retrying can replay user hooks or scripts in the HTML.
+        parsingStarted = true;
+        beforeParse?.(window);
+        cleanupObjectURLs = installJSDOMObjectURL(
+          window,
+          context,
+          jsdom.resolvedPath,
+          jsdom.blobConvert,
+        );
+      },
+    });
 
-  return {
-    cleanupObjectURLs: () => cleanupObjectURLs(),
-    dom,
-    setVirtualConsoleTarget: (target: Console) =>
-      deferredConsole?.setTarget(target),
-    virtualConsole,
+    return {
+      cleanupObjectURLs: () => cleanupObjectURLs(),
+      dom,
+      setVirtualConsoleTarget: (target: Console) =>
+        deferredConsole?.setTarget(target),
+      virtualConsole,
+    };
   };
+
+  const jsdom = await loadJSDOM(dependency);
+  try {
+    return construct(jsdom);
+  } catch (error) {
+    if (parsingStarted || !jsdom.retryWithNative) {
+      throw error;
+    }
+    return jsdom.retryWithNative(error, construct);
+  }
 };
 
 function installJSDOMObjectURL(
@@ -264,13 +284,6 @@ function installJSDOMObjectURL(
   bundledBlobConvert?: (globalObject: unknown, wrapper: unknown) => unknown,
 ): () => void {
   const implSymbol = Object.getOwnPropertySymbols(new window.Blob())[0];
-  const nativeImplForWrapper = implSymbol
-    ? undefined
-    : (
-        createRequire(resolvedPath)(
-          'jsdom/lib/generated/idl/utils',
-        ) as JSDOMBlobUtils
-      ).implForWrapper;
   const getImpl = implSymbol
     ? (blob: NodeBlob | Blob | MediaSource) =>
         (blob as unknown as Record<symbol, JSDOMBlobImpl>)[implSymbol]
@@ -282,7 +295,14 @@ function installJSDOMObjectURL(
             // Node Blob values belong to a different implementation.
           }
         }
-        return nativeImplForWrapper?.(blob);
+        // jsdom 31.3 removed idl/utils.js. The Blob interface works across
+        // both layouts and can also unwrap a separately imported native Blob.
+        const nativeBlob: JSDOMBlobModule = createRequire(resolvedPath)(
+          'jsdom/lib/generated/idl/Blob.js',
+        );
+        return nativeBlob.is(blob)
+          ? nativeBlob.convert(window, blob)
+          : undefined;
       };
   const URLConstructor = window.URL as typeof URL;
   const createDescriptor = Object.getOwnPropertyDescriptor(
@@ -354,11 +374,10 @@ export const setupEnvironment = async (
   context: TestEnvironmentContext,
   dependency?: JSDOMDependency,
 ): Promise<TestEnvironmentReturn> => {
-  const jsdom = await loadJSDOM(dependency);
   const nodeTimers = getNodeTimerPrimitives(global);
 
-  const { cleanupObjectURLs, dom } = createJSDOM(
-    jsdom,
+  const { cleanupObjectURLs, dom } = await createJSDOM(
+    dependency,
     options,
     context,
     global.console !== undefined,
@@ -397,9 +416,8 @@ export const setupVM = async (
   setVirtualConsoleTarget: (target: Console) => void;
   teardown: () => void;
 }> => {
-  const jsdom = await loadJSDOM(dependency);
   const { cleanupObjectURLs, dom, setVirtualConsoleTarget, virtualConsole } =
-    createJSDOM(jsdom, options, context, true);
+    await createJSDOM(dependency, options, context, true);
   const vmContext = dom.getInternalVMContext();
   const nodeTimers = getNodeTimerPrimitives();
   const vmGlobal = runInContext('globalThis', vmContext) as typeof globalThis;
