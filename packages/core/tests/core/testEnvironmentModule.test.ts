@@ -116,18 +116,18 @@ describe('prepareTestEnvironmentModules', () => {
         projectRoot,
         'exports.token = "canvas";',
         {
-          name: 'canvas',
+          name: '@napi-rs/canvas',
           type: 'commonjs',
         },
       );
       const projectJsdomPath = createPackage(
         projectRoot,
         `
-const canvas = require('canvas');
+const canvas = require('@napi-rs/canvas');
 exports.JSDOM = class JSDOM {};
 exports.canvasToken = canvas.token;
 `,
-        { type: 'commonjs' },
+        { type: 'commonjs', version: '31.0.0' },
       );
 
       const result = await prepare({
@@ -434,7 +434,7 @@ exports.canvasInstalled = canvasInstalled;
     });
   });
 
-  it.each(['14.1.0', '31.0.0'])(
+  it.each(['14.1.0', '31.3.1-rc.0', '31.4.0', '31.10.0', '32.0.0'])(
     'keeps unsupported jsdom %s on the native dependency path',
     async (version) => {
       await withTempDir('rstest-env-unsupported-version-', async (root) => {
@@ -575,7 +575,7 @@ exports.canvasInstalled = canvasInstalled;
 
   it('creates the prebundle independently of the test output module format', async () => {
     await withTempDir('rstest-env-cjs-', async (root) => {
-      createPackage(root, 'export class JSDOM {}');
+      createPackage(root, 'export class JSDOM {}', { version: '31.3.1' });
 
       const result = await prepare({
         projects: [
@@ -745,7 +745,7 @@ export class JSDOM {}`,
 
   it('forces the prebundle outside the automatic version matrix', async () => {
     await withTempDir('rstest-env-force-', async (root) => {
-      createPackage(root, 'export class JSDOM {}', { version: '31.0.0' });
+      createPackage(root, 'export class JSDOM {}', { version: '31.4.0' });
 
       const result = await prepare({
         projects: [createProject(root, { prebundle: true })],

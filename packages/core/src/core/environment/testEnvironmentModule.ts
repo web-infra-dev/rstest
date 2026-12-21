@@ -92,7 +92,7 @@ import.meta.${RSTEST_DYNAMIC_IMPORT_HOOK} = (specifier, attributes, origin) => {
 };
 `;
 
-const optionalNativeExternals = new Set(['canvas']);
+const optionalNativeExternals = new Set(['canvas', '@napi-rs/canvas']);
 
 type MajorVersionRange = {
   from: number;
@@ -117,13 +117,15 @@ const autoPrebundleMajorRanges: Record<
   'happy-dom': [{ from: 20, to: 21 }],
 };
 
-const getPackageMajorVersion = async ({
+type EnvironmentVersion = { major: number; raw: string };
+
+const getPackageVersion = async ({
   packageName,
   resolvedPath,
 }: {
   packageName: string;
   resolvedPath: string;
-}): Promise<number | undefined> => {
+}): Promise<EnvironmentVersion | undefined> => {
   let currentDirectory = dirname(resolvedPath);
 
   while (true) {
@@ -148,8 +150,9 @@ const getPackageMajorVersion = async ({
         version?: string;
       };
       if (packageJson.name === packageName) {
-        const major = packageJson.version?.match(/^(\d+)(?:\.|$)/)?.[1];
-        return major === undefined ? undefined : Number(major);
+        const raw = packageJson.version;
+        const major = raw?.match(/^(\d+)(?:\.|$)/)?.[1];
+        return raw && major ? { raw, major: Number(major) } : undefined;
       }
       // An unnamed nested package.json may only define module semantics, so
       // keep looking for the owning package. A differently named manifest
@@ -171,11 +174,17 @@ const getPackageMajorVersion = async ({
 
 const canAutoPrebundle = (
   name: EnvironmentDependencyName,
-  major: number,
-): boolean =>
-  autoPrebundleMajorRanges[name].some(
+  { major, raw }: EnvironmentVersion,
+): boolean => {
+  // jsdom 31 changed its Web IDL layout in a minor release. Opt in new
+  // minors only after testing their generated CSS rules and Blob wrappers.
+  if (name === 'jsdom' && major === 31) {
+    return /^31\.[0-3]\.(?:0|[1-9]\d*)(?:\+[\w.-]+)?$/.test(raw);
+  }
+  return autoPrebundleMajorRanges[name].some(
     ({ from, to }) => major >= from && major <= to,
   );
+};
 
 const testEnvironmentExternal = (
   { context, dependencyType, request }: Rspack.ExternalItemFunctionData,
@@ -276,7 +285,18 @@ const createTestEnvironmentBuildConfig = ({
     splitChunks: false,
   },
   module: {
-    rules: [{ test: /\.m?js$/, resolve: { fullySpecified: false } }],
+    rules: [
+      { test: /\.m?js$/, resolve: { fullySpecified: false } },
+      // jsdom 31 loads generated CSS rule classes dynamically. Resolve them
+      // relative to cssom.js before moving the bundle to a temporary directory.
+      reference.name === 'jsdom' && {
+        test: join(
+          dirname(reference.resolvedPath),
+          'jsdom/living/css/utils/cssom.js',
+        ),
+        parser: { requireDynamic: true },
+      },
+    ],
     parser: {
       javascript: {
         importDynamic: false,
@@ -316,11 +336,11 @@ const createBundleEntrySource = async (
     return `export * from ${moduleUrl};\n`;
   }
 
-  const major = await getPackageMajorVersion({
+  const version = await getPackageVersion({
     packageName: reference.packageName,
     resolvedPath: reference.resolvedPath,
   });
-  if (major === undefined || major < 29) {
+  if (!version || version.major < 29) {
     return `export * from 'jsdom';\n`;
   }
 
@@ -504,12 +524,13 @@ export const prepareTestEnvironmentModules = async ({
       if (option === false) {
         continue;
       }
-      const major = await getPackageMajorVersion({ packageName, resolvedPath });
-      const supported = major !== undefined && canAutoPrebundle(name, major);
+      const version = await getPackageVersion({ packageName, resolvedPath });
+      const supported =
+        version !== undefined && canAutoPrebundle(name, version);
       if (!supported && option !== true) {
         if (isDebug) {
           logger.debug(
-            `Skipping automatic prebundle for unsupported ${packageName} major version ${major ?? 'unknown'}; falling back to its native entry.`,
+            `Skipping automatic prebundle for unsupported ${packageName} version ${version?.raw ?? 'unknown'}; falling back to its native entry.`,
           );
         }
         continue;
