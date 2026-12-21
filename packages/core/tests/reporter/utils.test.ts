@@ -2,6 +2,8 @@ import { describe, expect, it } from '@rstest/core';
 import {
   buildPackageManagerReproCommand,
   computeSummary,
+  getWorkerReporterOptions,
+  markInternalReporter,
   pushFencedBlock,
 } from '../../src/reporter/utils';
 import type { TestFileResult, TestResult } from '../../src/types';
@@ -124,5 +126,35 @@ describe('pushFencedBlock', () => {
     const lines: string[] = [];
     pushFencedBlock(lines, 'text', content);
     expect(lines.join('\n')).toBe(`${fence}text\n${content}\n${fence}\n`);
+  });
+});
+
+describe('getWorkerReporterOptions', () => {
+  it('keeps file and suite subscriptions independent across reporters', () => {
+    const file = { onTestFileReady() {} };
+    const suite = { onTestSuiteResult() {} };
+    markInternalReporter(file);
+    markInternalReporter(suite);
+
+    expect(getWorkerReporterOptions([file])).toEqual({
+      skipFileReady: false,
+      skipSuiteEvents: true,
+    });
+    expect(getWorkerReporterOptions([suite])).toEqual({
+      skipFileReady: true,
+      skipSuiteEvents: false,
+    });
+    expect(getWorkerReporterOptions([file, suite])).toEqual({
+      skipFileReady: false,
+      skipSuiteEvents: false,
+    });
+  });
+
+  it('keeps both notifications for custom reporters that can add hooks later', () => {
+    const reporter = { onTestFileStart() {} };
+    expect(getWorkerReporterOptions([reporter])).toEqual({
+      skipFileReady: false,
+      skipSuiteEvents: false,
+    });
   });
 });

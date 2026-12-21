@@ -8,7 +8,6 @@ import type {
   SerializedError,
   InternalContext,
   InternalProjectContext,
-  RuntimeConfig,
   RuntimeRPC,
   RawTestFileResult,
   RawTestInfo,
@@ -52,7 +51,7 @@ import {
   type RunnerEventSink,
   sinkToRuntimeRpc,
 } from '../core/execution/runnerEventSink';
-import { isInternalReporter, reporterFileKey } from '../reporter/utils';
+import { getWorkerReporterOptions, reporterFileKey } from '../reporter/utils';
 import { MAX_OOM_ATTEMPTS, Pool } from './pool';
 import { WorkerOomKillError } from './poolRunner';
 import type { PoolTask, PoolWorkerKind } from './types';
@@ -78,6 +77,7 @@ const getWorkerConfig = (
   });
   return {
     runtimeConfig,
+    ...getWorkerReporterOptions(context.reporters),
     color: resolveColorEnabled(runtimeConfig.env),
     deletedEnvKeys: Object.keys(context.workerEnv).filter(
       (key) => context.workerEnv[key] === undefined,
@@ -145,9 +145,13 @@ const buildTask = async ({
   index,
   context,
   project,
-  runtimeConfig,
-  deletedEnvKeys,
-  color,
+  workerConfig: {
+    runtimeConfig,
+    deletedEnvKeys,
+    color,
+    skipFileReady,
+    skipSuiteEvents,
+  },
   setupEntries,
   setupAssets,
   assetNames,
@@ -170,9 +174,7 @@ const buildTask = async ({
   index: number;
   context: InternalContext;
   project: InternalProjectContext;
-  runtimeConfig: RuntimeConfig;
-  deletedEnvKeys: string[];
-  color: boolean;
+  workerConfig: ReturnType<typeof getWorkerConfig>;
   setupEntries: EntryInfo[];
   setupAssets: string[];
   assetNames: string[];
@@ -300,17 +302,9 @@ const buildTask = async ({
         color,
         type,
         setupEntries,
-        skipFileReady: context.reporters.every(
-          (reporter) =>
-            isInternalReporter(reporter) && !('onTestFileReady' in reporter),
-        ),
+        skipFileReady,
+        skipSuiteEvents,
         updateSnapshot,
-        skipSuiteEvents: context.reporters.every(
-          (reporter) =>
-            isInternalReporter(reporter) &&
-            !('onTestSuiteStart' in reporter) &&
-            !('onTestSuiteResult' in reporter),
-        ),
       },
       rpcMethods: {
         ...rpcMethods,
@@ -540,12 +534,9 @@ export const createPool = async ({
       onEnqueued,
     }) => {
       const projectName = project.name;
-      const { runtimeConfig, deletedEnvKeys, color } = getWorkerConfig(
-        context,
-        project,
-      );
+      const workerConfig = getWorkerConfig(context, project);
       assertWorkerEnvironmentOptions(
-        runtimeConfig.testEnvironment.options,
+        workerConfig.runtimeConfig.testEnvironment.options,
         workerKind,
       );
       const sink = createProjectSink(project);
@@ -580,9 +571,7 @@ export const createPool = async ({
                 index,
                 context,
                 project,
-                runtimeConfig,
-                deletedEnvKeys,
-                color,
+                workerConfig,
                 setupEntries,
                 setupAssets,
                 assetNames,
@@ -716,12 +705,9 @@ export const createPool = async ({
       project,
       updateSnapshot,
     }) => {
-      const { runtimeConfig, deletedEnvKeys, color } = getWorkerConfig(
-        context,
-        project,
-      );
+      const workerConfig = getWorkerConfig(context, project);
       assertWorkerEnvironmentOptions(
-        runtimeConfig.testEnvironment.options,
+        workerConfig.runtimeConfig.testEnvironment.options,
         workerKind,
       );
       const projectName = project.normalizedConfig.name;
@@ -737,9 +723,7 @@ export const createPool = async ({
             index,
             context,
             project,
-            runtimeConfig,
-            deletedEnvKeys,
-            color,
+            workerConfig,
             setupEntries,
             setupAssets,
             assetNames,
