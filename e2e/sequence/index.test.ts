@@ -299,3 +299,38 @@ describe('perf-first test sequencing', () => {
     expect(readFileSync(cacheFile, 'utf-8')).toBe(before);
   }, 90_000);
 });
+
+describe('sequence.sequencer', () => {
+  const configArgs = ['--config', 'rstest.sequencer.config.mts'];
+
+  for (const loader of ['native', 'jiti']) {
+    it.skipIf(loader === 'native' && !process.features.typescript)(
+      `loads a TypeScript sequencer through the ${loader} config loader`,
+      async ({ onTestFinished }) => {
+        // Without the sequencer the cold cache puts the largest bundle (beta) first.
+        rmSync(cacheDir, { recursive: true, force: true });
+        const run = await runOnce(onTestFinished, undefined, [
+          ...configArgs,
+          '--config-loader',
+          loader,
+        ]);
+        await run.expectExecSuccess();
+        expect(seqOrder(run.cli.stdout)).toEqual(['alpha', 'beta', 'gamma']);
+      },
+    );
+  }
+
+  it('fails the run if the sequencer drops a selected file', async ({
+    onTestFinished,
+  }) => {
+    const { cli } = await runOnce(
+      onTestFinished,
+      { SEQ_DROP: '1' },
+      configArgs,
+    );
+    await cli.exec;
+    expect(cli.exec.exitCode).toBe(1);
+    expect(cli.stderr).toContain('must return all 3 test file paths');
+    expect(seqOrder(cli.stdout)).toEqual([]);
+  });
+});

@@ -1,13 +1,15 @@
 ---
-description: 配置生命周期 Hook 和 setup 文件的执行顺序。
+description: 配置生命周期 Hook、setup 文件和测试文件的执行顺序。
 ---
+
+import { ApiMeta } from '@components/ApiMeta';
 
 # sequence
 
-- **类型：** `{ hooks?: 'stack' | 'list' | 'parallel'; setupFiles?: 'list' | 'parallel' }`
+- **类型：** `{ hooks?: 'stack' | 'list' | 'parallel'; setupFiles?: 'list' | 'parallel'; sequencer?: TestSequencer }`
 - **默认值：** `{ hooks: 'stack', setupFiles: 'list' }`
 
-配置 Rstest 生命周期 Hook 和 setup 文件的执行顺序。
+配置 Rstest 的执行顺序。
 
 ## sequence.hooks
 
@@ -64,3 +66,29 @@ export default defineConfig({
   },
 });
 ```
+
+## sequence.sequencer
+
+<ApiMeta addedVersion="1.0.0" />
+
+- **类型：** `(testPaths: string[], context: { projectName: string }) => string[] | Promise<string[]>`
+- **默认值：** `undefined`
+
+在根配置中设置 `sequence.sequencer`，可自定义测试文件的调度顺序。筛选和分片完成后，Rstest 会对每个有选中文件的项目调用一次回调，传入按默认顺序排列的文件绝对路径。返回的数组必须包含所有传入的路径，且每个路径只能出现一次。
+
+例如，可以优先调度冒烟测试，同时保留各组内的[默认顺序](/config/test/pool#测试文件调度)。
+
+```ts filename="rstest.config.ts"
+import { defineConfig, type TestSequencer } from '@rstest/core';
+
+const priority = (path: string) => (path.endsWith('.smoke.test.ts') ? 0 : 1);
+
+const sequencer: TestSequencer = (paths) =>
+  paths.sort((a, b) => priority(a) - priority(b));
+
+export default defineConfig({
+  sequence: { sequencer },
+});
+```
+
+在监听模式下，回调只会收到本次重新运行选中的文件。在 Browser Mode 中，同一项目的所有浏览器实例共用同一顺序。使用多个 worker 时，文件的完成顺序可能与调度顺序不同。

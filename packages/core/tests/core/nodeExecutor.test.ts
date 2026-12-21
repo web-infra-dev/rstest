@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, rs } from '@rstest/core';
+import type { TestSequencer } from '../../src/types';
 import type { RsbuildInstance } from '@rsbuild/core';
 import { createSetupFileState } from '../../src/core/config/setupFileState';
 import {
@@ -122,11 +123,12 @@ const createMockProject = (
   },
 });
 
-const createMockContext = () =>
+const createMockContext = (sequencer?: TestSequencer) =>
   ({
     rootPath: '/repo',
     normalizedConfig: {
       bail: 0,
+      sequence: { hooks: 'stack', setupFiles: 'list', sequencer },
       onlyFailures: false,
       testNamePattern: undefined,
       shard: undefined,
@@ -218,14 +220,14 @@ describe('createNodeExecutor pool lifecycle', () => {
 
   const makeExecutor = (
     projects: ReturnType<typeof createMockProject>[],
-    options?: { isWatchMode?: boolean },
+    options?: { isWatchMode?: boolean; sequencer?: TestSequencer },
   ) => {
     const traceRun = createTraceController({
       enabled: false,
       rootPath: '/repo',
       embedded: false,
     }).beginRun();
-    return createNodeExecutor(createMockContext(), {
+    return createNodeExecutor(createMockContext(options?.sequencer), {
       rsbuildInstance: {} as RsbuildInstance,
       setupFileState: createSetupFileState(),
       globTestSourceEntries: async () => ({}),
@@ -260,6 +262,32 @@ describe('createNodeExecutor pool lifecycle', () => {
 
     await executor.close();
     expect(closeServerCalls).toBe(1);
+  });
+
+  it('keeps sibling results when a project sequencer rejects', async () => {
+    const error = new Error('timings unavailable');
+    const executor = makeExecutor(
+      [createMockProject('app'), createMockProject('lib')],
+      {
+        async sequencer(paths, { projectName }) {
+          if (projectName === 'app') throw error;
+          return paths;
+        },
+      },
+    );
+
+    const outcome = await executor.runCycle({
+      buildId: 1,
+      mode: 'all',
+      updateSnapshot: 'none',
+      onSelected: async () => undefined,
+    });
+
+    expect(outcome.errors).toEqual([error]);
+    expect(outcome.failure).toBe('setup');
+    expect(outcome.testPaths).toEqual(['/repo/lib.test.ts']);
+    expect(outcome.results).toHaveLength(1);
+    expect(poolCloseCalls).toBe(1);
   });
 
   it('records pool close errors on the outcome without discarding test results', async () => {
