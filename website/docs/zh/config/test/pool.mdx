@@ -158,9 +158,7 @@ npx rstest --pool.maxWorkers 1
 
 ### `pool.memoryLimit`
 
-每个测试文件结束后，Rstest 会检查 VM worker 的 V8 `heapUsed`。首次达到 `pool.memoryLimit` 时，Rstest 会尝试执行垃圾回收（GC）并重新检查。如果堆占用仍达到或超过阈值，Rstest 会更换 worker。
-
-后续文件再次达到阈值时，如果近期 GC 平均释放的堆内存比例低于 25%，且堆占用比上一个文件结束时增长了不到阈值的一半，Rstest 会跳过 GC，直接更换 worker。每个 worker 独立记录回收率，最近一次回收率和之前的平均值各占一半权重。
+每个测试文件结束后，Rstest 会检查 VM worker 的 V8 `heapUsed`。当堆占用达到 `pool.memoryLimit` 时，Rstest 可能会先尝试垃圾回收（GC），以避免不必要的 worker 重启。如果堆占用仍达到或超过阈值，Rstest 会更换 worker。
 
 `vmForks` 和 `vmThreads` 的默认阈值为 `系统内存 / maxWorkers`。
 

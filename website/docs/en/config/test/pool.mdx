@@ -158,9 +158,7 @@ Common values:
 
 ### `pool.memoryLimit`
 
-After each test file, Rstest checks the VM worker's V8 `heapUsed` against `pool.memoryLimit`. The first time usage reaches the threshold, Rstest requests garbage collection (GC) and checks again. If usage stays at or above the threshold, Rstest replaces the worker.
-
-When the heap reaches the threshold again, Rstest can skip GC and replace the worker directly if recent collections freed less than 25% of the heap on average and heap usage grew by less than half the limit since the previous file ended. Each worker tracks its own history, giving the latest collection and its previous average equal weight.
+After each test file, Rstest checks the VM worker's V8 `heapUsed`. When heap usage reaches `pool.memoryLimit`, Rstest may first request garbage collection (GC) to avoid an unnecessary worker restart. If heap usage remains at or above the threshold, Rstest replaces the worker.
 
 For `vmForks` and `vmThreads`, the default threshold is `system memory / maxWorkers`.
 
