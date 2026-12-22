@@ -130,7 +130,7 @@ test('counter increments on click', async () => {
 
 ## Headless vs headed mode
 
-By default, Browser Mode uses headless mode in CI environments and headed mode (showing the browser window) during local development. Configure [`browser.headless`](/config/test/browser#headless) or pass `--browser.headless` to override this behavior.
+By default, Browser Mode uses headless mode in CI, AI coding agent environments, and Linux without a display (`DISPLAY` / `WAYLAND_DISPLAY`), and headed mode (showing the browser window) in desktop local development. Configure [`browser.headless`](/config/test/browser#headless) or pass `--browser.headless` / `--no-browser.headless` to override this behavior.
 
 The headed window shows the running file in **Preview**. After the run, **Results** opens the first failure or shows a summary if all tests pass. Select a file to see its tests and durations. Watch reruns return to the file, test, and view you selected.
 

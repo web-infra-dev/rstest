@@ -332,7 +332,7 @@ export type BrowserModeConfig = {
   /**
    * Run browser in headless mode.
    *
-   * @default Inferred from CI environment. `true` in CI, `false` otherwise.
+   * @default `true` in CI, AI coding agents, or Linux without a display (`DISPLAY` / `WAYLAND_DISPLAY`); `false` otherwise.
    */
   headless?: boolean;
   /**

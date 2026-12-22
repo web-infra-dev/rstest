@@ -5,9 +5,20 @@ import type { RstestConfig } from '../../src/types';
 // Mock std-env to ensure consistent snapshot across environments
 rs.mock('std-env', () => ({
   isCI: false,
+  detectAgent: () => ({}),
 }));
 
 process.env.DEBUG = 'false';
+
+beforeEach(() => {
+  rs.stubEnv('DISPLAY', ':99');
+  rs.stubEnv('WAYLAND_DISPLAY', undefined);
+  rs.stubEnv('ANTIGRAVITY_AGENT', undefined);
+});
+
+afterEach(() => {
+  rs.unstubAllEnvs();
+});
 
 const rootPath = join(__dirname, '../..');
 

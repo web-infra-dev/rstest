@@ -90,8 +90,8 @@ const defaultBrowser = {
   enabled: false,
   provider: 'playwright',
   instances: [{ browserName: 'chromium' }],
-  headless: true, // CI 环境；本地开发为 false
-  screenshotFailures: true, // 默认与 browser.headless 一致（CI 为 true，本地为 false）
+  headless: true, // CI、AI Agent 或无图形界面的 Linux 环境为 true，其他环境为 false
+  screenshotFailures: true, // 默认与 browser.headless 一致
   port: undefined, // 随机可用端口
   viewport: { width: 1280, height: 720 },
   strictPort: false,
@@ -239,8 +239,8 @@ export default defineConfig({
 ### headless
 
 - **类型：** `boolean`
-- **默认值：** CI 环境为 `true`，本地开发为 `false`
-- **CLI：** `--browser.headless`
+- **默认值：** 在 CI、AI Agent 或无图形界面的 Linux 环境（未设置 `DISPLAY` 和 `WAYLAND_DISPLAY`）下为 `true`，其他环境为 `false`
+- **CLI：** `--browser.headless`、`--no-browser.headless`
 
 以 headless 模式（不打开浏览器 UI 窗口）运行浏览器。[`instances`](#instances) 中的每一项均可按浏览器覆盖此配置，关于 headed 与 headless 协同运行的行为详见[启动规则](#launch-rules)。
 
@@ -256,7 +256,7 @@ export default defineConfig({
 });
 ```
 
-如果希望本地调试使用 headed 模式、CI 中使用 headless，可配置 `headless: process.env.CI === 'true'`。GitHub Actions 工作流示例见 [CI 集成](/guide/advanced/ci)。
+如需在任意环境下强制使用 headed 模式，可传入 `--no-browser.headless`（或 `--browser.headless=false`），或在配置中设置 `headless: false`。设置 [`RSTEST_NO_AGENT=1`](/api/runtime-api/environment-variables#rstest_no_agent) 可关闭 AI Agent 检测，但无图形界面的 Linux 环境（未设置 `DISPLAY` 和 `WAYLAND_DISPLAY`）仍会默认启用 headless。GitHub Actions 工作流示例见 [CI 集成](/guide/advanced/ci)。
 
 ### screenshotFailures
 
