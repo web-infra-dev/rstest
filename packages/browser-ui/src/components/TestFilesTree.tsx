@@ -1,7 +1,6 @@
 import { Skeleton, Tree } from 'antd';
-import type { GlobalToken } from 'antd/es/theme/interface';
 import type { DataNode } from 'antd/es/tree';
-import { ChevronDown, ChevronRight, Package } from 'lucide-react';
+import { ChevronRight, Package } from 'lucide-react';
 import React, { useCallback, useMemo } from 'react';
 import {
   appendSuiteSegment,
@@ -15,7 +14,7 @@ import type {
   TestFileInfo,
   TestSelection,
 } from '../types';
-import { openInEditor, toRelativePath } from '../utils';
+import { openInEditor, rerunPattern, toRelativePath } from '../utils';
 import {
   type CaseInfo,
   type CaseStatus,
@@ -44,7 +43,6 @@ type TestFilesTreeProps = {
   openFiles: string[];
   selection: TestSelection | null;
   selectedCase?: CaseInfo;
-  token: GlobalToken;
   filterText: string;
   onExpandChange: (keys: string[]) => void;
   onSelect: (selection: TestSelection) => void;
@@ -67,14 +65,6 @@ type TreeNode = {
   cases: CaseInfo[];
 };
 
-const rerunPattern = (names: string[], type: 'case' | 'suite'): string => {
-  // A literal " > " selects the runner's suite-qualified name format.
-  const separator = ' > ';
-  const fullName = names.filter(Boolean).join(separator);
-  const literal = fullName.replace(/[|\\{}()[\]^$+*?.]/g, '\\$&');
-  return `^${literal}${type === 'suite' ? separator : '$'}`;
-};
-
 // ============================================================================
 // TestFilesTree Component
 // ============================================================================
@@ -90,7 +80,6 @@ export const TestFilesTree: React.FC<TestFilesTreeProps> = ({
   openFiles,
   selection,
   selectedCase,
-  token,
   filterText,
   onExpandChange,
   onSelect,
@@ -233,7 +222,6 @@ export const TestFilesTree: React.FC<TestFilesTreeProps> = ({
                       }
                     : undefined
                 }
-                buttonTextColor={token.colorTextSecondary}
               />
             ),
             children: toDataNodes(child, suiteKey),
@@ -267,7 +255,6 @@ export const TestFilesTree: React.FC<TestFilesTreeProps> = ({
                       }
                     : undefined
                 }
-                buttonTextColor={token.colorTextSecondary}
               />
             ),
             isLeaf: true,
@@ -279,7 +266,7 @@ export const TestFilesTree: React.FC<TestFilesTreeProps> = ({
 
       return toDataNodes(root, file);
     },
-    [connected, onRerunTestCase, token.colorTextSecondary],
+    [connected, onRerunTestCase],
   );
 
   const treeData: SelectableNode[] = useMemo(() => {
@@ -324,7 +311,6 @@ export const TestFilesTree: React.FC<TestFilesTreeProps> = ({
                   }
                 : undefined
             }
-            textColor={token.colorTextSecondary}
           />
         ),
         children: buildNestedTree(filePath, cases),
@@ -364,21 +350,21 @@ export const TestFilesTree: React.FC<TestFilesTreeProps> = ({
           key: projectKey,
           title: (
             <div
-              className="flex items-center gap-1.5"
+              className="flex min-w-0 items-center gap-1.5"
               data-testid="test-project-title"
               data-test-project={projectName}
             >
               <Package
-                size={14}
+                size={13}
                 style={{ color: projectMeta.color }}
-                strokeWidth={2.5}
+                strokeWidth={2}
                 className="shrink-0"
               />
-              <span
-                className="truncate text-sm font-medium"
-                style={{ color: token.colorText }}
-              >
+              <span className="min-w-0 flex-1 truncate text-[12.5px] font-semibold text-(--foreground)">
                 {projectName}
+              </span>
+              <span className="shrink-0 rounded bg-(--muted) px-1.5 py-0.5 font-mono text-[10px] leading-none text-(--muted-foreground)">
+                {projectFiles.length}
               </span>
             </div>
           ),
@@ -399,7 +385,6 @@ export const TestFilesTree: React.FC<TestFilesTreeProps> = ({
     rootPath,
     fileStates,
     filteredTestFiles,
-    token,
   ]);
 
   // Loading state
@@ -423,8 +408,10 @@ export const TestFilesTree: React.FC<TestFilesTreeProps> = ({
   // Disconnected state
   if (!connected) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-2">
-        <span className="text-(--warning)">Reconnecting...</span>
+      <div className="flex h-full flex-col items-center justify-center gap-2 p-4">
+        <span className="text-xs font-medium text-(--warning)">
+          Reconnecting...
+        </span>
       </div>
     );
   }
@@ -432,8 +419,8 @@ export const TestFilesTree: React.FC<TestFilesTreeProps> = ({
   // Empty state
   if (testFiles.length === 0) {
     return (
-      <div className="flex h-full items-center justify-center">
-        <span className="text-(--muted-foreground)">
+      <div className="flex h-full items-center justify-center p-4">
+        <span className="text-xs text-(--muted-foreground)">
           No test files detected
         </span>
       </div>
@@ -443,8 +430,8 @@ export const TestFilesTree: React.FC<TestFilesTreeProps> = ({
   // No results after filtering
   if (filteredTestFiles.length === 0) {
     return (
-      <div className="flex h-full items-center justify-center">
-        <span className="text-(--muted-foreground)">
+      <div className="flex h-full items-center justify-center p-4">
+        <span className="text-xs text-(--muted-foreground)">
           No matching tests found
         </span>
       </div>
@@ -466,13 +453,13 @@ export const TestFilesTree: React.FC<TestFilesTreeProps> = ({
       blockNode
       data-testid="test-files-tree"
       showLine={false}
-      switcherIcon={(props: { expanded?: boolean }) =>
-        props.expanded ? (
-          <ChevronDown size={12} strokeWidth={2.5} />
-        ) : (
-          <ChevronRight size={12} strokeWidth={2.5} />
-        )
-      }
+      switcherIcon={(props: { expanded?: boolean }) => (
+        <ChevronRight
+          size={13}
+          strokeWidth={2.5}
+          className={`transition-transform duration-150 ${props.expanded ? 'rotate-90' : ''}`}
+        />
+      )}
       showIcon
       expandAction="click"
       expandedKeys={openFiles}
@@ -488,8 +475,7 @@ export const TestFilesTree: React.FC<TestFilesTreeProps> = ({
         if (info.node.selection) onSelect(info.node.selection);
       }}
       treeData={treeData}
-      className="bg-transparent"
-      style={{ marginLeft: '16px' }}
+      className="rstest-tree"
     />
   );
 };

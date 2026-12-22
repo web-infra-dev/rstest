@@ -1,7 +1,15 @@
+/* cspell:ignore nums */
 import { DEFAULT_BROWSER_VIEWPORT } from '@rstest/browser/protocol';
 import { Button, InputNumber, Popover, Select, Tooltip } from 'antd';
 import type { GlobalToken } from 'antd/es/theme/interface';
-import { Maximize, Ratio, Scaling, Smartphone, Tablet } from 'lucide-react';
+import {
+  ChevronDown,
+  Maximize,
+  Ratio,
+  Scaling,
+  Smartphone,
+  Tablet,
+} from 'lucide-react';
 import React, { useMemo, useRef, useState } from 'react';
 import { clamp, type ViewportSelection } from '../utils/viewport';
 import {
@@ -33,10 +41,10 @@ const currentLabel = (value: ViewportSelection): string => {
 
 const currentIcon = (value: ViewportSelection): React.ReactNode => {
   if (value.mode === 'full') {
-    return <Maximize size={14} strokeWidth={2.2} />;
+    return <Maximize size={13} strokeWidth={2} />;
   }
   if (value.mode === 'responsive') {
-    return <Scaling size={14} strokeWidth={2.2} />;
+    return <Scaling size={13} strokeWidth={2} />;
   }
 
   const label = getPresetInfo(value.preset).label;
@@ -46,9 +54,9 @@ const currentIcon = (value: ViewportSelection): React.ReactNode => {
     label.startsWith('Nest Hub') ||
     label.includes('Fold')
   ) {
-    return <Tablet size={14} strokeWidth={2.2} />;
+    return <Tablet size={13} strokeWidth={2} />;
   }
-  return <Smartphone size={14} strokeWidth={2.2} />;
+  return <Smartphone size={13} strokeWidth={2} />;
 };
 
 export const ViewportSelector: React.FC<ViewportSelectorProps> = ({
@@ -83,13 +91,15 @@ export const ViewportSelector: React.FC<ViewportSelectorProps> = ({
   );
 
   const popover = (
-    <div className="w-[280px]" data-testid="viewport-popover">
-      <div className="flex items-center gap-2">
+    <div className="w-[272px] p-0.5" data-testid="viewport-popover">
+      <div className="mb-1.5 text-[11px] font-medium text-(--muted-foreground)">
+        Viewport
+      </div>
+      <div className="flex items-center gap-1.5">
         <Select
           value={selectValue}
           options={options}
           listHeight={280}
-          dropdownStyle={{ maxHeight: 280, overflowY: 'auto' }}
           onChange={(next: string) => {
             if (next === 'full') {
               onChange({ mode: 'full' });
@@ -127,10 +137,11 @@ export const ViewportSelector: React.FC<ViewportSelectorProps> = ({
             type="text"
             size="small"
             disabled={value.mode === 'full'}
-            className="flex h-7 w-7 items-center justify-center rounded-md p-0 text-(--accents-4) hover:text-foreground hover:bg-(--accents-1) transition-all"
+            className="flex h-6 w-6 items-center justify-center rounded-md p-0"
+            style={{ color: token.colorTextDescription }}
             data-testid="viewport-rotate"
             aria-label="Rotate viewport"
-            icon={<Ratio size={14} strokeWidth={2.2} />}
+            icon={<Ratio size={13} strokeWidth={2} />}
             onClick={() => {
               if (value.mode === 'full') return;
               if (value.mode === 'responsive') {
@@ -159,7 +170,7 @@ export const ViewportSelector: React.FC<ViewportSelectorProps> = ({
 
       {value.mode === 'responsive' && (
         <div
-          className="mt-3 flex items-center gap-2"
+          className="mt-2.5 flex items-center gap-2"
           data-testid="viewport-inputs"
         >
           <InputNumber
@@ -174,11 +185,13 @@ export const ViewportSelector: React.FC<ViewportSelectorProps> = ({
               onChange({ mode: 'responsive', width, height: value.height });
             }}
             size="small"
-            className="w-[120px]"
+            className="flex-1 font-mono"
             data-testid="viewport-width-input"
             aria-label="Viewport width"
           />
-          <span className="text-(--accents-4) select-none">x</span>
+          <span className="select-none font-mono text-xs text-(--muted-foreground)">
+            x
+          </span>
           <InputNumber
             min={1}
             max={10000}
@@ -191,7 +204,7 @@ export const ViewportSelector: React.FC<ViewportSelectorProps> = ({
               onChange({ mode: 'responsive', width: value.width, height });
             }}
             size="small"
-            className="w-[120px]"
+            className="flex-1 font-mono"
             data-testid="viewport-height-input"
             aria-label="Viewport height"
           />
@@ -208,23 +221,24 @@ export const ViewportSelector: React.FC<ViewportSelectorProps> = ({
       onOpenChange={setOpen}
       placement="bottomRight"
     >
-      <Button
-        type="text"
-        size="small"
-        className="flex h-7 items-center gap-2 rounded-md px-2 text-(--accents-6) hover:text-foreground hover:bg-(--accents-1) transition-all"
+      <button
+        type="button"
+        className="inline-flex h-[28px] cursor-pointer items-center gap-1.5 rounded-md border border-solid border-(--border) bg-(--background) px-2 font-[inherit] text-(--accents-7) transition-colors hover:border-(--accents-3) hover:text-(--foreground)"
         data-testid="viewport-button"
         aria-label="Viewport"
       >
-        <span className="flex h-4 w-4 items-center justify-center text-(--accents-5)">
+        <span className="flex h-3.5 w-3.5 items-center justify-center text-(--muted-foreground)">
           {currentIcon(value)}
         </span>
-        <span
-          className="text-[12px] font-mono tracking-tight leading-none"
-          style={{ color: token.colorTextSecondary }}
-        >
+        <span className="font-mono text-[11.5px] leading-none tracking-tight tabular-nums">
           {currentLabel(value)}
         </span>
-      </Button>
+        <ChevronDown
+          size={12}
+          strokeWidth={2}
+          className="text-(--muted-foreground)"
+        />
+      </button>
     </Popover>
   );
 };
