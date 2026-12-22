@@ -85,6 +85,38 @@ it('keeps text next to an ASCII key unless the full key exists', () => {
   expect(formatName('$a和$b', { a: 1, b: 2 }, 0)).toBe('1和2');
 });
 
+it('reads a proxy-backed ASCII prefix once before a suffix', () => {
+  let reads = 0;
+  const task = new Proxy(
+    {},
+    {
+      get(_, key) {
+        if (key !== 'ms') return undefined;
+        reads++;
+        return 0;
+      },
+    },
+  );
+  expect(formatName('耗时$task.ms毫秒', { task }, 0)).toBe('耗时0毫秒');
+  expect(reads).toBe(1);
+});
+
+it('reads a proxy-backed Unicode key once before another placeholder', () => {
+  let reads = 0;
+  const row = new Proxy(
+    { na: 2, b: 3 },
+    {
+      get(target, key) {
+        if (key !== 'naïve') return Reflect.get(target, key);
+        reads++;
+        return 1;
+      },
+    },
+  );
+  expect(formatName('$naïve$b', row, 0)).toBe('13');
+  expect(reads).toBe(1);
+});
+
 it('keeps later placeholders when a dotted key cannot be resolved', () => {
   const title = '$task.ms毫秒和$count个';
   for (const row of [{}, { task: undefined }, { task: null }, { task: {} }]) {

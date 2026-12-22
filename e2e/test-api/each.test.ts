@@ -178,6 +178,16 @@ it.each([{ count: 3, task: { ms: 4 } }])(
   },
 );
 
+const proxyRow = new Proxy(
+  {},
+  {
+    get: (_, key) => (key === 'count' ? 3 : undefined),
+  },
+);
+it.each([proxyRow])('共$count个', () => {
+  expect(expect.getState().currentTestName).toBe('共3个');
+});
+
 it.each([
   { task: null, count: 3 },
   { task: {}, count: 7 },

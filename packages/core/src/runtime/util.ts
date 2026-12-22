@@ -307,20 +307,24 @@ function resolveProperty(value: unknown, path: string) {
     const asciiEnd = key.search(/[^\w$]/);
     if (asciiEnd === -1 || (parent && key in parent)) continue;
 
-    // Keep a Unicode name like `$naïve` intact before a second placeholder.
+    // A Proxy can return a value for a key that fails the `in` check.
+    // Read each candidate once, starting with the Unicode name in `$naïve$b`.
     const next = key.indexOf('$', asciiEnd);
     if (next !== -1) {
       const name = key.slice(0, next);
-      if (asciiEnd === 0 || (parent && name in parent)) {
-        return { value: parent?.[name], length: start + next };
+      value = parent?.[name];
+      if (asciiEnd === 0 || value !== undefined || (parent && name in parent)) {
+        return { value, length: start + next };
       }
     }
 
     // In `$task.ms毫秒和$count`, a missing path must still leave `毫秒和$count`
     // for the template scanner.
+    if (asciiEnd === 0) continue;
     const prefix = key.slice(0, asciiEnd);
-    if (asciiEnd > 0 && (next !== -1 || (parent && prefix in parent))) {
-      return { value: parent?.[prefix], length: start + asciiEnd };
+    value = parent?.[prefix];
+    if (next !== -1 || value !== undefined || (parent && prefix in parent)) {
+      return { value, length: start + asciiEnd };
     }
   }
   return { value, length: path.length };
