@@ -243,7 +243,7 @@ overrides:
 
 patchedDependencies:
   '@vitest/snapshot@4.1.12': 20de7145b5c9117e508a72d66edf4d9077e833d40929bcb73a13e9c46a6f0e1f
-  chai@6.3.0: e786784dff4ca22e7f2e06d6867c27d38f48ddf883277741ddd777b873132600
+  chai@6.3.0: 76f10ad89b05a1135713f527566044fd4f745d01d15315a456a0e3f9f38fdc2f
   webpack-license-plugin@4.5.1: 81ef529661db8cd15383f446caaeb02a0e8e8909c386ebe9b91ec16cf3a7b0d6
 
 importers:
@@ -1546,7 +1546,7 @@ importers:
         version: 7.1.1
       chai:
         specifier: ^6.3.0
-        version: 6.3.0(patch_hash=e786784dff4ca22e7f2e06d6867c27d38f48ddf883277741ddd777b873132600)
+        version: 6.3.0(patch_hash=76f10ad89b05a1135713f527566044fd4f745d01d15315a456a0e3f9f38fdc2f)
       chokidar:
         specifier: ^5.0.0
         version: 5.0.0
@@ -11626,7 +11626,7 @@ snapshots:
       '@types/chai': 5.2.3
       '@vitest/spy': 4.1.12
       '@vitest/utils': 4.1.12
-      chai: 6.3.0(patch_hash=e786784dff4ca22e7f2e06d6867c27d38f48ddf883277741ddd777b873132600)
+      chai: 6.3.0(patch_hash=76f10ad89b05a1135713f527566044fd4f745d01d15315a456a0e3f9f38fdc2f)
       tinyrainbow: 3.1.0
 
   '@vitest/pretty-format@4.1.12':
@@ -12146,7 +12146,7 @@ snapshots:
 
   ccount@2.0.1: {}
 
-  chai@6.3.0(patch_hash=e786784dff4ca22e7f2e06d6867c27d38f48ddf883277741ddd777b873132600): {}
+  chai@6.3.0(patch_hash=76f10ad89b05a1135713f527566044fd4f745d01d15315a456a0e3f9f38fdc2f): {}
 
   chalk-template@0.4.0:
     dependencies:

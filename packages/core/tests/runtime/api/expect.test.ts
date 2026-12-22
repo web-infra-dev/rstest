@@ -1,5 +1,5 @@
 import { GLOBAL_EXPECT } from '@vitest/expect';
-import { config as chaiConfig, util } from 'chai';
+import { config as chaiConfig, use, util } from 'chai';
 import vm from 'node:vm';
 import {
   createExpect,
@@ -86,6 +86,17 @@ it('resets omitted Chai options before applying the next project config', () => 
 
   expect(chaiConfig.showDiff).toBe(true);
   expect(chaiConfig.truncateThreshold).toBe(40);
+});
+
+it('deduplicates Chai plugins only after successful registration', () => {
+  const plugin = rs.fn().mockImplementationOnce(() => {
+    throw new Error('failed to install');
+  });
+
+  expect(() => use(plugin)).toThrow('failed to install');
+  use(plugin);
+  use(plugin);
+  expect(plugin).toHaveBeenCalledTimes(2);
 });
 
 it('restores pre-existing equality testers and overridden matchers', () => {
