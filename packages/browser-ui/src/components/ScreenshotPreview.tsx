@@ -1,4 +1,5 @@
 import type { ScreenshotComparison } from '@rstest/browser/protocol';
+import { ChevronRight } from 'lucide-react';
 import { useRef, useState } from 'react';
 
 export function ScreenshotPreview({
@@ -21,7 +22,7 @@ export function ScreenshotPreview({
 
   return (
     <>
-      <pre className="m-0 wrap-anywhere whitespace-pre-wrap font-mono">
+      <pre className="m-0 overflow-x-auto rounded-md border border-solid border-(--border) bg-(--background) p-3 wrap-anywhere whitespace-pre-wrap font-mono text-[12px] leading-relaxed text-(--foreground)">
         {summary}
       </pre>
       <div
@@ -29,14 +30,18 @@ export function ScreenshotPreview({
         aria-label="Screenshot comparison"
         data-testid="screenshot-comparison"
         tabIndex={0}
-        className="my-3 max-h-[min(55vh,34rem)] overflow-auto focus-visible:outline-(--ds-blue-700)"
+        className="my-3 max-h-[min(55vh,34rem)] overflow-auto rounded-md border border-solid border-(--border) bg-(--background) px-3 pb-3 focus-visible:outline-(--ds-blue-700)"
       >
-        <div className="sticky top-0 z-1 grid grid-cols-2 items-center gap-x-3 bg-(--background) pb-1.5">
-          <span className="text-xs font-semibold">Expected</span>
+        <div className="sticky top-0 z-1 mb-2.5 grid grid-cols-2 items-center gap-x-3 border-0 border-b border-solid border-(--border) bg-(--background) py-2">
+          <span className="text-[11.5px] font-semibold text-(--foreground)">
+            Expected
+          </span>
           <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-            <span className="text-xs font-semibold">Actual</span>
+            <span className="text-[11.5px] font-semibold text-(--foreground)">
+              Actual
+            </span>
             {images.regions && (
-              <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-(--accents-6)">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11.5px] text-(--muted-foreground) hover:text-(--foreground)">
                 <input
                   type="checkbox"
                   checked={highlight}
@@ -68,7 +73,7 @@ export function ScreenshotPreview({
               aria-label={`Open ${label.toLowerCase()} screenshot at original size`}
               data-testid={`screenshot-open-${label.toLowerCase()}`}
               onClick={() => openImage(label, original)}
-              className="flex w-full min-w-0 cursor-zoom-in justify-center overflow-hidden rounded-md border border-solid border-(--border) bg-(--muted) p-1 focus-visible:outline-(--ds-blue-700)"
+              className="rstest-checkerboard flex w-full min-w-0 cursor-zoom-in justify-center overflow-hidden rounded-md border border-solid border-(--border) p-1.5 transition-colors hover:border-(--accents-4) focus-visible:outline-(--ds-blue-700)"
             >
               <img
                 src={`data:image/png;base64,${preview}`}
@@ -79,47 +84,54 @@ export function ScreenshotPreview({
           ))}
         </div>
       </div>
-      <details className="mt-2 text-(--accents-6)">
+      <details className="group mt-2.5 overflow-hidden rounded-md border border-solid border-(--border) bg-(--background) text-(--muted-foreground)">
         <summary
           data-testid="screenshot-details-toggle"
-          className="w-fit cursor-pointer"
+          className="flex cursor-pointer list-none items-center gap-1.5 px-3 py-2 text-[12px] font-medium select-none transition-colors hover:bg-(--surface-hover) hover:text-(--foreground) [&::-webkit-details-marker]:hidden"
         >
-          Snapshot details
+          <ChevronRight
+            size={13}
+            strokeWidth={2.2}
+            className="shrink-0 transition-transform duration-150 group-open:rotate-90"
+          />
+          <span>Snapshot details</span>
         </summary>
-        <button
-          type="button"
-          data-testid="screenshot-open-diff"
-          className="mt-2 cursor-pointer border-0 bg-transparent p-0 font-[inherit] text-(--ds-blue-700) underline"
-          onClick={() => openImage(diffLabel, images.diff)}
-        >
-          View {diffLabel.toLowerCase()}
-        </button>
-        {details.length > 0 && (
-          <pre className="mb-0 wrap-anywhere whitespace-pre-wrap font-mono">
-            {details.join('\n')}
-          </pre>
-        )}
+        <div className="space-y-2 border-0 border-t border-solid border-(--border) p-3">
+          <button
+            type="button"
+            data-testid="screenshot-open-diff"
+            className="cursor-pointer rounded-md border border-solid border-(--border) bg-(--surface) px-2.5 py-1 font-[inherit] text-[11.5px] font-medium text-(--ds-blue-700) transition-colors hover:bg-(--surface-hover)"
+            onClick={() => openImage(diffLabel, images.diff)}
+          >
+            View {diffLabel.toLowerCase()}
+          </button>
+          {details.length > 0 && (
+            <pre className="m-0 overflow-x-auto rounded-md border border-solid border-(--border) bg-(--surface) p-3 wrap-anywhere whitespace-pre-wrap font-mono text-[11.5px] leading-relaxed text-(--accents-6)">
+              {details.join('\n')}
+            </pre>
+          )}
+        </div>
       </details>
       <dialog
         ref={dialog}
         aria-label={enlarged?.label}
         onClose={() => setEnlarged(undefined)}
-        className="m-auto max-h-[92vh] max-w-[94vw] overflow-hidden rounded-lg border border-solid border-(--border) bg-(--background) p-0 text-(--foreground) shadow-xl backdrop:backdrop-brightness-50"
+        className="m-auto max-h-[92vh] max-w-[94vw] overflow-hidden rounded-lg border border-solid border-(--border) bg-(--surface) p-0 text-(--foreground) shadow-2xl backdrop:backdrop-brightness-50"
       >
-        <div className="flex items-center justify-between gap-6 border-0 border-b border-solid border-(--border) px-3 py-2 text-sm">
-          <strong>{enlarged?.label}</strong>
+        <div className="flex items-center justify-between gap-6 border-0 border-b border-solid border-(--border) bg-(--surface) px-3.5 py-2.5 text-[13px]">
+          <strong className="font-semibold">{enlarged?.label}</strong>
           <form method="dialog" className="m-0">
             <button
               type="submit"
               data-testid="screenshot-close-image"
-              className="cursor-pointer rounded border-0 bg-(--muted) px-2 py-1 text-xs text-(--foreground)"
+              className="cursor-pointer rounded-md border border-solid border-(--border) bg-(--background) px-2.5 py-1 text-[11.5px] font-medium text-(--foreground) transition-colors hover:bg-(--surface-hover)"
             >
               Close
             </button>
           </form>
         </div>
         {enlarged && (
-          <div className="max-h-[80vh] overflow-auto bg-(--muted)">
+          <div className="rstest-checkerboard max-h-[80vh] overflow-auto p-3">
             <img
               src={`data:image/png;base64,${enlarged.png}`}
               alt={enlarged.label}

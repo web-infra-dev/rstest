@@ -1,8 +1,10 @@
-import { Button, Tooltip } from 'antd';
+import { Tooltip } from 'antd';
 import { RotateCw, SquareArrowOutUpRight } from 'lucide-react';
-import React from 'react';
+import type React from 'react';
 import { useStatusFlash } from '../hooks/useStatusFlash';
+import { splitRelativePath } from '../utils';
 import type { TestStatus } from '../utils/constants';
+import { TreeActionButton } from './TreeActionButton';
 
 type TestFileTitleProps = {
   icon: React.ReactNode;
@@ -12,10 +14,8 @@ type TestFileTitleProps = {
   filePath: string;
   onOpen: () => void;
   onRerun?: () => void;
-  textColor: string;
 };
 
-/** Statuses that trigger a flash animation on icon change */
 const FLASH_STATUSES: TestStatus[] = ['passed', 'failed', 'skipped'];
 
 export const TestFileTitle: React.FC<TestFileTitleProps> = ({
@@ -26,20 +26,20 @@ export const TestFileTitle: React.FC<TestFileTitleProps> = ({
   filePath,
   onOpen,
   onRerun,
-  textColor,
 }) => {
   const flashKey = useStatusFlash(status, FLASH_STATUSES);
+  const { dir, name } = splitRelativePath(relativePath);
 
   return (
     <div
-      className="group grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2"
+      className="flex w-full min-w-0 items-center gap-1.5"
       data-testid="test-file-title"
       data-test-file={filePath}
       data-test-status={status}
     >
       <span
         key={flashKey}
-        className={`flex w-[16px] shrink-0 items-center justify-center ${flashKey > 0 ? 'status-icon-flash' : ''}`}
+        className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center ${flashKey > 0 ? 'status-icon-flash' : ''}`}
         style={{ color: iconColor }}
       >
         {icon}
@@ -52,42 +52,28 @@ export const TestFileTitle: React.FC<TestFileTitleProps> = ({
             maxWidth: 'none',
           },
         }}
+        mouseEnterDelay={0.5}
         mouseLeaveDelay={0}
       >
-        <span className="truncate font-mono text-[12px] font-medium tracking-tight opacity-90">
-          {relativePath}
+        <span className="min-w-0 flex-1 truncate font-mono text-[12px] tracking-tight">
+          {dir && <span className="text-(--muted-foreground)">{dir}/</span>}
+          <span className="font-medium text-(--foreground)">{name}</span>
         </span>
       </Tooltip>
-      <div className="flex items-center gap-1 opacity-0 transition-opacity duration-200 group-hover:opacity-100">
-        <Tooltip title="Open in editor" mouseLeaveDelay={0}>
-          <Button
-            type="text"
-            size="small"
-            icon={<SquareArrowOutUpRight size={14} strokeWidth={2.5} />}
-            onClick={(e: React.MouseEvent) => {
-              e.stopPropagation();
-              onOpen();
-            }}
-            className="inline-flex h-5 w-5 items-center justify-center p-0"
-            data-testid="test-file-open-editor"
-            style={{ color: textColor }}
-          />
-        </Tooltip>
-        <Tooltip title="Re-run this file" mouseLeaveDelay={0}>
-          <Button
-            type="text"
-            size="small"
-            icon={<RotateCw size={14} strokeWidth={2.5} />}
-            disabled={!onRerun}
-            onClick={(e: React.MouseEvent) => {
-              e.stopPropagation();
-              onRerun?.();
-            }}
-            className="inline-flex h-5 w-5 items-center justify-center p-0"
-            data-testid="test-file-rerun"
-            style={{ color: textColor }}
-          />
-        </Tooltip>
+      <div className="rstest-tree-actions flex shrink-0 items-center gap-0.5">
+        <TreeActionButton
+          title="Open in editor"
+          testId="test-file-open-editor"
+          icon={<SquareArrowOutUpRight size={12} strokeWidth={2} />}
+          onClick={onOpen}
+        />
+        <TreeActionButton
+          title="Re-run this file"
+          testId="test-file-rerun"
+          icon={<RotateCw size={12} strokeWidth={2} />}
+          disabled={!onRerun}
+          onClick={onRerun}
+        />
       </div>
     </div>
   );
