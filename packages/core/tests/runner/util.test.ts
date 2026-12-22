@@ -85,6 +85,32 @@ it('keeps text next to an ASCII key unless the full key exists', () => {
   expect(formatName('$a和$b', { a: 1, b: 2 }, 0)).toBe('1和2');
 });
 
+it('keeps later placeholders when a dotted key cannot be resolved', () => {
+  const title = '$task.ms毫秒和$count个';
+  for (const row of [{}, { task: undefined }, { task: null }, { task: {} }]) {
+    expect(formatName(title, { ...row, count: 3 }, 0)).toBe(
+      'undefined毫秒和3个',
+    );
+  }
+  expect(
+    formatName('$missing个和$item.count个', { item: { count: 3 } }, 0),
+  ).toBe('undefined个和3个');
+});
+
+it('keeps a Unicode key intact before the next placeholder', () => {
+  const title = '$task.時間$count个';
+  expect(formatName(title, { task: null, count: 3 }, 0)).toBe('undefined3个');
+  expect(formatName(title, { task: { 時間: 4 }, count: 3 }, 0)).toBe('43个');
+  expect(formatName('$naïve$b', { naïve: 1, na: 2, b: 3 }, 0)).toBe('13');
+});
+
+it('prefers a full key containing $ even when its value is undefined', () => {
+  const task = { ms: 4, ms毫秒和$count个: undefined };
+  expect(formatName('$task.ms毫秒和$count个', { task, count: 3 }, 0)).toBe(
+    'undefined',
+  );
+});
+
 it('reads a nested key with a suffix without invoking its parent getter twice', () => {
   let reads = 0;
   const row = {

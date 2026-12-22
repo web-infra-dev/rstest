@@ -178,6 +178,13 @@ it.each([{ count: 3, task: { ms: 4 } }])(
   },
 );
 
+it.each([
+  { task: null, count: 3 },
+  { task: {}, count: 7 },
+])('$task.ms毫秒和$count个', ({ count }) => {
+  expect(expect.getState().currentTestName).toBe(`undefined毫秒和${count}个`);
+});
+
 it.for([{ value: 1 }])('returns $value.', () => {
   expect(expect.getState().currentTestName).toBe('returns 1.');
 });

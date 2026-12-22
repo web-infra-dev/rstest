@@ -296,24 +296,32 @@ export const formatName = (
 function resolveProperty(value: unknown, path: string) {
   let offset = 0;
   for (const key of path.split('.')) {
-    if (value == null) return { value: undefined, length: path.length };
-    const parent: Record<string, unknown> = Object(value);
-    value = parent[key];
-    if (value !== undefined) {
-      offset += key.length + 1;
-      continue;
-    }
+    const start = offset;
+    offset += key.length + 1;
+    const parent: Record<string, unknown> | undefined =
+      value == null ? undefined : Object(value);
+    value = parent?.[key];
+    if (value !== undefined) continue;
 
-    // In `$count个`, prefer a real `count个` key, even if its value is
-    // undefined. Otherwise keep the text following the ASCII key verbatim.
-    const end = key.search(/[^\w$]/);
-    if (end > 0 && !(key in parent)) {
-      const prefix = key.slice(0, end);
-      if (prefix in parent) {
-        return { value: parent[prefix], length: offset + end };
+    // A full key wins even when its value is explicitly undefined.
+    const asciiEnd = key.search(/[^\w$]/);
+    if (asciiEnd === -1 || (parent && key in parent)) continue;
+
+    // Keep a Unicode name like `$naïve` intact before a second placeholder.
+    const next = key.indexOf('$', asciiEnd);
+    if (next !== -1) {
+      const name = key.slice(0, next);
+      if (asciiEnd === 0 || (parent && name in parent)) {
+        return { value: parent?.[name], length: start + next };
       }
     }
-    break;
+
+    // In `$task.ms毫秒和$count`, a missing path must still leave `毫秒和$count`
+    // for the template scanner.
+    const prefix = key.slice(0, asciiEnd);
+    if (asciiEnd > 0 && (next !== -1 || (parent && prefix in parent))) {
+      return { value: parent?.[prefix], length: start + asciiEnd };
+    }
   }
   return { value, length: path.length };
 }
