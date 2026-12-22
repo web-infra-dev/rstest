@@ -42,11 +42,11 @@ jobs:
       actions: read
     outputs:
       changed: ${{ github.event_name == 'schedule' && (steps.nightly.outputs.should_skip != 'true' && 'true' || 'false') || steps.changes.outputs.changed }}
-      # 4-leg matrix (macos/24, windows/24, ubuntu/20, ubuntu/26): push to main, nightly, release PR, or manual fullRun.
-      is_full_matrix: ${{ github.event_name == 'push' || github.event_name == 'schedule' || startsWith(github.event.pull_request.title, 'release:') || inputs.fullRun }}
+      # On main pushes and full runs, replace Ubuntu Node 24 with Node 20 and 26.
+      run_extra_node_versions: ${{ github.event_name == 'push' || github.event_name == 'schedule' || startsWith(github.event.pull_request.title, 'release:') || inputs.fullRun }}
       # Full 4x4 sweep (all 4 e2e scripts on all 4 legs): nightly, release PR, or manual fullRun.
       # Regular main pushes run secondary modes (commonjs/no-isolate/threads) on e2e-ubuntu-26 only.
-      is_full_modes: ${{ github.event_name == 'schedule' || startsWith(github.event.pull_request.title, 'release:') || inputs.fullRun }}
+      is_full_run: ${{ github.event_name == 'schedule' || startsWith(github.event.pull_request.title, 'release:') || inputs.fullRun }}
       # Opt-in macOS e2e leg on regular PRs via the `ci:macos` label.
       run_macos: ${{ contains(github.event.pull_request.labels.*.name, 'ci:macos') }}
     steps:
@@ -206,7 +206,7 @@ jobs:
   #   ----------------+---------------------------------------------------------+-------------------------------------------
   #   PR (regular)    | e2e-ubuntu-24, e2e-windows-24                           | test
   #   PR (`ci:macos`) | + e2e-macos-24                                          | test
-  #   push to main    | e2e-macos-24, e2e-windows-24, e2e-ubuntu-20, -ubuntu-26 | test (all 4); cjs/no-iso/threads (ubuntu-26)
+  #   push to main    | e2e-windows-24, e2e-ubuntu-20, e2e-ubuntu-26            | test (all 3), cjs/no-iso/threads (ubuntu-26)
   #   nightly/release | e2e-macos-24, e2e-windows-24, e2e-ubuntu-20, -ubuntu-26 | test, commonjs, no-isolate, threads (all 4)
   #
   # Full runs execute all four e2e scripts sequentially in one job so they share
@@ -219,7 +219,7 @@ jobs:
   # and `localStorage` exists on globalThis before a DOM environment is set up.
   e2e-ubuntu-24:
     needs: [prepare, lint, ut]
-    if: needs.prepare.outputs.changed == 'true' && needs.prepare.outputs.is_full_matrix != 'true'
+    if: needs.prepare.outputs.changed == 'true' && needs.prepare.outputs.run_extra_node_versions != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -248,11 +248,11 @@ jobs:
         uses: ./.github/actions/run-e2e
         with:
           node-version: '24'
-          run-secondary-modes: ${{ needs.prepare.outputs.is_full_modes }}
+          run-secondary-modes: ${{ needs.prepare.outputs.is_full_run }}
 
   e2e-macos-24:
     needs: [prepare, lint, ut]
-    if: needs.prepare.outputs.changed == 'true' && (needs.prepare.outputs.is_full_matrix == 'true' || needs.prepare.outputs.run_macos == 'true')
+    if: needs.prepare.outputs.changed == 'true' && (needs.prepare.outputs.is_full_run == 'true' || needs.prepare.outputs.run_macos == 'true')
     runs-on: macos-latest
     timeout-minutes: 90
     steps:
@@ -265,11 +265,11 @@ jobs:
         uses: ./.github/actions/run-e2e
         with:
           node-version: '24'
-          run-secondary-modes: ${{ needs.prepare.outputs.is_full_modes }}
+          run-secondary-modes: ${{ needs.prepare.outputs.is_full_run }}
 
   e2e-ubuntu-20:
     needs: [prepare, lint, ut]
-    if: needs.prepare.outputs.changed == 'true' && needs.prepare.outputs.is_full_matrix == 'true'
+    if: needs.prepare.outputs.changed == 'true' && needs.prepare.outputs.run_extra_node_versions == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -282,12 +282,12 @@ jobs:
         uses: ./.github/actions/run-e2e
         with:
           node-version: '20'
-          run-secondary-modes: ${{ needs.prepare.outputs.is_full_modes }}
+          run-secondary-modes: ${{ needs.prepare.outputs.is_full_run }}
           run-commonjs-playwright: 'true'
 
   e2e-ubuntu-26:
     needs: [prepare, lint, ut]
-    if: needs.prepare.outputs.changed == 'true' && needs.prepare.outputs.is_full_matrix == 'true'
+    if: needs.prepare.outputs.changed == 'true' && needs.prepare.outputs.run_extra_node_versions == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
