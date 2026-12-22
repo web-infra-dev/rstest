@@ -75,6 +75,28 @@ it('reads $ keys with letters outside ASCII in each names', () => {
   expect(formatName('$café.price', { café: { price: 3 } }, 0)).toBe('3');
 });
 
+it('keeps text next to an ASCII key unless the full key exists', () => {
+  expect(formatName('共$count个', { count: 3 }, 0)).toBe('共3个');
+  expect(formatName('共$count个', { count: 3, count个: 7 }, 0)).toBe('共7');
+  expect(formatName('$count个', { count: 3, count个: undefined }, 0)).toBe(
+    'undefined',
+  );
+  expect(formatName('$missing个', {}, 0)).toBe('undefined');
+  expect(formatName('$a和$b', { a: 1, b: 2 }, 0)).toBe('1和2');
+});
+
+it('reads a nested key with a suffix without invoking its parent getter twice', () => {
+  let reads = 0;
+  const row = {
+    get task() {
+      reads++;
+      return { ms: 4 };
+    },
+  };
+  expect(formatName('耗时$task.ms毫秒.', row, 0)).toBe('耗时4毫秒.');
+  expect(reads).toBe(1);
+});
+
 it('leaves a period that ends the sentence out of the $ key', () => {
   expect(formatName('returns $value.', { value: 1 }, 0)).toBe('returns 1.');
   expect(formatName('$a.b. Next', { a: { b: 2 } }, 0)).toBe('2. Next');

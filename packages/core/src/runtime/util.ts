@@ -226,22 +226,27 @@ const formatTemplate = (template: string, param: unknown): string => {
   // cspell:ignore sdjifo
   const placeholders =
     /%[sdjifoOc%]|\$([$\p{ID_Continue}]+(?:\.[$\p{ID_Continue}]+)*)/gu;
-  return template.replace(placeholders, (specifier, key) => {
-    if (key !== undefined) {
-      if (isArrayRow) {
-        return specifier;
-      }
-      const value = getValue(param, key);
-      return formatTitleValue('$', value);
+  let title = '';
+  let start = 0;
+  for (let match; (match = placeholders.exec(template));) {
+    const [specifier, key] = match;
+    title += template.slice(start, match.index);
+    if (key === undefined) {
+      title +=
+        specifier === '%%'
+          ? '%'
+          : formatTitleValue(specifier, values[valueIndex++]);
+    } else if (isArrayRow) {
+      title += specifier;
+    } else {
+      const { value, length } = resolveProperty(param, key);
+      title += formatTitleValue('$', value);
+      // Resume after the actual key: the suffix in `$a和$b` contains another placeholder.
+      placeholders.lastIndex = match.index + 1 + length;
     }
-
-    if (specifier === '%%') {
-      return '%';
-    }
-
-    const value = values[valueIndex++];
-    return formatTitleValue(specifier, value);
-  });
+    start = placeholders.lastIndex;
+  }
+  return title + template.slice(start);
 };
 
 /**
@@ -288,17 +293,29 @@ export const formatName = (
   return formatTemplate(templateStr, param);
 };
 
-function getValue(source: any, path: string): any {
-  // a[3].b -> a.3.b
-  const paths = path.replace(/\[(\d+)\]/g, '.$1').split('.');
-  let result = source;
-  for (const p of paths) {
-    result = result?.[p];
-    if (result === undefined) {
-      return undefined;
+function resolveProperty(value: unknown, path: string) {
+  let offset = 0;
+  for (const key of path.split('.')) {
+    if (value == null) return { value: undefined, length: path.length };
+    const parent: Record<string, unknown> = Object(value);
+    value = parent[key];
+    if (value !== undefined) {
+      offset += key.length + 1;
+      continue;
     }
+
+    // In `$count个`, prefer a real `count个` key, even if its value is
+    // undefined. Otherwise keep the text following the ASCII key verbatim.
+    const end = key.search(/[^\w$]/);
+    if (end > 0 && !(key in parent)) {
+      const prefix = key.slice(0, end);
+      if (prefix in parent) {
+        return { value: parent[prefix], length: offset + end };
+      }
+    }
+    break;
   }
-  return result;
+  return { value, length: path.length };
 }
 
 export function isTemplateStringsArray(

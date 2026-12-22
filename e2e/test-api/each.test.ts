@@ -171,6 +171,13 @@ it.each([{ naïve: 1, 名前: 'Ada' }])('$naïve and $名前', () => {
   expect(expect.getState().currentTestName).toBe('1 and Ada');
 });
 
+it.each([{ count: 3, task: { ms: 4 } }])(
+  '共$count个，耗时$task.ms毫秒.',
+  () => {
+    expect(expect.getState().currentTestName).toBe('共3个，耗时4毫秒.');
+  },
+);
+
 it.for([{ value: 1 }])('returns $value.', () => {
   expect(expect.getState().currentTestName).toBe('returns 1.');
 });
