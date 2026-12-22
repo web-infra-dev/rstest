@@ -15,6 +15,7 @@ import {
   type TestEnvironmentModuleFallback,
   type WorkerCompileCache,
   type WorkerResponse,
+  type WorkerMemoryLimit,
   type WorkerMemoryReport,
   wrapRpc,
 } from './protocol';
@@ -112,17 +113,20 @@ export class PoolRunner {
   private readonly onTestEnvironmentFallback?: (
     fallback: TestEnvironmentModuleFallback,
   ) => void;
-  private readonly memoryLimit: number | undefined;
+  private readonly memoryLimit?: WorkerMemoryLimit;
   private memoryLimitReached = false;
-  private readonly memoryMetric: keyof WorkerMemoryReport;
 
   constructor(worker: PoolWorker, options: PoolRunnerOptions) {
     this.workerId = options.workerId;
     this.recordRss = options.recordRss;
     this.lastEnvironmentKey = options.environmentKey;
     this.reuseKey = options.reuseKey;
-    this.memoryLimit = options.memoryLimit;
-    this.memoryMetric = options.memoryMetric ?? 'heapUsed';
+    if (options.memoryLimit !== undefined) {
+      this.memoryLimit = {
+        metric: options.memoryMetric ?? 'heapUsed',
+        bytes: options.memoryLimit,
+      };
+    }
     this.onOomKill = options.onOomKill;
     this.onTestEnvironmentFallback = options.onTestEnvironmentFallback;
     this.worker = worker;
@@ -406,21 +410,19 @@ export class PoolRunner {
         ...task.options,
         knownCoverageStructures: task.getKnownCoverageStructures?.(),
       };
-      const memoryMetric =
-        this.memoryLimit === undefined ? undefined : this.memoryMetric;
       this.worker.send(
         kind === 'run'
           ? {
               type: 'run',
               taskId,
               options: { ...baseOptions, type: 'run' },
-              memoryMetric,
+              memoryLimit: this.memoryLimit,
             }
           : {
               type: 'collect',
               taskId,
               options: { ...baseOptions, type: 'collect' },
-              memoryMetric,
+              memoryLimit: this.memoryLimit,
             },
       );
     } catch (err) {
@@ -502,11 +504,11 @@ export class PoolRunner {
         }
         return;
       case 'runFinished':
-        this.recordMemoryUsage(response.memory?.[this.memoryMetric]);
+        this.recordMemoryUsage(response.memory);
         this.resolveTask('run', response.taskId, response.result);
         return;
       case 'collectFinished':
-        this.recordMemoryUsage(response.memory?.[this.memoryMetric]);
+        this.recordMemoryUsage(response.memory);
         this.resolveTask('collect', response.taskId, response.result);
         return;
       case 'testEnvironmentFallback':
@@ -542,12 +544,10 @@ export class PoolRunner {
     task.resolve(result);
   }
 
-  private recordMemoryUsage(memoryUsed: number | undefined): void {
-    if (
-      this.memoryLimit !== undefined &&
-      memoryUsed !== undefined &&
-      memoryUsed >= this.memoryLimit
-    ) {
+  private recordMemoryUsage(memory: WorkerMemoryReport | undefined): void {
+    if (!this.memoryLimit) return;
+    const used = memory?.[this.memoryLimit.metric];
+    if (used !== undefined && used >= this.memoryLimit.bytes) {
       this.memoryLimitReached = true;
     }
   }

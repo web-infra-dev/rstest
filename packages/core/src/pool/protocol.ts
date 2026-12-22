@@ -23,16 +23,21 @@ export type WorkerRequest =
       type: 'run';
       taskId: number;
       options: RunWorkerOptions['options'] & { type: 'run' };
-      memoryMetric?: keyof WorkerMemoryReport;
+      memoryLimit?: WorkerMemoryLimit;
     }
   | {
       type: 'collect';
       taskId: number;
       options: RunWorkerOptions['options'] & { type: 'collect' };
-      memoryMetric?: keyof WorkerMemoryReport;
+      memoryLimit?: WorkerMemoryLimit;
     };
 
 export type CollectTaskResult = ListCommandResult;
+
+export type WorkerMemoryLimit = {
+  metric: keyof WorkerMemoryReport;
+  bytes: number;
+};
 
 export type WorkerMemoryReport = {
   /** Resident set size (bytes) sampled just before the worker sent the response. */
