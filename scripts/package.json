@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@rsdoctor/core": "^2.0.4",
+    "@rsdoctor/core": "^2.0.5",
     "@rstest/core": "workspace:*",
     "marked": "^18.4.2",
     "path-serializer": "0.8.1",
