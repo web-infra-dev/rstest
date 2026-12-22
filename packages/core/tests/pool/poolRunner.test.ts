@@ -435,7 +435,9 @@ describe('PoolRunner VM worker memory limit', () => {
           .map(([request]) => request)
           .find((request) => request.type === 'run');
         expect(request).toBeDefined();
-        expect(request?.memoryMetric).toBe(expected);
+        expect(request?.memoryLimit).toEqual(
+          expected ? { metric: expected, bytes: memoryLimit } : undefined,
+        );
       } finally {
         await runner.stop({ force: true });
       }

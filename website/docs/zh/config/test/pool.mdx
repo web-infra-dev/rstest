@@ -158,7 +158,9 @@ npx rstest --pool.maxWorkers 1
 
 ### `pool.memoryLimit`
 
-VM worker 会连续运行多个文件，内存也可能随之增长。`pool.memoryLimit` 用于控制何时回收 worker：每个文件结束后，Rstest 会检查其 V8 `heapUsed`，达到阈值便回收，在新的 worker 中运行后续文件。
+每个测试文件结束后，Rstest 会检查 VM worker 的 V8 `heapUsed`。首次达到 `pool.memoryLimit` 时，Rstest 会尝试执行垃圾回收（GC）并重新检查。如果堆占用仍达到或超过阈值，Rstest 会更换 worker。
+
+后续文件再次达到阈值时，如果近期 GC 平均释放的堆内存比例低于 25%，且堆占用比上一个文件结束时增长了不到阈值的一半，Rstest 会跳过 GC，直接更换 worker。每个 worker 独立记录回收率，最近一次回收率和之前的平均值各占一半权重。
 
 `vmForks` 和 `vmThreads` 的默认阈值为 `系统内存 / maxWorkers`。
 
@@ -169,7 +171,7 @@ VM worker 会连续运行多个文件，内存也可能随之增长。`pool.memo
 - 数字：`(0, 1]` 表示系统内存的比例，大于 `1` 表示字节数。
 - 字符串：支持 `%`、`KB`、`KiB`、`MB`、`MiB`、`GB` 和 `GiB`，例如 `'25%'` 或 `'256MB'`。
 
-例如，下面的配置最多运行 4 个 VM worker。每个文件结束后，heap 使用量达到 `256MB` 的 worker 会被回收：
+以下配置最多运行 4 个 VM worker，每个 worker 的回收阈值为 `256MB`。
 
 ```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';

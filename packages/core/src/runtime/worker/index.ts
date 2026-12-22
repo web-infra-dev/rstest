@@ -2,6 +2,7 @@ import { isMainThread, threadId } from 'node:worker_threads';
 import {
   isWorkerRequestEnvelope,
   serializeError,
+  type WorkerMemoryLimit,
   type WorkerMemoryReport,
   type WorkerRequest,
   type WorkerResponse,
@@ -152,14 +153,14 @@ const handleStart = (request: Extract<WorkerRequest, { type: 'start' }>) => {
   recordWorkerRss('start');
 };
 
-const sampleMemory = (
-  memoryMetric?: keyof WorkerMemoryReport,
-): WorkerMemoryReport | undefined =>
-  memoryMetric === 'heapUsed'
-    ? { heapUsed: process.memoryUsage().heapUsed }
-    : memoryMetric === 'rss'
-      ? { rss: process.memoryUsage.rss() }
-      : undefined;
+const sampleMemory = async (
+  limit: WorkerMemoryLimit,
+): Promise<WorkerMemoryReport> => {
+  if (limit.metric === 'rss') return { rss: process.memoryUsage.rss() };
+
+  const { sampleVmHeap } = await import('./vm/heap');
+  return { heapUsed: await sampleVmHeap(limit.bytes) };
+};
 
 const runTask = async (
   request: Extract<WorkerRequest, { type: 'run' | 'collect' }>,
@@ -212,7 +213,9 @@ const runTask = async (
     send({
       ...response,
       taskId: request.taskId,
-      memory: sampleMemory(request.memoryMetric),
+      memory: request.memoryLimit
+        ? await sampleMemory(request.memoryLimit)
+        : undefined,
     });
   } catch (err) {
     // runInPool's own uncaughtException handler funnels per-test errors into
