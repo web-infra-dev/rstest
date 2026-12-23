@@ -183,20 +183,22 @@ Rstest includes assertions, mocking, snapshots, lifecycle hooks, multi-project w
 
 ### Component testing in real browsers
 
-When tests rely on real browser APIs, CSS layout, or complex interactions, Browser Mode runs tests directly in Chromium, Firefox, or WebKit via Playwright, paired with component utilities like [@rstest/browser-react](https://github.com/web-infra-dev/rstest/tree/main/packages/browser-react) for rendering and user interaction.
+When tests rely on real browser APIs, CSS layout, or native interactions (such as text selection and drag-and-drop), Browser Mode runs them directly in Chromium, Firefox, or WebKit via Playwright. Paired with Rsbuild plugins and [@rstest/browser-react](https://github.com/web-infra-dev/rstest/tree/main/packages/browser-react), you can test React components, hooks, and hydration directly, alongside Vanilla JS/TS and Web Components.
 
-In 1.0, Browser Mode expands multi-scenario debugging and verification: run multiple browsers and viewports in a single project with `browser.instances`, inspect test results, failure details, and visual screenshot diffs directly in the Headed UI, and use expanded interaction capabilities including iframe locators and in-memory file uploads.
+- **Interactions, assertions, and mocking**: Provides a Playwright-style [Locator API](/api/runtime-api/browser-mode/locator) and auto-retrying DOM assertions ([`expect.element`](/api/runtime-api/browser-mode/assertion)), while keeping `rs.mock` module mocking and code coverage collection.
+- **Multiple browsers and viewports**: Run multiple browsers and device viewports in a single project via [`browser.instances`](/config/test/browser#instances), sharing a single build without redundant bundling.
+- **Screenshot comparisons and Browser UI**: Compare screenshots with [`toMatchScreenshot`](/api/runtime-api/browser-mode/assertion#toMatchScreenshot); locally, use Browser UI to preview pages live, rerun individual files or tests, switch device viewports, and inspect failed screenshot assertions with changed-region highlights and pixel-level diffs.
 
 <div
   style={{
     width: '100%',
     borderRadius: 8,
     overflow: 'hidden',
-    aspectRatio: '160 / 82',
+    aspectRatio: '16 / 9',
   }}
 >
   <video
-    src="https://assets.rspack.rs/rstest/assets/browser-mode-intro.mp4#t=0.5"
+    src="https://assets.rspack.rs/rstest/assets/browser-mode-intro-v2.mp4#t=0.5"
     controls
     playsInline
     preload="metadata"

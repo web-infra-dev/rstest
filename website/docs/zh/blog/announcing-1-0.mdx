@@ -183,20 +183,22 @@ Rstest 提供断言、Mock、快照、生命周期钩子、多项目测试和代
 
 ### 在真实浏览器中测试组件
 
-涉及真实浏览器 API、样式布局或复杂交互时，可使用 Browser Mode 在 Playwright 启动的 Chromium、Firefox 或 WebKit 中直接运行测试，并配合 [@rstest/browser-react](https://github.com/web-infra-dev/rstest/tree/main/packages/browser-react) 等工具渲染组件与模拟交互。
+涉及真实浏览器 API、CSS 布局或原生交互（如文本选区、拖拽）时，可使用 Browser Mode 在 Playwright 启动的 Chromium、Firefox 或 WebKit 中直接运行测试。结合 Rsbuild 插件与 [@rstest/browser-react](https://github.com/web-infra-dev/rstest/tree/main/packages/browser-react)，可直接测试 React 组件、Hook 与 hydration，同时也支持 Vanilla JS/TS 和 Web Components。
 
-在 1.0 中，Browser Mode 进一步完善了多场景调试与验证能力：通过 `browser.instances` 在同一项目运行多浏览器与多视口实例，在 Headed UI 中直接查看测试结果、失败详情与截图差异对比，并补齐了 iframe 定位与内存文件上传等交互能力。
+- **交互、断言与 Mock**：提供 Playwright 风格的 [Locator API](/api/runtime-api/browser-mode/locator) 和自动重试的 DOM 断言（[`expect.element`](/api/runtime-api/browser-mode/assertion)），并继续支持 `rs.mock` 模块 Mock 与代码覆盖率收集。
+- **多浏览器与多 viewport**：通过 [`browser.instances`](/config/test/browser#instances) 在同一项目中运行多个浏览器和不同设备 viewport，共用一次构建，不会重复打包。
+- **截图对比与 Browser UI 调试**：支持 [`toMatchScreenshot`](/api/runtime-api/browser-mode/assertion#toMatchScreenshot) 截图对比；本地可在 Browser UI 中实时预览页面、按文件或用例重跑并切换设备 viewport，截图断言失败时直接高亮变化区域并查看像素级 diff。
 
 <div
   style={{
     width: '100%',
     borderRadius: 8,
     overflow: 'hidden',
-    aspectRatio: '160 / 82',
+    aspectRatio: '16 / 9',
   }}
 >
   <video
-    src="https://assets.rspack.rs/rstest/assets/browser-mode-intro.mp4#t=0.5"
+    src="https://assets.rspack.rs/rstest/assets/browser-mode-intro-v2.mp4#t=0.5"
     controls
     playsInline
     preload="metadata"
