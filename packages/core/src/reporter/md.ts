@@ -15,12 +15,14 @@
  * - Title
  *   - Always printed.
  *   - `# Rstest Test Execution Report`
+ *   - Followed by `Test run interrupted (<signal>).` when `interruptedBy` is set.
  *
  * - Summary
  *   - Always printed.
  *   - `## Summary` followed by a fenced `json` block.
- *   - Contains: status, counts (testFiles, failedFiles, tests, failedTests,
- *     passedTests, skippedTests, todoTests, flakyTests), durationMs, snapshot.
+ *   - Contains: status, optional interruptedBy, counts (testFiles, failedFiles,
+ *     tests, failedTests, passedTests, skippedTests, todoTests, flakyTests),
+ *     durationMs, snapshot.
  *
  * - Tests
  *   - Printed when `options.testLists === 'always'`, or when
@@ -42,7 +44,7 @@
  *       - Prints truncation note with counts.
  *       - Prints `### Failure List` with all failures in minimal format:
  *         `- [FXX] <title>` followed by nested `type`, `message`, `expected`,
- *         `actual`, `repro` fields.
+ *         `actual`, and inline-code `repro` fields.
  *       - Prints `### Failure Details (first N)` heading before detailed blocks.
  *     - For each displayed failure (up to `options.failures.max`):
  *       - `### [FXX] <testPath> :: <fullName>` heading.
@@ -65,7 +67,7 @@
  *   - Printed only when `options.flaky.enabled === true`, `options.flaky.max > 0`,
  *     and at least one test passed after retry (`status === 'passed' && retryCount > 0`).
  *   - Lists up to `options.flaky.max` flaky tests with retry count, optional
- *     `previousFailure` summary, and optional fenced `bash` `repro` block (when
+ *     `previousFailure` summary, and optional inline-code `repro` command (when
  *     `options.reproduction !== false`), followed by a truncation note when
  *     additional flaky tests are omitted.
  *
@@ -109,12 +111,14 @@ import {
 } from '../utils/error';
 import { detectPackageManagerAgent } from '../utils/packageInstaller';
 import { isFlakyResult } from '../utils/testSummary';
+import { formatInterruptedRun } from './summary';
 import {
   buildPackageManagerReproCommand,
   collectFailures,
   createUnknownFailure,
   ensureSingleBlankLine,
   type FailureItem,
+  formatInlineCode,
   formatPreviousFailureSummary,
   getErrorType,
   PerFileEventBuffer,
@@ -800,16 +804,14 @@ export class MdReporter implements Reporter {
       }
 
       if (this.options.reproduction) {
-        lines.push('  - repro:');
-        pushFencedBlock(
-          lines,
-          'bash',
-          this.buildReproCommand(
-            relativeTestPath,
-            fullName,
-            packageManagerAgent,
-          ),
-          '    ',
+        lines.push(
+          `  - repro: ${formatInlineCode(
+            this.buildReproCommand(
+              relativeTestPath,
+              fullName,
+              packageManagerAgent,
+            ),
+          )}`,
         );
       }
     }
@@ -851,12 +853,14 @@ export class MdReporter implements Reporter {
     unhandledErrors,
     summary,
     status,
+    interruptedBy,
   }: TestRunEndPayload): Promise<void> {
     const rootPath = this.rootPath || process.cwd();
-    // A watch session drops deleted files from the result snapshot; the buffered
-    // logs have no such signal of their own, so the reported file set prunes
-    // them and the buffer stays bounded across a long session.
-    this.logs.prune(results);
+    // Watch drops deleted files from the result snapshot; interrupted runs are
+    // terminal one-shot exits whose in-flight files may not be in results.
+    if (!interruptedBy) {
+      this.logs.prune(results);
+    }
     const failures = collectFailures({ results, testResults });
     const flakyTests =
       this.options.flaky.enabled && this.options.flaky.max > 0
@@ -872,6 +876,7 @@ export class MdReporter implements Reporter {
 
     const summaryPayload: Record<string, unknown> = {
       status,
+      ...(interruptedBy && { interruptedBy }),
       counts: toReportCounts(summary),
       durationMs: toReportDuration(duration),
     };
@@ -881,6 +886,9 @@ export class MdReporter implements Reporter {
     const lines: string[] = [];
     this.renderFrontMatter(lines);
     pushHeading(lines, 1, 'Rstest Test Execution Report');
+    if (interruptedBy) {
+      lines.push(formatInterruptedRun(interruptedBy));
+    }
     pushHeading(lines, 2, 'Summary');
     pushFencedBlock(lines, 'json', stringifyJson(summaryPayload));
 
@@ -961,10 +969,12 @@ export class MdReporter implements Reporter {
 
           if (this.options.reproduction) {
             lines.push(
-              `  - repro: ${this.buildReproCommand(
-                relativePath,
-                fullName,
-                packageManagerAgent,
+              `  - repro: ${formatInlineCode(
+                this.buildReproCommand(
+                  relativePath,
+                  fullName,
+                  packageManagerAgent,
+                ),
               )}`,
             );
           }

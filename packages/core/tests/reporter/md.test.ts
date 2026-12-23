@@ -327,6 +327,9 @@ const setupMdReporter = (
         | 'status'
       > & {
         status?: Parameters<NonNullable<Reporter['onTestRunEnd']>>[0]['status'];
+        summary?: Parameters<
+          NonNullable<Reporter['onTestRunEnd']>
+        >[0]['summary'];
       },
     ) => {
       await reporter.onTestRunEnd({
@@ -335,7 +338,7 @@ const setupMdReporter = (
         duration: emptyDuration,
         getSourcemap: async () => null,
         snapshotSummary: emptySnapshotSummary,
-        summary: computeSummary(payload.results),
+        summary: payload.summary ?? computeSummary(payload.results),
         unhandledErrors: [],
       });
       return output.join('');
@@ -467,6 +470,101 @@ describe('MdReporter error causes', () => {
   });
 });
 
+const parseSummary = (report: string) => {
+  const [, summaryJson = ''] =
+    /## Summary\n\n```json\n([\s\S]*?)\n```/.exec(report) ?? [];
+  return JSON.parse(summaryJson);
+};
+
+describe('MdReporter interrupted runs', () => {
+  it('reports interruptedBy and keeps console logs for in-flight partial failures', async () => {
+    const { log, runEnd } = setupMdReporter();
+    const partialFailure = createFailedTest(PATH_A, 'fails before signal');
+    log(PATH_A, 'output before signal');
+
+    const report = await runEnd({
+      status: 'failed',
+      interruptedBy: 'SIGTERM',
+      results: [],
+      testResults: [partialFailure],
+      summary: {
+        tests: {
+          total: 1,
+          passed: 0,
+          failed: 1,
+          skipped: 0,
+          todo: 0,
+          flaky: 0,
+        },
+        files: { total: 0, failed: 0 },
+      },
+    });
+
+    expect(parseSummary(report)).toMatchObject({
+      status: 'failed',
+      interruptedBy: 'SIGTERM',
+    });
+    expect(report).toContain(
+      '# Rstest Test Execution Report\n\nTest run interrupted (SIGTERM).\n\n## Summary',
+    );
+    expect(report).toContain('### [F01] a.test.ts :: fails before signal');
+    expect(report).toContain('[stdout] log: output before signal');
+  });
+
+  it('reports interruptedBy without partial results and omits the all-passed note', async () => {
+    const { runEnd } = setupMdReporter();
+
+    const report = await runEnd({
+      status: 'error',
+      interruptedBy: 'SIGINT',
+      results: [],
+      testResults: [],
+    });
+
+    expect(parseSummary(report)).toMatchObject({
+      status: 'error',
+      interruptedBy: 'SIGINT',
+    });
+    expect(report).toContain('Test run interrupted (SIGINT).');
+    expect(report).toContain('No test failures reported.');
+    expect(report).not.toContain('all tests passed');
+  });
+});
+
+describe('MdReporter failure list repro', () => {
+  it('wraps truncated Failure List repro commands in CommonMark inline code spans', async () => {
+    const { runEnd } = setupMdReporter({
+      header: false,
+      reproduction: 'file+name',
+      failures: { max: 1 },
+      codeFrame: false,
+      stack: false,
+      candidateFiles: false,
+    });
+    const failedTests = [
+      createFailedTest(PATH_A, 'parses foo(bar)'),
+      createFailedTest(PATH_A, 'handles `ticks`\nnext line'),
+    ];
+
+    const report = await runEnd({
+      status: 'failed',
+      results: [createFailedFile(PATH_A, failedTests)],
+      testResults: failedTests,
+    });
+
+    const failureList = report.slice(
+      report.indexOf('### Failure List'),
+      report.indexOf('### Failure Details'),
+    );
+    expect(failureList).toContain(
+      "  - repro: `npx rstest 'a.test.ts' --testNamePattern 'parses foo\\(bar\\)'`",
+    );
+    expect(failureList).toContain(
+      "  - repro: `` npx rstest 'a.test.ts' --testNamePattern 'handles `ticks`\\nnext line' ``",
+    );
+  });
+});
+
 describe('MdReporter flaky tests', () => {
   const createFlakyTest = (
     testPath: string,
@@ -502,12 +600,6 @@ describe('MdReporter flaky tests', () => {
     summary: getFileSummary(results),
   });
 
-  const parseSummary = (report: string) => {
-    const [, summaryJson = ''] =
-      /## Summary\n\n```json\n([\s\S]*?)\n```/.exec(report) ?? [];
-    return JSON.parse(summaryJson);
-  };
-
   it('reports flakyTests count and ## Flaky Tests section with retry summary and repro', async () => {
     const { runEnd } = setupMdReporter({
       header: false,
@@ -535,13 +627,7 @@ describe('MdReporter flaky tests', () => {
       '  - previousFailure: AssertionError: expected 1 to be 2; Error: temporary timeout',
     );
     expect(report).toContain(
-      [
-        '  - repro:',
-        '',
-        '    ```bash',
-        "    npx rstest 'a.test.ts' --testNamePattern 'retries foo\\(bar\\)'",
-        '    ```',
-      ].join('\n'),
+      "  - repro: `npx rstest 'a.test.ts' --testNamePattern 'retries foo\\(bar\\)'`",
     );
   });
 

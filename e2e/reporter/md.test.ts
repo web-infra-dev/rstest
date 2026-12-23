@@ -707,31 +707,31 @@ describe('md', () => {
         - message: expected 1 to be 2 // Object.is equality
         - expected: 2
         - actual: 1
-        - repro: pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --config 'rstest.agentMd.truncated.config.mts' --testNamePattern 'agent-md > truncated case 1'
+        - repro: \`pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --config 'rstest.agentMd.truncated.config.mts' --testNamePattern 'agent-md > truncated case 1'\`
       - [F02] fixtures/agent-md/truncated.test.ts :: agent-md > truncated case 2
         - type: AssertionError
         - message: expected 2 to be 3 // Object.is equality
         - expected: 3
         - actual: 2
-        - repro: pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --config 'rstest.agentMd.truncated.config.mts' --testNamePattern 'agent-md > truncated case 2'
+        - repro: \`pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --config 'rstest.agentMd.truncated.config.mts' --testNamePattern 'agent-md > truncated case 2'\`
       - [F03] fixtures/agent-md/truncated.test.ts :: agent-md > truncated case 3
         - type: AssertionError
         - message: expected 3 to be 4 // Object.is equality
         - expected: 4
         - actual: 3
-        - repro: pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --config 'rstest.agentMd.truncated.config.mts' --testNamePattern 'agent-md > truncated case 3'
+        - repro: \`pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --config 'rstest.agentMd.truncated.config.mts' --testNamePattern 'agent-md > truncated case 3'\`
       - [F04] fixtures/agent-md/truncated.test.ts :: agent-md > truncated case 4
         - type: AssertionError
         - message: expected 4 to be 5 // Object.is equality
         - expected: 5
         - actual: 4
-        - repro: pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --config 'rstest.agentMd.truncated.config.mts' --testNamePattern 'agent-md > truncated case 4'
+        - repro: \`pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --config 'rstest.agentMd.truncated.config.mts' --testNamePattern 'agent-md > truncated case 4'\`
       - [F05] fixtures/agent-md/truncated.test.ts :: agent-md > truncated case 5
         - type: AssertionError
         - message: expected 5 to be 6 // Object.is equality
         - expected: 6
         - actual: 5
-        - repro: pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --config 'rstest.agentMd.truncated.config.mts' --testNamePattern 'agent-md > truncated case 5'
+        - repro: \`pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --config 'rstest.agentMd.truncated.config.mts' --testNamePattern 'agent-md > truncated case 5'\`
 
       ### Failure Details (first 2)
 
@@ -1403,6 +1403,103 @@ describe('md', () => {
     expect(cli.stdout).not.toContain('Rstest v');
   });
 
+  it.skipIf(process.platform === 'win32')(
+    'reports partial results when interrupted by SIGINT',
+    async ({ onTestFinished }) => {
+      const { cli, expectExecFailed } = await runRstestCli({
+        command: 'rstest',
+        args: ['run', '-c', './rstest.md.config.mts'],
+        onTestFinished,
+        options: {
+          nodeOptions: {
+            cwd: join(__dirname, 'fixtures-interrupted'),
+            env: { RSTEST_PARTIAL_RESULTS: '1' },
+          },
+        },
+      });
+
+      await cli.waitForStderr('ready for interruption');
+      cli.exec.process!.kill('SIGINT');
+      await expectExecFailed();
+      expect(cli.exec.process!.exitCode).toBe(130);
+
+      const report = cli.stdout.slice(cli.stdout.indexOf('---\n'));
+      expect(normalizeStdout(report)).toMatchInlineSnapshot(`
+        "---
+        tool: "@rstest/core@<version>"
+        timestamp: "<timestamp>"
+        ---
+
+        # Rstest Test Execution Report
+
+        Test run interrupted (SIGINT).
+
+        ## Summary
+
+        \`\`\`json
+        {
+          "status": "failed",
+          "interruptedBy": "SIGINT",
+          "counts": {
+            "testFiles": 0,
+            "failedFiles": 0,
+            "tests": 2,
+            "failedTests": 1,
+            "passedTests": 1,
+            "skippedTests": 0,
+            "todoTests": 0,
+            "flakyTests": 0
+          },
+          "durationMs": {
+            "total": 0,
+            "build": 0,
+            "tests": 0
+          },
+          "snapshot": {
+            "added": 0,
+            "updated": 0,
+            "unmatched": 0,
+            "removed": 0,
+            "unchecked": 0
+          }
+        }
+        \`\`\`
+
+        ## Failures
+
+        ### [F01] interrupted.test.ts :: fails before the signal
+
+        details:
+
+        \`\`\`json
+        {
+          "testPath": "interrupted.test.ts",
+          "project": "rstest",
+          "fullName": "fails before the signal",
+          "status": "failed",
+          "duration": 0,
+          "retryCount": 0,
+          "errors": [
+            {
+              "type": "Error",
+              "message": "failure before interruption",
+              "stackFrames": []
+            }
+          ]
+        }
+        \`\`\`
+
+        console:
+
+        \`\`\`text
+        [stdout] log: ready for interruption
+        \`\`\`
+
+        "
+      `);
+    },
+  );
+
   it('reports flaky tests in summary counts and ## Flaky Tests section', async ({
     onTestFinished,
   }) => {
@@ -1491,12 +1588,7 @@ describe('md', () => {
 
       - flaky-fixtures/githubActionsFlaky.test.ts :: passes after retry (retry x1)
         - previousFailure: AssertionError: expected 1 to be 2 // Object.is equality
-        - repro:
-
-          \`\`\`bash
-          pnpm exec rstest 'flaky-fixtures/githubActionsFlaky.test.ts' --config 'rstest.githubActions.flaky.config.mts' --testNamePattern 'passes after retry'
-          \`\`\`
-
+        - repro: \`pnpm exec rstest 'flaky-fixtures/githubActionsFlaky.test.ts' --config 'rstest.githubActions.flaky.config.mts' --testNamePattern 'passes after retry'\`
       "
     `);
   });

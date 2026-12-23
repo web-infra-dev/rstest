@@ -5,6 +5,7 @@ import { describe, expect, it, onTestFinished } from '@rstest/core';
 import {
   buildPackageManagerReproCommand,
   computeSummary,
+  formatInlineCode,
   formatPreviousFailureSummary,
   getWorkerReporterOptions,
   markInternalReporter,
@@ -265,6 +266,40 @@ describe('buildPackageManagerReproCommand', () => {
       "yarn exec rstest -- 'e2e/foo.test.ts' --config 'my configs/rstest.e2e.config.mts' --testNamePattern 'suite > runs'",
     );
   });
+
+  it('escapes line breaks in the test name pattern to keep repro single-line', () => {
+    const fullName = 'suite > line 1\r\nline 2\nline 3';
+    const command = buildPackageManagerReproCommand(
+      'src/index.test.ts',
+      fullName,
+      'pnpm',
+    );
+    expect(command).not.toMatch(/[\r\n]/);
+    expect(command).toBe(
+      "pnpm exec rstest 'src/index.test.ts' --testNamePattern 'suite > line 1\\r\\nline 2\\nline 3'",
+    );
+    const [, pattern = ''] = /--testNamePattern '([^']+)'/.exec(command) ?? [];
+    expect(new RegExp(pattern).test(fullName)).toBe(true);
+    expect(new RegExp(pattern).test('suite > line 1 line 2 line 3')).toBe(
+      false,
+    );
+  });
+});
+
+describe('formatInlineCode', () => {
+  it.each([
+    [
+      "pnpm exec rstest 'a.ts' --testNamePattern 'foo\\(bar\\)'",
+      "`pnpm exec rstest 'a.ts' --testNamePattern 'foo\\(bar\\)'`",
+    ],
+    ['returns `undefined`', '`` returns `undefined` ``'],
+    ['uses ``double`` ticks', '``` uses ``double`` ticks ```'],
+    [' bounded ', '`  bounded  `'],
+    [' leading', '` leading`'],
+    [' ', '` `'],
+  ])('wraps %j as a CommonMark code span', (input, expected) => {
+    expect(formatInlineCode(input)).toBe(expected);
+  });
 });
 
 describe('pushFencedBlock', () => {
@@ -276,14 +311,6 @@ describe('pushFencedBlock', () => {
     const lines: string[] = [];
     pushFencedBlock(lines, 'text', content);
     expect(lines.join('\n')).toBe(`${fence}text\n${content}\n${fence}\n`);
-  });
-
-  it('indents fences and non-empty lines when indent is provided', () => {
-    const lines: string[] = ['  - repro:'];
-    pushFencedBlock(lines, 'bash', "cmd 'a'\n\ncmd 'b'", '    ');
-    expect(lines.join('\n')).toBe(
-      "  - repro:\n\n    ```bash\n    cmd 'a'\n\n    cmd 'b'\n    ```\n",
-    );
   });
 });
 
