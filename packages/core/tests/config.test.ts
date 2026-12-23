@@ -474,6 +474,25 @@ describe('mergeRstestConfig', () => {
     });
   });
 
+  it('keeps defaults excluded from the merge after an override', async () => {
+    const config = await resolveExtends({
+      extends: [
+        { exclude: ['**/old/**'] },
+        { exclude: { patterns: ['**/custom/**'], override: true } },
+        { exclude: ['**/more/**'] },
+      ],
+      exclude: { patterns: ['**/local/**'], override: false },
+    });
+
+    const { exclude } = withDefaultConfig(config);
+    expect(exclude.patterns).toEqual([
+      '**/custom/**',
+      '**/more/**',
+      '**/local/**',
+      '**/dist/.rstest-temp',
+    ]);
+  });
+
   it('should merge exclude correctly', () => {
     expect(
       mergeRstestConfig(
@@ -490,6 +509,7 @@ describe('mergeRstestConfig', () => {
     ).toEqual({
       exclude: {
         patterns: ['**/dist/**'],
+        override: true,
       },
     });
 
@@ -533,6 +553,7 @@ describe('mergeRstestConfig', () => {
     ).toEqual({
       exclude: {
         patterns: ['**/aa/**'],
+        override: true,
       },
     });
   });

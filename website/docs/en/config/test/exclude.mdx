@@ -38,7 +38,7 @@ export default defineConfig({
 
 ## Override default value
 
-By default, Rstest merges custom `exclude` patterns with the defaults. Set `override: true` to replace the default patterns instead:
+By default, Rstest appends custom `exclude` patterns to the defaults. Setting `override: true` replaces both the defaults and patterns from earlier `extends` entries. Later entries can append patterns without restoring the defaults.
 
 ```ts filename='rstest.config.ts'
 import { defineConfig } from '@rstest/core';

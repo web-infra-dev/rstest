@@ -241,10 +241,19 @@ export const mergeRstestConfig = (...configs: RstestConfig[]): RstestConfig => {
       },
     );
 
+    // Defaults are applied after extends. Later additions must not undo an override.
     if (!Array.isArray(config.exclude) && config.exclude?.override) {
       merged.exclude = {
-        patterns: config.exclude.patterns,
+        patterns: [...config.exclude.patterns],
+        override: true,
       };
+    } else if (
+      !Array.isArray(result.exclude) &&
+      result.exclude?.override &&
+      merged.exclude &&
+      !Array.isArray(merged.exclude)
+    ) {
+      merged.exclude.override = true;
     }
 
     if (config.browser) {
