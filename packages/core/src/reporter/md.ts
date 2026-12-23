@@ -21,8 +21,8 @@
  *   - Always printed.
  *   - `## Summary` followed by a fenced `json` block.
  *   - Contains: status, optional interruptedBy, counts (testFiles, failedFiles,
- *     tests, failedTests, passedTests, skippedTests, todoTests), durationMs,
- *     snapshot.
+ *     tests, failedTests, passedTests, skippedTests, todoTests, flakyTests),
+ *     durationMs, snapshot.
  *
  * - Tests
  *   - Printed when `options.testLists === 'always'`, or when
@@ -63,6 +63,14 @@
  *       - `console:` text block (when `options.console.enabled === true` and
  *         logs exist for this test path).
  *
+ * - Flaky Tests
+ *   - Printed only when `options.flaky.enabled === true`, `options.flaky.max > 0`,
+ *     and at least one test passed after retry (`status === 'passed' && retryCount > 0`).
+ *   - Lists up to `options.flaky.max` flaky tests with retry count, optional
+ *     `previousFailure` summary, and optional fenced `bash` `repro` block (when
+ *     `options.reproduction !== false`), followed by a truncation note when
+ *     additional flaky tests are omitted.
+ *
  * - Unhandled Errors
  *   - Printed only when `options.errors.unhandled === true` and
  *     `unhandledErrors?.length > 0`.
@@ -102,6 +110,7 @@ import {
   stackIgnores,
 } from '../utils/error';
 import { detectPackageManagerAgent } from '../utils/packageInstaller';
+import { isFlakyResult } from '../utils/testSummary';
 import { formatInterruptedRun } from './summary';
 import {
   buildPackageManagerReproCommand,
@@ -109,6 +118,7 @@ import {
   createUnknownFailure,
   ensureSingleBlankLine,
   type FailureItem,
+  formatPreviousFailureSummary,
   getErrorType,
   PerFileEventBuffer,
   pushFencedBlock,
@@ -132,6 +142,11 @@ type HeaderOptions = {
 };
 
 type FailuresOptions = {
+  max: number;
+};
+
+type FlakyResolved = {
+  enabled: boolean;
   max: number;
 };
 
@@ -166,6 +181,7 @@ type ResolvedOptions = {
   reproduction: false | 'file' | 'file+name';
   testLists: TestListsMode;
   failures: FailuresOptions;
+  flaky: FlakyResolved;
   codeFrame: CodeFrameResolved;
   stack: StackMode;
   candidateFiles: CandidateFilesResolved;
@@ -192,6 +208,10 @@ const defaultOptions: ResolvedOptions = {
   testLists: 'auto',
   failures: {
     max: 50,
+  },
+  flaky: {
+    enabled: true,
+    max: 20,
   },
   codeFrame: {
     enabled: true,
@@ -267,7 +287,13 @@ const resolveToggleOption = <T extends Record<string, unknown>>(
   if (input === false) return { ...disabled };
   const base = preset ? { ...defaults, ...preset } : defaults;
   if (input === true || input === undefined) return { ...base };
-  return { ...base, ...input };
+  const resolved = { ...base };
+  for (const [key, value] of Object.entries(input)) {
+    if (value !== undefined) {
+      resolved[key as keyof T] = value as T[keyof T];
+    }
+  }
+  return resolved;
 };
 
 /** @internal Exported for testing only. */
@@ -294,6 +320,10 @@ export const resolveOptions = (
         preset.failures?.max ??
         defaultOptions.failures.max,
     },
+    flaky: resolveToggleOption(userOptions.flaky, defaultOptions.flaky, {
+      ...defaultOptions.flaky,
+      enabled: false,
+    }),
     codeFrame: resolveToggleOption(
       userOptions.codeFrame,
       defaultOptions.codeFrame,
@@ -743,6 +773,56 @@ export class MdReporter implements Reporter {
     };
   }
 
+  private renderFlakySection(
+    lines: string[],
+    flakyTests: TestResult[],
+    packageManagerAgent: Parameters<typeof buildPackageManagerReproCommand>[2],
+  ): void {
+    const maxFlaky = Math.max(0, this.options.flaky.max);
+    if (!flakyTests.length || maxFlaky === 0) return;
+
+    pushHeading(lines, 2, 'Flaky Tests');
+
+    for (const flakyTest of flakyTests.slice(0, maxFlaky)) {
+      const { relativeTestPath, fullName, retryCount } = flakyTest;
+      const title = fullName
+        ? `${relativeTestPath} :: ${fullName}`
+        : relativeTestPath;
+      lines.push(`- ${title} (retry x${retryCount})`);
+
+      const previousFailure = formatPreviousFailureSummary(
+        flakyTest,
+        FAILURE_LIST_VALUE_MAX_CHARS,
+        TRUNCATION_SUFFIX,
+      );
+      if (previousFailure) {
+        lines.push(`  - previousFailure: ${previousFailure}`);
+      }
+
+      if (this.options.reproduction) {
+        lines.push('  - repro:');
+        pushFencedBlock(
+          lines,
+          'bash',
+          buildReproCommand(
+            relativeTestPath,
+            fullName,
+            this.options.reproduction,
+            packageManagerAgent,
+          ),
+          '    ',
+        );
+      }
+    }
+
+    if (flakyTests.length > maxFlaky) {
+      ensureSingleBlankLine(lines);
+      lines.push(
+        `Note: list truncated (showing ${maxFlaky} of ${flakyTests.length}).`,
+      );
+    }
+  }
+
   private renderUnhandledErrors(
     lines: string[],
     errors: SerializedError[],
@@ -782,6 +862,15 @@ export class MdReporter implements Reporter {
     // result, so keep logs for files present in `testResults` as well.
     this.logs.prune(interruptedBy ? [...results, ...testResults] : results);
     const failures = collectFailures({ results, testResults });
+    const flakyTests =
+      this.options.flaky.enabled && this.options.flaky.max > 0
+        ? testResults.filter(isFlakyResult)
+        : [];
+    const packageManagerAgent =
+      this.options.reproduction &&
+      (failures.length > 0 || flakyTests.length > 0)
+        ? await detectPackageManagerAgent(rootPath)
+        : 'npm';
 
     const focusedRun = this.isFocusedRun({ testResults });
 
@@ -827,9 +916,6 @@ export class MdReporter implements Reporter {
         lines.push('Note: all tests passed. Lists omitted for brevity.');
       }
     } else {
-      const packageManagerAgent = this.options.reproduction
-        ? await detectPackageManagerAgent(rootPath)
-        : 'npm';
       const maxFailures = Math.max(0, this.options.failures.max);
       const shouldTruncate = failures.length > maxFailures;
       const displayedFailures = shouldTruncate
@@ -1020,6 +1106,8 @@ export class MdReporter implements Reporter {
         }
       }
     }
+
+    this.renderFlakySection(lines, flakyTests, packageManagerAgent);
 
     this.renderUnhandledErrors(lines, unhandledErrors);
 

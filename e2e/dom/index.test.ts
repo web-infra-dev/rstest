@@ -311,12 +311,19 @@ describe('jsdom', () => {
     await expectExecSuccess();
   });
 
-  it('should run test correctly with custom environment options', async () => {
-    const { expectExecSuccess } = await runCli('test/envOptions', undefined, {
-      args: ['--config', 'rstest.envOptions.config.mts'],
-    });
-    await expectExecSuccess();
-  });
+  it.each([undefined, 'jsdom'])(
+    'keeps custom environment options with CLI environment %s',
+    async (environment) => {
+      const { expectExecSuccess } = await runCli(
+        'test/envOptions',
+        environment,
+        {
+          args: ['--config', 'rstest.envOptions.config.mts'],
+        },
+      );
+      await expectExecSuccess();
+    },
+  );
 });
 
 it.for(['vmForks', 'vmThreads'] as const)(

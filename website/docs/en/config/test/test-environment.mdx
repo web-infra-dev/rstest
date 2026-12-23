@@ -12,6 +12,8 @@ The runtime environment used for Node-mode test execution.
 
 Rstest runs tests in Node.js by default. For web apps, set `testEnvironment` to `'jsdom'` or `'happy-dom'` instead.
 
+When a preset configures `jsdom`, setting `testEnvironment: 'jsdom'` or passing `--testEnvironment=jsdom` preserves its `options` and `prebundle` settings. Switching to a different environment drops those settings.
+
 import { Tab, Tabs } from '@theme';
 
 <Tabs defaultValue='rstest.config.ts'>

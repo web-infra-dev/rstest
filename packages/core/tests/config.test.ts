@@ -160,6 +160,47 @@ describe('mergeRstestConfig', () => {
     expect(withDefaultConfig({ reporters }).reporters).toEqual([['default']]);
   });
 
+  it('runs console filters in order until a filter returns false', async () => {
+    const calls: string[] = [];
+    const config = await resolveExtends({
+      extends: [
+        {
+          onConsoleLog(content, type) {
+            calls.push(`first:${type}:${content}`);
+            return content !== 'skip';
+          },
+        },
+        {
+          onConsoleLog(content, type) {
+            calls.push(`second:${type}:${content}`);
+            return type === 'stderr' ? false : undefined;
+          },
+        },
+      ],
+      onConsoleLog(content, type) {
+        calls.push(`local:${type}:${content}`);
+        return content !== 'hide';
+      },
+    });
+
+    const { onConsoleLog } = withDefaultConfig(config);
+    expect(onConsoleLog?.('skip', 'stdout')).toBe(false);
+    expect(onConsoleLog?.('warn', 'stderr')).toBe(false);
+    expect(onConsoleLog?.('hide', 'stdout')).toBe(false);
+    expect(onConsoleLog?.('pass', 'stdout')).toBe(true);
+    expect(calls).toEqual([
+      'first:stdout:skip',
+      'first:stderr:warn',
+      'second:stderr:warn',
+      'first:stdout:hide',
+      'second:stdout:hide',
+      'local:stdout:hide',
+      'first:stdout:pass',
+      'second:stdout:pass',
+      'local:stdout:pass',
+    ]);
+  });
+
   it('should merge expect.poll with its defaults', () => {
     expect(
       withDefaultConfig({
@@ -175,6 +216,63 @@ describe('mergeRstestConfig', () => {
         timeout: 200,
       },
     });
+  });
+
+  it('keeps same-environment options through shorthand and partial overrides', () => {
+    const merged = mergeRstestConfig(
+      {
+        testEnvironment: {
+          name: 'jsdom',
+          options: { url: 'https://example.com/' },
+          prebundle: false,
+        },
+      },
+      { testEnvironment: 'jsdom' },
+      {
+        testEnvironment: {
+          name: 'jsdom',
+          options: { pretendToBeVisual: true },
+        },
+      },
+    );
+
+    expect(merged.testEnvironment).toEqual({
+      name: 'jsdom',
+      options: { url: 'https://example.com/', pretendToBeVisual: true },
+      prebundle: false,
+    });
+  });
+
+  it('preserves array merging for two configs of the same environment', () => {
+    const merged = mergeRstestConfig(
+      { testEnvironment: { name: 'jsdom', options: { tags: ['a'] } } },
+      { testEnvironment: { name: 'jsdom', options: { tags: ['b'] } } },
+    );
+
+    expect(merged.testEnvironment).toEqual({
+      name: 'jsdom',
+      options: { tags: ['a', 'b'] },
+    });
+  });
+
+  it('drops environment-specific settings when switching environments', () => {
+    const preset = {
+      testEnvironment: {
+        name: 'jsdom',
+        options: { pretendToBeVisual: true },
+        prebundle: false,
+      },
+    } satisfies RstestConfig;
+
+    for (const testEnvironment of [
+      'happy-dom',
+      { name: 'happy-dom' },
+    ] as const) {
+      const merged = mergeRstestConfig(preset, { testEnvironment });
+      expect(withDefaultConfig(merged).testEnvironment).toEqual({
+        name: 'happy-dom',
+      });
+    }
   });
 
   it('should preserve test environment prebundle configuration', () => {
@@ -199,6 +297,17 @@ describe('mergeRstestConfig', () => {
     ).toEqual({
       name: 'jsdom',
     });
+  });
+
+  it('uses the last configured snapshot path resolver across presets', () => {
+    const resolveSnapshotPath = (path: string) => `${path}.custom`;
+    const merged = mergeRstestConfig(
+      { resolveSnapshotPath: () => 'preset.snap' },
+      { resolveSnapshotPath },
+      { globals: true },
+    );
+
+    expect(merged.resolveSnapshotPath).toBe(resolveSnapshotPath);
   });
 
   it('should override forceRerunTriggers', () => {

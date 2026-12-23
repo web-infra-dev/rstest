@@ -6,6 +6,7 @@ import { isCI } from 'std-env';
 import type {
   BrowserModeConfig,
   BuiltInReporterNames,
+  EnvironmentName,
   ExtendConfig,
   InternalNormalizedBrowserModeConfig,
   InternalNormalizedConfig,
@@ -224,6 +225,12 @@ const omitBrowserCommands = (browser: BrowserModeConfig): BrowserModeConfig => {
   return rest;
 };
 
+export const selectTestEnvironment = (
+  current: RstestConfig['testEnvironment'],
+  name: EnvironmentName,
+): NonNullable<RstestConfig['testEnvironment']> =>
+  typeof current === 'object' && current.name === name ? current : name;
+
 export const mergeRstestConfig = (...configs: RstestConfig[]): RstestConfig => {
   const rsbuild: typeof import('@rsbuild/core') = require('@rsbuild/core');
   return configs.reduce<RstestConfig>((result, config) => {
@@ -265,6 +272,21 @@ export const mergeRstestConfig = (...configs: RstestConfig[]): RstestConfig => {
       merged.exclude.override = true;
     }
 
+    const environment = config.testEnvironment;
+    if (typeof environment === 'string') {
+      merged.testEnvironment = selectTestEnvironment(
+        result.testEnvironment,
+        environment,
+      );
+    } else if (
+      environment &&
+      typeof result.testEnvironment === 'object' &&
+      result.testEnvironment.name !== environment.name
+    ) {
+      // Constructor options belong to the selected environment.
+      merged.testEnvironment = environment;
+    }
+
     if (config.browser) {
       const mergedBrowser = plainDeepMerge(
         result.browser ? omitBrowserCommands(result.browser) : undefined,
@@ -282,11 +304,22 @@ export const mergeRstestConfig = (...configs: RstestConfig[]): RstestConfig => {
       merged.browser = result.browser;
     }
 
+    const previousFilter = result.onConsoleLog;
+    const filter = config.onConsoleLog;
+    if (previousFilter && filter) {
+      merged.onConsoleLog = (content, type) =>
+        previousFilter(content, type) === false ? false : filter(content, type);
+    }
+
     // The following configurations need overrides
     merged.include = config.include ?? merged.include;
     merged.forceRerunTriggers =
       config.forceRerunTriggers ?? merged.forceRerunTriggers;
     merged.reporters = config.reporters ?? merged.reporters;
+    // A snapshot has a single path, so only the last resolver applies.
+    if (config.resolveSnapshotPath) {
+      merged.resolveSnapshotPath = config.resolveSnapshotPath;
+    }
     if (merged.coverage) {
       merged.coverage.reporters =
         config.coverage?.reporters ?? merged.coverage?.reporters;

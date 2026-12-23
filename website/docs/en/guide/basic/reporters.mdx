@@ -3,6 +3,7 @@ title: Reporters
 description: Control how test results are formatted, displayed, and exported in Rstest.
 ---
 
+import { ApiMeta } from '@components/ApiMeta';
 import { Tab, Tabs } from '@theme';
 
 # Reporters
@@ -294,7 +295,7 @@ export default defineConfig({
 - `version`: Rstest version string
 - `status`: Overall run status (`'passed' | 'failed' | 'error'`)
 - `interruptedBy`: Signal name that interrupted the CLI run (omitted for completed runs)
-- `summary`: Counts for test files and tests (`testFiles`, `failedFiles`, `tests`, `failedTests`, `passedTests`, `skippedTests`, `todoTests`)
+- `summary`: Counts for test files and tests (`testFiles`, `failedFiles`, `tests`, `failedTests`, `passedTests`, `skippedTests`, `todoTests`, `flakyTests`; `flakyTests` counts tests that passed after retry and is already included in `passedTests`)
 - `durationMs`: `{ total, build, prebundle?, tests }` in milliseconds (`prebundle` appears when environment packages are pre-bundled; `total` reflects elapsed time when multi-project builds and tests overlap; see [onTestRunEnd](/api/javascript-api/reporter#ontestrunend))
 - `snapshot`: Snapshot summary from the run
 - `files`: Test-file results with nested test cases
@@ -344,22 +345,27 @@ export default defineConfig({
 
 #### Options
 
-| Option           | Type                                                                    | Default                                             | Description                                                                      |
-| ---------------- | ----------------------------------------------------------------------- | --------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `preset`         | `'normal' \| 'compact' \| 'full'`                                       | `'normal'`                                          | Output detail preset.                                                            |
-| `header`         | `boolean \| { env?: boolean }`                                          | `{ env: true }`                                     | Controls `runtime` metadata (`node`, `platform`, `cwd`) in YAML frontmatter.     |
-| `reproduction`   | `boolean \| 'file' \| 'file+name'`                                      | `'file+name'`                                       | Controls per-failure repro commands (`true` maps to `'file+name'`).              |
-| `testLists`      | `'auto' \| 'always'`                                                    | `'auto'`                                            | Print Passed/Skipped/Todo lists (`'auto'` prints only for passing focused runs). |
-| `failures`       | `{ max?: number }`                                                      | `{ max: 50 }`                                       | Maximum number of failures with expanded details.                                |
-| `codeFrame`      | `boolean \| { linesAbove?: number; linesBelow?: number }`               | `{ linesAbove: 2, linesBelow: 2 }`                  | Code frame context around the top error frame.                                   |
-| `stack`          | `number \| false \| 'full' \| 'top'`                                    | `'top'`                                             | Stack frames to include (`'full'` caps at 50 frames).                            |
-| `candidateFiles` | `boolean \| { max?: number }`                                           | `{ max: 5 }`                                        | Best-effort suspect files extracted from stack traces.                           |
-| `console`        | `boolean \| { maxLogsPerTestPath?: number; maxCharsPerEntry?: number }` | `{ maxLogsPerTestPath: 10, maxCharsPerEntry: 500 }` | Captured console logs per failure.                                               |
-| `errors`         | `boolean \| { unhandled?: boolean }`                                    | `{ unhandled: true }`                               | Include the `## Unhandled Errors` section.                                       |
+| Option                                       | Type                                                                    | Default                                             | Description                                                                      |
+| -------------------------------------------- | ----------------------------------------------------------------------- | --------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `preset`                                     | `'normal' \| 'compact' \| 'full'`                                       | `'normal'`                                          | Output detail preset.                                                            |
+| `header`                                     | `boolean \| { env?: boolean }`                                          | `{ env: true }`                                     | Controls `runtime` metadata (`node`, `platform`, `cwd`) in YAML frontmatter.     |
+| `reproduction`                               | `boolean \| 'file' \| 'file+name'`                                      | `'file+name'`                                       | Controls per-failure repro commands (`true` maps to `'file+name'`).              |
+| `testLists`                                  | `'auto' \| 'always'`                                                    | `'auto'`                                            | Print Passed/Skipped/Todo lists (`'auto'` prints only for passing focused runs). |
+| `failures`                                   | `{ max?: number }`                                                      | `{ max: 50 }`                                       | Maximum number of failures with expanded details.                                |
+| `flaky` <ApiMeta sup addedVersion="1.0.0" /> | `boolean \| { max?: number }`                                           | `{ max: 20 }`                                       | Include `## Flaky Tests` for tests that passed after retry.                      |
+| `codeFrame`                                  | `boolean \| { linesAbove?: number; linesBelow?: number }`               | `{ linesAbove: 2, linesBelow: 2 }`                  | Code frame context around the top error frame.                                   |
+| `stack`                                      | `number \| false \| 'full' \| 'top'`                                    | `'top'`                                             | Stack frames to include (`'full'` caps at 50 frames).                            |
+| `candidateFiles`                             | `boolean \| { max?: number }`                                           | `{ max: 5 }`                                        | Best-effort suspect files extracted from stack traces.                           |
+| `console`                                    | `boolean \| { maxLogsPerTestPath?: number; maxCharsPerEntry?: number }` | `{ maxLogsPerTestPath: 10, maxCharsPerEntry: 500 }` | Captured console logs per failure.                                               |
+| `errors`                                     | `boolean \| { unhandled?: boolean }`                                    | `{ unhandled: true }`                               | Include the `## Unhandled Errors` section.                                       |
 
 #### Output structure
 
-Each report starts with YAML frontmatter and `# Rstest Test Execution Report` (followed by `Test run interrupted (<signal>).` when interrupted by a signal), followed by `## Summary` (which includes `interruptedBy` on interrupted runs), optional `## Tests` (on focused passing runs or `testLists: 'always'`), `## Failures`, and `## Unhandled Errors` when applicable. When all tests pass on a full run, `## Failures` omits test lists for brevity; when tests fail, each failure includes a `repro` command, JSON `details`, and `diff`:
+Each report starts with YAML frontmatter and `# Rstest Test Execution Report`, followed by `## Summary` (where `counts.flakyTests` is a subset of `counts.passedTests`), optional `## Tests` (on focused passing runs or `testLists: 'always'`), `## Failures`, optional `## Flaky Tests` (when tests pass after retry), and `## Unhandled Errors` when applicable.
+
+If a signal interrupts the run, Rstest prints `Test run interrupted (<signal>).` below the title and includes the signal name in the `interruptedBy` field of `## Summary`.
+
+When all tests pass on a full run, `## Failures` omits test lists for brevity; when tests fail, each failure includes a `repro` command, JSON `details`, and `diff`:
 
 ````md
 ## Summary
@@ -374,7 +380,8 @@ Each report starts with YAML frontmatter and `# Rstest Test Execution Report` (f
     "failedTests": 1,
     "passedTests": 0,
     "skippedTests": 0,
-    "todoTests": 0
+    "todoTests": 0,
+    "flakyTests": 0
   },
   "durationMs": { "total": 84, "build": 18, "tests": 66 }
 }

@@ -147,6 +147,15 @@ export type MdReporterOptions = {
   failures?: { max?: number };
 
   /**
+   * Flaky test output controls (tests that passed after retry).
+   * - `false`: omit the `## Flaky Tests` section
+   * - `true`: enable with defaults
+   * - object form: customize max items
+   * @default { max: 20 }
+   */
+  flaky?: boolean | { max?: number };
+
+  /**
    * Code frame controls.
    * - `false`: disable code frames
    * - `true`: enable with default line window

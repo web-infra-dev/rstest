@@ -126,6 +126,7 @@ describe('JsonReporter', () => {
       passedTests: 1,
       skippedTests: 1,
       todoTests: 0,
+      flakyTests: 0,
     });
     expect(report.files[0].testPath).toBe('test1.test.ts');
     expect(report.tests[0].testPath).toBe('test1.test.ts');
@@ -137,6 +138,76 @@ describe('JsonReporter', () => {
     expect(report.files[0].results[1].duration).toBe(150);
     expect(report.tests[1].duration).toBe(200);
     expect(report.tests[1].errors[0].message).toBe('Test failed');
+  });
+
+  it('includes flakyTests in report summary when tests pass after retry', async () => {
+    const reporter = new JsonReporter({
+      options: {},
+    });
+
+    const flakyTest: TestResult = {
+      status: 'passed',
+      name: 'passes on retry',
+      fullName: 'passes on retry',
+      testPath: '/test/root/flaky.test.ts',
+      relativeTestPath: 'flaky.test.ts',
+      duration: 50,
+      retryCount: 1,
+      retryErrors: [{ name: 'AssertionError', message: 'expected 1 to be 2' }],
+      project: 'default',
+      testId: 'flaky-1',
+    };
+
+    const logs: string[] = [];
+    rs.spyOn(console, 'log').mockImplementation((...args) => {
+      logs.push(args.join(' '));
+    });
+    onTestFinished(() => {
+      rs.resetAllMocks();
+    });
+
+    await reporter.onTestRunEnd({
+      ...emptyRunEndPayload,
+      status: 'passed',
+      results: [
+        {
+          status: 'passed',
+          name: 'flaky.test.ts',
+          fullName: 'flaky.test.ts',
+          testPath: '/test/root/flaky.test.ts',
+          relativeTestPath: 'flaky.test.ts',
+          results: [flakyTest],
+          project: 'default',
+          testId: 'file-flaky',
+          summary: {
+            total: 1,
+            passed: 1,
+            failed: 0,
+            skipped: 0,
+            todo: 0,
+            flaky: 1,
+          },
+        },
+      ],
+      testResults: [flakyTest],
+      summary: {
+        tests: {
+          total: 1,
+          passed: 1,
+          failed: 0,
+          skipped: 0,
+          todo: 0,
+          flaky: 1,
+        },
+        files: { total: 1, failed: 0 },
+      },
+    });
+
+    const report = JSON.parse(logs.join('\n'));
+    expect(report.status).toBe('passed');
+    expect(report.summary.flakyTests).toBe(1);
+    expect(report.summary.passedTests).toBe(1);
+    expect(report.tests[0].retryCount).toBe(1);
   });
 
   it.for(['failed', 'error'] as const)(

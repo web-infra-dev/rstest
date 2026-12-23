@@ -8,6 +8,7 @@ import {
   mergeForceRerunTriggers,
   plainDeepMerge,
   resolveExtends,
+  selectTestEnvironment,
 } from '../config';
 import type { LoadProjectConfig } from '../projectLoader';
 import type {
@@ -132,7 +133,6 @@ export function mergeWithCLIOptions(
     'maxConcurrency',
     'printConsoleTrace',
     'disableConsoleIntercept',
-    'testEnvironment',
     'hideSkippedTests',
     'hideSkippedTestFiles',
     'logHeapUsage',
@@ -144,6 +144,13 @@ export function mergeWithCLIOptions(
     if (options[key] !== undefined) {
       (config[key] as any) = options[key];
     }
+  }
+
+  if (options.testEnvironment !== undefined) {
+    config.testEnvironment = selectTestEnvironment(
+      config.testEnvironment,
+      options.testEnvironment,
+    );
   }
 
   const allowOnly = coerceCliBoolean(options.allowOnly);
