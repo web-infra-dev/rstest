@@ -232,6 +232,12 @@ export const mergeRstestConfig = (...configs: RstestConfig[]): RstestConfig => {
         ...config,
         // Plain-merged below instead of via mergeRsbuildConfig; see plainDeepMerge.
         browser: undefined,
+        ...(typeof config.setupFiles === 'string' && {
+          setupFiles: [config.setupFiles],
+        }),
+        ...(typeof config.globalSetup === 'string' && {
+          globalSetup: [config.globalSetup],
+        }),
         exclude: Array.isArray(config.exclude)
           ? {
               patterns: config.exclude,
@@ -419,9 +425,6 @@ export const withDefaultConfig = (
     createDefaultConfig(),
     config,
   ) as InternalNormalizedConfig;
-
-  merged.setupFiles = castArray(merged.setupFiles);
-  merged.globalSetup = castArray(merged.globalSetup);
 
   const outputDistPathRoot = getOutputDistPathRoot(merged.output?.distPath);
   merged.output.distPath = {

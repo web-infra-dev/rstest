@@ -73,6 +73,26 @@ describe('mergeRstestConfig', () => {
     expect(merged.globalSetup).toEqual(['./single-global-setup.ts']);
   });
 
+  it.each(['setupFiles', 'globalSetup'] as const)(
+    'appends consecutive %s strings in layer order',
+    (key) => {
+      const merged = mergeRstestConfig(
+        { [key]: './base.ts' },
+        { [key]: './preset.ts' },
+        { [key]: ['./first.ts', './second.ts'] },
+        { [key]: './local.ts' },
+      );
+
+      expect(merged[key]).toEqual([
+        './base.ts',
+        './preset.ts',
+        './first.ts',
+        './second.ts',
+        './local.ts',
+      ]);
+    },
+  );
+
   it('accepts a single-element reporter tuple', () => {
     // `[name]` is a valid runtime form (options default to `{}`); pin it at the
     // type level so the union cannot silently drop it again.
