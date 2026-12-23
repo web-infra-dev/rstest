@@ -342,6 +342,50 @@ describe('JsonReporter', () => {
     ]);
   });
 
+  it('keeps logs for an in-flight file interrupted before any test finishes', async () => {
+    const reporter = new JsonReporter({
+      options: {},
+    });
+
+    const logs: string[] = [];
+    rs.spyOn(console, 'log').mockImplementation((...args) => {
+      logs.push(args.join(' '));
+    });
+    onTestFinished(() => {
+      rs.resetAllMocks();
+    });
+
+    reporter.onUserConsoleLog({
+      content: 'hanging before first result',
+      name: 'log',
+      testPath: '/test/root/hanging.test.ts',
+      relativeTestPath: 'hanging.test.ts',
+      project: 'default',
+      type: 'stdout',
+    });
+
+    await reporter.onTestRunEnd({
+      ...emptyRunEndPayload,
+      status: 'failed',
+      interruptedBy: 'SIGTERM',
+      results: [],
+      testResults: [],
+    });
+
+    const report = JSON.parse(logs.join('\n'));
+
+    expect(report.status).toBe('failed');
+    expect(report.interruptedBy).toBe('SIGTERM');
+    expect(report.files).toEqual([]);
+    expect(report.tests).toEqual([]);
+    expect(report.consoleLogs).toEqual([
+      expect.objectContaining({
+        testPath: 'hanging.test.ts',
+        content: 'hanging before first result',
+      }),
+    ]);
+  });
+
   describe('console logs', () => {
     const PATH_A = '/test/root/a.test.ts';
     const PATH_B = '/test/root/b.test.ts';

@@ -120,6 +120,12 @@ it
     const jsonReport = JSON.parse(await readFile(jsonOutputPath, 'utf8'));
     expect(jsonReport.interruptedBy).toBe('SIGTERM');
     expect(jsonReport.status).toBe('failed');
+    expect(jsonReport.consoleLogs).toEqual([
+      expect.objectContaining({
+        testPath: 'interrupted.test.ts',
+        content: expect.stringContaining('ready for interruption'),
+      }),
+    ]);
 
     if (partial) {
       expect(mdSummary.counts).toMatchObject({
@@ -135,12 +141,6 @@ it
         passedTests: 1,
       });
       expect(jsonReport.tests).toHaveLength(2);
-      expect(jsonReport.consoleLogs).toEqual([
-        expect.objectContaining({
-          testPath: 'interrupted.test.ts',
-          content: expect.stringContaining('ready for interruption'),
-        }),
-      ]);
     } else {
       expect(mdSummary.counts).toMatchObject({
         tests: 0,

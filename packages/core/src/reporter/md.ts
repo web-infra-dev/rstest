@@ -843,20 +843,23 @@ export class MdReporter implements Reporter {
     }
   }
 
-  async onTestRunEnd(payload: TestRunEndPayload): Promise<void> {
-    const {
-      results,
-      testResults,
-      duration,
-      getSourcemap,
-      snapshotSummary,
-      unhandledErrors,
-      summary,
-      status,
-      interruptedBy,
-    } = payload;
+  async onTestRunEnd({
+    results,
+    testResults,
+    duration,
+    getSourcemap,
+    snapshotSummary,
+    unhandledErrors,
+    summary,
+    status,
+    interruptedBy,
+  }: TestRunEndPayload): Promise<void> {
     const rootPath = this.rootPath || process.cwd();
-    this.logs.prune(payload);
+    // Watch drops deleted files from the result snapshot; interrupted runs are
+    // terminal one-shot exits whose in-flight files may not be in results.
+    if (!interruptedBy) {
+      this.logs.prune(results);
+    }
     const failures = collectFailures({ results, testResults });
     const flakyTests =
       this.options.flaky.enabled && this.options.flaky.max > 0

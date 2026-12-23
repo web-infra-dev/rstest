@@ -136,7 +136,12 @@ export class JsonReporter implements Reporter {
   }
 
   async onTestRunEnd(payload: TestRunEndPayload): Promise<void> {
-    this.logs.prune(payload);
+    // Watch drops deleted files from the result snapshot; interrupted runs are
+    // terminal one-shot exits whose in-flight files may have logged before
+    // completing any test case.
+    if (!payload.interruptedBy) {
+      this.logs.prune(payload.results);
+    }
 
     const report = this.createReport(payload);
 
