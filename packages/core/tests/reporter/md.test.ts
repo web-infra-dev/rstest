@@ -128,6 +128,11 @@ describe('resolveOptions', () => {
       const result = resolveOptions({ flaky: { max: 5 } });
       expect(result.flaky).toEqual({ enabled: true, max: 5 });
     });
+
+    it('falls back to default max when max is undefined', () => {
+      const result = resolveOptions({ flaky: { max: undefined } });
+      expect(result.flaky).toEqual({ enabled: true, max: 20 });
+    });
   });
 
   describe('codeFrame', () => {
@@ -507,7 +512,7 @@ describe('MdReporter flaky tests', () => {
       reproduction: 'file+name',
       codeFrame: false,
     });
-    const flakyTest = createFlakyTest(PATH_A, 'retries then passes', 2, [
+    const flakyTest = createFlakyTest(PATH_A, 'retries foo(bar)', 2, [
       {
         name: 'AssertionError',
         message: `${'\u001b[31m'}expected 1 to be 2${'\u001b[39m'}`,
@@ -523,12 +528,18 @@ describe('MdReporter flaky tests', () => {
 
     expect(parseSummary(report).counts.flakyTests).toBe(1);
     expect(report).toContain('## Flaky Tests');
-    expect(report).toContain('- a.test.ts :: retries then passes (retry x2)');
+    expect(report).toContain('- a.test.ts :: retries foo(bar) (retry x2)');
     expect(report).toContain(
       '  - previousFailure: AssertionError: expected 1 to be 2; Error: temporary timeout',
     );
     expect(report).toContain(
-      "  - repro: npx rstest 'a.test.ts' --testNamePattern 'retries then passes'",
+      [
+        '  - repro:',
+        '',
+        '    ```bash',
+        "    npx rstest 'a.test.ts' --testNamePattern 'retries foo\\(bar\\)'",
+        '    ```',
+      ].join('\n'),
     );
   });
 

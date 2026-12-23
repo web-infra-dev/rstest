@@ -129,6 +129,14 @@ describe('pushFencedBlock', () => {
     pushFencedBlock(lines, 'text', content);
     expect(lines.join('\n')).toBe(`${fence}text\n${content}\n${fence}\n`);
   });
+
+  it('indents fences and non-empty lines when indent is provided', () => {
+    const lines: string[] = ['  - repro:'];
+    pushFencedBlock(lines, 'bash', "cmd 'a'\n\ncmd 'b'", '    ');
+    expect(lines.join('\n')).toBe(
+      "  - repro:\n\n    ```bash\n    cmd 'a'\n\n    cmd 'b'\n    ```\n",
+    );
+  });
 });
 
 describe('getWorkerReporterOptions', () => {

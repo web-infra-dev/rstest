@@ -1427,28 +1427,75 @@ describe('md', () => {
     await cli.exec;
     expect(cli.exec.process?.exitCode).toBe(0);
 
-    const [, summaryJson = ''] =
-      /## Summary\n\n```json\n([\s\S]*?)\n```/.exec(cli.stdout) ?? [];
-    expect(JSON.parse(summaryJson).counts).toEqual({
-      testFiles: 1,
-      failedFiles: 0,
-      tests: 1,
-      failedTests: 0,
-      passedTests: 1,
-      skippedTests: 0,
-      todoTests: 0,
-      flakyTests: 1,
-    });
-    expect(cli.stdout).toContain('## Flaky Tests');
-    expect(cli.stdout).toContain(
-      '- flaky-fixtures/githubActionsFlaky.test.ts :: passes after retry (retry x1)',
+    const normalized = normalizeStdout(cli.stdout).replace(
+      /runtime: .*/,
+      'runtime: "<runtime>"',
     );
-    expect(cli.stdout).toContain(
-      '  - previousFailure: AssertionError: expected 1 to be 2 // Object.is equality',
-    );
-    expect(cli.stdout).toContain(
-      "  - repro: pnpm exec rstest 'flaky-fixtures/githubActionsFlaky.test.ts' --testNamePattern 'passes after retry'",
-    );
+    expect(normalized).toMatchInlineSnapshot(`
+      "---
+      tool: "@rstest/core@<version>"
+      timestamp: "<timestamp>"
+      runtime: "<runtime>"
+      ---
+
+      # Rstest Test Execution Report
+
+      ## Summary
+
+      \`\`\`json
+      {
+        "status": "passed",
+        "counts": {
+          "testFiles": 1,
+          "failedFiles": 0,
+          "tests": 1,
+          "failedTests": 0,
+          "passedTests": 1,
+          "skippedTests": 0,
+          "todoTests": 0,
+          "flakyTests": 1
+        },
+        "durationMs": {
+          "total": 0,
+          "build": 0,
+          "tests": 0
+        },
+        "snapshot": {
+          "added": 0,
+          "updated": 0,
+          "unmatched": 0,
+          "removed": 0,
+          "unchecked": 0
+        }
+      }
+      \`\`\`
+
+      ## Tests
+
+      ### Passed
+
+      - flaky-fixtures/githubActionsFlaky.test.ts :: passes after retry
+
+      ### Skipped
+
+      None.
+
+      ## Failures
+
+      No test failures reported.
+
+      ## Flaky Tests
+
+      - flaky-fixtures/githubActionsFlaky.test.ts :: passes after retry (retry x1)
+        - previousFailure: AssertionError: expected 1 to be 2 // Object.is equality
+        - repro:
+
+          \`\`\`bash
+          pnpm exec rstest 'flaky-fixtures/githubActionsFlaky.test.ts' --testNamePattern 'passes after retry'
+          \`\`\`
+
+      "
+    `);
   });
 
   it('omits ## Flaky Tests when flaky option is false while keeping flakyTests count', async ({

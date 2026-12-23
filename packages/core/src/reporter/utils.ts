@@ -524,6 +524,7 @@ export const pushFencedBlock = (
   lines: string[],
   lang: string,
   content: string,
+  indent = '',
 ): void => {
   // A log or diff can contain Markdown fences, including an unclosed one.
   let fenceLength = 3;
@@ -532,9 +533,15 @@ export const pushFencedBlock = (
   }
   const fence = '`'.repeat(fenceLength);
   ensureSingleBlankLine(lines);
-  lines.push(`${fence}${lang}`);
-  lines.push(content);
-  lines.push(fence);
+  lines.push(`${indent}${fence}${lang}`);
+  if (indent) {
+    for (const line of content.split('\n')) {
+      lines.push(line ? `${indent}${line}` : '');
+    }
+  } else {
+    lines.push(content);
+  }
+  lines.push(`${indent}${fence}`);
   lines.push('');
 };
 

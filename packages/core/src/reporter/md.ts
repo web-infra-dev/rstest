@@ -65,7 +65,7 @@
  *   - Printed only when `options.flaky.enabled === true`, `options.flaky.max > 0`,
  *     and at least one test passed after retry (`status === 'passed' && retryCount > 0`).
  *   - Lists up to `options.flaky.max` flaky tests with retry count, optional
- *     `previousFailure` summary, and optional `repro` command (when
+ *     `previousFailure` summary, and optional fenced `bash` `repro` block (when
  *     `options.reproduction !== false`), followed by a truncation note when
  *     additional flaky tests are omitted.
  *
@@ -284,7 +284,13 @@ const resolveToggleOption = <T extends Record<string, unknown>>(
   if (input === false) return { ...disabled };
   const base = preset ? { ...defaults, ...preset } : defaults;
   if (input === true || input === undefined) return { ...base };
-  return { ...base, ...input };
+  const resolved = { ...base };
+  for (const [key, value] of Object.entries(input)) {
+    if (value !== undefined) {
+      resolved[key as keyof T] = value as T[keyof T];
+    }
+  }
+  return resolved;
 };
 
 /** @internal Exported for testing only. */
@@ -791,13 +797,17 @@ export class MdReporter implements Reporter {
       }
 
       if (this.options.reproduction) {
-        lines.push(
-          `  - repro: ${buildReproCommand(
+        lines.push('  - repro:');
+        pushFencedBlock(
+          lines,
+          'bash',
+          buildReproCommand(
             relativeTestPath,
             fullName,
             this.options.reproduction,
             packageManagerAgent,
-          )}`,
+          ),
+          '    ',
         );
       }
     }
