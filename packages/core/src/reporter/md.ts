@@ -843,24 +843,20 @@ export class MdReporter implements Reporter {
     }
   }
 
-  async onTestRunEnd({
-    results,
-    testResults,
-    duration,
-    getSourcemap,
-    snapshotSummary,
-    unhandledErrors,
-    summary,
-    status,
-    interruptedBy,
-  }: TestRunEndPayload): Promise<void> {
+  async onTestRunEnd(payload: TestRunEndPayload): Promise<void> {
+    const {
+      results,
+      testResults,
+      duration,
+      getSourcemap,
+      snapshotSummary,
+      unhandledErrors,
+      summary,
+      status,
+      interruptedBy,
+    } = payload;
     const rootPath = this.rootPath || process.cwd();
-    // A watch session drops deleted files from the result snapshot; the buffered
-    // logs have no such signal of their own, so the reported file set prunes
-    // them and the buffer stays bounded across a long session. On an interrupted
-    // run, in-flight files may report test cases without finishing a file
-    // result, so keep logs for files present in `testResults` as well.
-    this.logs.prune(interruptedBy ? [...results, ...testResults] : results);
+    this.logs.prune(payload);
     const failures = collectFailures({ results, testResults });
     const flakyTests =
       this.options.flaky.enabled && this.options.flaky.max > 0

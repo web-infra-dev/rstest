@@ -294,7 +294,7 @@ export default defineConfig({
 - `tool`: Always `'rstest'`
 - `version`: Rstest version string
 - `status`: Overall run status (`'passed' | 'failed' | 'error'`)
-- `interruptedBy`: Signal name that interrupted the CLI run (omitted for completed runs)
+- `interruptedBy`: Signal name when a one-shot CLI run is interrupted before results are finalized (omitted otherwise)
 - `summary`: Counts for test files and tests (`testFiles`, `failedFiles`, `tests`, `failedTests`, `passedTests`, `skippedTests`, `todoTests`, `flakyTests`; `flakyTests` counts tests that passed after retry and is already included in `passedTests`)
 - `durationMs`: `{ total, build, prebundle?, tests }` in milliseconds (`prebundle` appears when environment packages are pre-bundled; `total` reflects elapsed time when multi-project builds and tests overlap; see [onTestRunEnd](/api/javascript-api/reporter#ontestrunend))
 - `snapshot`: Snapshot summary from the run
@@ -363,7 +363,7 @@ export default defineConfig({
 
 Each report starts with YAML frontmatter and `# Rstest Test Execution Report`, followed by `## Summary` (where `counts.flakyTests` is a subset of `counts.passedTests`), optional `## Tests` (on focused passing runs or `testLists: 'always'`), `## Failures`, optional `## Flaky Tests` (when tests pass after retry), and `## Unhandled Errors` when applicable.
 
-If a signal interrupts the run, Rstest prints `Test run interrupted (<signal>).` below the title and includes the signal name in the `interruptedBy` field of `## Summary`.
+If a signal interrupts a one-shot CLI run before results are finalized, Rstest prints `Test run interrupted (<signal>).` below the title and includes the signal name in the `interruptedBy` field of `## Summary`.
 
 When all tests pass on a full run, `## Failures` omits test lists for brevity; when tests fail, each failure includes a `repro` command, JSON `details`, and `diff`:
 

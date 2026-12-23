@@ -11,6 +11,7 @@ import type {
   TestFileSummary,
   TestResult,
   TestResultStatus,
+  TestRunEndPayload,
   TestRunSummary,
   UserConsoleLog,
 } from '../types';
@@ -207,8 +208,18 @@ export class PerFileEventBuffer<T> {
     ]);
   }
 
-  prune(files: FileIdentity[]): void {
+  prune({
+    results,
+    testResults,
+    interruptedBy,
+  }: Pick<
+    TestRunEndPayload,
+    'results' | 'testResults' | 'interruptedBy'
+  >): void {
     if (this.files.size === 0) return;
+    // Watch drops deleted files from the result snapshot. Interrupted runs can
+    // also report cases for files that never produced a completed file result.
+    const files = interruptedBy ? [...results, ...testResults] : results;
     const keys = new Set(
       files.map((file) => reporterFileKey(file.project, file.testPath)),
     );

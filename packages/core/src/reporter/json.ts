@@ -25,7 +25,7 @@ type JsonReport = {
   tool: 'rstest';
   version: string;
   status: TestRunEndPayload['status'];
-  interruptedBy?: NodeJS.Signals;
+  interruptedBy?: TestRunEndPayload['interruptedBy'];
   summary: ReportCounts;
   durationMs: ReturnType<typeof toReportDuration>;
   snapshot: SnapshotSummary;
@@ -136,14 +136,7 @@ export class JsonReporter implements Reporter {
   }
 
   async onTestRunEnd(payload: TestRunEndPayload): Promise<void> {
-    const { results, testResults, interruptedBy } = payload;
-    // A watch session drops deleted files from the result snapshot; the buffered
-    // logs have no such signal of their own, so the reported file set prunes
-    // them. Without this the report would carry logs for a file it does not
-    // list, and the buffer would grow for the whole session. On an interrupted
-    // run, in-flight files may report test cases without finishing a file
-    // result, so keep logs for files present in `testResults` as well.
-    this.logs.prune(interruptedBy ? [...results, ...testResults] : results);
+    this.logs.prune(payload);
 
     const report = this.createReport(payload);
 

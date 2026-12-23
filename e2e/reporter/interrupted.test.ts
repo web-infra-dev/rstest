@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from '@rstest/core';
@@ -86,33 +86,16 @@ it
   async ({ partial }, { onTestFinished }) => {
     const temp = await mkdtemp(join(tmpdir(), 'rstest-interrupted-md-json-'));
     const jsonOutputPath = join(temp, 'report.json');
-    const configPath = join(temp, 'rstest.config.mjs');
-    await writeFile(
-      configPath,
-      `export default {
-        root: ${JSON.stringify(join(__dirname, 'fixtures-interrupted'))},
-        reporters: [
-          'md',
-          ['json', { outputPath: ${JSON.stringify(jsonOutputPath)} }],
-          {
-            onUserConsoleLog(log) {
-              if (log.content.includes('ready for interruption')) {
-                process.stderr.write('ready for interruption\\n');
-              }
-            },
-          },
-        ],
-      };`,
-    );
     onTestFinished(() => rm(temp, { recursive: true, force: true }));
 
     const { cli, expectExecFailed } = await runRstestCli({
       command: 'rstest',
-      args: ['run', '-c', configPath],
+      args: ['run', '-c', './rstest.md.config.mts'],
       options: {
         nodeOptions: {
           cwd: join(__dirname, 'fixtures-interrupted'),
           env: {
+            RSTEST_INTERRUPTED_JSON_PATH: jsonOutputPath,
             RSTEST_PARTIAL_RESULTS: partial ? '1' : '0',
           },
         },
