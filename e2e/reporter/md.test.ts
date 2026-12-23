@@ -1,4 +1,6 @@
-import { dirname } from 'node:path';
+import fs from 'node:fs';
+import os from 'node:os';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from '@rstest/core';
 import { runRstestCli } from '../scripts';
@@ -62,7 +64,8 @@ describe('md', () => {
           "failedTests": 1,
           "passedTests": 0,
           "skippedTests": 0,
-          "todoTests": 0
+          "todoTests": 0,
+          "flakyTests": 0
         },
         "durationMs": {
           "total": 0,
@@ -162,7 +165,8 @@ describe('md', () => {
           "failedTests": 1,
           "passedTests": 0,
           "skippedTests": 0,
-          "todoTests": 0
+          "todoTests": 0,
+          "flakyTests": 0
         },
         "durationMs": {
           "total": 0,
@@ -264,7 +268,8 @@ describe('md', () => {
           "failedTests": 1,
           "passedTests": 0,
           "skippedTests": 0,
-          "todoTests": 0
+          "todoTests": 0,
+          "flakyTests": 0
         },
         "durationMs": {
           "total": 0,
@@ -383,7 +388,8 @@ describe('md', () => {
           "failedTests": 1,
           "passedTests": 0,
           "skippedTests": 0,
-          "todoTests": 0
+          "todoTests": 0,
+          "flakyTests": 0
         },
         "durationMs": {
           "total": 0,
@@ -475,7 +481,8 @@ describe('md', () => {
           "failedTests": 1,
           "passedTests": 0,
           "skippedTests": 0,
-          "todoTests": 0
+          "todoTests": 0,
+          "flakyTests": 0
         },
         "durationMs": {
           "total": 0,
@@ -577,7 +584,8 @@ describe('md', () => {
           "failedTests": 1,
           "passedTests": 0,
           "skippedTests": 0,
-          "todoTests": 0
+          "todoTests": 0,
+          "flakyTests": 0
         },
         "durationMs": {
           "total": 0,
@@ -669,7 +677,8 @@ describe('md', () => {
           "failedTests": 5,
           "passedTests": 0,
           "skippedTests": 0,
-          "todoTests": 0
+          "todoTests": 0,
+          "flakyTests": 0
         },
         "durationMs": {
           "total": 0,
@@ -847,7 +856,8 @@ describe('md', () => {
           "failedTests": 0,
           "passedTests": 13,
           "skippedTests": 1,
-          "todoTests": 0
+          "todoTests": 0,
+          "flakyTests": 0
         },
         "durationMs": {
           "total": 0,
@@ -915,7 +925,8 @@ describe('md', () => {
           "failedTests": 0,
           "passedTests": 13,
           "skippedTests": 1,
-          "todoTests": 0
+          "todoTests": 0,
+          "flakyTests": 0
         },
         "durationMs": {
           "total": 0,
@@ -1075,7 +1086,8 @@ describe('md', () => {
           "failedTests": 0,
           "passedTests": 0,
           "skippedTests": 0,
-          "todoTests": 0
+          "todoTests": 0,
+          "flakyTests": 0
         },
         "durationMs": {
           "total": 0,
@@ -1185,7 +1197,8 @@ describe('md', () => {
           "failedTests": 1,
           "passedTests": 0,
           "skippedTests": 0,
-          "todoTests": 0
+          "todoTests": 0,
+          "flakyTests": 0
         },
         "durationMs": {
           "total": 0,
@@ -1388,5 +1401,145 @@ describe('md', () => {
     expect(cli.exec.process?.exitCode).toBe(0);
     expect(cli.stdout).toContain('# Rstest Test Execution Report');
     expect(cli.stdout).not.toContain('Rstest v');
+  });
+
+  it('reports flaky tests in summary counts and ## Flaky Tests section', async ({
+    onTestFinished,
+  }) => {
+    const { cli } = await runRstestCli({
+      command: 'rstest',
+      args: [
+        'run',
+        '-c',
+        './rstest.githubActions.flaky.config.mts',
+        '--reporters',
+        'md',
+      ],
+      onTestFinished,
+      unsetEnv: UNSET_ENV,
+      options: {
+        nodeOptions: {
+          cwd: __dirname,
+          env: {
+            AI_AGENT: 'rstest-e2e',
+          },
+        },
+      },
+    });
+
+    await cli.exec;
+    expect(cli.exec.process?.exitCode).toBe(0);
+
+    const normalized = normalizeStdout(cli.stdout).replace(
+      /runtime: .*/,
+      'runtime: "<runtime>"',
+    );
+    expect(normalized).toMatchInlineSnapshot(`
+      "---
+      tool: "@rstest/core@<version>"
+      timestamp: "<timestamp>"
+      runtime: "<runtime>"
+      ---
+
+      # Rstest Test Execution Report
+
+      ## Summary
+
+      \`\`\`json
+      {
+        "status": "passed",
+        "counts": {
+          "testFiles": 1,
+          "failedFiles": 0,
+          "tests": 1,
+          "failedTests": 0,
+          "passedTests": 1,
+          "skippedTests": 0,
+          "todoTests": 0,
+          "flakyTests": 1
+        },
+        "durationMs": {
+          "total": 0,
+          "build": 0,
+          "tests": 0
+        },
+        "snapshot": {
+          "added": 0,
+          "updated": 0,
+          "unmatched": 0,
+          "removed": 0,
+          "unchecked": 0
+        }
+      }
+      \`\`\`
+
+      ## Tests
+
+      ### Passed
+
+      - flaky-fixtures/githubActionsFlaky.test.ts :: passes after retry
+
+      ### Skipped
+
+      None.
+
+      ## Failures
+
+      No test failures reported.
+
+      ## Flaky Tests
+
+      - flaky-fixtures/githubActionsFlaky.test.ts :: passes after retry (retry x1)
+        - previousFailure: AssertionError: expected 1 to be 2 // Object.is equality
+        - repro:
+
+          \`\`\`bash
+          pnpm exec rstest 'flaky-fixtures/githubActionsFlaky.test.ts' --testNamePattern 'passes after retry'
+          \`\`\`
+
+      "
+    `);
+  });
+
+  it('omits ## Flaky Tests when flaky option is false while keeping flakyTests count', async ({
+    onTestFinished,
+  }) => {
+    const tempDir = fs.mkdtempSync(join(os.tmpdir(), 'rstest-md-flaky-'));
+    const configPath = join(tempDir, 'rstest.config.mjs');
+    fs.writeFileSync(
+      configPath,
+      `export default {
+        root: ${JSON.stringify(__dirname)},
+        include: ['flaky-fixtures/githubActionsFlaky.test.ts'],
+        retry: 1,
+        reporters: [['md', { flaky: false }]],
+      };`,
+    );
+    onTestFinished(() => {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    });
+
+    const { cli } = await runRstestCli({
+      command: 'rstest',
+      args: ['run', '-c', configPath],
+      onTestFinished,
+      unsetEnv: UNSET_ENV,
+      options: {
+        nodeOptions: {
+          cwd: __dirname,
+          env: {
+            AI_AGENT: 'rstest-e2e',
+          },
+        },
+      },
+    });
+
+    await cli.exec;
+    expect(cli.exec.process?.exitCode).toBe(0);
+
+    const [, summaryJson = ''] =
+      /## Summary\n\n```json\n([\s\S]*?)\n```/.exec(cli.stdout) ?? [];
+    expect(JSON.parse(summaryJson).counts.flakyTests).toBe(1);
+    expect(cli.stdout).not.toContain('## Flaky Tests');
   });
 });

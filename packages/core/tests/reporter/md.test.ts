@@ -1,6 +1,7 @@
 import { describe, expect, it, onTestFinished, rs } from '@rstest/core';
 import { MdReporter, resolveOptions } from '../../src/reporter/md';
 import { computeSummary } from '../../src/reporter/utils';
+import { getFileSummary } from '../../src/utils/testSummary';
 import type {
   MdReporterOptions,
   NormalizedConfig,
@@ -23,6 +24,7 @@ describe('resolveOptions', () => {
         reproduction: 'file+name',
         testLists: 'auto',
         failures: { max: 50 },
+        flaky: { enabled: true, max: 20 },
         codeFrame: { enabled: true, linesAbove: 2, linesBelow: 2 },
         stack: 'top',
         candidateFiles: { enabled: true, max: 5 },
@@ -108,6 +110,28 @@ describe('resolveOptions', () => {
         failures: { max: 100 },
       });
       expect(result.failures.max).toBe(100);
+    });
+  });
+
+  describe('flaky', () => {
+    it('disables flaky section when false', () => {
+      const result = resolveOptions({ flaky: false });
+      expect(result.flaky.enabled).toBe(false);
+    });
+
+    it('uses default when flaky is true', () => {
+      const result = resolveOptions({ flaky: true });
+      expect(result.flaky).toEqual({ enabled: true, max: 20 });
+    });
+
+    it('allows max override', () => {
+      const result = resolveOptions({ flaky: { max: 5 } });
+      expect(result.flaky).toEqual({ enabled: true, max: 5 });
+    });
+
+    it('falls back to default max when max is undefined', () => {
+      const result = resolveOptions({ flaky: { max: undefined } });
+      expect(result.flaky).toEqual({ enabled: true, max: 20 });
     });
   });
 
@@ -299,11 +323,13 @@ const setupMdReporter = (
         | 'summary'
         | 'unhandledErrors'
         | 'status'
-      >,
+      > & {
+        status?: Parameters<NonNullable<Reporter['onTestRunEnd']>>[0]['status'];
+      },
     ) => {
       await reporter.onTestRunEnd({
         ...payload,
-        status: 'failed',
+        status: payload.status ?? 'failed',
         duration: emptyDuration,
         getSourcemap: async () => null,
         snapshotSummary: emptySnapshotSummary,
@@ -436,5 +462,182 @@ describe('MdReporter error causes', () => {
         stackFrames: [],
       },
     });
+  });
+});
+
+describe('MdReporter flaky tests', () => {
+  const createFlakyTest = (
+    testPath: string,
+    name: string,
+    retryCount = 1,
+    retryErrors: TestResult['retryErrors'] = [
+      { name: 'AssertionError', message: 'expected 1 to be 2' },
+    ],
+  ): TestResult => ({
+    testId: `default:${testPath}#${name}`,
+    status: 'passed',
+    name,
+    fullName: name,
+    testPath,
+    relativeTestPath: testPath.slice(`${ROOT_PATH}/`.length),
+    project: 'default',
+    retryCount,
+    retryErrors,
+  });
+
+  const createPassedFile = (
+    testPath: string,
+    results: TestResult[],
+  ): TestFileResult => ({
+    testId: `default:${testPath}`,
+    status: 'passed',
+    name: testPath,
+    fullName: testPath,
+    testPath,
+    relativeTestPath: testPath.slice(`${ROOT_PATH}/`.length),
+    project: 'default',
+    results,
+    summary: getFileSummary(results),
+  });
+
+  const parseSummary = (report: string) => {
+    const [, summaryJson = ''] =
+      /## Summary\n\n```json\n([\s\S]*?)\n```/.exec(report) ?? [];
+    return JSON.parse(summaryJson);
+  };
+
+  it('reports flakyTests count and ## Flaky Tests section with retry summary and repro', async () => {
+    const { runEnd } = setupMdReporter({
+      header: false,
+      reproduction: 'file+name',
+      codeFrame: false,
+    });
+    const flakyTest = createFlakyTest(PATH_A, 'retries foo(bar)', 2, [
+      {
+        name: 'AssertionError',
+        message: `${'\u001b[31m'}expected 1 to be 2${'\u001b[39m'}`,
+      },
+      { name: 'Error', message: 'temporary timeout' },
+    ]);
+
+    const report = await runEnd({
+      status: 'passed',
+      results: [createPassedFile(PATH_A, [flakyTest])],
+      testResults: [flakyTest],
+    });
+
+    expect(parseSummary(report).counts.flakyTests).toBe(1);
+    expect(report).toContain('## Flaky Tests');
+    expect(report).toContain('- a.test.ts :: retries foo(bar) (retry x2)');
+    expect(report).toContain(
+      '  - previousFailure: AssertionError: expected 1 to be 2; Error: temporary timeout',
+    );
+    expect(report).toContain(
+      [
+        '  - repro:',
+        '',
+        '    ```bash',
+        "    npx rstest 'a.test.ts' --testNamePattern 'retries foo\\(bar\\)'",
+        '    ```',
+      ].join('\n'),
+    );
+  });
+
+  it('still prints ## Flaky Tests on non-focused passing runs when test lists are omitted', async () => {
+    const { runEnd } = setupMdReporter({
+      header: false,
+      reproduction: false,
+      codeFrame: false,
+    });
+    const tests: TestResult[] = Array.from({ length: 12 }, (_, index) =>
+      index === 0
+        ? createFlakyTest(PATH_A, 'flaky case')
+        : {
+            testId: `default:${PATH_A}#pass-${index}`,
+            status: 'passed',
+            name: `pass-${index}`,
+            fullName: `pass-${index}`,
+            testPath: PATH_A,
+            relativeTestPath: 'a.test.ts',
+            project: 'default',
+          },
+    );
+
+    const report = await runEnd({
+      status: 'passed',
+      results: [createPassedFile(PATH_A, tests)],
+      testResults: tests,
+    });
+
+    expect(report).toContain(
+      'Note: all tests passed. Lists omitted for brevity.',
+    );
+    expect(report).toContain('## Flaky Tests');
+    expect(report).toContain('- a.test.ts :: flaky case (retry x1)');
+    expect(report).not.toContain('  - repro:');
+  });
+
+  it('omits ## Flaky Tests when flaky is false or max is 0 while keeping counts.flakyTests', async () => {
+    const flakyTest = createFlakyTest(PATH_A, 'flaky case');
+
+    for (const flakyOption of [false, { max: 0 }] as const) {
+      const { runEnd } = setupMdReporter({
+        header: false,
+        reproduction: false,
+        codeFrame: false,
+        flaky: flakyOption,
+      });
+
+      const report = await runEnd({
+        status: 'passed',
+        results: [createPassedFile(PATH_A, [flakyTest])],
+        testResults: [flakyTest],
+      });
+
+      expect(parseSummary(report).counts.flakyTests).toBe(1);
+      expect(report).not.toContain('## Flaky Tests');
+    }
+  });
+
+  it('truncates ## Flaky Tests beyond flaky.max', async () => {
+    const { runEnd } = setupMdReporter({
+      header: false,
+      reproduction: false,
+      codeFrame: false,
+      flaky: { max: 2 },
+    });
+    const flakyTests = [
+      createFlakyTest(PATH_A, 'flaky 1'),
+      createFlakyTest(PATH_A, 'flaky 2'),
+      createFlakyTest(PATH_A, 'flaky 3'),
+    ];
+
+    const report = await runEnd({
+      status: 'passed',
+      results: [createPassedFile(PATH_A, flakyTests)],
+      testResults: flakyTests,
+    });
+
+    const flakySection = report.slice(report.indexOf('## Flaky Tests'));
+    expect(flakySection).toContain('- a.test.ts :: flaky 1 (retry x1)');
+    expect(flakySection).toContain('- a.test.ts :: flaky 2 (retry x1)');
+    expect(flakySection).not.toContain('flaky 3');
+    expect(flakySection).toContain('Note: list truncated (showing 2 of 3).');
+  });
+
+  it('does not treat failed tests with retries as flaky', async () => {
+    const { runEnd } = setupMdReporter();
+    const failedRetriedTest: TestResult = {
+      ...createFailedTest(PATH_A, 'still fails'),
+      retryCount: 2,
+    };
+
+    const report = await runEnd({
+      results: [createFailedFile(PATH_A, [failedRetriedTest])],
+      testResults: [failedRetriedTest],
+    });
+
+    expect(parseSummary(report).counts.flakyTests).toBe(0);
+    expect(report).not.toContain('## Flaky Tests');
   });
 });
