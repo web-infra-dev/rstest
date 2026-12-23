@@ -6,6 +6,23 @@ import type { InlineProjectConfig, RstestConfig } from '../../src/types';
 const rootPath = join(__dirname, '../..');
 
 describe('mergeWithCLIOptions', () => {
+  it('keeps environment options only when the CLI selects the same environment', () => {
+    const testEnvironment = {
+      name: 'jsdom',
+      options: { url: 'https://example.com/' },
+      prebundle: false,
+    } satisfies RstestConfig['testEnvironment'];
+
+    expect(
+      mergeWithCLIOptions({ testEnvironment }, { testEnvironment: 'jsdom' })
+        .testEnvironment,
+    ).toEqual(testEnvironment);
+    expect(
+      mergeWithCLIOptions({ testEnvironment }, { testEnvironment: 'node' })
+        .testEnvironment,
+    ).toBe('node');
+  });
+
   it('merges browser screenshot failure overrides', () => {
     const config = mergeWithCLIOptions(
       { browser: { provider: 'playwright', screenshotFailures: true } },

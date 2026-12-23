@@ -98,6 +98,63 @@ describe('mergeRstestConfig', () => {
     });
   });
 
+  it('keeps same-environment options through shorthand and partial overrides', () => {
+    const merged = mergeRstestConfig(
+      {
+        testEnvironment: {
+          name: 'jsdom',
+          options: { url: 'https://example.com/' },
+          prebundle: false,
+        },
+      },
+      { testEnvironment: 'jsdom' },
+      {
+        testEnvironment: {
+          name: 'jsdom',
+          options: { pretendToBeVisual: true },
+        },
+      },
+    );
+
+    expect(merged.testEnvironment).toEqual({
+      name: 'jsdom',
+      options: { url: 'https://example.com/', pretendToBeVisual: true },
+      prebundle: false,
+    });
+  });
+
+  it('preserves array merging for two configs of the same environment', () => {
+    const merged = mergeRstestConfig(
+      { testEnvironment: { name: 'jsdom', options: { tags: ['a'] } } },
+      { testEnvironment: { name: 'jsdom', options: { tags: ['b'] } } },
+    );
+
+    expect(merged.testEnvironment).toEqual({
+      name: 'jsdom',
+      options: { tags: ['a', 'b'] },
+    });
+  });
+
+  it('drops environment-specific settings when switching environments', () => {
+    const preset = {
+      testEnvironment: {
+        name: 'jsdom',
+        options: { pretendToBeVisual: true },
+        prebundle: false,
+      },
+    } satisfies RstestConfig;
+
+    for (const testEnvironment of [
+      'happy-dom',
+      { name: 'happy-dom' },
+    ] as const) {
+      const merged = mergeRstestConfig(preset, { testEnvironment });
+      expect(withDefaultConfig(merged).testEnvironment).toEqual({
+        name: 'happy-dom',
+      });
+    }
+  });
+
   it('should preserve test environment prebundle configuration', () => {
     expect(
       withDefaultConfig({
