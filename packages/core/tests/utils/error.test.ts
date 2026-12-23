@@ -5,7 +5,6 @@ import { describe, expect, it, onTestFinished, rs } from '@rstest/core';
 import { resolve } from 'pathe';
 import { createListTestsError } from '../../src/api/listTestsError';
 import {
-  createCoreDistStackIgnore,
   formatStack,
   fromSerializedError,
   parseErrorStacktrace,
@@ -168,51 +167,23 @@ describe('error helpers', () => {
     );
   });
 
-  it.each([
-    {
-      name: 'worktree paths with regex metacharacters',
-      modulePath: '/repo/.worktrees/feat(1)+[test]/packages/core/dist/v~0.js',
-      ignored: '/repo/.worktrees/feat(1)+[test]/packages/core/dist/d~2.js',
-      kept: '/repo/.worktrees/feat(1)+[test]/packages/core/dist/.rstest-temp/a.mjs',
-    },
-    {
-      name: 'source paths under an ancestor /dist/ directory',
-      modulePath: '/home/dist/fork/packages/core/src/utils/error.ts',
-      ignored: '/home/dist/fork/packages/core/dist/d~2.js',
-      kept: '/home/dist/other/index.js',
-    },
-  ])(
-    'builds a core dist ignore pattern for $name',
-    ({ modulePath, ignored, kept }) => {
-      const pattern = createCoreDistStackIgnore(modulePath);
-      expect(pattern?.test(ignored)).toBe(true);
-      expect(pattern?.test(kept)).toBe(false);
-    },
-  );
-
-  it('ignores Windows core dist frames before sourcemap lookup regardless of drive casing', async () => {
-    const windowsIgnore = createCoreDistStackIgnore(
-      'D:\\worktrees\\fix\\packages\\core\\dist\\v~0.js',
-    );
-    expect(windowsIgnore).toBeDefined();
-
+  it('normalizes Windows separators before sourcemap lookup', async () => {
     const getSourcemap = rs.fn(async () => null);
     const frames = await parseErrorStacktrace({
       stack: [
         'Error: boom',
-        '    at runTask (d:\\worktrees\\fix\\packages\\core\\dist\\d~2.js:12:4)',
-        '    at userTest (d:\\worktrees\\fix\\e2e\\example.test.ts:5:9)',
+        '    at runTask (D:\\project\\node_modules\\@rstest\\core\\dist\\d~2.js:12:4)',
+        '    at userTest (d:\\project\\e2e\\example.test.ts:5:9)',
       ].join('\n'),
-      ignore: [windowsIgnore!],
       getSourcemap,
     });
 
     expect(frames.map((frame) => frame.file)).toEqual([
-      'd:\\worktrees\\fix\\e2e\\example.test.ts',
+      'd:\\project\\e2e\\example.test.ts',
     ]);
     expect(getSourcemap).toHaveBeenCalledTimes(1);
     expect(getSourcemap).toHaveBeenCalledWith(
-      'd:\\worktrees\\fix\\e2e\\example.test.ts',
+      'd:\\project\\e2e\\example.test.ts',
     );
   });
 
