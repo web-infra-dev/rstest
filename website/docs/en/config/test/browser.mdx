@@ -90,8 +90,8 @@ const defaultBrowser = {
   enabled: false,
   provider: 'playwright',
   instances: [{ browserName: 'chromium' }],
-  headless: true, // CI environment; false for local development
-  screenshotFailures: true, // Defaults to browser.headless (true in CI, false locally)
+  headless: true, // true in CI, AI agents, or Linux without a display; false otherwise
+  screenshotFailures: true, // Defaults to browser.headless
   port: undefined, // Random available port
   viewport: { width: 1280, height: 720 },
   strictPort: false,
@@ -239,8 +239,8 @@ Install the matching Playwright browser (for example, `npx playwright install fi
 ### headless
 
 - **Type:** `boolean`
-- **Default:** `true` in CI environments, `false` for local development
-- **CLI:** `--browser.headless`
+- **Default:** `true` in CI, AI coding agents, or Linux without a display (`DISPLAY` / `WAYLAND_DISPLAY`); `false` otherwise
+- **CLI:** `--browser.headless`, `--no-browser.headless`
 
 Run browsers in headless mode (without a UI window). Items in [`instances`](#instances) can override this per browser; see [Launch rules](#launch-rules) for how headed and headless instances run together.
 
@@ -256,7 +256,7 @@ export default defineConfig({
 });
 ```
 
-Set `headless: process.env.CI === 'true'` if you want headed mode locally and headless mode in CI. See [CI setup](/guide/advanced/ci) for GitHub Actions workflow examples.
+Pass `--no-browser.headless` (or `--browser.headless=false`), or set `headless: false` in config, to force headed mode in any environment. Setting [`RSTEST_NO_AGENT=1`](/api/runtime-api/environment-variables#rstest_no_agent) disables AI coding agent detection (Linux without `DISPLAY` or `WAYLAND_DISPLAY` still defaults to headless). See [CI setup](/guide/advanced/ci) for GitHub Actions workflow examples.
 
 ### screenshotFailures
 

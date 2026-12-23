@@ -327,7 +327,7 @@ npx rstest run --no-color > test.log 2>&1
 | `--allowOnly`                       | 允许运行标记了 `.only` 的测试和套件（CI 环境默认：`false`），详见 [allowOnly](/config/test/allow-only)                                                                                |
 | `--bail [number]`                   | 指定个数的测试失败后停止运行，详见 [bail](/config/test/bail)                                                                                                                          |
 | `--browser, --browser.enabled`      | 在浏览器模式下运行测试，详见 [browser](/config/test/browser)                                                                                                                          |
-| `--browser.headless`                | 以 headless 模式（无界面）运行浏览器（CI 环境默认：`true`），详见 [browser](/config/test/browser#headless)                                                                            |
+| `--browser.headless`                | 以 headless 模式运行浏览器（CI、AI Agent 或无图形界面的 Linux 环境默认：`true`），详见 [browser](/config/test/browser#headless)                                                       |
 | `--browser.instances <name>`        | 仅运行实例名或 `browserName`（`chromium`、`firefox`、`webkit`）匹配的已配置浏览器实例；支持逗号分隔或重复传入（默认：所有已配置实例），详见 [browser](/config/test/browser#instances) |
 | `--browser.port <port>`             | 浏览器模式开发服务器的端口，详见 [browser](/config/test/browser#port)                                                                                                                 |
 | `--browser.providerOptions.*`       | 传给浏览器 Provider 的额外选项，详见 [browser.providerOptions](/config/test/browser#provideroptions)                                                                                  |

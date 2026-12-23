@@ -180,7 +180,10 @@ const runtimeOptionDefinitions: OptionDefinition[] = [
     '--browser.instances <name>',
     'Run only the configured browser instances matching these instance names or browserName values (chromium, firefox, webkit) — comma-separated and/or repeat the flag (default: all configured instances)',
   ],
-  ['--browser.headless', 'Run browser in headless mode (default: true in CI)'],
+  [
+    '--browser.headless',
+    'Run browser in headless mode (default: true in CI, AI agents, or Linux without a display)',
+  ],
   [screenshotFlag, 'Save a screenshot when a browser test fails'],
   [
     screenshotCleanFlag,

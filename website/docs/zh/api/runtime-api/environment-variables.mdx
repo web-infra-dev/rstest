@@ -62,7 +62,12 @@ Worker ID 的取值范围限定在 `[1, pool.maxWorkers]`。启动新 worker 时
 
 设置 `RSTEST_NO_AGENT=1` 可关闭 AI Coding Agent 自动检测。
 
-在 CLI 运行中，当配置文件和 CLI 参数均未显式指定 Reporter 时，Rstest 在检测到 AI Coding Agent 环境后会自动将默认 Reporter 切换为 `md`，并关闭默认的终端彩色输出。设置 `RSTEST_NO_AGENT=1` 会回退到正常的默认 Reporter（`['default']`，在 GitHub Actions 中为 `['default', 'github-actions']`）及常规 TTY 彩色输出检测。
+检测到 AI Agent 环境时，Rstest 会自动切换为适合非交互式运行的默认配置：
+
+- 通过 CLI 运行且配置文件和 CLI 参数均未指定 Reporter 时，默认切换为 `md` Reporter 并关闭终端彩色输出。
+- 在 [Browser Mode](/guide/browser-testing/) 下，[`browser.headless`](/config/test/browser#headless) 默认为 `true`（[`browser.screenshotFailures`](/config/test/browser#screenshotfailures) 也会默认开启）。
+
+设置 `RSTEST_NO_AGENT=1` 会关闭 Agent 检测，恢复常规默认行为：Reporter 回退为 `['default']`（在 GitHub Actions 中为 `['default', 'github-actions']`），终端彩色输出按 TTY 自动检测，Browser Mode 仅在 CI 或无图形界面的 Linux 环境（未设置 `DISPLAY` 和 `WAYLAND_DISPLAY`）下默认启用 headless。
 
 ```bash
 RSTEST_NO_AGENT=1 npx rstest run

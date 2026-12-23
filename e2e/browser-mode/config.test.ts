@@ -215,6 +215,57 @@ describe('browser mode - config options', () => {
     expect(fs.existsSync(rstestConfigPath)).toBe(true);
   });
 
+  it('should default browser.headless to true in AI agent environments', async () => {
+    const { expectExecSuccess, cli } = await runBrowserCli('config', {
+      args: ['index.test.ts'],
+      unsetEnv: ['RSTEST_NO_AGENT'],
+      env: {
+        RSTEST_E2E_OMIT_BROWSER_HEADLESS: '1',
+        RSTEST_E2E_EXPECT_HEADLESS: 'true',
+        AI_AGENT: 'claude',
+      },
+    });
+    await expectExecSuccess();
+    expect(cli.stdout).toContain('# Rstest Test Execution Report');
+    expect(cli.stdout).not.toContain('Browser mode opened at');
+  });
+
+  it.runIf(shouldRunHeadedBrowserTests)(
+    'should allow --no-browser.headless to override the AI agent headless default',
+    async () => {
+      const { expectExecSuccess, cli } = await runBrowserCli('config', {
+        args: ['index.test.ts', '--no-browser.headless'],
+        unsetEnv: ['RSTEST_NO_AGENT'],
+        env: {
+          RSTEST_E2E_OMIT_BROWSER_HEADLESS: '1',
+          RSTEST_E2E_EXPECT_HEADLESS: 'false',
+          AI_AGENT: 'claude',
+        },
+      });
+      await expectExecSuccess();
+      expect(cli.stdout).toContain('Browser mode opened at');
+    },
+    60_000,
+  );
+
+  it.runIf(process.platform === 'linux')(
+    'should default browser.headless to true on Linux without a display server',
+    async () => {
+      const { expectExecSuccess, cli } = await runBrowserCli('config', {
+        args: ['index.test.ts'],
+        unsetEnv: ['DISPLAY', 'WAYLAND_DISPLAY'],
+        env: {
+          RSTEST_E2E_OMIT_BROWSER_HEADLESS: '1',
+          RSTEST_E2E_EXPECT_HEADLESS: 'true',
+          RSTEST_NO_AGENT: '1',
+        },
+      });
+      await expectExecSuccess();
+      expect(cli.stdout).toMatch(/Tests.*passed/);
+      expect(cli.stdout).not.toContain('Browser mode opened at');
+    },
+  );
+
   it('should support build cache in browser mode config', async () => {
     const fixtureDir = join(__dirname, 'fixtures/build-cache');
     const cacheDir = join(fixtureDir, '.cache/browser-build-cache');

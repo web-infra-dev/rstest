@@ -92,7 +92,7 @@ To inspect DOM state, console output, or browser DevTools during [Browser Mode](
 npx rstest run --browser.headless=false
 ```
 
-When `browser.headless` is `true` (the default in CI), Rstest saves a PNG screenshot under `.rstest/screenshots/` on test failure unless [`browser.screenshotFailures`](/config/test/browser#screenshotfailures) is disabled.
+When `browser.headless` is `true` (the default in CI, AI agents, and Linux without a display), Rstest saves a PNG screenshot under `.rstest/screenshots/` on test failure unless [`browser.screenshotFailures`](/config/test/browser#screenshotfailures) is disabled.
 
 ## Debugging async leaks and memory
 

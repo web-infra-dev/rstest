@@ -20,6 +20,7 @@ import {
   DEFAULT_CONFIG_NAME,
   DEFAULT_EXPECT_POLL_TIMEOUT,
   DEFAULT_TEST_TIMEOUT,
+  determineAgent,
   formatRootStr,
   getOutputDistPathRoot,
   getTempRstestOutputDirGlob,
@@ -300,6 +301,13 @@ export const getDefaultReporters = (
 ): BuiltInReporterNames[] =>
   githubActions ? ['default', 'github-actions'] : ['default'];
 
+const getDefaultBrowserHeadless = (): boolean =>
+  isCI ||
+  determineAgent().isAgent ||
+  (process.platform === 'linux' &&
+    !process.env.DISPLAY?.trim() &&
+    !process.env.WAYLAND_DISPLAY?.trim());
+
 const createDefaultConfig = (): NormalizedConfig => ({
   root: process.cwd(),
   name: 'rstest',
@@ -370,8 +378,8 @@ const createDefaultConfig = (): NormalizedConfig => ({
   browser: {
     enabled: false,
     provider: 'playwright',
-    headless: isCI,
-    screenshotFailures: isCI,
+    headless: getDefaultBrowserHeadless(),
+    screenshotFailures: getDefaultBrowserHeadless(),
     strictPort: false,
     providerOptions: {},
   },
@@ -417,8 +425,9 @@ const rawBrowserFields = (
 export const withDefaultConfig = (
   config: InternalResolvedRstestConfig,
 ): InternalNormalizedConfig => {
+  const defaults = createDefaultConfig();
   const merged = mergeRstestConfig(
-    createDefaultConfig(),
+    defaults,
     config,
   ) as InternalNormalizedConfig;
 
@@ -462,12 +471,12 @@ export const withDefaultConfig = (
         }
       : merged.testEnvironment;
 
+  const browserHeadless = merged.browser?.headless ?? defaults.browser.headless;
   merged.browser = {
     enabled: merged.browser?.enabled ?? false,
     provider: merged.browser?.provider ?? 'playwright',
-    headless: merged.browser?.headless ?? isCI,
-    screenshotFailures:
-      config.browser?.screenshotFailures ?? merged.browser?.headless ?? isCI,
+    headless: browserHeadless,
+    screenshotFailures: config.browser?.screenshotFailures ?? browserHeadless,
     port: merged.browser?.port,
     strictPort: merged.browser?.strictPort ?? false,
     viewport: merged.browser?.viewport,
