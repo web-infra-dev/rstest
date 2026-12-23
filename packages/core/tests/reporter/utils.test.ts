@@ -1,4 +1,7 @@
-import { describe, expect, it } from '@rstest/core';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'pathe';
+import { describe, expect, it, onTestFinished } from '@rstest/core';
 import {
   buildPackageManagerReproCommand,
   computeSummary,
@@ -7,6 +10,7 @@ import {
   getWorkerReporterOptions,
   markInternalReporter,
   pushFencedBlock,
+  resolveReproFlags,
   toReportCounts,
 } from '../../src/reporter/utils';
 import type { TestFileResult, TestResult } from '../../src/types';
@@ -106,6 +110,129 @@ describe('computeSummary', () => {
   });
 });
 
+describe('resolveReproFlags', () => {
+  it('returns empty flags when no config file was loaded or when the default config is auto-discovered', () => {
+    expect(resolveReproFlags({ cwd: '/repo' })).toEqual({});
+    expect(
+      resolveReproFlags({
+        cwd: '/repo',
+        configFilePath: '/repo/rstest.config.ts',
+      }),
+    ).toEqual({});
+  });
+
+  it('returns a relative configPath for non-default, nested, or parent configs', () => {
+    expect(
+      resolveReproFlags({
+        cwd: '/repo',
+        configFilePath: '/repo/rstest.e2e.config.mts',
+      }),
+    ).toEqual({ configPath: 'rstest.e2e.config.mts' });
+    expect(
+      resolveReproFlags({
+        cwd: '/repo',
+        configFilePath: '/repo/configs/rstest.config.ts',
+      }),
+    ).toEqual({ configPath: 'configs/rstest.config.ts' });
+    expect(
+      resolveReproFlags({
+        cwd: '/repo/packages/web',
+        configFilePath: '/repo/rstest.base.config.ts',
+      }),
+    ).toEqual({ configPath: '../../rstest.base.config.ts' });
+  });
+
+  it('resolves --root against cwd and --config against cliRoot when --root is passed', () => {
+    expect(
+      resolveReproFlags({
+        cwd: '/repo',
+        cliRoot: '/repo/packages/web',
+        configFilePath: '/repo/packages/web/custom.config.mjs',
+      }),
+    ).toEqual({
+      root: 'packages/web',
+      configPath: 'custom.config.mjs',
+    });
+    expect(
+      resolveReproFlags({
+        cwd: '/repo',
+        cliRoot: '/repo/packages/web',
+        configFilePath: '/repo/packages/web/rstest.config.ts',
+      }),
+    ).toEqual({
+      root: 'packages/web',
+    });
+    expect(
+      resolveReproFlags({
+        cwd: '/repo',
+        cliRoot: '/repo',
+        configFilePath: '/repo/custom.config.mjs',
+      }),
+    ).toEqual({
+      root: '.',
+      configPath: 'custom.config.mjs',
+    });
+    expect(
+      resolveReproFlags({
+        cwd: '/repo',
+        cliRoot: '.',
+        configFilePath: '/repo/rstest.config.ts',
+      }),
+    ).toEqual({
+      root: '.',
+    });
+  });
+
+  it('prefixes leading-dash relative paths with ./ so CLI option parsing keeps them as values', () => {
+    expect(
+      resolveReproFlags({
+        cwd: '/repo',
+        configFilePath: '/repo/-ci.mjs',
+      }),
+    ).toEqual({ configPath: './-ci.mjs' });
+    expect(
+      resolveReproFlags({
+        cwd: '/repo',
+        cliRoot: '/repo/-web',
+        configFilePath: '/repo/-web/-ci.mjs',
+      }),
+    ).toEqual({ root: './-web', configPath: './-ci.mjs' });
+  });
+
+  it('keeps --config when an earlier default extension would shadow the selected default config', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rstest-repro-config-'));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+
+    const mtsConfig = join(dir, 'rstest.config.mts');
+    const tsConfig = join(dir, 'rstest.config.ts');
+    writeFileSync(mtsConfig, 'export default {};');
+    writeFileSync(tsConfig, 'export default {};');
+
+    expect(resolveReproFlags({ cwd: dir, configFilePath: mtsConfig })).toEqual(
+      {},
+    );
+    expect(resolveReproFlags({ cwd: dir, configFilePath: tsConfig })).toEqual({
+      configPath: 'rstest.config.ts',
+    });
+  });
+
+  it('omits cross-drive absolute paths', () => {
+    expect(
+      resolveReproFlags({
+        cwd: 'D:/repo',
+        configFilePath: 'C:/temp/rstest.config.ts',
+      }),
+    ).toEqual({});
+    expect(
+      resolveReproFlags({
+        cwd: 'D:/repo',
+        cliRoot: 'C:/other/web',
+        configFilePath: 'C:/other/web/custom.config.mjs',
+      }),
+    ).toEqual({});
+  });
+});
+
 describe('buildPackageManagerReproCommand', () => {
   it('escapes RegExp characters in the test name pattern', () => {
     expect(
@@ -116,6 +243,27 @@ describe('buildPackageManagerReproCommand', () => {
       ),
     ).toBe(
       "pnpm exec rstest 'src/index.test.ts' --testNamePattern 'parser > parses foo\\(bar\\) \\[a\\] \\+ \\$1'",
+    );
+  });
+
+  it('includes --root and --config when provided across package managers', () => {
+    expect(
+      buildPackageManagerReproCommand('tests/foo.test.js', 'sample', 'pnpm', {
+        root: 'packages/web',
+        configPath: 'custom.config.mjs',
+      }),
+    ).toBe(
+      "pnpm exec rstest 'tests/foo.test.js' --root 'packages/web' --config 'custom.config.mjs' --testNamePattern sample",
+    );
+    expect(
+      buildPackageManagerReproCommand(
+        'e2e/foo.test.ts',
+        'suite > runs',
+        'yarn',
+        { configPath: 'my configs/rstest.e2e.config.mts' },
+      ),
+    ).toBe(
+      "yarn exec rstest -- 'e2e/foo.test.ts' --config 'my configs/rstest.e2e.config.mts' --testNamePattern 'suite > runs'",
     );
   });
 

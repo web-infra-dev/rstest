@@ -1,6 +1,6 @@
 import { describe, expect, it, onTestFinished, rs } from '@rstest/core';
 import { MdReporter, resolveOptions } from '../../src/reporter/md';
-import { computeSummary } from '../../src/reporter/utils';
+import { computeSummary, type ReproFlags } from '../../src/reporter/utils';
 import { getFileSummary } from '../../src/utils/testSummary';
 import type {
   MdReporterOptions,
@@ -283,12 +283,14 @@ const setupMdReporter = (
     reproduction: false,
     codeFrame: false,
   },
+  reproFlags?: ReproFlags,
 ) => {
   const reporter = new MdReporter({
     rootPath: ROOT_PATH,
     config: {} as NormalizedConfig,
     options,
     testState: {} as RstestTestState,
+    reproFlags,
   });
 
   const output: string[] = [];
@@ -626,6 +628,34 @@ describe('MdReporter flaky tests', () => {
     );
     expect(report).toContain(
       "  - repro: `npx rstest 'a.test.ts' --testNamePattern 'retries foo\\(bar\\)'`",
+    );
+  });
+
+  it('includes --root and --config in repro commands when reproFlags are provided', async () => {
+    const { runEnd } = setupMdReporter(
+      {
+        header: false,
+        reproduction: 'file+name',
+        codeFrame: false,
+        stack: false,
+        candidateFiles: false,
+      },
+      { root: 'packages/web', configPath: 'rstest.e2e.config.mts' },
+    );
+    const failedTest = createFailedTest(PATH_A, 'fails with custom config');
+    const flakyTest = createFlakyTest(PATH_A, 'retries with custom config');
+
+    const report = await runEnd({
+      status: 'failed',
+      results: [createFailedFile(PATH_A, [failedTest, flakyTest])],
+      testResults: [failedTest, flakyTest],
+    });
+
+    expect(report).toContain(
+      "npx rstest 'a.test.ts' --root 'packages/web' --config 'rstest.e2e.config.mts' --testNamePattern 'fails with custom config'",
+    );
+    expect(report).toContain(
+      "npx rstest 'a.test.ts' --root 'packages/web' --config 'rstest.e2e.config.mts' --testNamePattern 'retries with custom config'",
     );
   });
 

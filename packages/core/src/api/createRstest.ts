@@ -43,6 +43,7 @@ import type {
 
 type HostRuntime = {
   embedded: boolean;
+  cliRoot?: string;
   packageInstallerConfirm?: PackageInstallerConfirm;
   onExitCodeChange?: (code: number) => void;
   onFatalWatchFailure?: (error: Error) => void;
@@ -164,8 +165,16 @@ export async function createRstestInstance(
     })),
   };
 
-  const createHostContext: CreateRstestContextFn = (...args) => {
-    const instance = createRstestContext(...args);
+  const createHostContext: CreateRstestContextFn = (
+    input,
+    command,
+    filters,
+  ) => {
+    const instance = createRstestContext(
+      { ...input, cliRoot: runtime.cliRoot },
+      command,
+      filters,
+    );
     instance.context.packageInstallerConfirm = runtime.packageInstallerConfirm;
     instance.context.onFatalWatchFailure = runtime.onFatalWatchFailure;
     if (runtime.onExitCodeChange) {

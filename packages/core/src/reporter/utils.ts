@@ -1,6 +1,7 @@
+import { existsSync } from 'node:fs';
 import type { Agent } from 'package-manager-detector';
 import { resolveCommand } from 'package-manager-detector/commands';
-import { relative } from 'pathe';
+import { isAbsolute, relative, resolve } from 'pathe';
 import { parse as stackTraceParse } from 'stacktrace-parser';
 import stripAnsi from 'strip-ansi';
 import type {
@@ -16,6 +17,8 @@ import type {
 } from '../types';
 import {
   color,
+  DEFAULT_CONFIG_EXTENSIONS,
+  DEFAULT_CONFIG_NAME,
   escapeRegExp,
   formatErrorText,
   logger,
@@ -390,33 +393,129 @@ const quoteShellArg = (value: string, alwaysQuote = false): string => {
   return value;
 };
 
+export type ReproFlags = {
+  root?: string;
+  configPath?: string;
+};
+
+const toCliRelativePath = (
+  baseDir: string,
+  targetPath: string,
+): string | undefined => {
+  const relativePath = relative(baseDir, targetPath);
+  if (!relativePath || isAbsolute(relativePath)) {
+    return undefined;
+  }
+  // `cac` parses bare leading `-` values (e.g. `-ci.mjs`) as CLI flags.
+  return relativePath.startsWith('-') ? `./${relativePath}` : relativePath;
+};
+
+export const resolveReproFlags = ({
+  cwd,
+  cliRoot,
+  configFilePath,
+}: {
+  cwd: string;
+  cliRoot?: string;
+  configFilePath?: string;
+}): ReproFlags => {
+  const isWin32 = process.platform === 'win32';
+  const normalizeForMatch = (p: string) => (isWin32 ? p.toLowerCase() : p);
+
+  const resolvedCwd = resolve(cwd);
+  const resolvedCliRoot = cliRoot ? resolve(cwd, cliRoot) : undefined;
+
+  let root: string | undefined;
+  let configBaseDir = resolvedCwd;
+
+  if (resolvedCliRoot !== undefined) {
+    // Preserve explicit `--root .` so it still overrides any `root` declared
+    // inside the loaded config file.
+    root =
+      normalizeForMatch(resolvedCliRoot) === normalizeForMatch(resolvedCwd)
+        ? '.'
+        : toCliRelativePath(resolvedCwd, resolvedCliRoot);
+    if (!root) {
+      // Cross-drive `--root` cannot be expressed portably; omit `--config` too
+      // so the two flags never point at mismatched base directories.
+      return {};
+    }
+    configBaseDir = resolvedCliRoot;
+  }
+
+  if (!configFilePath) {
+    return root ? { root } : {};
+  }
+
+  const resolvedConfig = resolve(configBaseDir, configFilePath);
+  const target = normalizeForMatch(resolvedConfig);
+
+  for (const ext of DEFAULT_CONFIG_EXTENSIONS) {
+    const candidate = resolve(configBaseDir, `${DEFAULT_CONFIG_NAME}${ext}`);
+    if (normalizeForMatch(candidate) === target) {
+      return root ? { root } : {};
+    }
+    if (existsSync(candidate)) {
+      // An earlier default config in discovery order would shadow `configFilePath`.
+      break;
+    }
+  }
+
+  const configPath = toCliRelativePath(configBaseDir, resolvedConfig);
+  return {
+    ...(root && { root }),
+    ...(configPath && { configPath }),
+  };
+};
+
 export const buildPackageManagerReproCommand = (
   relativePath: string,
   fullName: string,
   agent: Agent,
-  includeTestName = true,
+  {
+    includeTestName = true,
+    root,
+    configPath,
+  }: ReproFlags & {
+    includeTestName?: boolean;
+  } = {},
 ): string => {
-  const args = ['rstest', relativePath];
+  const rstestArgs = [relativePath];
+
+  if (root) {
+    rstestArgs.push('--root', root);
+  }
+
+  if (configPath) {
+    rstestArgs.push('--config', configPath);
+  }
 
   if (includeTestName && fullName) {
     // `--testNamePattern` is a RegExp, so escape the name to match it literally
     // and escape line breaks so single-line Markdown/shell output stays intact.
-    args.push(
+    rstestArgs.push(
       '--testNamePattern',
       escapeRegExp(fullName).replace(/\r/g, '\\r').replace(/\n/g, '\\n'),
     );
   }
 
-  const resolved = resolveCommand(agent, 'execute-local', args);
-  if (!resolved) {
-    const formattedArgs = args
-      .map((arg) => quoteShellArg(arg, arg === relativePath))
-      .join(' ');
-    return `npx ${formattedArgs}`;
-  }
+  const args = ['rstest', ...rstestArgs];
+  const resolved = resolveCommand(agent, 'execute-local', args) ?? {
+    command: 'npx',
+    args,
+  };
 
+  // Package managers like yarn v1 insert `--` between `rstest` and the rest of
+  // `args`, so locate the trailing rstest arguments from the end.
+  const tailStart = resolved.args.length - rstestArgs.length;
   const formattedArgs = resolved.args
-    .map((arg) => quoteShellArg(arg, arg === relativePath))
+    .map((arg, index) => {
+      const tailIndex = index - tailStart;
+      const prevArg = tailIndex > 0 ? rstestArgs[tailIndex - 1] : undefined;
+      const alwaysQuote =
+        tailIndex === 0 || prevArg === '--root' || prevArg === '--config';
+      return quoteShellArg(arg, alwaysQuote);
+    })
     .join(' ');
 
   return formattedArgs.length

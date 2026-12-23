@@ -707,31 +707,31 @@ describe('md', () => {
         - message: expected 1 to be 2 // Object.is equality
         - expected: 2
         - actual: 1
-        - repro: \`pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --testNamePattern 'agent-md > truncated case 1'\`
+        - repro: \`pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --config 'rstest.agentMd.truncated.config.mts' --testNamePattern 'agent-md > truncated case 1'\`
       - [F02] fixtures/agent-md/truncated.test.ts :: agent-md > truncated case 2
         - type: AssertionError
         - message: expected 2 to be 3 // Object.is equality
         - expected: 3
         - actual: 2
-        - repro: \`pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --testNamePattern 'agent-md > truncated case 2'\`
+        - repro: \`pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --config 'rstest.agentMd.truncated.config.mts' --testNamePattern 'agent-md > truncated case 2'\`
       - [F03] fixtures/agent-md/truncated.test.ts :: agent-md > truncated case 3
         - type: AssertionError
         - message: expected 3 to be 4 // Object.is equality
         - expected: 4
         - actual: 3
-        - repro: \`pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --testNamePattern 'agent-md > truncated case 3'\`
+        - repro: \`pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --config 'rstest.agentMd.truncated.config.mts' --testNamePattern 'agent-md > truncated case 3'\`
       - [F04] fixtures/agent-md/truncated.test.ts :: agent-md > truncated case 4
         - type: AssertionError
         - message: expected 4 to be 5 // Object.is equality
         - expected: 5
         - actual: 4
-        - repro: \`pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --testNamePattern 'agent-md > truncated case 4'\`
+        - repro: \`pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --config 'rstest.agentMd.truncated.config.mts' --testNamePattern 'agent-md > truncated case 4'\`
       - [F05] fixtures/agent-md/truncated.test.ts :: agent-md > truncated case 5
         - type: AssertionError
         - message: expected 5 to be 6 // Object.is equality
         - expected: 6
         - actual: 5
-        - repro: \`pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --testNamePattern 'agent-md > truncated case 5'\`
+        - repro: \`pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --config 'rstest.agentMd.truncated.config.mts' --testNamePattern 'agent-md > truncated case 5'\`
 
       ### Failure Details (first 2)
 
@@ -740,7 +740,7 @@ describe('md', () => {
       repro:
 
       \`\`\`bash
-      pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --testNamePattern 'agent-md > truncated case 1'
+      pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --config 'rstest.agentMd.truncated.config.mts' --testNamePattern 'agent-md > truncated case 1'
       \`\`\`
 
       details:
@@ -778,7 +778,7 @@ describe('md', () => {
       repro:
 
       \`\`\`bash
-      pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --testNamePattern 'agent-md > truncated case 2'
+      pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --config 'rstest.agentMd.truncated.config.mts' --testNamePattern 'agent-md > truncated case 2'
       \`\`\`
 
       details:
@@ -1588,7 +1588,7 @@ describe('md', () => {
 
       - flaky-fixtures/githubActionsFlaky.test.ts :: passes after retry (retry x1)
         - previousFailure: AssertionError: expected 1 to be 2 // Object.is equality
-        - repro: \`pnpm exec rstest 'flaky-fixtures/githubActionsFlaky.test.ts' --testNamePattern 'passes after retry'\`
+        - repro: \`pnpm exec rstest 'flaky-fixtures/githubActionsFlaky.test.ts' --config 'rstest.githubActions.flaky.config.mts' --testNamePattern 'passes after retry'\`
       "
     `);
   });
@@ -1633,5 +1633,74 @@ describe('md', () => {
       /## Summary\n\n```json\n([\s\S]*?)\n```/.exec(cli.stdout) ?? [];
     expect(JSON.parse(summaryJson).counts.flakyTests).toBe(1);
     expect(cli.stdout).not.toContain('## Flaky Tests');
+  });
+
+  it('emits runnable --root and leading-dash --config repro flags', async ({
+    onTestFinished,
+  }) => {
+    const tempDir = fs.mkdtempSync(join(os.tmpdir(), 'rstest-md-repro-'));
+    onTestFinished(() => fs.rmSync(tempDir, { recursive: true, force: true }));
+
+    const webDir = join(tempDir, 'packages', 'web');
+    fs.mkdirSync(join(webDir, 'tests'), { recursive: true });
+    fs.writeFileSync(
+      join(webDir, '-ci.mjs'),
+      "export default { include: ['tests/**/*.test.js'] };",
+    );
+    fs.writeFileSync(
+      join(webDir, 'tests', 'foo.test.js'),
+      "import { expect, it } from '@rstest/core';\nit('sample', () => { expect(1).toBe(2); });",
+    );
+
+    const { cli } = await runRstestCli({
+      command: 'rstest',
+      args: [
+        'run',
+        '--root',
+        'packages/web',
+        '-c',
+        './-ci.mjs',
+        '--reporters',
+        'md',
+      ],
+      onTestFinished,
+      unsetEnv: UNSET_ENV,
+      options: { nodeOptions: { cwd: tempDir } },
+    });
+    await cli.exec;
+    expect(cli.exec.process?.exitCode).toBe(1);
+
+    const [, file, root, config, pattern] =
+      /rstest '([^']+)' --root '([^']+)' --config '([^']+)' --testNamePattern (\S+)/.exec(
+        cli.stdout,
+      ) ?? [];
+    expect([file, root, config, pattern]).toEqual([
+      'tests/foo.test.js',
+      'packages/web',
+      './-ci.mjs',
+      'sample',
+    ]);
+
+    const { cli: rerun } = await runRstestCli({
+      command: 'rstest',
+      args: [
+        'run',
+        file!,
+        '--root',
+        root!,
+        '--config',
+        config!,
+        '--testNamePattern',
+        pattern!,
+        '--reporters',
+        'md',
+      ],
+      onTestFinished,
+      unsetEnv: UNSET_ENV,
+      options: { nodeOptions: { cwd: tempDir } },
+    });
+    await rerun.exec;
+    expect(rerun.exec.process?.exitCode).toBe(1);
+    expect(rerun.stdout).toContain('tests/foo.test.js :: sample');
   });
 });
