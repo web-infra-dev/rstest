@@ -258,6 +258,17 @@ describe('mergeRstestConfig', () => {
     });
   });
 
+  it('uses the last configured snapshot path resolver across presets', () => {
+    const resolveSnapshotPath = (path: string) => `${path}.custom`;
+    const merged = mergeRstestConfig(
+      { resolveSnapshotPath: () => 'preset.snap' },
+      { resolveSnapshotPath },
+      { globals: true },
+    );
+
+    expect(merged.resolveSnapshotPath).toBe(resolveSnapshotPath);
+  });
+
   it('should override forceRerunTriggers', () => {
     expect(
       withDefaultConfig({

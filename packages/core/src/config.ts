@@ -309,6 +309,10 @@ export const mergeRstestConfig = (...configs: RstestConfig[]): RstestConfig => {
     merged.forceRerunTriggers =
       config.forceRerunTriggers ?? merged.forceRerunTriggers;
     merged.reporters = config.reporters ?? merged.reporters;
+    // A snapshot has a single path, so only the last resolver applies.
+    if (config.resolveSnapshotPath) {
+      merged.resolveSnapshotPath = config.resolveSnapshotPath;
+    }
     if (merged.coverage) {
       merged.coverage.reporters =
         config.coverage?.reporters ?? merged.coverage?.reporters;
