@@ -6,9 +6,9 @@ import type { Colors } from 'picocolors/types';
 import { type StackFrame, parse as stackTraceParse } from 'stacktrace-parser';
 import type { SerializedError, GetSourcemap } from '../types';
 import { type CodeFrameWindow, generateCodeFrame } from './codeFrame';
-import { globalApis } from './constants';
+import { globalApis, TEMP_RSTEST_OUTPUT_DIR } from './constants';
 import { walkErrorTree } from './errorTree';
-import { isRelativePath } from './helper';
+import { escapeRegExp, isRelativePath } from './helper';
 import { color, formatErrorText, isDebug, logger } from './logger';
 import { getAggregateErrors } from './isError';
 import { formatTestPath } from './testFiles';
@@ -254,9 +254,52 @@ function printStack(stackFrames: StackFrame[], rootPath: string) {
   if (stackFrames.length) logger.stderr('');
 }
 
+const normalizeFilePath = (file?: string | null): string | undefined => {
+  if (!file) return undefined;
+  if (!file.startsWith('file://')) return file;
+  try {
+    return fileURLToPath(file);
+  } catch {
+    return file;
+  }
+};
+
+const CORE_ERROR_SOURCE_SUFFIX = '/src/utils/error.ts';
+const TEMP_OUTPUT_SUBPATH = TEMP_RSTEST_OUTPUT_DIR.replace(/^dist\//, '');
+
+/** @internal Exported for testing only. */
+export const createCoreDistStackIgnore = (
+  modulePath?: string,
+): RegExp | undefined => {
+  if (!modulePath) return undefined;
+
+  const normalized = modulePath.replace(/\\/g, '/');
+  let distDir: string | undefined;
+  if (normalized.endsWith(CORE_ERROR_SOURCE_SUFFIX)) {
+    distDir = `${normalized.slice(0, -CORE_ERROR_SOURCE_SUFFIX.length)}/dist`;
+  } else {
+    const distIndex = normalized.lastIndexOf('/dist/');
+    if (distIndex !== -1) {
+      distDir = normalized.slice(0, distIndex + '/dist'.length);
+    }
+  }
+  if (!distDir) return undefined;
+
+  // Exclude `dist/.rstest-temp/` so tests compiled inside `packages/core` still
+  // reach sourcemap resolution before stack filtering.
+  const pattern = `^${escapeRegExp(distDir)}/(?!${escapeRegExp(TEMP_OUTPUT_SUBPATH)}(?:/|$))`;
+  // Windows drive letters can differ in casing between `import.meta.url` and V8
+  // stack frames.
+  return new RegExp(pattern, /^[a-z]:\//i.test(distDir) ? 'i' : undefined);
+};
+
+const coreDistStackIgnore = createCoreDistStackIgnore(
+  normalizeFilePath(import.meta.url),
+);
+
 export const stackIgnores: RegExp[] = [
   /\/@rstest\/core/,
-  /rstest\/packages\/core\/dist/,
+  ...(coreDistStackIgnore ? [coreDistStackIgnore] : []),
   /node_modules\/chai/,
   /node_modules\/@vitest\/expect/,
   /node_modules\/@vitest\/snapshot/,
@@ -268,16 +311,6 @@ export const stackIgnores: RegExp[] = [
   /rstest(?: |%20)runtime/,
   /<anonymous>/,
 ];
-
-const normalizeFilePath = (file?: string | null): string | undefined => {
-  if (!file) return undefined;
-  if (!file.startsWith('file://')) return file;
-  try {
-    return fileURLToPath(file);
-  } catch {
-    return file;
-  }
-};
 
 /**
  * A V8 stack starts with the error's name and message, and the stack parser
@@ -332,7 +365,7 @@ export async function parseErrorStacktrace({
       .map(splitMethodFromFile)
       .filter((frame) => {
         if (fullStack) return true;
-        const file = normalizeFilePath(frame.file);
+        const file = normalizeFilePath(frame.file)?.replace(/\\/g, '/');
         return Boolean(file && !ignore.some((entry) => file.match(entry)));
       })
       .map(async (frame) => {
