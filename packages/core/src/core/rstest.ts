@@ -16,6 +16,7 @@ import {
   markInternalReporter,
   markReporterSkipsCoveragePayload,
   reporterFileKey,
+  resolveReproConfigPath,
 } from '../reporter/utils';
 import type {
   BuiltInReporterNames,
@@ -410,15 +411,23 @@ const builtInReporterNeedsCoverage = {
 const isBuiltInReporterName = (name: string): name is BuiltInReporterNames =>
   name in reportersMap;
 
-async function createReporters(context: InternalContext): Promise<Reporter[]> {
+async function createReporters(context: Rstest): Promise<Reporter[]> {
   const result: Reporter[] = [];
   // Reporters see each browser instance as its own project.
   const reportedProjects = getReportedProjects(context.projects);
+  const configPath =
+    context.command === 'merge-reports'
+      ? undefined
+      : resolveReproConfigPath({
+          cwd: context.cwd,
+          configFilePath: context.configFilePath,
+        });
   const initConfig = {
     rootPath: context.rootPath,
     config: context.normalizedConfig,
     testState: context.testState,
     fileFilters: context.fileFilters,
+    configPath,
     projectConfigs: new Map(
       reportedProjects.map(({ name, project }) => [
         name,

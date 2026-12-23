@@ -41,16 +41,19 @@ export class GithubActionsReporter {
   private readonly enableSummary: boolean;
   private readonly summaryMaxCharsPerField: number;
   private readonly reportName?: string;
+  private readonly configPath?: string;
 
   constructor({
     options,
     rootPath,
     config,
+    configPath,
   }: {
     rootPath: string;
     config?: {
       name?: string;
     };
+    configPath?: string;
     options: GithubActionsReporterOptions & {
       // `createReporters` never supplies this; only tests do. Optional is the truth.
       onWritePath?: (path: string) => string;
@@ -58,6 +61,7 @@ export class GithubActionsReporter {
   }) {
     this.onWritePath = options.onWritePath;
     this.rootPath = rootPath;
+    this.configPath = configPath;
     this.stepSummaryPath = process.env.GITHUB_STEP_SUMMARY;
     this.enableAnnotations = options.annotations !== false;
     this.enableSummary = options.summary !== false;
@@ -168,6 +172,7 @@ export class GithubActionsReporter {
           duration,
           rootPath: this.rootPath,
           reportName: this.reportName,
+          configPath: this.configPath,
           failures,
           getSourcemap,
           unhandledErrors,
@@ -310,6 +315,7 @@ async function renderStepSummary({
   duration,
   rootPath,
   reportName,
+  configPath,
   failures,
   getSourcemap,
   unhandledErrors,
@@ -323,6 +329,7 @@ async function renderStepSummary({
   duration: Duration;
   rootPath: string;
   reportName?: string;
+  configPath?: string;
   failures: FailureItem[];
   getSourcemap: GetSourcemap;
   unhandledErrors: SerializedError[];
@@ -504,6 +511,7 @@ async function renderStepSummary({
           relativePath,
           fullName,
           packageManagerAgent,
+          { configPath },
         ),
       );
       lines.push('</details>');

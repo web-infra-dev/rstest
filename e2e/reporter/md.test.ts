@@ -707,31 +707,31 @@ describe('md', () => {
         - message: expected 1 to be 2 // Object.is equality
         - expected: 2
         - actual: 1
-        - repro: pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --testNamePattern 'agent-md > truncated case 1'
+        - repro: pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --config 'rstest.agentMd.truncated.config.mts' --testNamePattern 'agent-md > truncated case 1'
       - [F02] fixtures/agent-md/truncated.test.ts :: agent-md > truncated case 2
         - type: AssertionError
         - message: expected 2 to be 3 // Object.is equality
         - expected: 3
         - actual: 2
-        - repro: pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --testNamePattern 'agent-md > truncated case 2'
+        - repro: pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --config 'rstest.agentMd.truncated.config.mts' --testNamePattern 'agent-md > truncated case 2'
       - [F03] fixtures/agent-md/truncated.test.ts :: agent-md > truncated case 3
         - type: AssertionError
         - message: expected 3 to be 4 // Object.is equality
         - expected: 4
         - actual: 3
-        - repro: pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --testNamePattern 'agent-md > truncated case 3'
+        - repro: pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --config 'rstest.agentMd.truncated.config.mts' --testNamePattern 'agent-md > truncated case 3'
       - [F04] fixtures/agent-md/truncated.test.ts :: agent-md > truncated case 4
         - type: AssertionError
         - message: expected 4 to be 5 // Object.is equality
         - expected: 5
         - actual: 4
-        - repro: pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --testNamePattern 'agent-md > truncated case 4'
+        - repro: pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --config 'rstest.agentMd.truncated.config.mts' --testNamePattern 'agent-md > truncated case 4'
       - [F05] fixtures/agent-md/truncated.test.ts :: agent-md > truncated case 5
         - type: AssertionError
         - message: expected 5 to be 6 // Object.is equality
         - expected: 6
         - actual: 5
-        - repro: pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --testNamePattern 'agent-md > truncated case 5'
+        - repro: pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --config 'rstest.agentMd.truncated.config.mts' --testNamePattern 'agent-md > truncated case 5'
 
       ### Failure Details (first 2)
 
@@ -740,7 +740,7 @@ describe('md', () => {
       repro:
 
       \`\`\`bash
-      pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --testNamePattern 'agent-md > truncated case 1'
+      pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --config 'rstest.agentMd.truncated.config.mts' --testNamePattern 'agent-md > truncated case 1'
       \`\`\`
 
       details:
@@ -778,7 +778,7 @@ describe('md', () => {
       repro:
 
       \`\`\`bash
-      pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --testNamePattern 'agent-md > truncated case 2'
+      pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --config 'rstest.agentMd.truncated.config.mts' --testNamePattern 'agent-md > truncated case 2'
       \`\`\`
 
       details:
@@ -1494,11 +1494,50 @@ describe('md', () => {
         - repro:
 
           \`\`\`bash
-          pnpm exec rstest 'flaky-fixtures/githubActionsFlaky.test.ts' --testNamePattern 'passes after retry'
+          pnpm exec rstest 'flaky-fixtures/githubActionsFlaky.test.ts' --config 'rstest.githubActions.flaky.config.mts' --testNamePattern 'passes after retry'
           \`\`\`
 
       "
     `);
+
+    // Verify the emitted repro command actually runs and finds the test under
+    // the custom config (which the default config excludes).
+    const [, reproFile, reproConfig, reproPattern] =
+      /pnpm exec rstest '([^']+)' --config '([^']+)' --testNamePattern '([^']+)'/.exec(
+        cli.stdout,
+      ) ?? [];
+    expect(reproFile).toBe('flaky-fixtures/githubActionsFlaky.test.ts');
+    expect(reproConfig).toBe('rstest.githubActions.flaky.config.mts');
+    expect(reproPattern).toBe('passes after retry');
+
+    const { cli: rerunCli } = await runRstestCli({
+      command: 'rstest',
+      args: [
+        'run',
+        reproFile!,
+        '--config',
+        reproConfig!,
+        '--testNamePattern',
+        reproPattern!,
+        '--reporters',
+        'md',
+      ],
+      onTestFinished,
+      unsetEnv: UNSET_ENV,
+      options: {
+        nodeOptions: {
+          cwd: __dirname,
+          env: {
+            AI_AGENT: 'rstest-e2e',
+          },
+        },
+      },
+    });
+    await rerunCli.exec;
+    expect(rerunCli.exec.process?.exitCode).toBe(0);
+    expect(rerunCli.stdout).toContain(
+      '- flaky-fixtures/githubActionsFlaky.test.ts :: passes after retry',
+    );
   });
 
   it('omits ## Flaky Tests when flaky option is false while keeping flakyTests count', async ({

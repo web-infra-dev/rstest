@@ -543,23 +543,11 @@ const stringifyYamlValue = (value: unknown): string => {
   return JSON.stringify(value);
 };
 
-const buildReproCommand = (
-  relativePath: string,
-  fullName: string,
-  reproMode: ResolvedOptions['reproduction'],
-  agent: Parameters<typeof buildPackageManagerReproCommand>[2],
-): string =>
-  buildPackageManagerReproCommand(
-    relativePath,
-    fullName,
-    agent,
-    reproMode === 'file+name',
-  );
-
 export class MdReporter implements Reporter {
   protected rootPath: string;
   protected config: NormalizedConfig;
   private readonly fileFilters: string[];
+  private readonly configPath?: string;
   private readonly options: ResolvedOptions;
   private readonly logs = new PerFileEventBuffer<string>();
 
@@ -569,18 +557,32 @@ export class MdReporter implements Reporter {
     options,
     testState,
     fileFilters,
+    configPath,
   }: {
     rootPath: string;
     config: NormalizedConfig;
     options: MdReporterOptions;
     testState: RstestTestState;
     fileFilters?: string[];
+    configPath?: string;
   }) {
     this.rootPath = rootPath;
     this.config = config;
     void testState;
     this.fileFilters = fileFilters ?? [];
+    this.configPath = configPath;
     this.options = resolveOptions(options);
+  }
+
+  private buildReproCommand(
+    relativePath: string,
+    fullName: string,
+    agent: Parameters<typeof buildPackageManagerReproCommand>[2],
+  ): string {
+    return buildPackageManagerReproCommand(relativePath, fullName, agent, {
+      includeTestName: this.options.reproduction === 'file+name',
+      configPath: this.configPath,
+    });
   }
 
   private isFocusedRun({
@@ -801,10 +803,9 @@ export class MdReporter implements Reporter {
         pushFencedBlock(
           lines,
           'bash',
-          buildReproCommand(
+          this.buildReproCommand(
             relativeTestPath,
             fullName,
-            this.options.reproduction,
             packageManagerAgent,
           ),
           '    ',
@@ -959,10 +960,9 @@ export class MdReporter implements Reporter {
 
           if (this.options.reproduction) {
             lines.push(
-              `  - repro: ${buildReproCommand(
+              `  - repro: ${this.buildReproCommand(
                 relativePath,
                 fullName,
-                this.options.reproduction,
                 packageManagerAgent,
               )}`,
             );
@@ -985,12 +985,7 @@ export class MdReporter implements Reporter {
           pushFencedBlock(
             lines,
             'bash',
-            buildReproCommand(
-              relativePath,
-              fullName,
-              this.options.reproduction,
-              packageManagerAgent,
-            ),
+            this.buildReproCommand(relativePath, fullName, packageManagerAgent),
           );
         }
 

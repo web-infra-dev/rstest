@@ -283,12 +283,14 @@ const setupMdReporter = (
     reproduction: false,
     codeFrame: false,
   },
+  configPath?: string,
 ) => {
   const reporter = new MdReporter({
     rootPath: ROOT_PATH,
     config: {} as NormalizedConfig,
     options,
     testState: {} as RstestTestState,
+    configPath,
   });
 
   const output: string[] = [];
@@ -540,6 +542,34 @@ describe('MdReporter flaky tests', () => {
         "    npx rstest 'a.test.ts' --testNamePattern 'retries foo\\(bar\\)'",
         '    ```',
       ].join('\n'),
+    );
+  });
+
+  it('includes --config in repro commands when a custom configPath is provided', async () => {
+    const { runEnd } = setupMdReporter(
+      {
+        header: false,
+        reproduction: 'file+name',
+        codeFrame: false,
+        stack: false,
+        candidateFiles: false,
+      },
+      'rstest.e2e.config.mts',
+    );
+    const failedTest = createFailedTest(PATH_A, 'fails with custom config');
+    const flakyTest = createFlakyTest(PATH_A, 'retries with custom config');
+
+    const report = await runEnd({
+      status: 'failed',
+      results: [createFailedFile(PATH_A, [failedTest, flakyTest])],
+      testResults: [failedTest, flakyTest],
+    });
+
+    expect(report).toContain(
+      "npx rstest 'a.test.ts' --config 'rstest.e2e.config.mts' --testNamePattern 'fails with custom config'",
+    );
+    expect(report).toContain(
+      "npx rstest 'a.test.ts' --config 'rstest.e2e.config.mts' --testNamePattern 'retries with custom config'",
     );
   });
 

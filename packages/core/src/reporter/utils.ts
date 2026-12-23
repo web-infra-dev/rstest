@@ -1,6 +1,7 @@
+import { existsSync } from 'node:fs';
 import type { Agent } from 'package-manager-detector';
 import { resolveCommand } from 'package-manager-detector/commands';
-import { relative } from 'pathe';
+import { isAbsolute, relative, resolve } from 'pathe';
 import { parse as stackTraceParse } from 'stacktrace-parser';
 import stripAnsi from 'strip-ansi';
 import type {
@@ -16,6 +17,8 @@ import type {
 } from '../types';
 import {
   color,
+  DEFAULT_CONFIG_EXTENSIONS,
+  DEFAULT_CONFIG_NAME,
   escapeRegExp,
   formatErrorText,
   logger,
@@ -390,29 +393,80 @@ const quoteShellArg = (value: string, alwaysQuote = false): string => {
   return value;
 };
 
+export const resolveReproConfigPath = ({
+  cwd,
+  configFilePath,
+}: {
+  cwd: string;
+  configFilePath?: string;
+}): string | undefined => {
+  if (!configFilePath) {
+    return undefined;
+  }
+
+  const resolvedConfig = resolve(cwd, configFilePath);
+  const isWin32 = process.platform === 'win32';
+  const target = isWin32 ? resolvedConfig.toLowerCase() : resolvedConfig;
+
+  for (const ext of DEFAULT_CONFIG_EXTENSIONS) {
+    const candidate = resolve(cwd, `${DEFAULT_CONFIG_NAME}${ext}`);
+    if ((isWin32 ? candidate.toLowerCase() : candidate) === target) {
+      return undefined;
+    }
+    if (existsSync(candidate)) {
+      // An earlier default config in discovery order would shadow `configFilePath`.
+      break;
+    }
+  }
+
+  const relativePath = relative(cwd, resolvedConfig);
+  if (!relativePath || isAbsolute(relativePath)) {
+    return undefined;
+  }
+
+  return relativePath;
+};
+
 export const buildPackageManagerReproCommand = (
   relativePath: string,
   fullName: string,
   agent: Agent,
-  includeTestName = true,
+  {
+    includeTestName = true,
+    configPath,
+  }: {
+    includeTestName?: boolean;
+    configPath?: string;
+  } = {},
 ): string => {
-  const args = ['rstest', relativePath];
+  const rstestArgs = [relativePath];
+
+  if (configPath) {
+    rstestArgs.push('--config', configPath);
+  }
 
   if (includeTestName && fullName) {
     // `--testNamePattern` is a RegExp, so escape the name to match it literally.
-    args.push('--testNamePattern', escapeRegExp(fullName));
+    rstestArgs.push('--testNamePattern', escapeRegExp(fullName));
   }
 
-  const resolved = resolveCommand(agent, 'execute-local', args);
-  if (!resolved) {
-    const formattedArgs = args
-      .map((arg) => quoteShellArg(arg, arg === relativePath))
-      .join(' ');
-    return `npx ${formattedArgs}`;
-  }
+  const args = ['rstest', ...rstestArgs];
+  const resolved = resolveCommand(agent, 'execute-local', args) ?? {
+    command: 'npx',
+    args,
+  };
 
+  // Package managers like yarn v1 insert `--` between `rstest` and the rest of
+  // `args`, so locate the trailing rstest arguments from the end.
+  const tailStart = resolved.args.length - rstestArgs.length;
   const formattedArgs = resolved.args
-    .map((arg) => quoteShellArg(arg, arg === relativePath))
+    .map((arg, index) => {
+      const tailIndex = index - tailStart;
+      const alwaysQuote =
+        tailIndex === 0 ||
+        (tailIndex > 0 && rstestArgs[tailIndex - 1] === '--config');
+      return quoteShellArg(arg, alwaysQuote);
+    })
     .join(' ');
 
   return formattedArgs.length
