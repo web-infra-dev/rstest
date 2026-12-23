@@ -122,6 +122,19 @@ describe('mergeRstestConfig', () => {
     });
   });
 
+  it('uses the last console and snapshot callbacks across presets', () => {
+    const onConsoleLog = () => false;
+    const resolveSnapshotPath = (path: string) => `${path}.custom`;
+    const merged = mergeRstestConfig(
+      { onConsoleLog: () => true, resolveSnapshotPath: () => 'preset.snap' },
+      { onConsoleLog },
+      { resolveSnapshotPath },
+    );
+
+    expect(merged.onConsoleLog).toBe(onConsoleLog);
+    expect(merged.resolveSnapshotPath).toBe(resolveSnapshotPath);
+  });
+
   it('should override forceRerunTriggers', () => {
     expect(
       withDefaultConfig({
