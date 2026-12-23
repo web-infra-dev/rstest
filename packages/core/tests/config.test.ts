@@ -160,6 +160,47 @@ describe('mergeRstestConfig', () => {
     expect(withDefaultConfig({ reporters }).reporters).toEqual([['default']]);
   });
 
+  it('runs console filters in order until a filter returns false', async () => {
+    const calls: string[] = [];
+    const config = await resolveExtends({
+      extends: [
+        {
+          onConsoleLog(content, type) {
+            calls.push(`first:${type}:${content}`);
+            return content !== 'skip';
+          },
+        },
+        {
+          onConsoleLog(content, type) {
+            calls.push(`second:${type}:${content}`);
+            return type === 'stderr' ? false : undefined;
+          },
+        },
+      ],
+      onConsoleLog(content, type) {
+        calls.push(`local:${type}:${content}`);
+        return content !== 'hide';
+      },
+    });
+
+    const { onConsoleLog } = withDefaultConfig(config);
+    expect(onConsoleLog?.('skip', 'stdout')).toBe(false);
+    expect(onConsoleLog?.('warn', 'stderr')).toBe(false);
+    expect(onConsoleLog?.('hide', 'stdout')).toBe(false);
+    expect(onConsoleLog?.('pass', 'stdout')).toBe(true);
+    expect(calls).toEqual([
+      'first:stdout:skip',
+      'first:stderr:warn',
+      'second:stderr:warn',
+      'first:stdout:hide',
+      'second:stdout:hide',
+      'local:stdout:hide',
+      'first:stdout:pass',
+      'second:stdout:pass',
+      'local:stdout:pass',
+    ]);
+  });
+
   it('should merge expect.poll with its defaults', () => {
     expect(
       withDefaultConfig({
