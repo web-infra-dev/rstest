@@ -230,6 +230,8 @@ export const mergeRstestConfig = (...configs: RstestConfig[]): RstestConfig => {
       { ...result, browser: undefined },
       {
         ...config,
+        // Pool shorthand sets only the type, so merge it as a partial object.
+        ...(typeof config.pool === 'string' && { pool: { type: config.pool } }),
         // Plain-merged below instead of via mergeRsbuildConfig; see plainDeepMerge.
         browser: undefined,
         exclude: Array.isArray(config.exclude)
@@ -452,13 +454,6 @@ export const withDefaultConfig = (
   merged.coverage.reportsDirectory = isAbsolute(reportsDirectory)
     ? reportsDirectory
     : resolve(merged.root, reportsDirectory);
-
-  merged.pool =
-    typeof config.pool === 'string'
-      ? {
-          type: config.pool,
-        }
-      : merged.pool;
 
   merged.testEnvironment =
     typeof config.testEnvironment === 'string'

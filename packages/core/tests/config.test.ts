@@ -65,6 +65,34 @@ describe('mergeRstestConfig', () => {
     },
   );
 
+  it('overrides only the pool type when a later config uses shorthand', () => {
+    const { pool } = mergeRstestConfig(
+      {
+        pool: {
+          type: 'forks',
+          maxWorkers: 2,
+          execArgv: ['--trace-warnings'],
+        },
+      },
+      { pool: 'vmForks' },
+    );
+
+    expect(pool).toEqual({
+      type: 'vmForks',
+      maxWorkers: 2,
+      execArgv: ['--trace-warnings'],
+    });
+  });
+
+  it('keeps a shorthand pool type when a later config sets worker options', () => {
+    const { pool } = mergeRstestConfig(
+      { pool: 'vmForks' },
+      { pool: { maxWorkers: 2 } },
+    );
+
+    expect(pool).toEqual({ type: 'vmForks', maxWorkers: 2 });
+  });
+
   it('should handle globalSetup array conversion', () => {
     const merged = withDefaultConfig({
       globalSetup: './single-global-setup.ts',

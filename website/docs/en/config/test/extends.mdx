@@ -99,6 +99,7 @@ Merge rules:
 - `setupFiles`, `globalSetup`, and `plugins` are concatenated across presets.
 - `include`, `forceRerunTriggers`, `reporters`, and `coverage.reporters` are replaced by the later value.
 - Object fields such as `source`, `resolve`, `output`, `tools`, `env`, and `coverage` are deep-merged.
+- `pool: 'threads'` is shorthand for `pool: { type: 'threads' }`. Setting the pool type preserves inherited options such as `maxWorkers` and `execArgv`. Setting only `maxWorkers` preserves the inherited pool type.
 - `browser` deep-merges plain objects, including nested `providerOptions`; arrays, functions, and class instances are replaced by the later value (for example, overriding `providerOptions.launch.args` replaces the array while preserving `launch.timeout` and `context.locale`).
 - `projects` is ignored in every extended config.
 
