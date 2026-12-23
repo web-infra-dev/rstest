@@ -8,6 +8,7 @@ import {
   getWorkerSerialization,
   isAdditionalNodeBuiltin,
   isPlainObject,
+  displayPath,
   parsePosix,
   prettyTime,
   toNativePath,
@@ -122,4 +123,14 @@ it('preserves foreign errors when formatting and normalizing', () => {
     expect(formatError(error)).toBe(error);
     expect(toError(error)).toBe(error);
   }
+});
+
+it('displayPath keeps in-root paths under a directory starting with two dots', () => {
+  expect(displayPath('/project/..cache/a.test.ts', '/project')).toBe(
+    '..cache/a.test.ts',
+  );
+  expect(displayPath('/project/src/a.test.ts', '/project')).toBe(
+    'src/a.test.ts',
+  );
+  expect(displayPath('/other/a.test.ts', '/project')).toBe('/other/a.test.ts');
 });
