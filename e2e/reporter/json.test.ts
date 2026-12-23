@@ -45,6 +45,7 @@ describe('json reporter', () => {
       passedTests: 1,
       skippedTests: 1,
       todoTests: 0,
+      flakyTests: 0,
     });
     expect(report.files[0].testPath).toBe('fixtures/junit.test.ts');
     expect(report.tests[0].testPath).toBe('fixtures/junit.test.ts');
@@ -158,5 +159,49 @@ describe('json reporter', () => {
         }),
       }),
     ]);
+  });
+
+  it('should include flakyTests in summary for tests that pass after retry', async ({
+    onTestFinished,
+  }) => {
+    const { cli } = await runRstestCli({
+      command: 'rstest',
+      args: [
+        'run',
+        '-c',
+        './rstest.githubActions.flaky.config.mts',
+        '--reporters',
+        'json',
+      ],
+      onTestFinished,
+      options: {
+        nodeOptions: {
+          cwd: __dirname,
+        },
+      },
+    });
+
+    await cli.exec;
+    await cli.waitForStreamsEnd();
+
+    expect(cli.exec.process?.exitCode).toBe(0);
+
+    const report = parseJsonReport(cli.stdout);
+
+    expect(report.status).toBe('passed');
+    expect(report.summary).toEqual({
+      testFiles: 1,
+      failedFiles: 0,
+      tests: 1,
+      failedTests: 0,
+      passedTests: 1,
+      skippedTests: 0,
+      todoTests: 0,
+      flakyTests: 1,
+    });
+    expect(report.tests[0].retryCount).toBe(1);
+    expect(report.tests[0].retryErrors[0].message).toContain(
+      'expected 1 to be 2',
+    );
   });
 });

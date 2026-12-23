@@ -3,6 +3,7 @@ title: Reporters
 description: 控制 Rstest 中测试结果的格式化、展示与导出方式。
 ---
 
+import { ApiMeta } from '@components/ApiMeta';
 import { Tab, Tabs } from '@theme';
 
 # Reporters
@@ -293,7 +294,7 @@ export default defineConfig({
 - `tool`：固定为 `'rstest'`
 - `version`：Rstest 版本号
 - `status`：本次运行状态（`'passed' | 'failed' | 'error'`）
-- `summary`：文件和测试计数（`testFiles`、`failedFiles`、`tests`、`failedTests`、`passedTests`、`skippedTests`、`todoTests`）
+- `summary`：文件和测试计数（`testFiles`、`failedFiles`、`tests`、`failedTests`、`passedTests`、`skippedTests`、`todoTests`、`flakyTests`）
 - `durationMs`：`{ total, build, prebundle?, tests }`（单位毫秒；存在环境预打包时包含 `prebundle`；多项目运行中构建与测试可能重叠，总耗时以 `total` 为准；详见 [onTestRunEnd](/api/javascript-api/reporter#ontestrunend)）
 - `snapshot`：本次运行的 snapshot 汇总
 - `files`：按测试文件聚合的结果及嵌套测试用例
@@ -343,22 +344,23 @@ export default defineConfig({
 
 #### 选项
 
-| 选项             | 类型                                                                    | 默认值                                              | 说明                                                                          |
-| ---------------- | ----------------------------------------------------------------------- | --------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `preset`         | `'normal' \| 'compact' \| 'full'`                                       | `'normal'`                                          | 输出详略预设。                                                                |
-| `header`         | `boolean \| { env?: boolean }`                                          | `{ env: true }`                                     | 控制 YAML frontmatter 中的 `runtime` 信息（`node`、`platform`、`cwd`）。      |
-| `reproduction`   | `boolean \| 'file' \| 'file+name'`                                      | `'file+name'`                                       | 控制失败用例的复现命令（`true` 等同于 `'file+name'`）。                       |
-| `testLists`      | `'auto' \| 'always'`                                                    | `'auto'`                                            | 控制 Passed/Skipped/Todo 列表（`'auto'` 仅在局部/筛选运行且全部通过时输出）。 |
-| `failures`       | `{ max?: number }`                                                      | `{ max: 50 }`                                       | 最多展开完整详情的失败用例数。                                                |
-| `codeFrame`      | `boolean \| { linesAbove?: number; linesBelow?: number }`               | `{ linesAbove: 2, linesBelow: 2 }`                  | 顶层错误栈帧的代码片段上下文行数。                                            |
-| `stack`          | `number \| false \| 'full' \| 'top'`                                    | `'top'`                                             | 输出的堆栈帧数量（`'full'` 最多保留 50 帧）。                                 |
-| `candidateFiles` | `boolean \| { max?: number }`                                           | `{ max: 5 }`                                        | 从堆栈中提取的疑似相关文件列表。                                              |
-| `console`        | `boolean \| { maxLogsPerTestPath?: number; maxCharsPerEntry?: number }` | `{ maxLogsPerTestPath: 10, maxCharsPerEntry: 500 }` | 每个失败用例附带的 console 日志上限。                                         |
-| `errors`         | `boolean \| { unhandled?: boolean }`                                    | `{ unhandled: true }`                               | 是否输出 `## Unhandled Errors` 章节。                                         |
+| 选项                                         | 类型                                                                    | 默认值                                              | 说明                                                                          |
+| -------------------------------------------- | ----------------------------------------------------------------------- | --------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `preset`                                     | `'normal' \| 'compact' \| 'full'`                                       | `'normal'`                                          | 输出详略预设。                                                                |
+| `header`                                     | `boolean \| { env?: boolean }`                                          | `{ env: true }`                                     | 控制 YAML frontmatter 中的 `runtime` 信息（`node`、`platform`、`cwd`）。      |
+| `reproduction`                               | `boolean \| 'file' \| 'file+name'`                                      | `'file+name'`                                       | 控制失败用例的复现命令（`true` 等同于 `'file+name'`）。                       |
+| `testLists`                                  | `'auto' \| 'always'`                                                    | `'auto'`                                            | 控制 Passed/Skipped/Todo 列表（`'auto'` 仅在局部/筛选运行且全部通过时输出）。 |
+| `failures`                                   | `{ max?: number }`                                                      | `{ max: 50 }`                                       | 最多展开完整详情的失败用例数。                                                |
+| `flaky` <ApiMeta sup addedVersion="1.0.0" /> | `boolean \| { max?: number }`                                           | `{ max: 20 }`                                       | 为重试后通过的测试输出 `## Flaky Tests` 章节。                                |
+| `codeFrame`                                  | `boolean \| { linesAbove?: number; linesBelow?: number }`               | `{ linesAbove: 2, linesBelow: 2 }`                  | 顶层错误栈帧的代码片段上下文行数。                                            |
+| `stack`                                      | `number \| false \| 'full' \| 'top'`                                    | `'top'`                                             | 输出的堆栈帧数量（`'full'` 最多保留 50 帧）。                                 |
+| `candidateFiles`                             | `boolean \| { max?: number }`                                           | `{ max: 5 }`                                        | 从堆栈中提取的疑似相关文件列表。                                              |
+| `console`                                    | `boolean \| { maxLogsPerTestPath?: number; maxCharsPerEntry?: number }` | `{ maxLogsPerTestPath: 10, maxCharsPerEntry: 500 }` | 每个失败用例附带的 console 日志上限。                                         |
+| `errors`                                     | `boolean \| { unhandled?: boolean }`                                    | `{ unhandled: true }`                               | 是否输出 `## Unhandled Errors` 章节。                                         |
 
 #### 输出结构
 
-报告以 YAML frontmatter 和 `# Rstest Test Execution Report` 开头，随后依次输出 `## Summary`、可选的 `## Tests`（局部/筛选运行全部通过或 `testLists: 'always'` 时）、`## Failures`，以及存在未捕获异常时的 `## Unhandled Errors`。全量运行且全部通过时，`## Failures` 会省略用例列表以保持精简；存在失败时，每条失败记录包含 `repro` 命令、JSON `details` 和 `diff`：
+报告以 YAML frontmatter 和 `# Rstest Test Execution Report` 开头，随后依次输出 `## Summary`、可选的 `## Tests`（局部/筛选运行全部通过或 `testLists: 'always'` 时）、`## Failures`、可选的 `## Flaky Tests`（存在重试后通过的测试时），以及存在未捕获异常时的 `## Unhandled Errors`。全量运行且全部通过时，`## Failures` 会省略用例列表以保持精简；存在失败时，每条失败记录包含 `repro` 命令、JSON `details` 和 `diff`：
 
 ````md
 ## Summary
@@ -373,7 +375,8 @@ export default defineConfig({
     "failedTests": 1,
     "passedTests": 0,
     "skippedTests": 0,
-    "todoTests": 0
+    "todoTests": 0,
+    "flakyTests": 0
   },
   "durationMs": { "total": 84, "build": 18, "tests": 66 }
 }

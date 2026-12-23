@@ -2,9 +2,11 @@ import { describe, expect, it } from '@rstest/core';
 import {
   buildPackageManagerReproCommand,
   computeSummary,
+  formatPreviousFailureSummary,
   getWorkerReporterOptions,
   markInternalReporter,
   pushFencedBlock,
+  toReportCounts,
 } from '../../src/reporter/utils';
 import type { TestFileResult, TestResult } from '../../src/types';
 import { emptyFileSummary } from './helpers';
@@ -156,5 +158,67 @@ describe('getWorkerReporterOptions', () => {
       skipFileReady: false,
       skipSuiteEvents: false,
     });
+  });
+});
+
+describe('toReportCounts', () => {
+  it('projects every summary counter into report counts including flakyTests', () => {
+    expect(
+      toReportCounts({
+        files: { total: 3, failed: 1 },
+        tests: {
+          total: 10,
+          passed: 6,
+          failed: 1,
+          skipped: 2,
+          todo: 1,
+          flaky: 2,
+        },
+      }),
+    ).toEqual({
+      testFiles: 3,
+      failedFiles: 1,
+      tests: 10,
+      failedTests: 1,
+      passedTests: 6,
+      skippedTests: 2,
+      todoTests: 1,
+      flakyTests: 2,
+    });
+  });
+});
+
+describe('formatPreviousFailureSummary', () => {
+  it('strips ANSI, deduplicates retry errors, and truncates long summaries', () => {
+    expect(
+      formatPreviousFailureSummary(
+        {
+          retryErrors: [
+            {
+              name: 'AssertionError',
+              message: `${'\u001b[31m'}expected 1\nto be 2${'\u001b[39m'}`,
+            },
+            { name: 'AssertionError', message: 'expected 1 to be 2' },
+            { name: 'Error', message: 'network timeout' },
+          ],
+        },
+        200,
+        '... [truncated]',
+      ),
+    ).toBe('AssertionError: expected 1 to be 2; Error: network timeout');
+
+    expect(
+      formatPreviousFailureSummary(
+        {
+          retryErrors: [{ name: 'Error', message: 'a'.repeat(50) }],
+        },
+        30,
+        '... [truncated]',
+      ),
+    ).toBe('Error: aaaaaaaa... [truncated]');
+
+    expect(
+      formatPreviousFailureSummary({ retryErrors: [] }, 200, '... [truncated]'),
+    ).toBeUndefined();
   });
 });

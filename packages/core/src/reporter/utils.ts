@@ -2,6 +2,7 @@ import type { Agent } from 'package-manager-detector';
 import { resolveCommand } from 'package-manager-detector/commands';
 import { relative } from 'pathe';
 import { parse as stackTraceParse } from 'stacktrace-parser';
+import stripAnsi from 'strip-ansi';
 import type {
   Duration,
   Reporter,
@@ -50,14 +51,16 @@ export const computeSummary = (
   return summary;
 };
 
-type ReportCounts = {
-  testFiles: number;
-  failedFiles: number;
-  tests: number;
-  failedTests: number;
-  passedTests: number;
-  skippedTests: number;
-  todoTests: number;
+export type ReportCounts = {
+  [
+    K in keyof TestRunSummary['files'] as K extends 'total'
+      ? 'testFiles'
+      : `${K}Files`
+  ]: TestRunSummary['files'][K];
+} & {
+  [
+    K in keyof TestFileSummary as K extends 'total' ? 'tests' : `${K}Tests`
+  ]: TestFileSummary[K];
 };
 
 export const toReportCounts = (summary: TestRunSummary): ReportCounts => ({
@@ -68,6 +71,7 @@ export const toReportCounts = (summary: TestRunSummary): ReportCounts => ({
   passedTests: summary.tests.passed,
   skippedTests: summary.tests.skipped,
   todoTests: summary.tests.todo,
+  flakyTests: summary.tests.flaky,
 });
 
 export const formatBuildTime = ({
@@ -326,6 +330,26 @@ export const getRetryErrorLabel = (
   }
 
   return `Retry x${error.retryCount}`;
+};
+
+export const formatPreviousFailureSummary = (
+  testResult: Pick<TestResult, 'retryErrors' | 'errors'>,
+  maxChars: number,
+  suffix: string,
+): string | undefined => {
+  const seen = new Set<string>();
+  for (const error of testResult.retryErrors || testResult.errors || []) {
+    const message = stripAnsi(error.message).replace(/\s+/g, ' ').trim();
+    if (message) {
+      seen.add(`${getErrorType(error)}: ${message}`);
+    }
+  }
+
+  if (seen.size === 0) {
+    return undefined;
+  }
+
+  return truncateString(Array.from(seen).join('; '), maxChars, suffix);
 };
 
 export const collectFailures = ({

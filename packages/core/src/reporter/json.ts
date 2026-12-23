@@ -12,7 +12,12 @@ import type {
   UserConsoleLog,
 } from '../types';
 import { logger } from '../utils';
-import { PerFileEventBuffer, toReportCounts, toReportDuration } from './utils';
+import {
+  PerFileEventBuffer,
+  type ReportCounts,
+  toReportCounts,
+  toReportDuration,
+} from './utils';
 
 type JsonTestResult = Omit<TestResult, 'relativeTestPath'>;
 
@@ -20,15 +25,7 @@ type JsonReport = {
   tool: 'rstest';
   version: string;
   status: TestRunEndPayload['status'];
-  summary: {
-    testFiles: number;
-    failedFiles: number;
-    tests: number;
-    failedTests: number;
-    passedTests: number;
-    skippedTests: number;
-    todoTests: number;
-  };
+  summary: ReportCounts;
   durationMs: ReturnType<typeof toReportDuration>;
   snapshot: SnapshotSummary;
   files: Array<

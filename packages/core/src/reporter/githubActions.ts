@@ -24,6 +24,7 @@ import {
   escapeMarkdownTableCell,
   type FailureItem,
   formatBuildTime,
+  formatPreviousFailureSummary,
   getErrorType,
   getRetryErrorLabel,
   pushFencedBlock,
@@ -408,7 +409,11 @@ async function renderStepSummary({
         `- ${inlineCode(title)} (passed after retry x${flakyTest.retryCount})`,
       );
 
-      const previousFailureSummary = getPreviousFailureSummary(flakyTest);
+      const previousFailureSummary = formatPreviousFailureSummary(
+        flakyTest,
+        STEP_SUMMARY_MAX_FLAKY_MESSAGE_LENGTH,
+        '…',
+      );
       if (previousFailureSummary) {
         lines.push(`  Previous failure: ${previousFailureSummary}`);
       }
@@ -514,32 +519,6 @@ async function renderStepSummary({
 
 function collectFlakyTests(testResults: TestResult[]): TestResult[] {
   return testResults.filter(isFlakyResult);
-}
-
-function getPreviousFailureSummary(testResult: TestResult): string | undefined {
-  const parts = (testResult.retryErrors || testResult.errors || [])
-    .map((error) => {
-      const message = stripAnsi(error.message).replace(/\s+/g, ' ').trim();
-      if (!message) {
-        return undefined;
-      }
-
-      return `${getErrorType(error)}: ${message}`;
-    })
-    .filter((part, index, items): part is string => {
-      return Boolean(part) && items.indexOf(part) === index;
-    });
-
-  if (parts.length === 0) {
-    return undefined;
-  }
-
-  const summary = parts.join('; ');
-  if (summary.length <= STEP_SUMMARY_MAX_FLAKY_MESSAGE_LENGTH) {
-    return summary;
-  }
-
-  return `${summary.slice(0, STEP_SUMMARY_MAX_FLAKY_MESSAGE_LENGTH - 1)}…`;
 }
 
 function formatFlakyTestCount(count: number): string {
