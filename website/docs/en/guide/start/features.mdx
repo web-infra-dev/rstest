@@ -60,7 +60,7 @@ Run `rstest watch` while developing. Rstest tracks the module dependency graph a
 
 ### VM mode
 
-When worker startup and dependency compilation take a large share of runtime, try the `vmForks` and `vmThreads` pools offered by VM mode. They reuse child processes or worker threads while creating a fresh `vm.Context` and module graph for each test file to reduce repeated startup and compilation work. Start with the default `forks` pool and check memory recycling and compatibility requirements in [Choosing a pool](/config/test/pool) before switching.
+When worker startup and dependency compilation take a large share of runtime, try the `vmForks` and `vmThreads` pools offered by VM mode. They reuse child processes or worker threads while creating a fresh `vm.Context` and module cache for each test file to reduce repeated startup and module loading overhead. Start with the default `forks` pool and check memory recycling and compatibility requirements in [Choose a pool type](/config/test/pool#choose-a-pool-type) before switching.
 
 ### Profiling and debugging
 
@@ -82,7 +82,7 @@ Collect [code coverage](/config/test/coverage) with the `v8` or `istanbul` provi
 
 ### Reporters and CI integration
 
-Choose from built-in [reporters](/guide/basic/reporters) including `default`, `verbose`, `junit`, `json`, `github-actions`, and `md`, or write a custom reporter to export JUnit XML or annotate failures directly on GitHub. For deeper tooling integration, attach structured [metadata](/guide/advanced/metadata) to tests and drive runs programmatically through the [JavaScript API](/api/javascript-api/instance). See the [CI guide](/guide/advanced/ci) for workflow examples.
+Choose from built-in [reporters](/guide/basic/reporters) including `default`, `dot`, `verbose`, `junit`, `json`, `blob`, `github-actions`, and `md`—to export JUnit XML or annotate failures directly on GitHub—or write a custom reporter. For deeper tooling integration, attach structured [metadata](/guide/advanced/metadata) to tests and drive runs programmatically through the [JavaScript API](/api/javascript-api/instance). See the [CI guide](/guide/advanced/ci) for workflow examples.
 
 ## AI and coding agents
 
