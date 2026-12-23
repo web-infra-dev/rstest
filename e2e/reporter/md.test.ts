@@ -1403,6 +1403,103 @@ describe('md', () => {
     expect(cli.stdout).not.toContain('Rstest v');
   });
 
+  it.skipIf(process.platform === 'win32')(
+    'reports partial results when interrupted by SIGINT',
+    async ({ onTestFinished }) => {
+      const { cli, expectExecFailed } = await runRstestCli({
+        command: 'rstest',
+        args: ['run', '-c', './rstest.md.config.mts'],
+        onTestFinished,
+        options: {
+          nodeOptions: {
+            cwd: join(__dirname, 'fixtures-interrupted'),
+            env: { RSTEST_PARTIAL_RESULTS: '1' },
+          },
+        },
+      });
+
+      await cli.waitForStderr('ready for interruption');
+      cli.exec.process!.kill('SIGINT');
+      await expectExecFailed();
+      expect(cli.exec.process!.exitCode).toBe(130);
+
+      const report = cli.stdout.slice(cli.stdout.indexOf('---\n'));
+      expect(normalizeStdout(report)).toMatchInlineSnapshot(`
+        "---
+        tool: "@rstest/core@<version>"
+        timestamp: "<timestamp>"
+        ---
+
+        # Rstest Test Execution Report
+
+        Test run interrupted (SIGINT).
+
+        ## Summary
+
+        \`\`\`json
+        {
+          "status": "failed",
+          "interruptedBy": "SIGINT",
+          "counts": {
+            "testFiles": 0,
+            "failedFiles": 0,
+            "tests": 2,
+            "failedTests": 1,
+            "passedTests": 1,
+            "skippedTests": 0,
+            "todoTests": 0,
+            "flakyTests": 0
+          },
+          "durationMs": {
+            "total": 0,
+            "build": 0,
+            "tests": 0
+          },
+          "snapshot": {
+            "added": 0,
+            "updated": 0,
+            "unmatched": 0,
+            "removed": 0,
+            "unchecked": 0
+          }
+        }
+        \`\`\`
+
+        ## Failures
+
+        ### [F01] interrupted.test.ts :: fails before the signal
+
+        details:
+
+        \`\`\`json
+        {
+          "testPath": "interrupted.test.ts",
+          "project": "rstest",
+          "fullName": "fails before the signal",
+          "status": "failed",
+          "duration": 0,
+          "retryCount": 0,
+          "errors": [
+            {
+              "type": "Error",
+              "message": "failure before interruption",
+              "stackFrames": []
+            }
+          ]
+        }
+        \`\`\`
+
+        console:
+
+        \`\`\`text
+        [stdout] log: ready for interruption
+        \`\`\`
+
+        "
+      `);
+    },
+  );
+
   it('reports flaky tests in summary counts and ## Flaky Tests section', async ({
     onTestFinished,
   }) => {

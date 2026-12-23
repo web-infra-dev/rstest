@@ -294,6 +294,7 @@ export default defineConfig({
 - `tool`：固定为 `'rstest'`
 - `version`：Rstest 版本号
 - `status`：本次运行状态（`'passed' | 'failed' | 'error'`）
+- `interruptedBy`：单次 CLI 运行在结果汇总前被中断时收到的信号名称（其他情况下省略该字段）
 - `summary`：文件和测试计数（`testFiles`、`failedFiles`、`tests`、`failedTests`、`passedTests`、`skippedTests`、`todoTests`、`flakyTests`；其中 `flakyTests` 表示重试后通过的测试数，已计入 `passedTests`）
 - `durationMs`：`{ total, build, prebundle?, tests }`（单位毫秒；存在环境预打包时包含 `prebundle`；多项目运行中构建与测试可能重叠，总耗时以 `total` 为准；详见 [onTestRunEnd](/api/javascript-api/reporter#ontestrunend)）
 - `snapshot`：本次运行的 snapshot 汇总
@@ -360,7 +361,11 @@ export default defineConfig({
 
 #### 输出结构
 
-报告以 YAML frontmatter 和 `# Rstest Test Execution Report` 开头，随后依次输出 `## Summary`（其中 `counts.flakyTests` 已包含在 `counts.passedTests` 内）、可选的 `## Tests`（局部/筛选运行全部通过或 `testLists: 'always'` 时）、`## Failures`、可选的 `## Flaky Tests`（存在重试后通过的测试时），以及存在未捕获异常时的 `## Unhandled Errors`。全量运行且全部通过时，`## Failures` 会省略用例列表以保持精简；存在失败时，每条失败记录包含 `repro` 命令、JSON `details` 和 `diff`：
+报告以 YAML frontmatter 和 `# Rstest Test Execution Report` 开头，随后依次输出 `## Summary`（其中 `counts.flakyTests` 已包含在 `counts.passedTests` 内）、可选的 `## Tests`（局部/筛选运行全部通过或 `testLists: 'always'` 时）、`## Failures`、可选的 `## Flaky Tests`（存在重试后通过的测试时），以及存在未捕获异常时的 `## Unhandled Errors`。
+
+如果单次 CLI 运行在结果汇总前被信号中断，Rstest 会在标题下方显示 `Test run interrupted (<signal>).`，并在 `## Summary` 的 `interruptedBy` 字段中记录信号名称。
+
+全量运行且全部通过时，`## Failures` 会省略用例列表以保持精简；存在失败时，每条失败记录包含 `repro` 命令、JSON `details` 和 `diff`：
 
 ````md
 ## Summary
