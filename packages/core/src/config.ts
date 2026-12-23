@@ -269,10 +269,7 @@ export const mergeRstestConfig = (...configs: RstestConfig[]): RstestConfig => {
     merged.forceRerunTriggers =
       config.forceRerunTriggers ?? merged.forceRerunTriggers;
     merged.reporters = config.reporters ?? merged.reporters;
-    // Rsbuild chains functions into arrays. The runner calls each of these directly.
-    if (config.onConsoleLog) {
-      merged.onConsoleLog = config.onConsoleLog;
-    }
+    // A snapshot has a single path, so only the last resolver applies.
     if (config.resolveSnapshotPath) {
       merged.resolveSnapshotPath = config.resolveSnapshotPath;
     }

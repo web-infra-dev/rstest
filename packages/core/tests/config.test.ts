@@ -122,16 +122,14 @@ describe('mergeRstestConfig', () => {
     });
   });
 
-  it('uses the last console and snapshot callbacks across presets', () => {
-    const onConsoleLog = () => false;
+  it('uses the last configured snapshot path resolver across presets', () => {
     const resolveSnapshotPath = (path: string) => `${path}.custom`;
     const merged = mergeRstestConfig(
-      { onConsoleLog: () => true, resolveSnapshotPath: () => 'preset.snap' },
-      { onConsoleLog },
+      { resolveSnapshotPath: () => 'preset.snap' },
       { resolveSnapshotPath },
+      { globals: true },
     );
 
-    expect(merged.onConsoleLog).toBe(onConsoleLog);
     expect(merged.resolveSnapshotPath).toBe(resolveSnapshotPath);
   });
 

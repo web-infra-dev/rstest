@@ -167,7 +167,7 @@ export default defineConfig({
 
 ## mergeRstestConfig
 
-将多个 Rstest 配置对象深度合并为单个配置。`onConsoleLog` 和 `resolveSnapshotPath` 分别使用最后一次配置的回调。`browser` 中的数组和函数由后者覆盖前者。`tools.rspack` 等 Rsbuild 钩子按配置顺序执行。后续配置中的 `include`、`forceRerunTriggers`、`reporters`、`coverage.reporters`，以及使用 `{ patterns, override: true }` 形式的 `exclude` 会覆盖前值，而非拼接。
+将多个 Rstest 配置对象深度合并为单个配置。`resolveSnapshotPath` 使用最后一次配置的路径解析函数。`browser` 中的数组和函数由后者覆盖前者。`tools.rspack` 等 Rsbuild 钩子按配置顺序执行。后续配置中的 `include`、`forceRerunTriggers`、`reporters`、`coverage.reporters`，以及使用 `{ patterns, override: true }` 形式的 `exclude` 会覆盖前值，而非拼接。
 
 - **类型：**
 
