@@ -304,6 +304,13 @@ export const mergeRstestConfig = (...configs: RstestConfig[]): RstestConfig => {
       merged.browser = result.browser;
     }
 
+    const previousFilter = result.onConsoleLog;
+    const filter = config.onConsoleLog;
+    if (previousFilter && filter) {
+      merged.onConsoleLog = (content, type) =>
+        previousFilter(content, type) === false ? false : filter(content, type);
+    }
+
     // The following configurations need overrides
     merged.include = config.include ?? merged.include;
     merged.forceRerunTriggers =
