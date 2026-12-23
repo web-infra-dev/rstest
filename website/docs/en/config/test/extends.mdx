@@ -96,7 +96,7 @@ extends[0] < extends[1] < ... < extends[n] < local config
 Merge rules:
 
 - Primitive fields such as `testTimeout`, `retry`, and `globals` are overridden by the later value.
-- `setupFiles`, `globalSetup`, and `plugins` are concatenated across presets.
+- `setupFiles`, `globalSetup`, and `plugins` are concatenated in configuration order. A single path in `setupFiles` or `globalSetup` works like a one-element array.
 - `include`, `forceRerunTriggers`, `reporters`, and `coverage.reporters` are replaced by the later value.
 - Object fields such as `source`, `resolve`, `output`, `tools`, `env`, and `coverage` are deep-merged.
 - `pool: 'threads'` is shorthand for `pool: { type: 'threads' }`. Setting the pool type preserves inherited options such as `maxWorkers` and `execArgv`. Setting only `maxWorkers` preserves the inherited pool type.
