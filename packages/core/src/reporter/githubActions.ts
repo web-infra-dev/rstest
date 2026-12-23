@@ -24,6 +24,7 @@ import {
   escapeMarkdownTableCell,
   type FailureItem,
   formatBuildTime,
+  formatInlineCode,
   formatPreviousFailureSummary,
   getErrorType,
   getRetryErrorLabel,
@@ -200,20 +201,6 @@ function escapeProperty(s: string): string {
 // heading, as the heading's closing sequence.
 function escapeMarkdown(s: string): string {
   return s.replace(/[\\`*_[\]<&~#]/g, '\\$&');
-}
-
-// A code span ends at the first backtick run as long as its fence, so the
-// fence has to be longer than any run in the text.
-function inlineCode(s: string): string {
-  const longestRun = Math.max(
-    0,
-    ...Array.from(s.matchAll(/`+/g), ([run]) => run.length),
-  );
-  if (longestRun === 0) {
-    return `\`${s}\``;
-  }
-  const fence = '`'.repeat(longestRun + 1);
-  return `${fence} ${s} ${fence}`;
 }
 
 const STEP_SUMMARY_MAX_FAILURES = 20;
@@ -406,7 +393,7 @@ async function renderStepSummary({
       const fullName = flakyTest.fullName;
       const title = fullName ? `${relativePath} > ${fullName}` : relativePath;
       lines.push(
-        `- ${inlineCode(title)} (passed after retry x${flakyTest.retryCount})`,
+        `- ${formatInlineCode(title)} (passed after retry x${flakyTest.retryCount})`,
       );
 
       const previousFailureSummary = formatPreviousFailureSummary(
