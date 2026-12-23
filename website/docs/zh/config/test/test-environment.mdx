@@ -12,6 +12,8 @@ Node Mode 下运行测试所使用的环境。
 
 Rstest 默认在 Node.js 环境中运行测试。如果是 Web 应用，可以将 `testEnvironment` 设为 `'jsdom'` 或 `'happy-dom'`。
 
+如果预设已配置 `jsdom`，再次设置 `testEnvironment: 'jsdom'` 或传入 `--testEnvironment=jsdom` 会保留预设中的 `options` 和 `prebundle`。切换到其他环境时，这些设置不再继承。
+
 import { Tab, Tabs } from '@theme';
 
 <Tabs defaultValue='rstest.config.ts'>

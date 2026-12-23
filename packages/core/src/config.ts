@@ -6,6 +6,7 @@ import { isCI } from 'std-env';
 import type {
   BrowserModeConfig,
   BuiltInReporterNames,
+  EnvironmentName,
   ExtendConfig,
   InternalNormalizedBrowserModeConfig,
   InternalNormalizedConfig,
@@ -224,6 +225,12 @@ const omitBrowserCommands = (browser: BrowserModeConfig): BrowserModeConfig => {
   return rest;
 };
 
+export const selectTestEnvironment = (
+  current: RstestConfig['testEnvironment'],
+  name: EnvironmentName,
+): NonNullable<RstestConfig['testEnvironment']> =>
+  typeof current === 'object' && current.name === name ? current : name;
+
 export const mergeRstestConfig = (...configs: RstestConfig[]): RstestConfig => {
   const rsbuild: typeof import('@rsbuild/core') = require('@rsbuild/core');
   return configs.reduce<RstestConfig>((result, config) => {
@@ -263,6 +270,21 @@ export const mergeRstestConfig = (...configs: RstestConfig[]): RstestConfig => {
       !Array.isArray(merged.exclude)
     ) {
       merged.exclude.override = true;
+    }
+
+    const environment = config.testEnvironment;
+    if (typeof environment === 'string') {
+      merged.testEnvironment = selectTestEnvironment(
+        result.testEnvironment,
+        environment,
+      );
+    } else if (
+      environment &&
+      typeof result.testEnvironment === 'object' &&
+      result.testEnvironment.name !== environment.name
+    ) {
+      // Constructor options belong to the selected environment.
+      merged.testEnvironment = environment;
     }
 
     if (config.browser) {
