@@ -162,7 +162,7 @@ test('keeps the real implementation while tracking calls', () => {
 });
 ```
 
-spy 包装的是模块的**导出**——同一模块内部函数之间的直接调用走模块内部绑定，不会被追踪。
+spy 包装的是模块的**导出**，同一模块内部函数之间的直接调用走模块内部绑定，不会被追踪。
 
 ### 部分 mock 模块
 

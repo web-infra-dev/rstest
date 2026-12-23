@@ -63,7 +63,7 @@ test('sum', () => {
 
 如果 `src/utils/index.ts` 声明为无副作用且构建图中没有其他模块使用 `formatDate`，Rspack 会跳过 `format-date.ts` 及其专属依赖的转换和解析。使用 `export *` 重导出时，Rspack 可能需要检查更多模块才能确定导出来源，优化收益会受限。
 
-由于 `lazyBarrel` 和 tree shaking 直接依据 `sideEffects` 声明判断，而不会预先分析每个模块的具体实现，不准确的 `sideEffects: false` 会导致所需的初始化代码被跳过——既包括 barrel 重导出，也包括 `import './register-mocks'` 这类 bare import。详见 Rspack 的 [barrel 文件优化](https://rspack.rs/zh/guide/advanced/lazy-barrel)。
+由于 `lazyBarrel` 和 tree shaking 直接依据 `sideEffects` 声明判断，而不会预先分析每个模块的具体实现，不准确的 `sideEffects: false` 会导致所需的初始化代码被跳过，既包括 barrel 重导出，也包括 `import './register-mocks'` 这类 bare import。详见 Rspack 的 [barrel 文件优化](https://rspack.rs/zh/guide/advanced/lazy-barrel)。
 
 ## 声明需要执行的模块 \{#declare-modules-with-side-effects}
 
