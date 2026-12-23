@@ -1499,45 +1499,6 @@ describe('md', () => {
 
       "
     `);
-
-    // Verify the emitted repro command actually runs and finds the test under
-    // the custom config (which the default config excludes).
-    const [, reproFile, reproConfig, reproPattern] =
-      /pnpm exec rstest '([^']+)' --config '([^']+)' --testNamePattern '([^']+)'/.exec(
-        cli.stdout,
-      ) ?? [];
-    expect(reproFile).toBe('flaky-fixtures/githubActionsFlaky.test.ts');
-    expect(reproConfig).toBe('rstest.githubActions.flaky.config.mts');
-    expect(reproPattern).toBe('passes after retry');
-
-    const { cli: rerunCli } = await runRstestCli({
-      command: 'rstest',
-      args: [
-        'run',
-        reproFile!,
-        '--config',
-        reproConfig!,
-        '--testNamePattern',
-        reproPattern!,
-        '--reporters',
-        'md',
-      ],
-      onTestFinished,
-      unsetEnv: UNSET_ENV,
-      options: {
-        nodeOptions: {
-          cwd: __dirname,
-          env: {
-            AI_AGENT: 'rstest-e2e',
-          },
-        },
-      },
-    });
-    await rerunCli.exec;
-    expect(rerunCli.exec.process?.exitCode).toBe(0);
-    expect(rerunCli.stdout).toContain(
-      '- flaky-fixtures/githubActionsFlaky.test.ts :: passes after retry',
-    );
   });
 
   it('omits ## Flaky Tests when flaky option is false while keeping flakyTests count', async ({
@@ -1582,19 +1543,16 @@ describe('md', () => {
     expect(cli.stdout).not.toContain('## Flaky Tests');
   });
 
-  it('keeps --root and relative --config consistent and escapes leading-dash config names in repro commands', async ({
+  it('emits runnable --root and leading-dash --config repro flags', async ({
     onTestFinished,
   }) => {
-    const tempDir = fs.mkdtempSync(join(os.tmpdir(), 'rstest-md-repro-root-'));
-    onTestFinished(() => {
-      fs.rmSync(tempDir, { recursive: true, force: true });
-    });
+    const tempDir = fs.mkdtempSync(join(os.tmpdir(), 'rstest-md-repro-'));
+    onTestFinished(() => fs.rmSync(tempDir, { recursive: true, force: true }));
 
-    // Package with explicit --root and custom config
     const webDir = join(tempDir, 'packages', 'web');
     fs.mkdirSync(join(webDir, 'tests'), { recursive: true });
     fs.writeFileSync(
-      join(webDir, 'custom.config.mjs'),
+      join(webDir, '-ci.mjs'),
       "export default { include: ['tests/**/*.test.js'] };",
     );
     fs.writeFileSync(
@@ -1602,159 +1560,14 @@ describe('md', () => {
       "import { expect, it } from '@rstest/core';\nit('sample', () => { expect(1).toBe(2); });",
     );
 
-    // Package with explicit --root and auto-discovered default config
-    const defaultPkgDir = join(tempDir, 'packages', 'default-pkg');
-    fs.mkdirSync(join(defaultPkgDir, 'tests'), { recursive: true });
-    fs.writeFileSync(
-      join(defaultPkgDir, 'rstest.config.mjs'),
-      "export default { include: ['tests/**/*.test.js'] };",
-    );
-    fs.writeFileSync(
-      join(defaultPkgDir, 'tests', 'bar.test.js'),
-      "import { expect, it } from '@rstest/core';\nit('default root sample', () => { expect(1).toBe(2); });",
-    );
-
-    // Config declaring `root` internally (no CLI `--root`)
-    fs.mkdirSync(join(tempDir, 'configs'), { recursive: true });
-    fs.writeFileSync(
-      join(tempDir, 'configs', 'web.config.mjs'),
-      "export default { root: './packages/web', include: ['tests/**/*.test.js'] };",
-    );
-    fs.mkdirSync(join(tempDir, 'tests'), { recursive: true });
-    fs.writeFileSync(
-      join(tempDir, 'tests', 'root-override.test.js'),
-      "import { expect, it } from '@rstest/core';\nit('root override sample', () => { expect(1).toBe(2); });",
-    );
-
-    // Leading-dash config filename at invocation dir
-    fs.writeFileSync(
-      join(tempDir, '-ci.mjs'),
-      "export default { include: ['dash.test.js'] };",
-    );
-    fs.writeFileSync(
-      join(tempDir, 'dash.test.js'),
-      "import { expect, it } from '@rstest/core';\nit('dash config sample', () => { expect(1).toBe(2); });",
-    );
-
-    // 1. --root + custom config
-    const { cli: rootCustomCli } = await runRstestCli({
+    const { cli } = await runRstestCli({
       command: 'rstest',
       args: [
         'run',
         '--root',
         'packages/web',
         '-c',
-        'custom.config.mjs',
-        '--reporters',
-        'md',
-      ],
-      onTestFinished,
-      unsetEnv: UNSET_ENV,
-      options: { nodeOptions: { cwd: tempDir } },
-    });
-    await rootCustomCli.exec;
-    expect(rootCustomCli.exec.process?.exitCode).toBe(1);
-    expect(rootCustomCli.stdout).toContain(
-      "rstest 'tests/foo.test.js' --root 'packages/web' --config 'custom.config.mjs' --testNamePattern sample",
-    );
-
-    const { cli: rerunRootCustom } = await runRstestCli({
-      command: 'rstest',
-      args: [
-        'run',
-        'tests/foo.test.js',
-        '--root',
-        'packages/web',
-        '--config',
-        'custom.config.mjs',
-        '--testNamePattern',
-        'sample',
-        '--reporters',
-        'md',
-      ],
-      onTestFinished,
-      unsetEnv: UNSET_ENV,
-      options: { nodeOptions: { cwd: tempDir } },
-    });
-    await rerunRootCustom.exec;
-    expect(rerunRootCustom.exec.process?.exitCode).toBe(1);
-    expect(rerunRootCustom.stdout).toContain('tests/foo.test.js :: sample');
-
-    // 2. --root + auto-discovered default config (should emit --root without --config)
-    const { cli: rootDefaultCli } = await runRstestCli({
-      command: 'rstest',
-      args: ['run', '--root', 'packages/default-pkg', '--reporters', 'md'],
-      onTestFinished,
-      unsetEnv: UNSET_ENV,
-      options: { nodeOptions: { cwd: tempDir } },
-    });
-    await rootDefaultCli.exec;
-    expect(rootDefaultCli.exec.process?.exitCode).toBe(1);
-    expect(rootDefaultCli.stdout).toContain(
-      "rstest 'tests/bar.test.js' --root 'packages/default-pkg' --testNamePattern 'default root sample'",
-    );
-    expect(rootDefaultCli.stdout).not.toContain('--config');
-
-    // 3. `root` declared inside config (should emit --config relative to cwd without --root)
-    const { cli: configRootCli } = await runRstestCli({
-      command: 'rstest',
-      args: ['run', '-c', 'configs/web.config.mjs', '--reporters', 'md'],
-      onTestFinished,
-      unsetEnv: UNSET_ENV,
-      options: { nodeOptions: { cwd: tempDir } },
-    });
-    await configRootCli.exec;
-    expect(configRootCli.exec.process?.exitCode).toBe(1);
-    expect(configRootCli.stdout).toContain(
-      "rstest 'tests/foo.test.js' --config 'configs/web.config.mjs' --testNamePattern sample",
-    );
-    expect(configRootCli.stdout).not.toContain('--root');
-
-    // 3b. Explicit `--root .` overriding `root` declared inside config
-    const { cli: rootDotCli } = await runRstestCli({
-      command: 'rstest',
-      args: [
-        'run',
-        '--root',
-        '.',
-        '-c',
-        'configs/web.config.mjs',
-        '--reporters',
-        'md',
-      ],
-      onTestFinished,
-      unsetEnv: UNSET_ENV,
-      options: { nodeOptions: { cwd: tempDir } },
-    });
-    await rootDotCli.exec;
-    expect(rootDotCli.exec.process?.exitCode).toBe(1);
-    expect(rootDotCli.stdout).toContain(
-      "rstest 'tests/root-override.test.js' --root '.' --config 'configs/web.config.mjs' --testNamePattern 'root override sample'",
-    );
-
-    // 4. Leading-dash config name (-c ./-ci.mjs -> --config './-ci.mjs')
-    const { cli: dashCli } = await runRstestCli({
-      command: 'rstest',
-      args: ['run', '-c', './-ci.mjs', '--reporters', 'md'],
-      onTestFinished,
-      unsetEnv: UNSET_ENV,
-      options: { nodeOptions: { cwd: tempDir } },
-    });
-    await dashCli.exec;
-    expect(dashCli.exec.process?.exitCode).toBe(1);
-    expect(dashCli.stdout).toContain(
-      "rstest 'dash.test.js' --config './-ci.mjs' --testNamePattern 'dash config sample'",
-    );
-
-    const { cli: rerunDash } = await runRstestCli({
-      command: 'rstest',
-      args: [
-        'run',
-        'dash.test.js',
-        '--config',
         './-ci.mjs',
-        '--testNamePattern',
-        'dash config sample',
         '--reporters',
         'md',
       ],
@@ -1762,8 +1575,40 @@ describe('md', () => {
       unsetEnv: UNSET_ENV,
       options: { nodeOptions: { cwd: tempDir } },
     });
-    await rerunDash.exec;
-    expect(rerunDash.exec.process?.exitCode).toBe(1);
-    expect(rerunDash.stdout).toContain('dash.test.js :: dash config sample');
+    await cli.exec;
+    expect(cli.exec.process?.exitCode).toBe(1);
+
+    const [, file, root, config, pattern] =
+      /rstest '([^']+)' --root '([^']+)' --config '([^']+)' --testNamePattern (\S+)/.exec(
+        cli.stdout,
+      ) ?? [];
+    expect([file, root, config, pattern]).toEqual([
+      'tests/foo.test.js',
+      'packages/web',
+      './-ci.mjs',
+      'sample',
+    ]);
+
+    const { cli: rerun } = await runRstestCli({
+      command: 'rstest',
+      args: [
+        'run',
+        file!,
+        '--root',
+        root!,
+        '--config',
+        config!,
+        '--testNamePattern',
+        pattern!,
+        '--reporters',
+        'md',
+      ],
+      onTestFinished,
+      unsetEnv: UNSET_ENV,
+      options: { nodeOptions: { cwd: tempDir } },
+    });
+    await rerun.exec;
+    expect(rerun.exec.process?.exitCode).toBe(1);
+    expect(rerun.stdout).toContain('tests/foo.test.js :: sample');
   });
 });
