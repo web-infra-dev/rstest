@@ -29,6 +29,7 @@ import {
   getRetryErrorLabel,
   pushFencedBlock,
   pushHeading,
+  type ReproFlags,
   truncateString,
 } from './utils';
 import { getFileSummary } from '../utils/testSummary';
@@ -41,19 +42,19 @@ export class GithubActionsReporter {
   private readonly enableSummary: boolean;
   private readonly summaryMaxCharsPerField: number;
   private readonly reportName?: string;
-  private readonly configPath?: string;
+  private readonly reproFlags?: ReproFlags;
 
   constructor({
     options,
     rootPath,
     config,
-    configPath,
+    reproFlags,
   }: {
     rootPath: string;
     config?: {
       name?: string;
     };
-    configPath?: string;
+    reproFlags?: ReproFlags;
     options: GithubActionsReporterOptions & {
       // `createReporters` never supplies this; only tests do. Optional is the truth.
       onWritePath?: (path: string) => string;
@@ -61,7 +62,7 @@ export class GithubActionsReporter {
   }) {
     this.onWritePath = options.onWritePath;
     this.rootPath = rootPath;
-    this.configPath = configPath;
+    this.reproFlags = reproFlags;
     this.stepSummaryPath = process.env.GITHUB_STEP_SUMMARY;
     this.enableAnnotations = options.annotations !== false;
     this.enableSummary = options.summary !== false;
@@ -172,7 +173,7 @@ export class GithubActionsReporter {
           duration,
           rootPath: this.rootPath,
           reportName: this.reportName,
-          configPath: this.configPath,
+          reproFlags: this.reproFlags,
           failures,
           getSourcemap,
           unhandledErrors,
@@ -315,7 +316,7 @@ async function renderStepSummary({
   duration,
   rootPath,
   reportName,
-  configPath,
+  reproFlags,
   failures,
   getSourcemap,
   unhandledErrors,
@@ -329,7 +330,7 @@ async function renderStepSummary({
   duration: Duration;
   rootPath: string;
   reportName?: string;
-  configPath?: string;
+  reproFlags?: ReproFlags;
   failures: FailureItem[];
   getSourcemap: GetSourcemap;
   unhandledErrors: SerializedError[];
@@ -511,7 +512,7 @@ async function renderStepSummary({
           relativePath,
           fullName,
           packageManagerAgent,
-          { configPath },
+          reproFlags,
         ),
       );
       lines.push('</details>');

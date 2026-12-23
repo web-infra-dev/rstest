@@ -120,6 +120,7 @@ import {
   PerFileEventBuffer,
   pushFencedBlock,
   pushHeading,
+  type ReproFlags,
   stringifyJson,
   toReportCounts,
   toReportDuration,
@@ -547,7 +548,7 @@ export class MdReporter implements Reporter {
   protected rootPath: string;
   protected config: NormalizedConfig;
   private readonly fileFilters: string[];
-  private readonly configPath?: string;
+  private readonly reproFlags?: ReproFlags;
   private readonly options: ResolvedOptions;
   private readonly logs = new PerFileEventBuffer<string>();
 
@@ -557,20 +558,20 @@ export class MdReporter implements Reporter {
     options,
     testState,
     fileFilters,
-    configPath,
+    reproFlags,
   }: {
     rootPath: string;
     config: NormalizedConfig;
     options: MdReporterOptions;
     testState: RstestTestState;
     fileFilters?: string[];
-    configPath?: string;
+    reproFlags?: ReproFlags;
   }) {
     this.rootPath = rootPath;
     this.config = config;
     void testState;
     this.fileFilters = fileFilters ?? [];
-    this.configPath = configPath;
+    this.reproFlags = reproFlags;
     this.options = resolveOptions(options);
   }
 
@@ -580,8 +581,8 @@ export class MdReporter implements Reporter {
     agent: Parameters<typeof buildPackageManagerReproCommand>[2],
   ): string {
     return buildPackageManagerReproCommand(relativePath, fullName, agent, {
+      ...this.reproFlags,
       includeTestName: this.options.reproduction === 'file+name',
-      configPath: this.configPath,
     });
   }
 

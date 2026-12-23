@@ -1,6 +1,6 @@
 import { describe, expect, it, onTestFinished, rs } from '@rstest/core';
 import { MdReporter, resolveOptions } from '../../src/reporter/md';
-import { computeSummary } from '../../src/reporter/utils';
+import { computeSummary, type ReproFlags } from '../../src/reporter/utils';
 import { getFileSummary } from '../../src/utils/testSummary';
 import type {
   MdReporterOptions,
@@ -283,14 +283,14 @@ const setupMdReporter = (
     reproduction: false,
     codeFrame: false,
   },
-  configPath?: string,
+  reproFlags?: ReproFlags,
 ) => {
   const reporter = new MdReporter({
     rootPath: ROOT_PATH,
     config: {} as NormalizedConfig,
     options,
     testState: {} as RstestTestState,
-    configPath,
+    reproFlags,
   });
 
   const output: string[] = [];
@@ -545,7 +545,7 @@ describe('MdReporter flaky tests', () => {
     );
   });
 
-  it('includes --config in repro commands when a custom configPath is provided', async () => {
+  it('includes --root and --config in repro commands when reproFlags are provided', async () => {
     const { runEnd } = setupMdReporter(
       {
         header: false,
@@ -554,7 +554,7 @@ describe('MdReporter flaky tests', () => {
         stack: false,
         candidateFiles: false,
       },
-      'rstest.e2e.config.mts',
+      { root: 'packages/web', configPath: 'rstest.e2e.config.mts' },
     );
     const failedTest = createFailedTest(PATH_A, 'fails with custom config');
     const flakyTest = createFlakyTest(PATH_A, 'retries with custom config');
@@ -566,10 +566,10 @@ describe('MdReporter flaky tests', () => {
     });
 
     expect(report).toContain(
-      "npx rstest 'a.test.ts' --config 'rstest.e2e.config.mts' --testNamePattern 'fails with custom config'",
+      "npx rstest 'a.test.ts' --root 'packages/web' --config 'rstest.e2e.config.mts' --testNamePattern 'fails with custom config'",
     );
     expect(report).toContain(
-      "npx rstest 'a.test.ts' --config 'rstest.e2e.config.mts' --testNamePattern 'retries with custom config'",
+      "npx rstest 'a.test.ts' --root 'packages/web' --config 'rstest.e2e.config.mts' --testNamePattern 'retries with custom config'",
     );
   });
 

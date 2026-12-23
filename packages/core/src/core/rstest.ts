@@ -16,7 +16,7 @@ import {
   markInternalReporter,
   markReporterSkipsCoveragePayload,
   reporterFileKey,
-  resolveReproConfigPath,
+  resolveReproFlags,
 } from '../reporter/utils';
 import type {
   BuiltInReporterNames,
@@ -87,6 +87,7 @@ const applyBrowserDefaults = <
 
 type Options = {
   cwd: string;
+  cliRoot?: string;
   command: RstestCommand;
   fileFilters?: string[];
   configFilePath?: string;
@@ -100,6 +101,7 @@ type Options = {
 
 export class Rstest implements InternalContext {
   public cwd: string;
+  public cliRoot?: string;
   public command: RstestCommand;
   public fileFilters?: string[];
   public relatedFilters?: string[];
@@ -157,6 +159,7 @@ export class Rstest implements InternalContext {
   public constructor(
     {
       cwd = process.cwd(),
+      cliRoot,
       command,
       fileFilters,
       configFilePath,
@@ -169,6 +172,7 @@ export class Rstest implements InternalContext {
     userConfig: InternalResolvedRstestConfig,
   ) {
     this.cwd = cwd;
+    this.cliRoot = cliRoot;
     this.command = command;
     this.trace = trace;
     this.fileFilters = fileFilters;
@@ -415,11 +419,12 @@ async function createReporters(context: Rstest): Promise<Reporter[]> {
   const result: Reporter[] = [];
   // Reporters see each browser instance as its own project.
   const reportedProjects = getReportedProjects(context.projects);
-  const configPath =
+  const reproFlags =
     context.command === 'merge-reports'
       ? undefined
-      : resolveReproConfigPath({
+      : resolveReproFlags({
           cwd: context.cwd,
+          cliRoot: context.cliRoot,
           configFilePath: context.configFilePath,
         });
   const initConfig = {
@@ -427,7 +432,7 @@ async function createReporters(context: Rstest): Promise<Reporter[]> {
     config: context.normalizedConfig,
     testState: context.testState,
     fileFilters: context.fileFilters,
-    configPath,
+    reproFlags,
     projectConfigs: new Map(
       reportedProjects.map(({ name, project }) => [
         name,

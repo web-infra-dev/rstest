@@ -393,25 +393,65 @@ const quoteShellArg = (value: string, alwaysQuote = false): string => {
   return value;
 };
 
-export const resolveReproConfigPath = ({
+export type ReproFlags = {
+  root?: string;
+  configPath?: string;
+};
+
+const toCliRelativePath = (
+  baseDir: string,
+  targetPath: string,
+): string | undefined => {
+  const relativePath = relative(baseDir, targetPath);
+  if (!relativePath || isAbsolute(relativePath)) {
+    return undefined;
+  }
+  // `cac` parses bare leading `-` values (e.g. `-ci.mjs`) as CLI flags.
+  return relativePath.startsWith('-') ? `./${relativePath}` : relativePath;
+};
+
+export const resolveReproFlags = ({
   cwd,
+  cliRoot,
   configFilePath,
 }: {
   cwd: string;
+  cliRoot?: string;
   configFilePath?: string;
-}): string | undefined => {
-  if (!configFilePath) {
-    return undefined;
+}): ReproFlags => {
+  const isWin32 = process.platform === 'win32';
+  const normalizeForMatch = (p: string) => (isWin32 ? p.toLowerCase() : p);
+
+  const resolvedCwd = resolve(cwd);
+  const resolvedCliRoot = cliRoot ? resolve(cwd, cliRoot) : undefined;
+  const hasDistinctCliRoot =
+    resolvedCliRoot !== undefined &&
+    normalizeForMatch(resolvedCliRoot) !== normalizeForMatch(resolvedCwd);
+
+  let root: string | undefined;
+  let configBaseDir = resolvedCwd;
+
+  if (hasDistinctCliRoot) {
+    root = toCliRelativePath(resolvedCwd, resolvedCliRoot);
+    if (!root) {
+      // Cross-drive `--root` cannot be expressed portably; omit `--config` too
+      // so the two flags never point at mismatched base directories.
+      return {};
+    }
+    configBaseDir = resolvedCliRoot;
   }
 
-  const resolvedConfig = resolve(cwd, configFilePath);
-  const isWin32 = process.platform === 'win32';
-  const target = isWin32 ? resolvedConfig.toLowerCase() : resolvedConfig;
+  if (!configFilePath) {
+    return root ? { root } : {};
+  }
+
+  const resolvedConfig = resolve(configBaseDir, configFilePath);
+  const target = normalizeForMatch(resolvedConfig);
 
   for (const ext of DEFAULT_CONFIG_EXTENSIONS) {
-    const candidate = resolve(cwd, `${DEFAULT_CONFIG_NAME}${ext}`);
-    if ((isWin32 ? candidate.toLowerCase() : candidate) === target) {
-      return undefined;
+    const candidate = resolve(configBaseDir, `${DEFAULT_CONFIG_NAME}${ext}`);
+    if (normalizeForMatch(candidate) === target) {
+      return root ? { root } : {};
     }
     if (existsSync(candidate)) {
       // An earlier default config in discovery order would shadow `configFilePath`.
@@ -419,12 +459,11 @@ export const resolveReproConfigPath = ({
     }
   }
 
-  const relativePath = relative(cwd, resolvedConfig);
-  if (!relativePath || isAbsolute(relativePath)) {
-    return undefined;
-  }
-
-  return relativePath;
+  const configPath = toCliRelativePath(configBaseDir, resolvedConfig);
+  return {
+    ...(root && { root }),
+    ...(configPath && { configPath }),
+  };
 };
 
 export const buildPackageManagerReproCommand = (
@@ -433,13 +472,17 @@ export const buildPackageManagerReproCommand = (
   agent: Agent,
   {
     includeTestName = true,
+    root,
     configPath,
-  }: {
+  }: ReproFlags & {
     includeTestName?: boolean;
-    configPath?: string;
   } = {},
 ): string => {
   const rstestArgs = [relativePath];
+
+  if (root) {
+    rstestArgs.push('--root', root);
+  }
 
   if (configPath) {
     rstestArgs.push('--config', configPath);
@@ -462,9 +505,9 @@ export const buildPackageManagerReproCommand = (
   const formattedArgs = resolved.args
     .map((arg, index) => {
       const tailIndex = index - tailStart;
+      const prevArg = tailIndex > 0 ? rstestArgs[tailIndex - 1] : undefined;
       const alwaysQuote =
-        tailIndex === 0 ||
-        (tailIndex > 0 && rstestArgs[tailIndex - 1] === '--config');
+        tailIndex === 0 || prevArg === '--root' || prevArg === '--config';
       return quoteShellArg(arg, alwaysQuote);
     })
     .join(' ');
