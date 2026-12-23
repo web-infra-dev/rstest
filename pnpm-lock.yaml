@@ -184,8 +184,8 @@ settings:
 catalogs:
   default:
     '@rsbuild/core':
-      specifier: ~2.4.0-beta.0
-      version: 2.4.0-beta.0
+      specifier: ~2.4.0-rc.0
+      version: 2.4.0-rc.0
     '@rsbuild/plugin-babel':
       specifier: ^2.1.0
       version: 2.1.0
@@ -217,11 +217,11 @@ catalogs:
       specifier: ~1.1.1
       version: 1.1.1
     '@rspack/cli':
-      specifier: ~2.4.0-beta.0
-      version: 2.4.0-beta.0
+      specifier: ~2.4.0-rc.0
+      version: 2.4.0-rc.0
     '@rspack/core':
-      specifier: ~2.4.0-beta.0
-      version: 2.4.0-beta.0
+      specifier: ~2.4.0-rc.0
+      version: 2.4.0-rc.0
     '@rspack/dev-server':
       specifier: ~2.2.3
       version: 2.2.3
@@ -239,7 +239,7 @@ catalogs:
       version: 0.10.1
 
 overrides:
-  '@rslib/core>@rsbuild/core': ~2.4.0-beta.0
+  '@rslib/core>@rsbuild/core': ~2.4.0-rc.0
 
 patchedDependencies:
   '@vitest/snapshot@4.1.12': 20de7145b5c9117e508a72d66edf4d9077e833d40929bcb73a13e9c46a6f0e1f
@@ -324,13 +324,13 @@ importers:
     devDependencies:
       '@module-federation/rstest':
         specifier: 2.9.7
-        version: 2.9.7(@rsbuild/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(@rstest/core@packages+core)(typescript@6.0.3)
+        version: 2.9.7(@rsbuild/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(@rstest/core@packages+core)(typescript@6.0.3)
       '@rsbuild/core':
         specifier: 'catalog:'
-        version: 2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)
+        version: 2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)
       '@rsbuild/plugin-react':
         specifier: 'catalog:'
-        version: 2.1.1(@rsbuild/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))
+        version: 2.1.1(@rsbuild/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))
       '@rslib/core':
         specifier: 'catalog:'
         version: 1.1.1(@microsoft/api-extractor@7.61.2(@types/node@22.18.6))(@module-federation/runtime-tools@2.9.7)(typescript@6.0.3)
@@ -429,10 +429,10 @@ importers:
     devDependencies:
       '@rspack/cli':
         specifier: 'catalog:'
-        version: 2.4.0-beta.0(@rspack/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(@rspack/dev-server@2.2.3(@rspack/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24)))
+        version: 2.4.0-rc.0(@rspack/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(@rspack/dev-server@2.2.3(@rspack/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24)))
       '@rspack/core':
         specifier: 'catalog:'
-        version: 2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24)
+        version: 2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24)
       '@rstest/adapter-rspack':
         specifier: workspace:*
         version: link:../../../packages/adapter-rspack
@@ -490,10 +490,10 @@ importers:
     devDependencies:
       '@rsbuild/core':
         specifier: 'catalog:'
-        version: 2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)
+        version: 2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)
       '@rsbuild/plugin-react':
         specifier: 'catalog:'
-        version: 2.1.1(@rsbuild/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.3.7(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))
+        version: 2.1.1(@rsbuild/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.3.7(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))
       '@testing-library/dom':
         specifier: ^10.4.2
         version: 10.4.2
@@ -674,7 +674,7 @@ importers:
     devDependencies:
       '@rsbuild/core':
         specifier: 'catalog:'
-        version: 2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)
+        version: 2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)
       '@rstest/core':
         specifier: workspace:*
         version: link:../../../packages/core
@@ -705,10 +705,10 @@ importers:
     devDependencies:
       '@rsbuild/core':
         specifier: 'catalog:'
-        version: 2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)
+        version: 2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)
       '@rsbuild/plugin-react':
         specifier: 'catalog:'
-        version: 2.1.1(@rsbuild/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.3.7(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))
+        version: 2.1.1(@rsbuild/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.3.7(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))
       '@testing-library/dom':
         specifier: ^10.4.2
         version: 10.4.2
@@ -739,10 +739,10 @@ importers:
     devDependencies:
       '@rsbuild/core':
         specifier: 'catalog:'
-        version: 2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)
+        version: 2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)
       '@rsbuild/plugin-vue':
         specifier: 'catalog:'
-        version: 2.0.1(@rsbuild/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.3.7(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(@vue/compiler-sfc@3.5.48)(vue@3.5.48(typescript@6.0.3))
+        version: 2.0.1(@rsbuild/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.3.7(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(@vue/compiler-sfc@3.5.48)(vue@3.5.48(typescript@6.0.3))
       '@rstest/core':
         specifier: workspace:*
         version: link:../../../../../packages/core
@@ -792,10 +792,10 @@ importers:
     devDependencies:
       '@rsbuild/core':
         specifier: 'catalog:'
-        version: 2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)
+        version: 2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)
       '@rsbuild/plugin-react':
         specifier: 'catalog:'
-        version: 2.1.1(@rsbuild/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.3.7(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))
+        version: 2.1.1(@rsbuild/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.3.7(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))
       '@types/react':
         specifier: ^19.3.4
         version: 19.3.4
@@ -843,16 +843,16 @@ importers:
     devDependencies:
       '@rsbuild/core':
         specifier: 'catalog:'
-        version: 2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)
+        version: 2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)
       '@rsbuild/plugin-babel':
         specifier: 'catalog:'
-        version: 2.1.0(@rsbuild/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.3.7(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(supports-color@8.1.1)
+        version: 2.1.0(@rsbuild/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.3.7(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(supports-color@8.1.1)
       '@rsbuild/plugin-vue':
         specifier: 'catalog:'
-        version: 2.0.1(@rsbuild/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.3.7(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(@vue/compiler-sfc@3.5.48)(vue@3.5.48(typescript@6.0.3))
+        version: 2.0.1(@rsbuild/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.3.7(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(@vue/compiler-sfc@3.5.48)(vue@3.5.48(typescript@6.0.3))
       '@rsbuild/plugin-vue-jsx':
         specifier: 'catalog:'
-        version: 2.0.1(@babel/core@7.29.7(supports-color@8.1.1))(@rsbuild/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7))(supports-color@8.1.1)
+        version: 2.0.1(@babel/core@7.29.7(supports-color@8.1.1))(@rsbuild/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7))(supports-color@8.1.1)
       '@rstest/browser':
         specifier: workspace:*
         version: link:../../../packages/browser
@@ -922,16 +922,16 @@ importers:
     devDependencies:
       '@module-federation/rsbuild-plugin':
         specifier: 2.9.7
-        version: 2.9.7(@rsbuild/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(typescript@6.0.3)
+        version: 2.9.7(@rsbuild/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(typescript@6.0.3)
       '@module-federation/rstest':
         specifier: 2.9.7
-        version: 2.9.7(@rsbuild/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(@rstest/core@packages+core)(typescript@6.0.3)
+        version: 2.9.7(@rsbuild/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(@rstest/core@packages+core)(typescript@6.0.3)
       '@rsbuild/core':
         specifier: 'catalog:'
-        version: 2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)
+        version: 2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)
       '@rsbuild/plugin-react':
         specifier: 'catalog:'
-        version: 2.1.1(@rsbuild/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))
+        version: 2.1.1(@rsbuild/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))
       '@rstest/core':
         specifier: workspace:*
         version: link:../../../packages/core
@@ -953,16 +953,16 @@ importers:
     devDependencies:
       '@module-federation/rsbuild-plugin':
         specifier: 2.9.7
-        version: 2.9.7(@rsbuild/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(typescript@6.0.3)
+        version: 2.9.7(@rsbuild/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(typescript@6.0.3)
       '@module-federation/rstest':
         specifier: 2.9.7
-        version: 2.9.7(@rsbuild/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(@rstest/core@packages+core)(typescript@6.0.3)
+        version: 2.9.7(@rsbuild/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(@rstest/core@packages+core)(typescript@6.0.3)
       '@rsbuild/core':
         specifier: 'catalog:'
-        version: 2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)
+        version: 2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)
       '@rsbuild/plugin-react':
         specifier: 'catalog:'
-        version: 2.1.1(@rsbuild/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))
+        version: 2.1.1(@rsbuild/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))
       '@rstest/browser':
         specifier: workspace:*
         version: link:../../../packages/browser
@@ -992,10 +992,10 @@ importers:
     devDependencies:
       '@module-federation/rsbuild-plugin':
         specifier: 2.9.7
-        version: 2.9.7(@rsbuild/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(typescript@6.0.3)
+        version: 2.9.7(@rsbuild/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(typescript@6.0.3)
       '@rsbuild/core':
         specifier: 'catalog:'
-        version: 2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)
+        version: 2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)
       serve:
         specifier: 14.2.8
         version: 14.2.8(supports-color@8.1.1)
@@ -1019,7 +1019,7 @@ importers:
     devDependencies:
       '@rsbuild/core':
         specifier: 'catalog:'
-        version: 2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)
+        version: 2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)
       '@rstest/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -1044,10 +1044,10 @@ importers:
     devDependencies:
       '@rsbuild/core':
         specifier: 'catalog:'
-        version: 2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)
+        version: 2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)
       '@rsbuild/plugin-react':
         specifier: 'catalog:'
-        version: 2.1.1(@rsbuild/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.3.7(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))
+        version: 2.1.1(@rsbuild/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.3.7(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))
       '@rstest/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -1084,10 +1084,10 @@ importers:
     devDependencies:
       '@rsbuild/core':
         specifier: 'catalog:'
-        version: 2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)
+        version: 2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)
       '@rsbuild/plugin-react':
         specifier: 'catalog:'
-        version: 2.1.1(@rsbuild/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.3.7(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))
+        version: 2.1.1(@rsbuild/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.3.7(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))
       '@rstest/adapter-rsbuild':
         specifier: workspace:*
         version: link:../../packages/adapter-rsbuild
@@ -1127,16 +1127,16 @@ importers:
     devDependencies:
       '@rspack/cli':
         specifier: 'catalog:'
-        version: 2.4.0-beta.0(@rspack/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(@rspack/dev-server@2.2.3(@rspack/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24)))
+        version: 2.4.0-rc.0(@rspack/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(@rspack/dev-server@2.2.3(@rspack/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24)))
       '@rspack/core':
         specifier: 'catalog:'
-        version: 2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24)
+        version: 2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24)
       '@rspack/dev-server':
         specifier: 'catalog:'
-        version: 2.2.3(@rspack/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))
+        version: 2.2.3(@rspack/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))
       '@rspack/plugin-react-refresh':
         specifier: 'catalog:'
-        version: 2.0.4(@rspack/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(react-refresh@0.19.0)
+        version: 2.0.4(@rspack/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(react-refresh@0.19.0)
       '@rstest/adapter-rspack':
         specifier: workspace:*
         version: link:../../packages/adapter-rspack
@@ -1179,13 +1179,13 @@ importers:
     devDependencies:
       '@rspack/cli':
         specifier: 'catalog:'
-        version: 2.4.0-beta.0(@rspack/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(@rspack/dev-server@2.2.3(@rspack/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24)))
+        version: 2.4.0-rc.0(@rspack/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(@rspack/dev-server@2.2.3(@rspack/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24)))
       '@rspack/core':
         specifier: 'catalog:'
-        version: 2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24)
+        version: 2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24)
       '@rspack/dev-server':
         specifier: 'catalog:'
-        version: 2.2.3(@rspack/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))
+        version: 2.2.3(@rspack/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))
       '@rstest/adapter-rspack':
         specifier: workspace:*
         version: link:../../packages/adapter-rspack
@@ -1215,10 +1215,10 @@ importers:
     devDependencies:
       '@rsbuild/core':
         specifier: 'catalog:'
-        version: 2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)
+        version: 2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)
       '@rsbuild/plugin-svelte':
         specifier: 'catalog:'
-        version: 2.0.1(@babel/core@7.29.7(supports-color@8.1.1))(@rsbuild/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7))(less@4.9.1(supports-color@8.1.1))(postcss@8.5.34)(sass@1.108.2)(svelte@5.63.0)(typescript@6.0.3)
+        version: 2.0.1(@babel/core@7.29.7(supports-color@8.1.1))(@rsbuild/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7))(less@4.9.1(supports-color@8.1.1))(postcss@8.5.34)(sass@1.108.2)(svelte@5.63.0)(typescript@6.0.3)
       '@rstest/adapter-rsbuild':
         specifier: workspace:*
         version: link:../../packages/adapter-rsbuild
@@ -1243,16 +1243,16 @@ importers:
     devDependencies:
       '@rsbuild/core':
         specifier: 'catalog:'
-        version: 2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)
+        version: 2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)
       '@rsbuild/plugin-babel':
         specifier: 'catalog:'
-        version: 2.1.0(@rsbuild/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.3.7(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(supports-color@8.1.1)
+        version: 2.1.0(@rsbuild/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.3.7(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(supports-color@8.1.1)
       '@rsbuild/plugin-vue':
         specifier: 'catalog:'
-        version: 2.0.1(@rsbuild/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.3.7(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(@vue/compiler-sfc@3.5.48)(vue@3.5.48(typescript@6.0.3))
+        version: 2.0.1(@rsbuild/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.3.7(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(@vue/compiler-sfc@3.5.48)(vue@3.5.48(typescript@6.0.3))
       '@rsbuild/plugin-vue-jsx':
         specifier: 'catalog:'
-        version: 2.0.1(@babel/core@7.29.7(supports-color@8.1.1))(@rsbuild/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7))(supports-color@8.1.1)
+        version: 2.0.1(@babel/core@7.29.7(supports-color@8.1.1))(@rsbuild/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7))(supports-color@8.1.1)
       '@rstest/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -1276,7 +1276,7 @@ importers:
     devDependencies:
       '@rsbuild/core':
         specifier: 'catalog:'
-        version: 2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)
+        version: 2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)
       '@rstest/core':
         specifier: workspace:*
         version: link:../core
@@ -1312,10 +1312,10 @@ importers:
     devDependencies:
       '@rspack/cli':
         specifier: 'catalog:'
-        version: 2.4.0-beta.0(@rspack/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(@rspack/dev-server@2.2.3(@rspack/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24)))
+        version: 2.4.0-rc.0(@rspack/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(@rspack/dev-server@2.2.3(@rspack/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24)))
       '@rspack/core':
         specifier: 'catalog:'
-        version: 2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24)
+        version: 2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24)
       '@rstest/core':
         specifier: workspace:*
         version: link:../core
@@ -1324,7 +1324,7 @@ importers:
         version: link:../../scripts/tsconfig
       rstack:
         specifier: 'catalog:'
-        version: 0.10.1(@microsoft/api-extractor@7.61.2(@types/node@22.18.6))(@module-federation/runtime-tools@2.9.7)(@rspress/core@2.2.0(@module-federation/runtime-tools@2.9.7)(@rspack/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(micromark-util-types@2.0.2)(micromark@4.0.2(supports-color@8.1.1))(supports-color@8.1.1))(happy-dom@21.0.4)(jiti@2.7.0)(jsdom@30.1.3)(typescript@6.0.3)
+        version: 0.10.1(@microsoft/api-extractor@7.61.2(@types/node@22.18.6))(@module-federation/runtime-tools@2.9.7)(@rspress/core@2.2.0(@module-federation/runtime-tools@2.9.7)(@rspack/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(micromark-util-types@2.0.2)(micromark@4.0.2(supports-color@8.1.1))(supports-color@8.1.1))(happy-dom@21.0.4)(jiti@2.7.0)(jsdom@30.1.3)(typescript@6.0.3)
 
   packages/browser:
     dependencies:
@@ -1473,7 +1473,7 @@ importers:
     dependencies:
       '@rsbuild/core':
         specifier: 'catalog:'
-        version: 2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)
+        version: 2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)
       '@types/chai':
         specifier: ^5.2.3
         version: 5.2.3
@@ -1495,13 +1495,13 @@ importers:
         version: 7.61.2(@types/node@22.18.6)
       '@rsbuild/plugin-less':
         specifier: 'catalog:'
-        version: 2.2.0(@rsbuild/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.3.7(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(supports-color@8.1.1)
+        version: 2.2.0(@rsbuild/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.3.7(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(supports-color@8.1.1)
       '@rsbuild/plugin-node-polyfill':
         specifier: 'catalog:'
-        version: 1.4.6(@rsbuild/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7))
+        version: 1.4.6(@rsbuild/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7))
       '@rsbuild/plugin-sass':
         specifier: 'catalog:'
-        version: 2.1.0(@rsbuild/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7))
+        version: 2.1.0(@rsbuild/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7))
       '@rstest/tsconfig':
         specifier: workspace:*
         version: link:../../scripts/tsconfig
@@ -1630,7 +1630,7 @@ importers:
     devDependencies:
       '@rsbuild/core':
         specifier: 'catalog:'
-        version: 2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)
+        version: 2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)
       '@rstest/core':
         specifier: workspace:*
         version: link:../core
@@ -1688,7 +1688,7 @@ importers:
     devDependencies:
       '@rsbuild/core':
         specifier: 'catalog:'
-        version: 2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)
+        version: 2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)
       '@rstest/core':
         specifier: workspace:*
         version: link:../core
@@ -3462,8 +3462,8 @@ packages:
       core-js:
         optional: true
 
-  '@rsbuild/core@2.4.0-beta.0':
-    resolution: {integrity: sha512-Shy4vtvq2qhlogfXYbL7b+mwom+C3s5dHzbwDC+Xz4k5y1K/YazgkhDdiuuuuUYMTETpidgM3AaZuhpHTcVxyA==}
+  '@rsbuild/core@2.4.0-rc.0':
+    resolution: {integrity: sha512-ahwbOOZzfmzyQz2a7hwjZkjL17ue+GwluYr471cRm2em1rQwpxzaIfVAGuh3lI86eNkeGsCqOznNfz+PQw7IIA==}
     engines: {node: ^20.19.0 || >=22.12.0}
     hasBin: true
     peerDependencies:
@@ -3655,8 +3655,8 @@ packages:
     cpu: [arm64]
     os: [darwin]
 
-  '@rspack/binding-darwin-arm64@2.4.0-beta.0':
-    resolution: {integrity: sha512-LQVj/2IHOfXZpx13/60Q61qnK0+4k84llLYpaRp4uxuoWhBXMgn4fq5w7A3pXXxY/3S5RkTv9z+w8nZYo6OdSg==}
+  '@rspack/binding-darwin-arm64@2.4.0-rc.0':
+    resolution: {integrity: sha512-jDNUkPhnQdlgq5lY70UlMzj/40VbhCdhvTzfBHB72QX6k6jgT16SjiazLnYUqA+RH4ujAqDn6zCcFs68/O4SQg==}
     cpu: [arm64]
     os: [darwin]
 
@@ -3665,8 +3665,8 @@ packages:
     cpu: [x64]
     os: [darwin]
 
-  '@rspack/binding-darwin-x64@2.4.0-beta.0':
-    resolution: {integrity: sha512-GU9Bbd51Zit3PH2swEl/KeeQdUwHj2S6enQSFlUK30izKc6hG2W/3Fao8aKnu5ztwJswjGb0B7QBjF4tpS5jrA==}
+  '@rspack/binding-darwin-x64@2.4.0-rc.0':
+    resolution: {integrity: sha512-6cot3WX2NykJotqYuGMxK00ai/CD8zz/fZ0F2itQJIvy/F+WSp+HMNkDQJHWdXpM6wAQK4B3HPH1wSdtHSRNdA==}
     cpu: [x64]
     os: [darwin]
 
@@ -3676,8 +3676,8 @@ packages:
     os: [linux]
     libc: [glibc]
 
-  '@rspack/binding-linux-arm64-gnu@2.4.0-beta.0':
-    resolution: {integrity: sha512-0XnGsAUk7VlUeZVt+S7VFp/HurDfwZxw3GASXezwu3Hz8mELDvKvevRZyj53nXRn0Ox/BhO6ArD0FDksRvc7QQ==}
+  '@rspack/binding-linux-arm64-gnu@2.4.0-rc.0':
+    resolution: {integrity: sha512-7RmxISZl7gF9zrmPcbcHsxEGaz0ZDAgyZX2xF+oBkyT1rfJyd+ratJU1ibkVUJcL2BdBc2tsmducJrV0yU3WPQ==}
     cpu: [arm64]
     os: [linux]
     libc: [glibc]
@@ -3688,8 +3688,8 @@ packages:
     os: [linux]
     libc: [musl]
 
-  '@rspack/binding-linux-arm64-musl@2.4.0-beta.0':
-    resolution: {integrity: sha512-5rN0EkhUm/r+OuI1QgJM6Tufequj3HEP0QujK6sT3MnLu6V2h91oPWpLJ451NY713U4keKYkOx8uTdsgQkTy2w==}
+  '@rspack/binding-linux-arm64-musl@2.4.0-rc.0':
+    resolution: {integrity: sha512-ZH5z1JPnLDyhc+NAXgtsYSeTPF5+Hh1XG940pAyebZmmBQh6KmkoTGCQl9p+JGDtuX5gZ/1BDdcVaSjWRCioMA==}
     cpu: [arm64]
     os: [linux]
     libc: [musl]
@@ -3700,8 +3700,8 @@ packages:
     os: [linux]
     libc: [glibc]
 
-  '@rspack/binding-linux-ppc64-gnu@2.4.0-beta.0':
-    resolution: {integrity: sha512-bH2DaQ5IIGDmxBrkWRgDeOy5EtQ20DiJLpvFK1o7K6V970FON/E8kDtd7A+mqj3MWZy6RHYqvi7uCvEPNAbxaA==}
+  '@rspack/binding-linux-ppc64-gnu@2.4.0-rc.0':
+    resolution: {integrity: sha512-rX2kVWjYLjvZykNnDCQ9Dsoj5Tx7iZIMONO9VRBn0zOnrDl5F4k+tzWRb7XkIhtVvJaHIj2fP+MraPWEx4otVA==}
     cpu: [ppc64]
     os: [linux]
     libc: [glibc]
@@ -3712,8 +3712,8 @@ packages:
     os: [linux]
     libc: [glibc]
 
-  '@rspack/binding-linux-riscv64-gnu@2.4.0-beta.0':
-    resolution: {integrity: sha512-FhYzpjjOLF7vk/bUrsuBTcOhWGfDZvQjX7lnNHj2Aw7BoG5h+jQXpglaXNzvTfSXZvt0rBRJ1xQR7SZrqWyOOw==}
+  '@rspack/binding-linux-riscv64-gnu@2.4.0-rc.0':
+    resolution: {integrity: sha512-rUNe/bQiK4AWHGWDiBuZPXgeL3O89aqBV+t1uRYbs9vSilyGeSFbbsxIdgSyt6I0SUKmJj5MjNxqtGSJc3tqew==}
     cpu: [riscv64]
     os: [linux]
     libc: [glibc]
@@ -3724,8 +3724,8 @@ packages:
     os: [linux]
     libc: [musl]
 
-  '@rspack/binding-linux-riscv64-musl@2.4.0-beta.0':
-    resolution: {integrity: sha512-H4nuFUyCle+x4Rq2HxQgkGA0ehneY1stASAFhAAMvbOCbNXYc2nvAEiGxVwqJV0Cj9te3rSvo0OHTQRfbeAioA==}
+  '@rspack/binding-linux-riscv64-musl@2.4.0-rc.0':
+    resolution: {integrity: sha512-vOFbj49s182iZTtHo8kBc6CrkEpgJn+4HX2kY0TWZV60bI8NteYYuNNvSdJmhg7kcOQ8M8m2LqRMk7eXGRTJdw==}
     cpu: [riscv64]
     os: [linux]
     libc: [musl]
@@ -3736,8 +3736,8 @@ packages:
     os: [linux]
     libc: [glibc]
 
-  '@rspack/binding-linux-s390x-gnu@2.4.0-beta.0':
-    resolution: {integrity: sha512-08pFVOsxme79ol71mf/Co30PVNQyGMVS2LTf/C9ktlYNp2FfsudPanMGj3xzpdxg8GkVMk0dQ7IgJB6YN3or2A==}
+  '@rspack/binding-linux-s390x-gnu@2.4.0-rc.0':
+    resolution: {integrity: sha512-sAVvwmftzAo70pY3kfc6pSkWa75v5239GaAaS2fGAyKxqKEeMK0Q/V6mf8Gn2+Za4ouQpr6TN2Zlr5DODhKPnw==}
     cpu: [s390x]
     os: [linux]
     libc: [glibc]
@@ -3748,8 +3748,8 @@ packages:
     os: [linux]
     libc: [glibc]
 
-  '@rspack/binding-linux-x64-gnu@2.4.0-beta.0':
-    resolution: {integrity: sha512-aykze25LqYf4xrf0y6sBF3Zph1gGgCG0rNxOcseha7L/PRoCGkrZS4mxDZNOIitJR8zaZy2aKWtCzI/3pUySYg==}
+  '@rspack/binding-linux-x64-gnu@2.4.0-rc.0':
+    resolution: {integrity: sha512-BJHWzMWru/FV0zyne707j2iNTMXZccRm1qOE0KrRzxKZqTRaHvqVqcEv/drYnm4y8fPOc4OICfVq49MbwNIgTw==}
     cpu: [x64]
     os: [linux]
     libc: [glibc]
@@ -3760,8 +3760,8 @@ packages:
     os: [linux]
     libc: [musl]
 
-  '@rspack/binding-linux-x64-musl@2.4.0-beta.0':
-    resolution: {integrity: sha512-+3L3NklRg0Nvsqy0kSBNYfNf1ugZWfJRZ5O4NQrycEojZmsXbPXa3aXjAeXUB79ydIAEXSU45Uob7MVfOC4rVA==}
+  '@rspack/binding-linux-x64-musl@2.4.0-rc.0':
+    resolution: {integrity: sha512-mUD9rEv5XdrwNfD+5vuz1PEy9T2sTpkgPqGFAuD8vKebpVRcRx//c5v5BGQUn7qE5ZhYW1X6rRkYtnGnA9ruMA==}
     cpu: [x64]
     os: [linux]
     libc: [musl]
@@ -3770,8 +3770,8 @@ packages:
     resolution: {integrity: sha512-7cnWrQqtl+qcYOJSx5Xkr9V0gKeuujFcTGlBbCxWen+KUD4Y3lAUY3aUxS7x1GT/kfsiptB/3ovF4e+pCFQHDw==}
     cpu: [wasm32]
 
-  '@rspack/binding-wasm32-wasi@2.4.0-beta.0':
-    resolution: {integrity: sha512-Gk+snr4xICs7z5LiAohBRo9N8iW5rHTym6o7aLAtBp0aa8kcBun+YBfDvr94nGfWW+xdV2441SvGlj4fVhfKVA==}
+  '@rspack/binding-wasm32-wasi@2.4.0-rc.0':
+    resolution: {integrity: sha512-nA6/KH7MyCYsew1q8Sknx4CsvnALhuFkP5MV4Pz0FM9IV3LhUWa/KfE+O6BqDt4qDUUH+XDNhcRvrs/2I6otsA==}
     cpu: [wasm32]
 
   '@rspack/binding-win32-arm64-msvc@2.3.7':
@@ -3779,8 +3779,8 @@ packages:
     cpu: [arm64]
     os: [win32]
 
-  '@rspack/binding-win32-arm64-msvc@2.4.0-beta.0':
-    resolution: {integrity: sha512-3QYwAohAqSfUiZaPsZXyBuYEMZvUPh1XvaHE50CxWl0TsFNcUu+e2WSUXnZ/H/R/0TPT3D/tDuzzJVP8ZIij7A==}
+  '@rspack/binding-win32-arm64-msvc@2.4.0-rc.0':
+    resolution: {integrity: sha512-TEr+xrVbgxBo4C6siaM9Bh1w03T0wSpac3YKy8SnQ6HmDAjkxU/GkG90vuGuXAiivyeKf/6l/DdYJPRnY9vMTQ==}
     cpu: [arm64]
     os: [win32]
 
@@ -3789,8 +3789,8 @@ packages:
     cpu: [ia32]
     os: [win32]
 
-  '@rspack/binding-win32-ia32-msvc@2.4.0-beta.0':
-    resolution: {integrity: sha512-B+zpgroBL2d+9fMzdnxAHfMUvpVFb2ynt+Nef1/L7Vnc5T20xd+7WXX/PdoegIEZZs9XC2Yd4quZxhdHSAHPnQ==}
+  '@rspack/binding-win32-ia32-msvc@2.4.0-rc.0':
+    resolution: {integrity: sha512-98XFs17pm3u2ve2zjjaa2RQe0uXHqEhdVFjFUyT4bGraBo2slYcdIsX955a0FjTnx7NOk63JYLjx7WgLqiRLRA==}
     cpu: [ia32]
     os: [win32]
 
@@ -3799,19 +3799,19 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@rspack/binding-win32-x64-msvc@2.4.0-beta.0':
-    resolution: {integrity: sha512-7GH/hZw6bsqNre06XaTeeNggd0EXpk+TReBurF2DCd+Avhwe5IWIgMCv9zqx/voNQcc+KIM8VtCung/OKZa8pQ==}
+  '@rspack/binding-win32-x64-msvc@2.4.0-rc.0':
+    resolution: {integrity: sha512-l/gKw0fJH2J8xCO4uw1Vrbpn/WEH0tuqkLvVHAepFh3BvE9i9HEKpm2nXEFM6ygHCPQdBdSs8ptASQGnem/YYg==}
     cpu: [x64]
     os: [win32]
 
   '@rspack/binding@2.3.7':
     resolution: {integrity: sha512-lMHhmXZ56jQrnEw+Kp9HAJh10B93e+40faL+k6oVCzA8g1kqL/HpI1IzyAZBm8rXM3xXbVIlaDjafqmS9FB2vQ==}
 
-  '@rspack/binding@2.4.0-beta.0':
-    resolution: {integrity: sha512-d+ehA+x61+hGvYlrnMcYUzW/PL+/W5U5r1+Ve1PZ3jqkZCFTcJxaS29iCCXd0itWxK6Kg8zEjO/CYER5844h0g==}
+  '@rspack/binding@2.4.0-rc.0':
+    resolution: {integrity: sha512-s33ulLBJGZGPKsyDtrY/KGfO3aCLrwzS+uJyIsRsHffdoncNtCLu/hw3DbQU9P+jkgRJI1jXT7LqwwV4eBgNlA==}
 
-  '@rspack/cli@2.4.0-beta.0':
-    resolution: {integrity: sha512-9Lu43VIin0wr1JET20Zk/SAU0+l0pDRHB2+IPZMK5Sctm2a3x6110IQNQEdN8jq4tYwiXbYvQLA/NN7j3F3fOA==}
+  '@rspack/cli@2.4.0-rc.0':
+    resolution: {integrity: sha512-1IbtMKQxFoTFG6AdacX1z7coesqsE55Sgr9OFApNpTgYIfYPLi2lRi1sgJsARrFk2DpPsskF0hRH0BY0eABozw==}
     hasBin: true
     peerDependencies:
       '@rspack/core': ^2.4.0-0
@@ -3832,8 +3832,8 @@ packages:
       '@swc/helpers':
         optional: true
 
-  '@rspack/core@2.4.0-beta.0':
-    resolution: {integrity: sha512-eWjZFiT/jh/tx6DefqNmRQrqsrCTLG+DcVkHucj+xunU4GjCZmqiDlcxj2czy58VTUThfhtQ9PrhkRA8FbLNfg==}
+  '@rspack/core@2.4.0-rc.0':
+    resolution: {integrity: sha512-Hyl/Xb8J5XdnZMaFLS06U3mLL6nUzFDWmxm0fmlt+fHW0vjVCV3QA7S6MmXuNBqARN7EyaEHTMzUlIb0AfMPUQ==}
     engines: {node: ^20.19.0 || >=22.12.0}
     peerDependencies:
       '@module-federation/runtime-tools': ^0.24.1 || ^2.0.0
@@ -9494,7 +9494,7 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  '@module-federation/enhanced@2.9.7(@rspack/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(typescript@6.0.3)':
+  '@module-federation/enhanced@2.9.7(@rspack/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(typescript@6.0.3)':
     dependencies:
       '@module-federation/bridge-react-webpack-plugin': 2.9.7
       '@module-federation/cli': 2.9.7(typescript@6.0.3)
@@ -9503,7 +9503,7 @@ snapshots:
       '@module-federation/inject-external-runtime-core-plugin': 2.9.7(@module-federation/runtime-tools@2.9.7)
       '@module-federation/managers': 2.9.7
       '@module-federation/manifest': 2.9.7(typescript@6.0.3)
-      '@module-federation/rspack': 2.9.7(@rspack/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(typescript@6.0.3)
+      '@module-federation/rspack': 2.9.7(@rspack/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(typescript@6.0.3)
       '@module-federation/runtime-tools': 2.9.7
       '@module-federation/sdk': 2.9.7
       '@module-federation/webpack-bundler-runtime': 2.9.7
@@ -9537,9 +9537,9 @@ snapshots:
       - utf-8-validate
       - vue-tsc
 
-  '@module-federation/node@2.7.57(@rspack/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(typescript@6.0.3)':
+  '@module-federation/node@2.7.57(@rspack/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(typescript@6.0.3)':
     dependencies:
-      '@module-federation/enhanced': 2.9.7(@rspack/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(typescript@6.0.3)
+      '@module-federation/enhanced': 2.9.7(@rspack/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(typescript@6.0.3)
       '@module-federation/runtime': 2.9.7
       '@module-federation/sdk': 2.9.7
       encoding: 0.1.13
@@ -9552,13 +9552,13 @@ snapshots:
       - utf-8-validate
       - vue-tsc
 
-  '@module-federation/rsbuild-plugin@2.9.7(@rsbuild/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(typescript@6.0.3)':
+  '@module-federation/rsbuild-plugin@2.9.7(@rsbuild/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(typescript@6.0.3)':
     dependencies:
-      '@module-federation/enhanced': 2.9.7(@rspack/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(typescript@6.0.3)
-      '@module-federation/node': 2.7.57(@rspack/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(typescript@6.0.3)
+      '@module-federation/enhanced': 2.9.7(@rspack/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(typescript@6.0.3)
+      '@module-federation/node': 2.7.57(@rspack/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(typescript@6.0.3)
       '@module-federation/sdk': 2.9.7
     optionalDependencies:
-      '@rsbuild/core': 2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)
+      '@rsbuild/core': 2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)
     transitivePeerDependencies:
       - '@rspack/core'
       - bufferutil
@@ -9567,7 +9567,7 @@ snapshots:
       - vue-tsc
       - webpack
 
-  '@module-federation/rspack@2.9.7(@rspack/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(typescript@6.0.3)':
+  '@module-federation/rspack@2.9.7(@rspack/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(typescript@6.0.3)':
     dependencies:
       '@module-federation/bridge-react-webpack-plugin': 2.9.7
       '@module-federation/dts-plugin': 2.9.7(typescript@6.0.3)
@@ -9576,20 +9576,20 @@ snapshots:
       '@module-federation/manifest': 2.9.7(typescript@6.0.3)
       '@module-federation/runtime-tools': 2.9.7
       '@module-federation/sdk': 2.9.7
-      '@rspack/core': 2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24)
+      '@rspack/core': 2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24)
     optionalDependencies:
       typescript: 6.0.3
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
 
-  '@module-federation/rstest@2.9.7(@rsbuild/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(@rstest/core@packages+core)(typescript@6.0.3)':
+  '@module-federation/rstest@2.9.7(@rsbuild/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(@rstest/core@packages+core)(typescript@6.0.3)':
     dependencies:
-      '@module-federation/enhanced': 2.9.7(@rspack/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(typescript@6.0.3)
-      '@module-federation/node': 2.7.57(@rspack/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(typescript@6.0.3)
+      '@module-federation/enhanced': 2.9.7(@rspack/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(typescript@6.0.3)
+      '@module-federation/node': 2.7.57(@rspack/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(typescript@6.0.3)
       '@module-federation/sdk': 2.9.7
     optionalDependencies:
-      '@rsbuild/core': 2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)
+      '@rsbuild/core': 2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)
       '@rstest/core': link:packages/core
     transitivePeerDependencies:
       - '@rspack/core'
@@ -10242,14 +10242,14 @@ snapshots:
     transitivePeerDependencies:
       - '@module-federation/runtime-tools'
 
-  '@rsbuild/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)':
+  '@rsbuild/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)':
     dependencies:
-      '@rspack/core': 2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24)
+      '@rspack/core': 2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24)
       '@swc/helpers': 0.5.24
     transitivePeerDependencies:
       - '@module-federation/runtime-tools'
 
-  '@rsbuild/plugin-babel@1.2.1(@rsbuild/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7))(supports-color@8.1.1)':
+  '@rsbuild/plugin-babel@1.2.1(@rsbuild/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7))(supports-color@8.1.1)':
     dependencies:
       '@babel/core': 7.29.7(supports-color@8.1.1)
       '@babel/plugin-proposal-decorators': 7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1)
@@ -10258,11 +10258,11 @@ snapshots:
       '@types/babel__core': 7.20.5
       reduce-configs: 1.1.2
     optionalDependencies:
-      '@rsbuild/core': 2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)
+      '@rsbuild/core': 2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)
     transitivePeerDependencies:
       - supports-color
 
-  '@rsbuild/plugin-babel@2.1.0(@rsbuild/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.3.7(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(supports-color@8.1.1)':
+  '@rsbuild/plugin-babel@2.1.0(@rsbuild/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.3.7(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(supports-color@8.1.1)':
     dependencies:
       '@babel/core': 7.29.7(supports-color@8.1.1)
       '@babel/plugin-proposal-decorators': 7.29.7(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1)
@@ -10272,7 +10272,7 @@ snapshots:
       babel-loader: 10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(@rspack/core@2.3.7(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))
       reduce-configs: 1.1.2
     optionalDependencies:
-      '@rsbuild/core': 2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)
+      '@rsbuild/core': 2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)
     transitivePeerDependencies:
       - '@rspack/core'
       - supports-color
@@ -10291,20 +10291,20 @@ snapshots:
       - supports-color
       - webpack
 
-  '@rsbuild/plugin-less@2.2.0(@rsbuild/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.3.7(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(supports-color@8.1.1)':
+  '@rsbuild/plugin-less@2.2.0(@rsbuild/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.3.7(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(supports-color@8.1.1)':
     dependencies:
       deepmerge: 4.3.1
       less: 4.9.1(supports-color@8.1.1)
       less-loader: 12.3.3(@rspack/core@2.3.7(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(less@4.9.1(supports-color@8.1.1))
       reduce-configs: 2.0.1
     optionalDependencies:
-      '@rsbuild/core': 2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)
+      '@rsbuild/core': 2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)
     transitivePeerDependencies:
       - '@rspack/core'
       - supports-color
       - webpack
 
-  '@rsbuild/plugin-node-polyfill@1.4.6(@rsbuild/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7))':
+  '@rsbuild/plugin-node-polyfill@1.4.6(@rsbuild/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7))':
     dependencies:
       assert: 2.1.0
       browserify-zlib: 0.2.0
@@ -10330,7 +10330,7 @@ snapshots:
       util: 0.12.5
       vm-browserify: 1.1.2
     optionalDependencies:
-      '@rsbuild/core': 2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)
+      '@rsbuild/core': 2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)
 
   '@rsbuild/plugin-react@2.1.1(@rsbuild/core@2.3.10(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.3.7(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))':
     dependencies:
@@ -10341,9 +10341,9 @@ snapshots:
     transitivePeerDependencies:
       - '@rspack/core'
 
-  '@rsbuild/plugin-react@2.1.1(@rsbuild/core@2.3.10(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))':
+  '@rsbuild/plugin-react@2.1.1(@rsbuild/core@2.3.10(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))':
     dependencies:
-      '@rspack/plugin-react-refresh': 2.0.4(@rspack/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(react-refresh@0.19.0)
+      '@rspack/plugin-react-refresh': 2.0.4(@rspack/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(react-refresh@0.19.0)
       react-refresh: 0.19.0
     optionalDependencies:
       '@rsbuild/core': 2.3.10(@module-federation/runtime-tools@2.9.7)
@@ -10351,21 +10351,21 @@ snapshots:
       - '@rspack/core'
     optional: true
 
-  '@rsbuild/plugin-react@2.1.1(@rsbuild/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.3.7(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))':
+  '@rsbuild/plugin-react@2.1.1(@rsbuild/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.3.7(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))':
     dependencies:
       '@rspack/plugin-react-refresh': 2.0.4(@rspack/core@2.3.7(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(react-refresh@0.19.0)
       react-refresh: 0.19.0
     optionalDependencies:
-      '@rsbuild/core': 2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)
+      '@rsbuild/core': 2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)
     transitivePeerDependencies:
       - '@rspack/core'
 
-  '@rsbuild/plugin-react@2.1.1(@rsbuild/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))':
+  '@rsbuild/plugin-react@2.1.1(@rsbuild/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))':
     dependencies:
-      '@rspack/plugin-react-refresh': 2.0.4(@rspack/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(react-refresh@0.19.0)
+      '@rspack/plugin-react-refresh': 2.0.4(@rspack/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(react-refresh@0.19.0)
       react-refresh: 0.19.0
     optionalDependencies:
-      '@rsbuild/core': 2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)
+      '@rsbuild/core': 2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)
     transitivePeerDependencies:
       - '@rspack/core'
 
@@ -10379,7 +10379,7 @@ snapshots:
     optionalDependencies:
       '@rsbuild/core': 2.3.10(@module-federation/runtime-tools@2.9.7)
 
-  '@rsbuild/plugin-sass@2.1.0(@rsbuild/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7))':
+  '@rsbuild/plugin-sass@2.1.0(@rsbuild/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7))':
     dependencies:
       deepmerge: 4.3.1
       loader-utils: 2.0.4
@@ -10387,15 +10387,15 @@ snapshots:
       reduce-configs: 2.0.1
       sass-embedded: 1.108.2
     optionalDependencies:
-      '@rsbuild/core': 2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)
+      '@rsbuild/core': 2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)
 
-  '@rsbuild/plugin-svelte@2.0.1(@babel/core@7.29.7(supports-color@8.1.1))(@rsbuild/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7))(less@4.9.1(supports-color@8.1.1))(postcss@8.5.34)(sass@1.108.2)(svelte@5.63.0)(typescript@6.0.3)':
+  '@rsbuild/plugin-svelte@2.0.1(@babel/core@7.29.7(supports-color@8.1.1))(@rsbuild/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7))(less@4.9.1(supports-color@8.1.1))(postcss@8.5.34)(sass@1.108.2)(svelte@5.63.0)(typescript@6.0.3)':
     dependencies:
       svelte: 5.63.0
       svelte-loader: 3.2.4(svelte@5.63.0)
       svelte-preprocess: 6.0.5(@babel/core@7.29.7(supports-color@8.1.1))(less@4.9.1(supports-color@8.1.1))(postcss@8.5.34)(sass@1.108.2)(svelte@5.63.0)(typescript@6.0.3)
     optionalDependencies:
-      '@rsbuild/core': 2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)
+      '@rsbuild/core': 2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)
     transitivePeerDependencies:
       - '@babel/core'
       - coffeescript
@@ -10432,22 +10432,22 @@ snapshots:
       - '@rspack/core'
       - webpack
 
-  '@rsbuild/plugin-vue-jsx@2.0.1(@babel/core@7.29.7(supports-color@8.1.1))(@rsbuild/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7))(supports-color@8.1.1)':
+  '@rsbuild/plugin-vue-jsx@2.0.1(@babel/core@7.29.7(supports-color@8.1.1))(@rsbuild/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7))(supports-color@8.1.1)':
     dependencies:
-      '@rsbuild/plugin-babel': 1.2.1(@rsbuild/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7))(supports-color@8.1.1)
+      '@rsbuild/plugin-babel': 1.2.1(@rsbuild/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7))(supports-color@8.1.1)
       '@vue/babel-plugin-jsx': 2.0.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1)
       babel-plugin-vue-jsx-hmr: 1.0.0(supports-color@8.1.1)
     optionalDependencies:
-      '@rsbuild/core': 2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)
+      '@rsbuild/core': 2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)
     transitivePeerDependencies:
       - '@babel/core'
       - supports-color
 
-  '@rsbuild/plugin-vue@2.0.1(@rsbuild/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.3.7(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(@vue/compiler-sfc@3.5.48)(vue@3.5.48(typescript@6.0.3))':
+  '@rsbuild/plugin-vue@2.0.1(@rsbuild/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.3.7(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(@vue/compiler-sfc@3.5.48)(vue@3.5.48(typescript@6.0.3))':
     dependencies:
       rspack-vue-loader: 17.5.1(@rspack/core@2.3.7(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(@vue/compiler-sfc@3.5.48)(vue@3.5.48(typescript@6.0.3))
     optionalDependencies:
-      '@rsbuild/core': 2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)
+      '@rsbuild/core': 2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)
     transitivePeerDependencies:
       - '@rspack/core'
       - '@vue/compiler-sfc'
@@ -10484,8 +10484,8 @@ snapshots:
 
   '@rslib/core@1.1.1(@microsoft/api-extractor@7.61.2(@types/node@22.18.6))(@module-federation/runtime-tools@2.9.7)(typescript@6.0.3)':
     dependencies:
-      '@rsbuild/core': 2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)
-      rsbuild-plugin-dts: 1.1.1(@microsoft/api-extractor@7.61.2(@types/node@22.18.6))(@rsbuild/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7))(typescript@6.0.3)
+      '@rsbuild/core': 2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)
+      rsbuild-plugin-dts: 1.1.1(@microsoft/api-extractor@7.61.2(@types/node@22.18.6))(@rsbuild/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7))(typescript@6.0.3)
     optionalDependencies:
       '@microsoft/api-extractor': 7.61.2(@types/node@22.18.6)
       typescript: 6.0.3
@@ -10533,61 +10533,61 @@ snapshots:
   '@rspack/binding-darwin-arm64@2.3.7':
     optional: true
 
-  '@rspack/binding-darwin-arm64@2.4.0-beta.0':
+  '@rspack/binding-darwin-arm64@2.4.0-rc.0':
     optional: true
 
   '@rspack/binding-darwin-x64@2.3.7':
     optional: true
 
-  '@rspack/binding-darwin-x64@2.4.0-beta.0':
+  '@rspack/binding-darwin-x64@2.4.0-rc.0':
     optional: true
 
   '@rspack/binding-linux-arm64-gnu@2.3.7':
     optional: true
 
-  '@rspack/binding-linux-arm64-gnu@2.4.0-beta.0':
+  '@rspack/binding-linux-arm64-gnu@2.4.0-rc.0':
     optional: true
 
   '@rspack/binding-linux-arm64-musl@2.3.7':
     optional: true
 
-  '@rspack/binding-linux-arm64-musl@2.4.0-beta.0':
+  '@rspack/binding-linux-arm64-musl@2.4.0-rc.0':
     optional: true
 
   '@rspack/binding-linux-ppc64-gnu@2.3.7':
     optional: true
 
-  '@rspack/binding-linux-ppc64-gnu@2.4.0-beta.0':
+  '@rspack/binding-linux-ppc64-gnu@2.4.0-rc.0':
     optional: true
 
   '@rspack/binding-linux-riscv64-gnu@2.3.7':
     optional: true
 
-  '@rspack/binding-linux-riscv64-gnu@2.4.0-beta.0':
+  '@rspack/binding-linux-riscv64-gnu@2.4.0-rc.0':
     optional: true
 
   '@rspack/binding-linux-riscv64-musl@2.3.7':
     optional: true
 
-  '@rspack/binding-linux-riscv64-musl@2.4.0-beta.0':
+  '@rspack/binding-linux-riscv64-musl@2.4.0-rc.0':
     optional: true
 
   '@rspack/binding-linux-s390x-gnu@2.3.7':
     optional: true
 
-  '@rspack/binding-linux-s390x-gnu@2.4.0-beta.0':
+  '@rspack/binding-linux-s390x-gnu@2.4.0-rc.0':
     optional: true
 
   '@rspack/binding-linux-x64-gnu@2.3.7':
     optional: true
 
-  '@rspack/binding-linux-x64-gnu@2.4.0-beta.0':
+  '@rspack/binding-linux-x64-gnu@2.4.0-rc.0':
     optional: true
 
   '@rspack/binding-linux-x64-musl@2.3.7':
     optional: true
 
-  '@rspack/binding-linux-x64-musl@2.4.0-beta.0':
+  '@rspack/binding-linux-x64-musl@2.4.0-rc.0':
     optional: true
 
   '@rspack/binding-wasm32-wasi@2.3.7':
@@ -10597,7 +10597,7 @@ snapshots:
       '@napi-rs/wasm-runtime': 1.2.7(@emnapi/core@2.0.0-beta.3)(@emnapi/runtime@2.0.0-beta.3)
     optional: true
 
-  '@rspack/binding-wasm32-wasi@2.4.0-beta.0':
+  '@rspack/binding-wasm32-wasi@2.4.0-rc.0':
     dependencies:
       '@emnapi/core': 2.0.0-beta.3
       '@emnapi/runtime': 2.0.0-beta.3
@@ -10607,19 +10607,19 @@ snapshots:
   '@rspack/binding-win32-arm64-msvc@2.3.7':
     optional: true
 
-  '@rspack/binding-win32-arm64-msvc@2.4.0-beta.0':
+  '@rspack/binding-win32-arm64-msvc@2.4.0-rc.0':
     optional: true
 
   '@rspack/binding-win32-ia32-msvc@2.3.7':
     optional: true
 
-  '@rspack/binding-win32-ia32-msvc@2.4.0-beta.0':
+  '@rspack/binding-win32-ia32-msvc@2.4.0-rc.0':
     optional: true
 
   '@rspack/binding-win32-x64-msvc@2.3.7':
     optional: true
 
-  '@rspack/binding-win32-x64-msvc@2.4.0-beta.0':
+  '@rspack/binding-win32-x64-msvc@2.4.0-rc.0':
     optional: true
 
   '@rspack/binding@2.3.7':
@@ -10639,28 +10639,28 @@ snapshots:
       '@rspack/binding-win32-ia32-msvc': 2.3.7
       '@rspack/binding-win32-x64-msvc': 2.3.7
 
-  '@rspack/binding@2.4.0-beta.0':
+  '@rspack/binding@2.4.0-rc.0':
     optionalDependencies:
-      '@rspack/binding-darwin-arm64': 2.4.0-beta.0
-      '@rspack/binding-darwin-x64': 2.4.0-beta.0
-      '@rspack/binding-linux-arm64-gnu': 2.4.0-beta.0
-      '@rspack/binding-linux-arm64-musl': 2.4.0-beta.0
-      '@rspack/binding-linux-ppc64-gnu': 2.4.0-beta.0
-      '@rspack/binding-linux-riscv64-gnu': 2.4.0-beta.0
-      '@rspack/binding-linux-riscv64-musl': 2.4.0-beta.0
-      '@rspack/binding-linux-s390x-gnu': 2.4.0-beta.0
-      '@rspack/binding-linux-x64-gnu': 2.4.0-beta.0
-      '@rspack/binding-linux-x64-musl': 2.4.0-beta.0
-      '@rspack/binding-wasm32-wasi': 2.4.0-beta.0
-      '@rspack/binding-win32-arm64-msvc': 2.4.0-beta.0
-      '@rspack/binding-win32-ia32-msvc': 2.4.0-beta.0
-      '@rspack/binding-win32-x64-msvc': 2.4.0-beta.0
+      '@rspack/binding-darwin-arm64': 2.4.0-rc.0
+      '@rspack/binding-darwin-x64': 2.4.0-rc.0
+      '@rspack/binding-linux-arm64-gnu': 2.4.0-rc.0
+      '@rspack/binding-linux-arm64-musl': 2.4.0-rc.0
+      '@rspack/binding-linux-ppc64-gnu': 2.4.0-rc.0
+      '@rspack/binding-linux-riscv64-gnu': 2.4.0-rc.0
+      '@rspack/binding-linux-riscv64-musl': 2.4.0-rc.0
+      '@rspack/binding-linux-s390x-gnu': 2.4.0-rc.0
+      '@rspack/binding-linux-x64-gnu': 2.4.0-rc.0
+      '@rspack/binding-linux-x64-musl': 2.4.0-rc.0
+      '@rspack/binding-wasm32-wasi': 2.4.0-rc.0
+      '@rspack/binding-win32-arm64-msvc': 2.4.0-rc.0
+      '@rspack/binding-win32-ia32-msvc': 2.4.0-rc.0
+      '@rspack/binding-win32-x64-msvc': 2.4.0-rc.0
 
-  '@rspack/cli@2.4.0-beta.0(@rspack/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(@rspack/dev-server@2.2.3(@rspack/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24)))':
+  '@rspack/cli@2.4.0-rc.0(@rspack/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(@rspack/dev-server@2.2.3(@rspack/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24)))':
     dependencies:
-      '@rspack/core': 2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24)
+      '@rspack/core': 2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24)
     optionalDependencies:
-      '@rspack/dev-server': 2.2.3(@rspack/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))
+      '@rspack/dev-server': 2.2.3(@rspack/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))
 
   '@rspack/core@2.3.7(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24)':
     dependencies:
@@ -10669,21 +10669,21 @@ snapshots:
       '@module-federation/runtime-tools': 2.9.7
       '@swc/helpers': 0.5.24
 
-  '@rspack/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24)':
+  '@rspack/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24)':
     dependencies:
-      '@rspack/binding': 2.4.0-beta.0
+      '@rspack/binding': 2.4.0-rc.0
     optionalDependencies:
       '@module-federation/runtime-tools': 2.9.7
       '@swc/helpers': 0.5.24
 
-  '@rspack/dev-middleware@2.0.6(@rspack/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))':
+  '@rspack/dev-middleware@2.0.6(@rspack/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))':
     optionalDependencies:
-      '@rspack/core': 2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24)
+      '@rspack/core': 2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24)
 
-  '@rspack/dev-server@2.2.3(@rspack/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))':
+  '@rspack/dev-server@2.2.3(@rspack/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))':
     dependencies:
-      '@rspack/core': 2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24)
-      '@rspack/dev-middleware': 2.0.6(@rspack/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))
+      '@rspack/core': 2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24)
+      '@rspack/dev-middleware': 2.0.6(@rspack/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))
 
   '@rspack/lite-tapable@1.3.0': {}
 
@@ -10693,11 +10693,11 @@ snapshots:
     optionalDependencies:
       '@rspack/core': 2.3.7(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24)
 
-  '@rspack/plugin-react-refresh@2.0.4(@rspack/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(react-refresh@0.19.0)':
+  '@rspack/plugin-react-refresh@2.0.4(@rspack/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(react-refresh@0.19.0)':
     dependencies:
       react-refresh: 0.19.0
     optionalDependencies:
-      '@rspack/core': 2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24)
+      '@rspack/core': 2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24)
 
   '@rspress/core@2.2.0(@module-federation/runtime-tools@2.9.7)(@rspack/core@2.3.7(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(micromark-util-types@2.0.2)(micromark@4.0.2(supports-color@8.1.1))(supports-color@8.1.1)':
     dependencies:
@@ -10751,13 +10751,13 @@ snapshots:
       - micromark-util-types
       - supports-color
 
-  '@rspress/core@2.2.0(@module-federation/runtime-tools@2.9.7)(@rspack/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(micromark-util-types@2.0.2)(micromark@4.0.2(supports-color@8.1.1))(supports-color@8.1.1)':
+  '@rspress/core@2.2.0(@module-federation/runtime-tools@2.9.7)(@rspack/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(micromark-util-types@2.0.2)(micromark@4.0.2(supports-color@8.1.1))(supports-color@8.1.1)':
     dependencies:
       '@fumari/image-size': 0.1.1
       '@mdx-js/mdx': 3.1.1(supports-color@8.1.1)
       '@mdx-js/react': 3.1.1(@types/react@19.3.4)(react@19.3.1)
       '@rsbuild/core': 2.3.10(@module-federation/runtime-tools@2.9.7)
-      '@rsbuild/plugin-react': 2.1.1(@rsbuild/core@2.3.10(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))
+      '@rsbuild/plugin-react': 2.1.1(@rsbuild/core@2.3.10(@module-federation/runtime-tools@2.9.7))(@rspack/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))
       '@rspress/shared': 2.2.0(@module-federation/runtime-tools@2.9.7)(supports-color@8.1.1)
       '@shikijs/rehype': 4.3.0
       '@shikijs/transformers': 4.6.0
@@ -15022,9 +15022,9 @@ snapshots:
     optionalDependencies:
       '@rsbuild/core': 2.3.10(@module-federation/runtime-tools@2.9.7)
 
-  rsbuild-plugin-dts@1.1.1(@microsoft/api-extractor@7.61.2(@types/node@22.18.6))(@rsbuild/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7))(typescript@6.0.3):
+  rsbuild-plugin-dts@1.1.1(@microsoft/api-extractor@7.61.2(@types/node@22.18.6))(@rsbuild/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7))(typescript@6.0.3):
     dependencies:
-      '@rsbuild/core': 2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)
+      '@rsbuild/core': 2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)
       '@swc-next/parser': 0.9.1
       '@swc-next/walker': 0.9.1
     optionalDependencies:
@@ -15130,7 +15130,7 @@ snapshots:
       - jsdom
       - typescript
 
-  rstack@0.10.1(@microsoft/api-extractor@7.61.2(@types/node@22.18.6))(@module-federation/runtime-tools@2.9.7)(@rspress/core@2.2.0(@module-federation/runtime-tools@2.9.7)(@rspack/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(micromark-util-types@2.0.2)(micromark@4.0.2(supports-color@8.1.1))(supports-color@8.1.1))(happy-dom@21.0.4)(jiti@2.7.0)(jsdom@30.1.3)(typescript@6.0.3):
+  rstack@0.10.1(@microsoft/api-extractor@7.61.2(@types/node@22.18.6))(@module-federation/runtime-tools@2.9.7)(@rspress/core@2.2.0(@module-federation/runtime-tools@2.9.7)(@rspack/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(micromark-util-types@2.0.2)(micromark@4.0.2(supports-color@8.1.1))(supports-color@8.1.1))(happy-dom@21.0.4)(jiti@2.7.0)(jsdom@30.1.3)(typescript@6.0.3):
     dependencies:
       '@rsbuild/core': 2.3.10(@module-federation/runtime-tools@2.9.7)
       '@rslib/core': 1.1.1(@microsoft/api-extractor@7.61.2(@types/node@22.18.6))(@module-federation/runtime-tools@2.9.7)(typescript@6.0.3)
@@ -15140,7 +15140,7 @@ snapshots:
       prettier: 3.10.2
       tinypool: 2.2.0
     optionalDependencies:
-      '@rspress/core': 2.2.0(@module-federation/runtime-tools@2.9.7)(@rspack/core@2.4.0-beta.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(micromark-util-types@2.0.2)(micromark@4.0.2(supports-color@8.1.1))(supports-color@8.1.1)
+      '@rspress/core': 2.2.0(@module-federation/runtime-tools@2.9.7)(@rspack/core@2.4.0-rc.0(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(micromark-util-types@2.0.2)(micromark@4.0.2(supports-color@8.1.1))(supports-color@8.1.1)
       '@rstackjs/cli-darwin-arm64': 0.10.1
       '@rstackjs/cli-darwin-x64': 0.10.1
       '@rstackjs/cli-linux-arm64-gnu': 0.10.1
