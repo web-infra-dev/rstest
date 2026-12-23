@@ -84,7 +84,7 @@ On Bun, `forks` and `vmForks` use JSON IPC, so their options must also be JSON-c
 
 #### Environment prebundle
 
-Rstest can prebundle a test environment before workers load it. This reduces repeated module resolution and initialization work when many test files use the same DOM environment. Since 0.12.0, this optimization is enabled by default in `auto` mode.
+Rstest can prebundle a test environment before workers load it. This reduces repeated module resolution and initialization work when many test files use the same DOM environment. This optimization is enabled by default in `auto` mode.
 
 The `prebundle` option accepts:
 
