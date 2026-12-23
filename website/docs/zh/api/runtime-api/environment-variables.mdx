@@ -30,7 +30,7 @@ if (import.meta.env.RSTEST === 'true') {
 
 在 Browser Mode 下，Rstest 会在构建阶段替换这些表达式而不会注入全局 `process`，因此在兼容浏览器的 ESM 源码中建议优先使用 `import.meta.env.RSTEST`。关于浏览器判断注意事项与生产构建死代码消除（将其 `define` 为 `false`），详见[检测 Rstest 环境](/guide/basic/configure-rstest#检测-rstest-环境)。
 
-对于[源码内联测试](/config/test/include-source)，建议使用 `import.meta.rstest` —— 它直接暴露 Rstest 测试 API，且在生产构建中为 `undefined`。
+对于[源码内联测试](/config/test/include-source)，建议使用 `import.meta.rstest`，它直接暴露 Rstest 测试 API，且在生产构建中为 `undefined`。
 
 ## `RSTEST_WORKER_ID`
 

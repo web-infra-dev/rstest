@@ -580,8 +580,8 @@ export default defineConfig({
 
 使用 `provider: 'playwright'` 时，`providerOptions` 支持以下字段：
 
-1. **`launch`** — 传递给 Playwright [`browserType.launch()`](https://playwright.dev/docs/api/class-browsertype#browser-type-launch)，控制浏览器进程启动。
-2. **`context`** — 传递给 Playwright [`browser.newContext()`](https://playwright.dev/docs/api/class-browser#browser-new-context)，控制每个测试文件创建的 browser context。
+1. **`launch`**：传递给 Playwright [`browserType.launch()`](https://playwright.dev/docs/api/class-browsertype#browser-type-launch)，控制浏览器进程启动。
+2. **`context`**：传递给 Playwright [`browser.newContext()`](https://playwright.dev/docs/api/class-browser#browser-new-context)，控制每个测试文件创建的 browser context。
 
 由于 `providerOptions` 的类型为 `Record<string, unknown>`，可从 `playwright` 导入类型并配合 `satisfies` 获取类型检查和自动补全：
 
@@ -613,6 +613,6 @@ export default defineConfig({
 
 ## 相关链接
 
-- [浏览器模式指南](/guide/browser-testing/) — 浏览器模式介绍与使用指南
-- [快速开始](/guide/browser-testing/getting-started) — 配置浏览器模式测试
-- [浏览器交互](/guide/browser-testing/user-interactions#locator-api) — 使用 `page` 与 `expect.element` 编写测试
+- [浏览器模式指南](/guide/browser-testing/)：浏览器模式介绍与使用指南
+- [快速开始](/guide/browser-testing/getting-started)：配置浏览器模式测试
+- [浏览器交互](/guide/browser-testing/user-interactions#locator-api)：使用 `page` 与 `expect.element` 编写测试
