@@ -258,18 +258,23 @@ function printStack(stackFrames: StackFrame[], rootPath: string) {
 
 type StackIgnore = RegExp | ((file: string) => boolean);
 
-const corePackageRoot = dirname(
-  createRequire(import.meta.url).resolve('@rstest/core/package.json'),
-);
-const coreDistDir = join(corePackageRoot, 'dist');
-// Exclude `dist/.rstest-temp/` so tests compiled inside `packages/core` still
-// reach sourcemap resolution before stack filtering.
-const coreTempDir = join(corePackageRoot, TEMP_RSTEST_OUTPUT_DIR);
+const createCoreDistFilter = (): ((file: string) => boolean) | undefined => {
+  try {
+    const packageRoot = dirname(
+      createRequire(import.meta.url).resolve('@rstest/core/package.json'),
+    );
+    const distDir = join(packageRoot, 'dist');
+    // Exclude `dist/.rstest-temp/` so tests compiled inside `packages/core` still
+    // reach sourcemap resolution before stack filtering.
+    const tempDir = join(packageRoot, TEMP_RSTEST_OUTPUT_DIR);
+    return (file) =>
+      isAbsolute(file) && isSubPath(distDir, file) && !isSubPath(tempDir, file);
+  } catch {
+    return undefined;
+  }
+};
 
-const isCoreDistFile = (file: string): boolean =>
-  isAbsolute(file) &&
-  isSubPath(coreDistDir, file) &&
-  !isSubPath(coreTempDir, file);
+const isCoreDistFile = createCoreDistFilter();
 
 const isIgnoredFile = (
   file: string,
@@ -285,7 +290,7 @@ const isIgnoredFile = (
 
 export const stackIgnores: StackIgnore[] = [
   /\/@rstest\/core/,
-  isCoreDistFile,
+  ...(isCoreDistFile ? [isCoreDistFile] : []),
   /node_modules\/chai/,
   /node_modules\/@vitest\/expect/,
   /node_modules\/@vitest\/snapshot/,
