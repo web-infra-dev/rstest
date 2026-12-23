@@ -69,12 +69,12 @@ Rstest 是基于 Rspack 的 JavaScript 测试框架，提供兼容 Jest、Vitest
 
 </MdOnly>
 
-以上为各项目实际迁移时的测量或 CI 记录（[Redpanda Console #2619](https://github.com/redpanda-data/console/pull/2619)、[Geti #7803](https://github.com/open-edge-platform/geti/pull/7803)、[SEED Design #2889](https://github.com/daangn/seed-design/pull/2889)、[Khan Academy Perseus #4591](https://github.com/Khan/perseus/pull/4591)），不同项目的实际收益会有所差异。
+以上为各项目迁移 PR 中基于当时配置与版本的测量或 CI 记录（[Redpanda Console #2619](https://github.com/redpanda-data/console/pull/2619)、[Geti #7803](https://github.com/open-edge-platform/geti/pull/7803)、[SEED Design #2889](https://github.com/daangn/seed-design/pull/2889)、[Khan Academy Perseus #4591](https://github.com/Khan/perseus/pull/4591)），不同项目的实际收益会有所差异。
 
 除了提速，这些迁移也在实际工程中简化了测试链路：
 
 - **Redpanda Console**：用 Rstest 覆盖集成测试、Module Federation 远程模块测试与 Playwright E2E，并纳入 CI。
-- **Daangn SEED Design**：40 个 Lynx 包统一复用 `pluginReactLynx` 编译插件，移除了此前适配 Vitest 的临时补丁。
+- **Daangn SEED Design**：40 个 Lynx 包统一复用已有的 `pluginReactLynx` 编译插件，不再需要为测试侧单独维护适配层。
 - **Physical AI Studio**（[PR #1298](https://github.com/open-edge-platform/physical-ai-studio/pull/1298)）：复用 Rsbuild 构建配置，移除了测试侧的 Vite 依赖。
 
 ## 为什么要做 Rstest \{#why-rstest}
@@ -156,7 +156,7 @@ Rstest 是基于 Rspack 的 JavaScript 测试框架，提供兼容 Jest、Vitest
 
 </MdOnly>
 
-完整报告见 [rstest-benchmarks](https://github.com/rstackjs/rstest-benchmarks)。
+在极小规模或热缓存场景下各框架耗时接近，完整冷热缓存与内存报告见 [rstest-benchmarks](https://github.com/rstackjs/rstest-benchmarks)。
 
 ## 复用项目已有的构建配置 \{#reuse-build-config}
 

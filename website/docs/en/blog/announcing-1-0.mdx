@@ -69,12 +69,12 @@ Timing comparisons from public migration PRs and CI runs:
 
 </MdOnly>
 
-These figures come from actual migration measurements and CI logs ([Redpanda Console #2619](https://github.com/redpanda-data/console/pull/2619), [Geti #7803](https://github.com/open-edge-platform/geti/pull/7803), [SEED Design #2889](https://github.com/daangn/seed-design/pull/2889), [Khan Academy Perseus #4591](https://github.com/Khan/perseus/pull/4591)); results vary by project.
+These figures come from actual migration PRs and CI logs under each project's setup at the time ([Redpanda Console #2619](https://github.com/redpanda-data/console/pull/2619), [Geti #7803](https://github.com/open-edge-platform/geti/pull/7803), [SEED Design #2889](https://github.com/daangn/seed-design/pull/2889), [Khan Academy Perseus #4591](https://github.com/Khan/perseus/pull/4591)); results vary by project.
 
 Beyond speed, these migrations also simplified their testing setups in practice:
 
 - **Redpanda Console**: Uses Rstest across integration tests, Module Federation remote tests, and Playwright E2E tests in CI.
-- **Daangn SEED Design**: Reuses `pluginReactLynx` across 40 Lynx packages under one config, removing workarounds previously maintained for Vitest.
+- **Daangn SEED Design**: Reuses its existing `pluginReactLynx` plugin across 40 Lynx packages under one config, removing the extra test-side adaptation layer.
 - **Physical AI Studio** ([PR #1298](https://github.com/open-edge-platform/physical-ai-studio/pull/1298)): Reuses its Rsbuild configuration and dropped the separate Vite dependency from its test toolchain.
 
 ## Why we built Rstest \{#why-rstest}
@@ -156,7 +156,7 @@ In cross-framework cold-cache benchmarks from [rstackjs/rstest-benchmarks](https
 
 </MdOnly>
 
-See [rstest-benchmarks](https://github.com/rstackjs/rstest-benchmarks) for the full report.
+In small projects or warm-cache runs, timings across frameworks are much closer; see [rstest-benchmarks](https://github.com/rstackjs/rstest-benchmarks) for the full cold/warm cache and memory report.
 
 ## Reuse your existing build config \{#reuse-build-config}
 
