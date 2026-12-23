@@ -2,23 +2,24 @@
 description: Migration guide for moving from Jest to Rstest.
 ---
 
+import { PackageManagerTabs } from '@theme';
+
 # Migrating from Jest
 
 Rstest provides Jest-compatible test, assertion, and mock APIs. Follow this guide to migrate a Jest project to Rstest:
 
 ## Using Agent Skills
 
-If you are using a Coding Agent that supports Skills, install the [migrate-to-rstest](https://github.com/rstackjs/agent-skills#migrate-to-rstest) skill to assist with migrating from Jest to Rstest:
+If you are using a Coding Agent that supports Skills, install the [migrate-to-rstest](https://github.com/rstackjs/agent-skills#migrate-to-rstest) skill to assist with migrating from Jest to Rstest (or copy the ready-to-use migration prompt from the [AI guide](/guide/start/ai)):
 
-```bash
-npx skills add rstackjs/agent-skills --skill migrate-to-rstest
-```
+<PackageManagerTabs
+  command="skills add rstackjs/agent-skills --skill migrate-to-rstest"
+  dlx
+/>
 
 ## Installation and setup
 
 Install `@rstest/core` as a development dependency:
-
-import { PackageManagerTabs } from '@theme';
 
 <PackageManagerTabs command="add @rstest/core -D" />
 
@@ -35,20 +36,26 @@ Update the test script in `package.json` to run [rstest](/guide/basic/cli) inste
 
 Some Jest CLI flags map directly to Rstest, while others move into config. Use this table for the common option differences you are likely to hit during migration:
 
-| Jest CLI option                          | Rstest equivalent                             | Notes                                                                                                             |
-| ---------------------------------------- | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `jest`                                   | `rstest`                                      |                                                                                                                   |
-| `jest --watch`                           | `rstest --watch` or `rstest watch`            |                                                                                                                   |
-| `jest --watchAll`                        | `rstest --watch` or `rstest watch`            | Rstest does not distinguish between `--watch` and `--watchAll`.                                                   |
-| `jest --runInBand`                       | `rstest --pool.maxWorkers 1`                  |                                                                                                                   |
-| `jest --maxWorkers=50%` or `jest -w 50%` | `rstest --pool.maxWorkers 50%`                | Rstest's `-w` means `--watch`, not `--maxWorkers`.                                                                |
-| `jest --selectProjects app`              | `rstest --project app`                        |                                                                                                                   |
-| `jest --env=jsdom`                       | `rstest --testEnvironment jsdom`              |                                                                                                                   |
-| `jest --forceExit`                       | `rstest --teardownTimeout 0`                  | Rstest exits immediately after teardown functions and reporters finish.                                           |
-| `jest --openHandlesTimeout=5000`         | `rstest --teardownTimeout 5000`               | Rstest force exits after the timeout; Jest only prints a warning.                                                 |
-| `jest --coverage`                        | `rstest --coverage`                           | Also install the provider package that matches your config: `@rstest/coverage-istanbul` or `@rstest/coverage-v8`. |
-| `jest --coverageDirectory=coverage`      | `rstest --coverage.reportsDirectory coverage` | Or set `coverage.reportsDirectory` in `rstest.config.ts`.                                                         |
-| `jest --coverageProvider=v8`             | `rstest --coverage.provider v8`               | Install `@rstest/coverage-v8`, or set `coverage.provider: 'v8'` in `rstest.config.ts`.                            |
+| Jest CLI option                           | Rstest equivalent                             | Notes                                                                                                             |
+| ----------------------------------------- | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `jest`                                    | `rstest`                                      |                                                                                                                   |
+| `jest --watch`                            | `rstest --watch` or `rstest watch`            |                                                                                                                   |
+| `jest --watchAll`                         | `rstest --watch` or `rstest watch`            | Rstest does not distinguish between `--watch` and `--watchAll`.                                                   |
+| `jest --runInBand`                        | `rstest --pool.maxWorkers 1`                  |                                                                                                                   |
+| `jest --maxWorkers=50%` or `jest -w 50%`  | `rstest --pool.maxWorkers 50%`                | Rstest's `-w` means `--watch`, not `--maxWorkers`.                                                                |
+| `jest --selectProjects app`               | `rstest --project app`                        |                                                                                                                   |
+| `jest --env=jsdom`                        | `rstest --testEnvironment jsdom`              |                                                                                                                   |
+| `jest --forceExit`                        | `rstest --teardownTimeout 0`                  | Rstest exits immediately after teardown functions and reporters finish.                                           |
+| `jest --openHandlesTimeout=5000`          | `rstest --teardownTimeout 5000`               | Rstest force exits after the timeout; Jest only prints a warning.                                                 |
+| `jest --coverage`                         | `rstest --coverage`                           | Also install the provider package that matches your config: `@rstest/coverage-istanbul` or `@rstest/coverage-v8`. |
+| `jest --coverageDirectory=coverage`       | `rstest --coverage.reportsDirectory coverage` | Or set `coverage.reportsDirectory` in `rstest.config.ts`.                                                         |
+| `jest --coverageProvider=v8`              | `rstest --coverage.provider v8`               | Install `@rstest/coverage-v8`, or set `coverage.provider: 'v8'` in `rstest.config.ts`.                            |
+| `jest --findRelatedTests src/a.ts`        | `rstest --findRelatedTests src/a.ts`          | `--related` is also supported as a shorter alias.                                                                 |
+| `jest --changedSince=main`                | `rstest --changed=main`                       | Runs tests related to Git changes since `main` (omit the ref for local uncommitted changes).                      |
+| `jest --shard=1/3`                        | `rstest --shard 1/3`                          |                                                                                                                   |
+| `jest -f` / `--onlyFailures`              | `rstest -f` / `--onlyFailures`                |                                                                                                                   |
+| `jest -t <pattern>` / `--testNamePattern` | `rstest -t <pattern>` / `--testNamePattern`   |                                                                                                                   |
+| `jest -u` / `--updateSnapshot`            | `rstest -u` / `--update`                      |                                                                                                                   |
 
 ## Configuration migration
 
@@ -62,6 +69,12 @@ export default defineConfig({
 });
 ```
 
+If your project already uses Rsbuild, Rslib, or Rspack, you can reuse your build configuration through an official adapter instead of duplicating aliases, plugins, and transform settings:
+
+- Rsbuild (`rsbuild.config.*`): `@rstest/adapter-rsbuild` with `extends: withRsbuildConfig()` ([Rsbuild integration](/integration/rsbuild)).
+- Rslib (`rslib.config.*`): `@rstest/adapter-rslib` with `extends: withRslibConfig()` ([Rslib integration](/integration/rslib)).
+- Rspack (`rspack.config.*`): `@rstest/adapter-rspack` with `extends: withRspackConfig()` ([Rspack integration](/integration/rspack)).
+
 ### Jest configuration mappings
 
 When migrating, walk through **every** field in your `jest.config.js` and match it against the table below — map it, restructure it, or drop it. Fields not listed here may not map 1:1; verify against the [Rstest config reference](/config) before dropping them silently.
@@ -70,7 +83,7 @@ When migrating, walk through **every** field in your `jest.config.js` and match 
 | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `preset` (e.g. `'ts-jest'`)  | Remove                                                                                                                 | Rstest uses swc by default; `ts-jest` is not needed.                                                                                                                                                                                                                                                                                                                                                                                    |
 | `transform`                  | Remove                                                                                                                 | swc transforms `.ts` / `.tsx` / `.js` / `.jsx` out of the box. For custom Babel, see [Code transformation](#code-transformation).                                                                                                                                                                                                                                                                                                       |
-| `testEnvironment`            | [`testEnvironment`](/config/test/test-environment)                                                                     |                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `testEnvironment`            | [`testEnvironment`](/config/test/test-environment)                                                                     | For DOM tests, install `jsdom` or `happy-dom` directly (replace `jest-environment-jsdom`). Rstest enables environment prebundle by default (`prebundle: 'auto'`); set `prebundle: false` if you hit environment differences.                                                                                                                                                                                                            |
 | `testEnvironmentOptions`     | [`testEnvironment.options`](/config/test/test-environment)                                                             | Fold into the object form: `testEnvironment: { name: 'jsdom', options: { ... } }`.                                                                                                                                                                                                                                                                                                                                                      |
 | `testRegex`                  | [`include`](/config/test/include)                                                                                      |                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `testMatch`                  | [`include`](/config/test/include)                                                                                      | Keep the [`<rootDir>`](/config/test/root#rootdir-in-paths) prefix or use glob patterns relative to `root`.                                                                                                                                                                                                                                                                                                                              |
@@ -79,10 +92,10 @@ When migrating, walk through **every** field in your `jest.config.js` and match 
 | `displayName`                | [`name`](/config/test/name)                                                                                            |                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `rootDir`                    | [`root`](/config/test/root)                                                                                            | Rename the `rootDir` option to `root`. Keep the [`<rootDir>`](/config/test/root#rootdir-in-paths) spelling in paths that support the placeholder.                                                                                                                                                                                                                                                                                       |
 | `setupFilesAfterEnv`         | [`setupFiles`](/config/test/setup-files)                                                                               | Rstest's `setupFiles` runs after the test framework is registered — equivalent to Jest's `setupFilesAfterEnv` (not Jest's plain `setupFiles`). File paths can keep the [`<rootDir>`](/config/test/root#rootdir-in-paths) prefix. Merge any Jest `setupFiles` entries here too; there is no separate "before framework" hook.                                                                                                            |
-| `globalSetup`                | [`globalSetup`](/config/test/global-setup)                                                                             | Rstest calls setup with no arguments — if your Jest setup reads `(globalConfig, projectConfig)`, rewrite without them. As in Jest, `process.env` mutations made here propagate to every test worker.                                                                                                                                                                                                                                    |
-| `globalTeardown`             | [`globalSetup`](/config/test/global-setup)                                                                             | No separate field. Rewrite the file to `globalSetup`'s format (see above) — a bare `export default async function teardown()` from Jest would run at setup, not after tests.                                                                                                                                                                                                                                                            |
+| `globalSetup`                | [`globalSetup`](/config/test/global-setup)                                                                             | Rstest calls setup with no arguments — if your Jest setup reads `(globalConfig, projectConfig)`, rewrite without them. Return a teardown function from setup to run cleanup after all tests finish. As in Jest, `process.env` mutations made here propagate to every test worker.                                                                                                                                                       |
+| `globalTeardown`             | [`globalSetup`](/config/test/global-setup)                                                                             | No separate field. Return the teardown function from `globalSetup` (see above) — a bare `export default async function teardown()` from Jest would run at setup, not after tests.                                                                                                                                                                                                                                                       |
 | `verbose`                    | [`reporters: 'verbose'`](/config/test/reporters)                                                                       | No `verbose` boolean — use the `verbose` reporter.                                                                                                                                                                                                                                                                                                                                                                                      |
-| `reporters`                  | [`reporters`](/config/test/reporters)                                                                                  | String values must be built-in names. For third-party reporters (e.g. `jest-junit`), import the reporter class and pass the instance.                                                                                                                                                                                                                                                                                                   |
+| `reporters`                  | [`reporters`](/config/test/reporters)                                                                                  | Use built-in names (including `'junit'`, which replaces `jest-junit`), a module specifier (or `[specifier, options]`) whose default export implements Rstest's [`Reporter`](/api/javascript-api/reporter) interface, or a `Reporter` instance. Third-party Jest reporters cannot be passed directly without adapting them to Rstest's `Reporter` interface.                                                                             |
 | `injectGlobals`              | [`globals`](/config/test/globals)                                                                                      | Jest defaults to `true`; Rstest's `globals` defaults to `false`. If your tests rely on bare `describe` / `test` / `expect` without imports, set `globals: true` and add `@rstest/core/globals` to `compilerOptions.types` in `tsconfig.json`.                                                                                                                                                                                           |
 | `moduleNameMapper`           | [`resolve.alias`](/config/build/resolve#resolvealias)                                                                  | `resolve.alias` is string-prefix only. Rewrite prefix mappings: `'^@/(.*)$': '<rootDir>/src/$1'` → `resolve: { alias: { '@': './src' } }`. For TypeScript projects, prefer `compilerOptions.paths` in `tsconfig.json` — Rstest reads it automatically. Regex/asset stubs (e.g. `'\\.(css\|svg)$': 'identity-obj-proxy'`) have no direct equivalent; most are unnecessary because Rstest handles CSS/assets natively.                    |
 | `maxWorkers`                 | [`pool.maxWorkers`](/config/test/pool)                                                                                 |                                                                                                                                                                                                                                                                                                                                                                                                                                         |
@@ -91,7 +104,7 @@ When migrating, walk through **every** field in your `jest.config.js` and match 
 | `openHandlesTimeout`         | [`teardownTimeout`](/config/test/teardown-timeout)                                                                     | Rstest force exits after the timeout; Jest only prints a warning.                                                                                                                                                                                                                                                                                                                                                                       |
 | `forceExit`                  | [`teardownTimeout: 0`](/config/test/teardown-timeout)                                                                  | Exit immediately after tests, global teardown, and reporters finish.                                                                                                                                                                                                                                                                                                                                                                    |
 | `detectOpenHandles`          | No exact equivalent; consider [`detectAsyncLeaks`](/config/test/detect-async-leaks) for test-file async leak debugging | Not a 1:1 mapping. `detectAsyncLeaks` fails test files with active async resources, but these leaks do not block process exit. Use [`teardownTimeout`](/config/test/teardown-timeout) to stop a run from hanging because of handles left open by reporters, plugins, or config.                                                                                                                                                         |
-| `fakeTimers`                 | [`rs.useFakeTimers`](/api/runtime-api/rstest/fake-timers#rsusefaketimers)                                              | No config field. Call `rs.useFakeTimers(opts)` inside a `setupFiles` module or per-test; pair with `rs.useRealTimers()` to restore.                                                                                                                                                                                                                                                                                                     |
+| `fakeTimers`                 | [`rs.useFakeTimers`](/api/runtime-api/rstest/fake-timers#rsusefaketimers)                                              | No config field. Replace `jest.useFakeTimers()` / `jest.useRealTimers()` with `rs.useFakeTimers(opts)` / `rs.useRealTimers()` (or `using _timers = rs.useFakeTimers()`), and rename Jest's `doNotFake` → `toNotFake` and `advanceTimers` → `shouldAdvanceTime` (`toFake`, `now`, and `advanceTimeDelta` are also supported).                                                                                                            |
 | `bail`                       | [`bail`](/config/test/bail)                                                                                            |                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `clearMocks`                 | [`clearMocks`](/config/test/clear-mocks)                                                                               |                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `resetMocks`                 | [`resetMocks`](/config/test/reset-mocks)                                                                               |                                                                                                                                                                                                                                                                                                                                                                                                                                         |
@@ -126,7 +139,7 @@ export default defineConfig({
 
 To enable TypeScript to properly recognize the global APIs, add the `@rstest/core/globals` type declaration in your `tsconfig.json`:
 
-```ts filename='tsconfig.json'
+```json filename='tsconfig.json'
 {
   "compilerOptions": {
     "types": ["@rstest/core/globals"]
@@ -212,6 +225,20 @@ export default defineConfig({
   plugins: [pluginBabel()],
 });
 ```
+
+### Worker pool
+
+Rstest uses the `forks` pool by default, running each test file in an isolated child process for maximum compatibility. If your project has many test files and module loading becomes a bottleneck, switch [`pool`](/config/test/pool) to `'vmForks'` to reuse worker processes across files while keeping each file in a fresh `vm.Context`, reducing module loading overhead and improving performance:
+
+```ts filename='rstest.config.ts'
+import { defineConfig } from '@rstest/core';
+
+export default defineConfig({
+  pool: 'vmForks',
+});
+```
+
+See [Choose a pool type](/config/test/pool#choose-a-pool-type) for trade-offs such as cross-realm differences and memory recycling.
 
 ## Environment variables
 
