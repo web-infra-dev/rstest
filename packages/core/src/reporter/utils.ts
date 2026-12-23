@@ -424,15 +424,17 @@ export const resolveReproFlags = ({
 
   const resolvedCwd = resolve(cwd);
   const resolvedCliRoot = cliRoot ? resolve(cwd, cliRoot) : undefined;
-  const hasDistinctCliRoot =
-    resolvedCliRoot !== undefined &&
-    normalizeForMatch(resolvedCliRoot) !== normalizeForMatch(resolvedCwd);
 
   let root: string | undefined;
   let configBaseDir = resolvedCwd;
 
-  if (hasDistinctCliRoot) {
-    root = toCliRelativePath(resolvedCwd, resolvedCliRoot);
+  if (resolvedCliRoot !== undefined) {
+    // Preserve explicit `--root .` so it still overrides any `root` declared
+    // inside the loaded config file.
+    root =
+      normalizeForMatch(resolvedCliRoot) === normalizeForMatch(resolvedCwd)
+        ? '.'
+        : toCliRelativePath(resolvedCwd, resolvedCliRoot);
     if (!root) {
       // Cross-drive `--root` cannot be expressed portably; omit `--config` too
       // so the two flags never point at mismatched base directories.

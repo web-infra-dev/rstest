@@ -1620,6 +1620,11 @@ describe('md', () => {
       join(tempDir, 'configs', 'web.config.mjs'),
       "export default { root: './packages/web', include: ['tests/**/*.test.js'] };",
     );
+    fs.mkdirSync(join(tempDir, 'tests'), { recursive: true });
+    fs.writeFileSync(
+      join(tempDir, 'tests', 'root-override.test.js'),
+      "import { expect, it } from '@rstest/core';\nit('root override sample', () => { expect(1).toBe(2); });",
+    );
 
     // Leading-dash config filename at invocation dir
     fs.writeFileSync(
@@ -1704,6 +1709,28 @@ describe('md', () => {
       "rstest 'tests/foo.test.js' --config 'configs/web.config.mjs' --testNamePattern sample",
     );
     expect(configRootCli.stdout).not.toContain('--root');
+
+    // 3b. Explicit `--root .` overriding `root` declared inside config
+    const { cli: rootDotCli } = await runRstestCli({
+      command: 'rstest',
+      args: [
+        'run',
+        '--root',
+        '.',
+        '-c',
+        'configs/web.config.mjs',
+        '--reporters',
+        'md',
+      ],
+      onTestFinished,
+      unsetEnv: UNSET_ENV,
+      options: { nodeOptions: { cwd: tempDir } },
+    });
+    await rootDotCli.exec;
+    expect(rootDotCli.exec.process?.exitCode).toBe(1);
+    expect(rootDotCli.stdout).toContain(
+      "rstest 'tests/root-override.test.js' --root '.' --config 'configs/web.config.mjs' --testNamePattern 'root override sample'",
+    );
 
     // 4. Leading-dash config name (-c ./-ci.mjs -> --config './-ci.mjs')
     const { cli: dashCli } = await runRstestCli({

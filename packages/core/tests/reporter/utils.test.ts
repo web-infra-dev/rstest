@@ -168,7 +168,17 @@ describe('resolveReproFlags', () => {
         configFilePath: '/repo/custom.config.mjs',
       }),
     ).toEqual({
+      root: '.',
       configPath: 'custom.config.mjs',
+    });
+    expect(
+      resolveReproFlags({
+        cwd: '/repo',
+        cliRoot: '.',
+        configFilePath: '/repo/rstest.config.ts',
+      }),
+    ).toEqual({
+      root: '.',
     });
   });
 
