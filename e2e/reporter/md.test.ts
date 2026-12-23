@@ -1420,6 +1420,9 @@ describe('md', () => {
       options: {
         nodeOptions: {
           cwd: __dirname,
+          env: {
+            AI_AGENT: 'rstest-e2e',
+          },
         },
       },
     });
@@ -1524,6 +1527,9 @@ describe('md', () => {
       options: {
         nodeOptions: {
           cwd: __dirname,
+          env: {
+            AI_AGENT: 'rstest-e2e',
+          },
         },
       },
     });
