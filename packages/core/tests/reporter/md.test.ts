@@ -529,6 +529,40 @@ describe('MdReporter interrupted runs', () => {
   });
 });
 
+describe('MdReporter failure list repro', () => {
+  it('wraps truncated Failure List repro commands in CommonMark inline code spans', async () => {
+    const { runEnd } = setupMdReporter({
+      header: false,
+      reproduction: 'file+name',
+      failures: { max: 1 },
+      codeFrame: false,
+      stack: false,
+      candidateFiles: false,
+    });
+    const failedTests = [
+      createFailedTest(PATH_A, 'parses foo(bar)'),
+      createFailedTest(PATH_A, 'handles `ticks`\nnext line'),
+    ];
+
+    const report = await runEnd({
+      status: 'failed',
+      results: [createFailedFile(PATH_A, failedTests)],
+      testResults: failedTests,
+    });
+
+    const failureList = report.slice(
+      report.indexOf('### Failure List'),
+      report.indexOf('### Failure Details'),
+    );
+    expect(failureList).toContain(
+      "  - repro: `npx rstest 'a.test.ts' --testNamePattern 'parses foo\\(bar\\)'`",
+    );
+    expect(failureList).toContain(
+      "  - repro: `` npx rstest 'a.test.ts' --testNamePattern 'handles `ticks`\\nnext line' ``",
+    );
+  });
+});
+
 describe('MdReporter flaky tests', () => {
   const createFlakyTest = (
     testPath: string,
@@ -591,13 +625,7 @@ describe('MdReporter flaky tests', () => {
       '  - previousFailure: AssertionError: expected 1 to be 2; Error: temporary timeout',
     );
     expect(report).toContain(
-      [
-        '  - repro:',
-        '',
-        '    ```bash',
-        "    npx rstest 'a.test.ts' --testNamePattern 'retries foo\\(bar\\)'",
-        '    ```',
-      ].join('\n'),
+      "  - repro: `npx rstest 'a.test.ts' --testNamePattern 'retries foo\\(bar\\)'`",
     );
   });
 

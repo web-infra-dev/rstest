@@ -399,8 +399,12 @@ export const buildPackageManagerReproCommand = (
   const args = ['rstest', relativePath];
 
   if (includeTestName && fullName) {
-    // `--testNamePattern` is a RegExp, so escape the name to match it literally.
-    args.push('--testNamePattern', escapeRegExp(fullName));
+    // `--testNamePattern` is a RegExp, so escape the name to match it literally
+    // and escape line breaks so single-line Markdown/shell output stays intact.
+    args.push(
+      '--testNamePattern',
+      escapeRegExp(fullName).replace(/\r/g, '\\r').replace(/\n/g, '\\n'),
+    );
   }
 
   const resolved = resolveCommand(agent, 'execute-local', args);
@@ -422,6 +426,25 @@ export const buildPackageManagerReproCommand = (
 
 export const escapeMarkdownTableCell = (value: string): string => {
   return value.replaceAll('|', '\\|');
+};
+
+// A code span ends at the first backtick run as long as its fence, so the
+// fence has to be longer than any run in the text. CommonMark strips one
+// leading and trailing space when both are present (unless all spaces), so pad
+// multi-backtick spans and values bounded by spaces.
+export const formatInlineCode = (value: string): string => {
+  let longestRun = 0;
+  for (const match of value.matchAll(/`+/g)) {
+    longestRun = Math.max(longestRun, match[0].length);
+  }
+  const fence = '`'.repeat(longestRun + 1);
+  if (
+    longestRun > 0 ||
+    (value.startsWith(' ') && value.endsWith(' ') && /[^ ]/.test(value))
+  ) {
+    return `${fence} ${value} ${fence}`;
+  }
+  return `${fence}${value}${fence}`;
 };
 
 const formatHeapUsed = (heap: number) => {
@@ -524,7 +547,6 @@ export const pushFencedBlock = (
   lines: string[],
   lang: string,
   content: string,
-  indent = '',
 ): void => {
   // A log or diff can contain Markdown fences, including an unclosed one.
   let fenceLength = 3;
@@ -533,15 +555,9 @@ export const pushFencedBlock = (
   }
   const fence = '`'.repeat(fenceLength);
   ensureSingleBlankLine(lines);
-  lines.push(`${indent}${fence}${lang}`);
-  if (indent) {
-    for (const line of content.split('\n')) {
-      lines.push(line ? `${indent}${line}` : '');
-    }
-  } else {
-    lines.push(content);
-  }
-  lines.push(`${indent}${fence}`);
+  lines.push(`${fence}${lang}`);
+  lines.push(content);
+  lines.push(fence);
   lines.push('');
 };
 

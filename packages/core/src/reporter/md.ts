@@ -44,7 +44,7 @@
  *       - Prints truncation note with counts.
  *       - Prints `### Failure List` with all failures in minimal format:
  *         `- [FXX] <title>` followed by nested `type`, `message`, `expected`,
- *         `actual`, `repro` fields.
+ *         `actual`, and inline-code `repro` fields.
  *       - Prints `### Failure Details (first N)` heading before detailed blocks.
  *     - For each displayed failure (up to `options.failures.max`):
  *       - `### [FXX] <testPath> :: <fullName>` heading.
@@ -67,7 +67,7 @@
  *   - Printed only when `options.flaky.enabled === true`, `options.flaky.max > 0`,
  *     and at least one test passed after retry (`status === 'passed' && retryCount > 0`).
  *   - Lists up to `options.flaky.max` flaky tests with retry count, optional
- *     `previousFailure` summary, and optional fenced `bash` `repro` block (when
+ *     `previousFailure` summary, and optional inline-code `repro` command (when
  *     `options.reproduction !== false`), followed by a truncation note when
  *     additional flaky tests are omitted.
  *
@@ -118,6 +118,7 @@ import {
   createUnknownFailure,
   ensureSingleBlankLine,
   type FailureItem,
+  formatInlineCode,
   formatPreviousFailureSummary,
   getErrorType,
   PerFileEventBuffer,
@@ -800,17 +801,15 @@ export class MdReporter implements Reporter {
       }
 
       if (this.options.reproduction) {
-        lines.push('  - repro:');
-        pushFencedBlock(
-          lines,
-          'bash',
-          buildReproCommand(
-            relativeTestPath,
-            fullName,
-            this.options.reproduction,
-            packageManagerAgent,
-          ),
-          '    ',
+        lines.push(
+          `  - repro: ${formatInlineCode(
+            buildReproCommand(
+              relativeTestPath,
+              fullName,
+              this.options.reproduction,
+              packageManagerAgent,
+            ),
+          )}`,
         );
       }
     }
@@ -968,11 +967,13 @@ export class MdReporter implements Reporter {
 
           if (this.options.reproduction) {
             lines.push(
-              `  - repro: ${buildReproCommand(
-                relativePath,
-                fullName,
-                this.options.reproduction,
-                packageManagerAgent,
+              `  - repro: ${formatInlineCode(
+                buildReproCommand(
+                  relativePath,
+                  fullName,
+                  this.options.reproduction,
+                  packageManagerAgent,
+                ),
               )}`,
             );
           }
