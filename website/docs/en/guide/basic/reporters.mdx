@@ -293,6 +293,7 @@ export default defineConfig({
 - `tool`: Always `'rstest'`
 - `version`: Rstest version string
 - `status`: Overall run status (`'passed' | 'failed' | 'error'`)
+- `interruptedBy`: Signal name that interrupted the CLI run (omitted for completed runs)
 - `summary`: Counts for test files and tests (`testFiles`, `failedFiles`, `tests`, `failedTests`, `passedTests`, `skippedTests`, `todoTests`)
 - `durationMs`: `{ total, build, prebundle?, tests }` in milliseconds (`prebundle` appears when environment packages are pre-bundled; `total` reflects elapsed time when multi-project builds and tests overlap; see [onTestRunEnd](/api/javascript-api/reporter#ontestrunend))
 - `snapshot`: Snapshot summary from the run
@@ -358,7 +359,7 @@ export default defineConfig({
 
 #### Output structure
 
-Each report starts with YAML frontmatter and `# Rstest Test Execution Report`, followed by `## Summary`, optional `## Tests` (on focused passing runs or `testLists: 'always'`), `## Failures`, and `## Unhandled Errors` when applicable. When all tests pass on a full run, `## Failures` omits test lists for brevity; when tests fail, each failure includes a `repro` command, JSON `details`, and `diff`:
+Each report starts with YAML frontmatter and `# Rstest Test Execution Report` (followed by `Test run interrupted (<signal>).` when interrupted by a signal), followed by `## Summary` (which includes `interruptedBy` on interrupted runs), optional `## Tests` (on focused passing runs or `testLists: 'always'`), `## Failures`, and `## Unhandled Errors` when applicable. When all tests pass on a full run, `## Failures` omits test lists for brevity; when tests fail, each failure includes a `repro` command, JSON `details`, and `diff`:
 
 ````md
 ## Summary

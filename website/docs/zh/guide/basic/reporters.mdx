@@ -293,6 +293,7 @@ export default defineConfig({
 - `tool`：固定为 `'rstest'`
 - `version`：Rstest 版本号
 - `status`：本次运行状态（`'passed' | 'failed' | 'error'`）
+- `interruptedBy`：中断本次 CLI 运行的信号名称（正常完成时省略该字段）
 - `summary`：文件和测试计数（`testFiles`、`failedFiles`、`tests`、`failedTests`、`passedTests`、`skippedTests`、`todoTests`）
 - `durationMs`：`{ total, build, prebundle?, tests }`（单位毫秒；存在环境预打包时包含 `prebundle`；多项目运行中构建与测试可能重叠，总耗时以 `total` 为准；详见 [onTestRunEnd](/api/javascript-api/reporter#ontestrunend)）
 - `snapshot`：本次运行的 snapshot 汇总
@@ -358,7 +359,7 @@ export default defineConfig({
 
 #### 输出结构
 
-报告以 YAML frontmatter 和 `# Rstest Test Execution Report` 开头，随后依次输出 `## Summary`、可选的 `## Tests`（局部/筛选运行全部通过或 `testLists: 'always'` 时）、`## Failures`，以及存在未捕获异常时的 `## Unhandled Errors`。全量运行且全部通过时，`## Failures` 会省略用例列表以保持精简；存在失败时，每条失败记录包含 `repro` 命令、JSON `details` 和 `diff`：
+报告以 YAML frontmatter 和 `# Rstest Test Execution Report` 开头（被信号中断时紧随 `Test run interrupted (<signal>).` 提示），随后依次输出 `## Summary`（中断时包含 `interruptedBy` 字段）、可选的 `## Tests`（局部/筛选运行全部通过或 `testLists: 'always'` 时）、`## Failures`，以及存在未捕获异常时的 `## Unhandled Errors`。全量运行且全部通过时，`## Failures` 会省略用例列表以保持精简；存在失败时，每条失败记录包含 `repro` 命令、JSON `details` 和 `diff`：
 
 ````md
 ## Summary

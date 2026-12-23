@@ -204,6 +204,73 @@ describe('JsonReporter', () => {
     expect(report.unhandledErrors).toEqual([unhandledError]);
   });
 
+  it('includes interruptedBy and keeps logs for in-flight files with partial test results', async () => {
+    const reporter = new JsonReporter({
+      options: {},
+    });
+
+    const logs: string[] = [];
+    rs.spyOn(console, 'log').mockImplementation((...args) => {
+      logs.push(args.join(' '));
+    });
+    onTestFinished(() => {
+      rs.resetAllMocks();
+    });
+
+    const inFlightPath = '/test/root/interrupted.test.ts';
+    const partialTest: TestResult = {
+      status: 'failed',
+      name: 'fails before signal',
+      fullName: 'fails before signal',
+      testPath: inFlightPath,
+      relativeTestPath: 'interrupted.test.ts',
+      errors: [{ name: 'Error', message: 'failure before interruption' }],
+      project: 'default',
+      testId: 'case-1',
+    };
+
+    reporter.onUserConsoleLog({
+      content: 'partial log',
+      name: 'log',
+      testPath: inFlightPath,
+      relativeTestPath: 'interrupted.test.ts',
+      project: 'default',
+      type: 'stdout',
+    });
+
+    await reporter.onTestRunEnd({
+      ...emptyRunEndPayload,
+      status: 'failed',
+      interruptedBy: 'SIGTERM',
+      results: [],
+      testResults: [partialTest],
+      summary: {
+        tests: {
+          total: 1,
+          passed: 0,
+          failed: 1,
+          skipped: 0,
+          todo: 0,
+          flaky: 0,
+        },
+        files: { total: 0, failed: 0 },
+      },
+    });
+
+    const report = JSON.parse(logs.join('\n'));
+
+    expect(report.status).toBe('failed');
+    expect(report.interruptedBy).toBe('SIGTERM');
+    expect(report.files).toEqual([]);
+    expect(report.tests).toHaveLength(1);
+    expect(report.consoleLogs).toEqual([
+      expect.objectContaining({
+        testPath: 'interrupted.test.ts',
+        content: 'partial log',
+      }),
+    ]);
+  });
+
   describe('console logs', () => {
     const PATH_A = '/test/root/a.test.ts';
     const PATH_B = '/test/root/b.test.ts';

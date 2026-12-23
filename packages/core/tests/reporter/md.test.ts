@@ -299,15 +299,20 @@ const setupMdReporter = (
         | 'summary'
         | 'unhandledErrors'
         | 'status'
-      >,
+      > & {
+        status?: Parameters<NonNullable<Reporter['onTestRunEnd']>>[0]['status'];
+        summary?: Parameters<
+          NonNullable<Reporter['onTestRunEnd']>
+        >[0]['summary'];
+      },
     ) => {
       await reporter.onTestRunEnd({
         ...payload,
-        status: 'failed',
+        status: payload.status ?? 'failed',
         duration: emptyDuration,
         getSourcemap: async () => null,
         snapshotSummary: emptySnapshotSummary,
-        summary: computeSummary(payload.results),
+        summary: payload.summary ?? computeSummary(payload.results),
         unhandledErrors: [],
       });
       return output.join('');
@@ -436,5 +441,64 @@ describe('MdReporter error causes', () => {
         stackFrames: [],
       },
     });
+  });
+});
+
+describe('MdReporter interrupted runs', () => {
+  it('reports interruptedBy and keeps console logs for in-flight partial failures', async () => {
+    const { log, runEnd } = setupMdReporter();
+    const partialFailure = createFailedTest(PATH_A, 'fails before signal');
+    log(PATH_A, 'output before signal');
+
+    const report = await runEnd({
+      status: 'failed',
+      interruptedBy: 'SIGTERM',
+      results: [],
+      testResults: [partialFailure],
+      summary: {
+        tests: {
+          total: 1,
+          passed: 0,
+          failed: 1,
+          skipped: 0,
+          todo: 0,
+          flaky: 0,
+        },
+        files: { total: 0, failed: 0 },
+      },
+    });
+
+    const [, summaryJson = ''] =
+      /## Summary\n\n```json\n([\s\S]*?)\n```/.exec(report) ?? [];
+    expect(JSON.parse(summaryJson)).toMatchObject({
+      status: 'failed',
+      interruptedBy: 'SIGTERM',
+    });
+    expect(report).toContain(
+      '# Rstest Test Execution Report\n\nTest run interrupted (SIGTERM).\n\n## Summary',
+    );
+    expect(report).toContain('### [F01] a.test.ts :: fails before signal');
+    expect(report).toContain('[stdout] log: output before signal');
+  });
+
+  it('reports interruptedBy without partial results and omits the all-passed note', async () => {
+    const { runEnd } = setupMdReporter();
+
+    const report = await runEnd({
+      status: 'error',
+      interruptedBy: 'SIGINT',
+      results: [],
+      testResults: [],
+    });
+
+    const [, summaryJson = ''] =
+      /## Summary\n\n```json\n([\s\S]*?)\n```/.exec(report) ?? [];
+    expect(JSON.parse(summaryJson)).toMatchObject({
+      status: 'error',
+      interruptedBy: 'SIGINT',
+    });
+    expect(report).toContain('Test run interrupted (SIGINT).');
+    expect(report).toContain('No test failures reported.');
+    expect(report).not.toContain('all tests passed');
   });
 });

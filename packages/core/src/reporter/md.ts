@@ -15,12 +15,14 @@
  * - Title
  *   - Always printed.
  *   - `# Rstest Test Execution Report`
+ *   - Followed by `Test run interrupted (<signal>).` when `interruptedBy` is set.
  *
  * - Summary
  *   - Always printed.
  *   - `## Summary` followed by a fenced `json` block.
- *   - Contains: status, counts (testFiles, failedFiles, tests, failedTests,
- *     passedTests, skippedTests, todoTests), durationMs, snapshot.
+ *   - Contains: status, optional interruptedBy, counts (testFiles, failedFiles,
+ *     tests, failedTests, passedTests, skippedTests, todoTests), durationMs,
+ *     snapshot.
  *
  * - Tests
  *   - Printed when `options.testLists === 'always'`, or when
@@ -100,6 +102,7 @@ import {
   stackIgnores,
 } from '../utils/error';
 import { detectPackageManagerAgent } from '../utils/packageInstaller';
+import { formatInterruptedRun } from './summary';
 import {
   buildPackageManagerReproCommand,
   collectFailures,
@@ -769,18 +772,22 @@ export class MdReporter implements Reporter {
     unhandledErrors,
     summary,
     status,
+    interruptedBy,
   }: TestRunEndPayload): Promise<void> {
     const rootPath = this.rootPath || process.cwd();
     // A watch session drops deleted files from the result snapshot; the buffered
     // logs have no such signal of their own, so the reported file set prunes
-    // them and the buffer stays bounded across a long session.
-    this.logs.prune(results);
+    // them and the buffer stays bounded across a long session. On an interrupted
+    // run, in-flight files may report test cases without finishing a file
+    // result, so keep logs for files present in `testResults` as well.
+    this.logs.prune(interruptedBy ? [...results, ...testResults] : results);
     const failures = collectFailures({ results, testResults });
 
     const focusedRun = this.isFocusedRun({ testResults });
 
     const summaryPayload: Record<string, unknown> = {
       status,
+      ...(interruptedBy && { interruptedBy }),
       counts: toReportCounts(summary),
       durationMs: toReportDuration(duration),
     };
@@ -790,6 +797,9 @@ export class MdReporter implements Reporter {
     const lines: string[] = [];
     this.renderFrontMatter(lines);
     pushHeading(lines, 1, 'Rstest Test Execution Report');
+    if (interruptedBy) {
+      lines.push(formatInterruptedRun(interruptedBy));
+    }
     pushHeading(lines, 2, 'Summary');
     pushFencedBlock(lines, 'json', stringifyJson(summaryPayload));
 
