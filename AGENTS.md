@@ -1,6 +1,6 @@
 # Rstest monorepo
 
-Rstest is an Rsbuild-based testing framework for JavaScript/TypeScript projects.
+Rstest is an Rspack-based testing framework for JavaScript/TypeScript projects.
 
 ## Sub-package Instructions
 
