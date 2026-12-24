@@ -235,7 +235,7 @@ const keptRuntimeChunks = new Set<string>();
 // its hooks must not resolve from that file. They read the running file here.
 let runningTestPath: string | undefined;
 
-/** Set the file that shared chunks resolve from, or `undefined` if isolated. */
+/** With `undefined`, shared chunks resolve from the file that loaded them. */
 export const setRunningTestPath = (testPath: string | undefined): void => {
   runningTestPath = testPath;
 };

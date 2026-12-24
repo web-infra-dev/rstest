@@ -720,6 +720,9 @@ const loadFiles = async ({
 
   // run setup files
   tracker?.transition('setupFiles');
+  // Setup files can run in parallel, so no single path fits them. Their chunks
+  // resolve from the setup file that loaded them.
+  setRunningTestPath(undefined);
   // ESM entries statically import the same runtime chunk. Link it once before
   // starting concurrent entry graphs so SourceTextModule never sees it mid-link.
   if (sequence.setupFiles === 'parallel' && outputModule && runtimeDistPath) {
@@ -738,7 +741,6 @@ const loadFiles = async ({
   await runSetupFiles(
     setupEntries,
     async ({ distPath: setupDistPath, testPath: setupTestPath }) => {
-      setRunningTestPath(reusesChunks ? setupTestPath : undefined);
       setFederationDynamicImportOrigin(
         federation,
         setupTestPath,

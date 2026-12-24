@@ -2,7 +2,8 @@ import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
   isolate: false,
-  setupFiles: ['./setup.ts'],
+  setupFiles: ['./setup.ts', './a/setup.ts', './b/setup.ts'],
+  sequence: { setupFiles: 'parallel' },
   pool: { maxWorkers: 1 },
   tools: {
     rspack: (config, { appendPlugins, rspack }) => {
@@ -12,6 +13,16 @@ export default defineConfig({
         chunks: 'all',
         cacheGroups: {
           shared: { test: /shared\.ts$/, name: 'shared', enforce: true },
+          helperA: {
+            test: /a[\\/]helper\.ts$/,
+            name: 'helper-a',
+            enforce: true,
+          },
+          helperB: {
+            test: /b[\\/]helper\.ts$/,
+            name: 'helper-b',
+            enforce: true,
+          },
         },
       };
       appendPlugins(
