@@ -6,6 +6,7 @@ import { isCI } from 'std-env';
 import type {
   BrowserModeConfig,
   BuiltInReporterNames,
+  EnvironmentName,
   ExtendConfig,
   InternalNormalizedBrowserModeConfig,
   InternalNormalizedConfig,
@@ -20,6 +21,7 @@ import {
   DEFAULT_CONFIG_NAME,
   DEFAULT_EXPECT_POLL_TIMEOUT,
   DEFAULT_TEST_TIMEOUT,
+  determineAgent,
   formatRootStr,
   getOutputDistPathRoot,
   getTempRstestOutputDirGlob,
@@ -223,6 +225,12 @@ const omitBrowserCommands = (browser: BrowserModeConfig): BrowserModeConfig => {
   return rest;
 };
 
+export const selectTestEnvironment = (
+  current: RstestConfig['testEnvironment'],
+  name: EnvironmentName,
+): NonNullable<RstestConfig['testEnvironment']> =>
+  typeof current === 'object' && current.name === name ? current : name;
+
 export const mergeRstestConfig = (...configs: RstestConfig[]): RstestConfig => {
   const rsbuild: typeof import('@rsbuild/core') = require('@rsbuild/core');
   return configs.reduce<RstestConfig>((result, config) => {
@@ -230,8 +238,16 @@ export const mergeRstestConfig = (...configs: RstestConfig[]): RstestConfig => {
       { ...result, browser: undefined },
       {
         ...config,
+        // Pool shorthand sets only the type, so merge it as a partial object.
+        ...(typeof config.pool === 'string' && { pool: { type: config.pool } }),
         // Plain-merged below instead of via mergeRsbuildConfig; see plainDeepMerge.
         browser: undefined,
+        ...(typeof config.setupFiles === 'string' && {
+          setupFiles: [config.setupFiles],
+        }),
+        ...(typeof config.globalSetup === 'string' && {
+          globalSetup: [config.globalSetup],
+        }),
         exclude: Array.isArray(config.exclude)
           ? {
               patterns: config.exclude,
@@ -241,10 +257,34 @@ export const mergeRstestConfig = (...configs: RstestConfig[]): RstestConfig => {
       },
     );
 
+    // Defaults are applied after extends. Later additions must not undo an override.
     if (!Array.isArray(config.exclude) && config.exclude?.override) {
       merged.exclude = {
-        patterns: config.exclude.patterns,
+        patterns: [...config.exclude.patterns],
+        override: true,
       };
+    } else if (
+      !Array.isArray(result.exclude) &&
+      result.exclude?.override &&
+      merged.exclude &&
+      !Array.isArray(merged.exclude)
+    ) {
+      merged.exclude.override = true;
+    }
+
+    const environment = config.testEnvironment;
+    if (typeof environment === 'string') {
+      merged.testEnvironment = selectTestEnvironment(
+        result.testEnvironment,
+        environment,
+      );
+    } else if (
+      environment &&
+      typeof result.testEnvironment === 'object' &&
+      result.testEnvironment.name !== environment.name
+    ) {
+      // Constructor options belong to the selected environment.
+      merged.testEnvironment = environment;
     }
 
     if (config.browser) {
@@ -264,11 +304,22 @@ export const mergeRstestConfig = (...configs: RstestConfig[]): RstestConfig => {
       merged.browser = result.browser;
     }
 
+    const previousFilter = result.onConsoleLog;
+    const filter = config.onConsoleLog;
+    if (previousFilter && filter) {
+      merged.onConsoleLog = (content, type) =>
+        previousFilter(content, type) === false ? false : filter(content, type);
+    }
+
     // The following configurations need overrides
     merged.include = config.include ?? merged.include;
     merged.forceRerunTriggers =
       config.forceRerunTriggers ?? merged.forceRerunTriggers;
     merged.reporters = config.reporters ?? merged.reporters;
+    // A snapshot has a single path, so only the last resolver applies.
+    if (config.resolveSnapshotPath) {
+      merged.resolveSnapshotPath = config.resolveSnapshotPath;
+    }
     if (merged.coverage) {
       merged.coverage.reporters =
         config.coverage?.reporters ?? merged.coverage?.reporters;
@@ -297,6 +348,13 @@ export const getDefaultReporters = (
   githubActions: boolean = isGithubActions(),
 ): BuiltInReporterNames[] =>
   githubActions ? ['default', 'github-actions'] : ['default'];
+
+const getDefaultBrowserHeadless = (): boolean =>
+  isCI ||
+  determineAgent().isAgent ||
+  (process.platform === 'linux' &&
+    !process.env.DISPLAY?.trim() &&
+    !process.env.WAYLAND_DISPLAY?.trim());
 
 const createDefaultConfig = (): NormalizedConfig => ({
   root: process.cwd(),
@@ -368,8 +426,8 @@ const createDefaultConfig = (): NormalizedConfig => ({
   browser: {
     enabled: false,
     provider: 'playwright',
-    headless: isCI,
-    screenshotFailures: isCI,
+    headless: getDefaultBrowserHeadless(),
+    screenshotFailures: getDefaultBrowserHeadless(),
     strictPort: false,
     providerOptions: {},
   },
@@ -415,13 +473,11 @@ const rawBrowserFields = (
 export const withDefaultConfig = (
   config: InternalResolvedRstestConfig,
 ): InternalNormalizedConfig => {
+  const defaults = createDefaultConfig();
   const merged = mergeRstestConfig(
-    createDefaultConfig(),
+    defaults,
     config,
   ) as InternalNormalizedConfig;
-
-  merged.setupFiles = castArray(merged.setupFiles);
-  merged.globalSetup = castArray(merged.globalSetup);
 
   const outputDistPathRoot = getOutputDistPathRoot(merged.output?.distPath);
   merged.output.distPath = {
@@ -453,13 +509,6 @@ export const withDefaultConfig = (
     ? reportsDirectory
     : resolve(merged.root, reportsDirectory);
 
-  merged.pool =
-    typeof config.pool === 'string'
-      ? {
-          type: config.pool,
-        }
-      : merged.pool;
-
   merged.testEnvironment =
     typeof config.testEnvironment === 'string'
       ? {
@@ -467,12 +516,12 @@ export const withDefaultConfig = (
         }
       : merged.testEnvironment;
 
+  const browserHeadless = merged.browser?.headless ?? defaults.browser.headless;
   merged.browser = {
     enabled: merged.browser?.enabled ?? false,
     provider: merged.browser?.provider ?? 'playwright',
-    headless: merged.browser?.headless ?? isCI,
-    screenshotFailures:
-      config.browser?.screenshotFailures ?? merged.browser?.headless ?? isCI,
+    headless: browserHeadless,
+    screenshotFailures: config.browser?.screenshotFailures ?? browserHeadless,
     port: merged.browser?.port,
     strictPort: merged.browser?.strictPort ?? false,
     viewport: merged.browser?.viewport,

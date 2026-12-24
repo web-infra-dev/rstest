@@ -24,10 +24,13 @@ import {
   escapeMarkdownTableCell,
   type FailureItem,
   formatBuildTime,
+  formatInlineCode,
+  formatPreviousFailureSummary,
   getErrorType,
   getRetryErrorLabel,
   pushFencedBlock,
   pushHeading,
+  type ReproFlags,
   truncateString,
 } from './utils';
 import { getFileSummary } from '../utils/testSummary';
@@ -40,16 +43,19 @@ export class GithubActionsReporter {
   private readonly enableSummary: boolean;
   private readonly summaryMaxCharsPerField: number;
   private readonly reportName?: string;
+  private readonly reproFlags?: ReproFlags;
 
   constructor({
     options,
     rootPath,
     config,
+    reproFlags,
   }: {
     rootPath: string;
     config?: {
       name?: string;
     };
+    reproFlags?: ReproFlags;
     options: GithubActionsReporterOptions & {
       // `createReporters` never supplies this; only tests do. Optional is the truth.
       onWritePath?: (path: string) => string;
@@ -57,6 +63,7 @@ export class GithubActionsReporter {
   }) {
     this.onWritePath = options.onWritePath;
     this.rootPath = rootPath;
+    this.reproFlags = reproFlags;
     this.stepSummaryPath = process.env.GITHUB_STEP_SUMMARY;
     this.enableAnnotations = options.annotations !== false;
     this.enableSummary = options.summary !== false;
@@ -167,6 +174,7 @@ export class GithubActionsReporter {
           duration,
           rootPath: this.rootPath,
           reportName: this.reportName,
+          reproFlags: this.reproFlags,
           failures,
           getSourcemap,
           unhandledErrors,
@@ -199,20 +207,6 @@ function escapeProperty(s: string): string {
 // heading, as the heading's closing sequence.
 function escapeMarkdown(s: string): string {
   return s.replace(/[\\`*_[\]<&~#]/g, '\\$&');
-}
-
-// A code span ends at the first backtick run as long as its fence, so the
-// fence has to be longer than any run in the text.
-function inlineCode(s: string): string {
-  const longestRun = Math.max(
-    0,
-    ...Array.from(s.matchAll(/`+/g), ([run]) => run.length),
-  );
-  if (longestRun === 0) {
-    return `\`${s}\``;
-  }
-  const fence = '`'.repeat(longestRun + 1);
-  return `${fence} ${s} ${fence}`;
 }
 
 const STEP_SUMMARY_MAX_FAILURES = 20;
@@ -309,6 +303,7 @@ async function renderStepSummary({
   duration,
   rootPath,
   reportName,
+  reproFlags,
   failures,
   getSourcemap,
   unhandledErrors,
@@ -322,6 +317,7 @@ async function renderStepSummary({
   duration: Duration;
   rootPath: string;
   reportName?: string;
+  reproFlags?: ReproFlags;
   failures: FailureItem[];
   getSourcemap: GetSourcemap;
   unhandledErrors: SerializedError[];
@@ -405,10 +401,14 @@ async function renderStepSummary({
       const fullName = flakyTest.fullName;
       const title = fullName ? `${relativePath} > ${fullName}` : relativePath;
       lines.push(
-        `- ${inlineCode(title)} (passed after retry x${flakyTest.retryCount})`,
+        `- ${formatInlineCode(title)} (passed after retry x${flakyTest.retryCount})`,
       );
 
-      const previousFailureSummary = getPreviousFailureSummary(flakyTest);
+      const previousFailureSummary = formatPreviousFailureSummary(
+        flakyTest,
+        STEP_SUMMARY_MAX_FLAKY_MESSAGE_LENGTH,
+        '…',
+      );
       if (previousFailureSummary) {
         lines.push(`  Previous failure: ${previousFailureSummary}`);
       }
@@ -499,6 +499,7 @@ async function renderStepSummary({
           relativePath,
           fullName,
           packageManagerAgent,
+          reproFlags,
         ),
       );
       lines.push('</details>');
@@ -514,32 +515,6 @@ async function renderStepSummary({
 
 function collectFlakyTests(testResults: TestResult[]): TestResult[] {
   return testResults.filter(isFlakyResult);
-}
-
-function getPreviousFailureSummary(testResult: TestResult): string | undefined {
-  const parts = (testResult.retryErrors || testResult.errors || [])
-    .map((error) => {
-      const message = stripAnsi(error.message).replace(/\s+/g, ' ').trim();
-      if (!message) {
-        return undefined;
-      }
-
-      return `${getErrorType(error)}: ${message}`;
-    })
-    .filter((part, index, items): part is string => {
-      return Boolean(part) && items.indexOf(part) === index;
-    });
-
-  if (parts.length === 0) {
-    return undefined;
-  }
-
-  const summary = parts.join('; ');
-  if (summary.length <= STEP_SUMMARY_MAX_FLAKY_MESSAGE_LENGTH) {
-    return summary;
-  }
-
-  return `${summary.slice(0, STEP_SUMMARY_MAX_FLAKY_MESSAGE_LENGTH - 1)}…`;
 }
 
 function formatFlakyTestCount(count: number): string {

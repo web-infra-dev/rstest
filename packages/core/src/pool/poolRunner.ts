@@ -15,10 +15,12 @@ import {
   type TestEnvironmentModuleFallback,
   type WorkerCompileCache,
   type WorkerResponse,
+  type WorkerMemoryLimit,
   type WorkerMemoryReport,
   wrapRpc,
 } from './protocol';
 import type { PoolTask } from './types';
+import type { RssTrace } from '../utils/traceRss';
 
 const WORKER_START_TIMEOUT_MS = 90_000;
 const MAX_STDERR_MESSAGE_BYTES = 64 * 1024;
@@ -51,6 +53,7 @@ type PendingTask = {
 let nextTaskSeq = 0;
 
 type PoolRunnerOptions = {
+  recordRss?: RssTrace['record'];
   workerId: number;
   environmentKey: string;
   reuseKey: string;
@@ -78,6 +81,9 @@ export class PoolRunner {
   readonly reuseKey: string;
   readonly worker: PoolWorker;
   private state: RunnerState = 'IDLE';
+  private readonly recordRss?: RssTrace['record'];
+  private workerPid?: number;
+  private workerThreadId?: number;
   private operationChain: Promise<unknown> = Promise.resolve();
   private startPromise: Promise<void> | undefined;
   private currentTask: PendingTask | undefined;
@@ -107,16 +113,20 @@ export class PoolRunner {
   private readonly onTestEnvironmentFallback?: (
     fallback: TestEnvironmentModuleFallback,
   ) => void;
-  private readonly memoryLimit: number | undefined;
+  private readonly memoryLimit?: WorkerMemoryLimit;
   private memoryLimitReached = false;
-  private readonly memoryMetric: keyof WorkerMemoryReport;
 
   constructor(worker: PoolWorker, options: PoolRunnerOptions) {
     this.workerId = options.workerId;
+    this.recordRss = options.recordRss;
     this.lastEnvironmentKey = options.environmentKey;
     this.reuseKey = options.reuseKey;
-    this.memoryLimit = options.memoryLimit;
-    this.memoryMetric = options.memoryMetric ?? 'heapUsed';
+    if (options.memoryLimit !== undefined) {
+      this.memoryLimit = {
+        metric: options.memoryMetric ?? 'heapUsed',
+        bytes: options.memoryLimit,
+      };
+    }
     this.onOomKill = options.onOomKill;
     this.onTestEnvironmentFallback = options.onTestEnvironmentFallback;
     this.worker = worker;
@@ -175,6 +185,7 @@ export class PoolRunner {
           type: 'start',
           workerId: this.workerId,
           compileCache,
+          ...(this.recordRss ? { traceRss: true } : {}),
         });
         await startDeferred.promise;
       } catch (err) {
@@ -399,21 +410,19 @@ export class PoolRunner {
         ...task.options,
         knownCoverageStructures: task.getKnownCoverageStructures?.(),
       };
-      const memoryMetric =
-        this.memoryLimit === undefined ? undefined : this.memoryMetric;
       this.worker.send(
         kind === 'run'
           ? {
               type: 'run',
               taskId,
               options: { ...baseOptions, type: 'run' },
-              memoryMetric,
+              memoryLimit: this.memoryLimit,
             }
           : {
               type: 'collect',
               taskId,
               options: { ...baseOptions, type: 'collect' },
-              memoryMetric,
+              memoryLimit: this.memoryLimit,
             },
       );
     } catch (err) {
@@ -439,7 +448,18 @@ export class PoolRunner {
 
   private handleResponse(response: WorkerResponse): void {
     switch (response.type) {
+      case 'memory': {
+        const { event, ...sample } = response.sample;
+        this.recordRss?.(`worker:${event}`, {
+          role: 'worker',
+          rssScope: sample.threadId === 0 ? 'worker-process' : 'shared-process',
+          ...sample,
+        });
+        return;
+      }
       case 'started':
+        this.workerPid = response.pid;
+        this.workerThreadId = response.threadId;
         this.clearStartTimer();
         this.startDeferred?.resolve();
         this.startDeferred = undefined;
@@ -484,11 +504,11 @@ export class PoolRunner {
         }
         return;
       case 'runFinished':
-        this.recordMemoryUsage(response.memory?.[this.memoryMetric]);
+        this.recordMemoryUsage(response.memory);
         this.resolveTask('run', response.taskId, response.result);
         return;
       case 'collectFinished':
-        this.recordMemoryUsage(response.memory?.[this.memoryMetric]);
+        this.recordMemoryUsage(response.memory);
         this.resolveTask('collect', response.taskId, response.result);
         return;
       case 'testEnvironmentFallback':
@@ -524,17 +544,24 @@ export class PoolRunner {
     task.resolve(result);
   }
 
-  private recordMemoryUsage(memoryUsed: number | undefined): void {
-    if (
-      this.memoryLimit !== undefined &&
-      memoryUsed !== undefined &&
-      memoryUsed >= this.memoryLimit
-    ) {
+  private recordMemoryUsage(memory: WorkerMemoryReport | undefined): void {
+    if (!this.memoryLimit) return;
+    const used = memory?.[this.memoryLimit.metric];
+    if (used !== undefined && used >= this.memoryLimit.bytes) {
       this.memoryLimitReached = true;
     }
   }
 
   private handleExit(code: number | null, signal: NodeJS.Signals | null): void {
+    if (this.workerPid !== undefined) {
+      this.recordRss?.('worker:exit', {
+        role: 'worker',
+        pid: this.workerPid,
+        threadId: this.workerThreadId,
+        exitCode: code ?? undefined,
+        signal: signal ?? undefined,
+      });
+    }
     this.clearStartTimer();
     this.clearFixtureCleanupTimer();
     this.rejectCleanup(

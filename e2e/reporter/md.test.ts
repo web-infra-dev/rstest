@@ -1,4 +1,6 @@
-import { dirname } from 'node:path';
+import fs from 'node:fs';
+import os from 'node:os';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from '@rstest/core';
 import { runRstestCli } from '../scripts';
@@ -62,7 +64,8 @@ describe('md', () => {
           "failedTests": 1,
           "passedTests": 0,
           "skippedTests": 0,
-          "todoTests": 0
+          "todoTests": 0,
+          "flakyTests": 0
         },
         "durationMs": {
           "total": 0,
@@ -162,7 +165,8 @@ describe('md', () => {
           "failedTests": 1,
           "passedTests": 0,
           "skippedTests": 0,
-          "todoTests": 0
+          "todoTests": 0,
+          "flakyTests": 0
         },
         "durationMs": {
           "total": 0,
@@ -264,7 +268,8 @@ describe('md', () => {
           "failedTests": 1,
           "passedTests": 0,
           "skippedTests": 0,
-          "todoTests": 0
+          "todoTests": 0,
+          "flakyTests": 0
         },
         "durationMs": {
           "total": 0,
@@ -383,7 +388,8 @@ describe('md', () => {
           "failedTests": 1,
           "passedTests": 0,
           "skippedTests": 0,
-          "todoTests": 0
+          "todoTests": 0,
+          "flakyTests": 0
         },
         "durationMs": {
           "total": 0,
@@ -475,7 +481,8 @@ describe('md', () => {
           "failedTests": 1,
           "passedTests": 0,
           "skippedTests": 0,
-          "todoTests": 0
+          "todoTests": 0,
+          "flakyTests": 0
         },
         "durationMs": {
           "total": 0,
@@ -577,7 +584,8 @@ describe('md', () => {
           "failedTests": 1,
           "passedTests": 0,
           "skippedTests": 0,
-          "todoTests": 0
+          "todoTests": 0,
+          "flakyTests": 0
         },
         "durationMs": {
           "total": 0,
@@ -669,7 +677,8 @@ describe('md', () => {
           "failedTests": 5,
           "passedTests": 0,
           "skippedTests": 0,
-          "todoTests": 0
+          "todoTests": 0,
+          "flakyTests": 0
         },
         "durationMs": {
           "total": 0,
@@ -698,31 +707,31 @@ describe('md', () => {
         - message: expected 1 to be 2 // Object.is equality
         - expected: 2
         - actual: 1
-        - repro: pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --testNamePattern 'agent-md > truncated case 1'
+        - repro: \`pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --config 'rstest.agentMd.truncated.config.mts' --testNamePattern 'agent-md > truncated case 1'\`
       - [F02] fixtures/agent-md/truncated.test.ts :: agent-md > truncated case 2
         - type: AssertionError
         - message: expected 2 to be 3 // Object.is equality
         - expected: 3
         - actual: 2
-        - repro: pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --testNamePattern 'agent-md > truncated case 2'
+        - repro: \`pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --config 'rstest.agentMd.truncated.config.mts' --testNamePattern 'agent-md > truncated case 2'\`
       - [F03] fixtures/agent-md/truncated.test.ts :: agent-md > truncated case 3
         - type: AssertionError
         - message: expected 3 to be 4 // Object.is equality
         - expected: 4
         - actual: 3
-        - repro: pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --testNamePattern 'agent-md > truncated case 3'
+        - repro: \`pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --config 'rstest.agentMd.truncated.config.mts' --testNamePattern 'agent-md > truncated case 3'\`
       - [F04] fixtures/agent-md/truncated.test.ts :: agent-md > truncated case 4
         - type: AssertionError
         - message: expected 4 to be 5 // Object.is equality
         - expected: 5
         - actual: 4
-        - repro: pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --testNamePattern 'agent-md > truncated case 4'
+        - repro: \`pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --config 'rstest.agentMd.truncated.config.mts' --testNamePattern 'agent-md > truncated case 4'\`
       - [F05] fixtures/agent-md/truncated.test.ts :: agent-md > truncated case 5
         - type: AssertionError
         - message: expected 5 to be 6 // Object.is equality
         - expected: 6
         - actual: 5
-        - repro: pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --testNamePattern 'agent-md > truncated case 5'
+        - repro: \`pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --config 'rstest.agentMd.truncated.config.mts' --testNamePattern 'agent-md > truncated case 5'\`
 
       ### Failure Details (first 2)
 
@@ -731,7 +740,7 @@ describe('md', () => {
       repro:
 
       \`\`\`bash
-      pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --testNamePattern 'agent-md > truncated case 1'
+      pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --config 'rstest.agentMd.truncated.config.mts' --testNamePattern 'agent-md > truncated case 1'
       \`\`\`
 
       details:
@@ -769,7 +778,7 @@ describe('md', () => {
       repro:
 
       \`\`\`bash
-      pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --testNamePattern 'agent-md > truncated case 2'
+      pnpm exec rstest 'fixtures/agent-md/truncated.test.ts' --config 'rstest.agentMd.truncated.config.mts' --testNamePattern 'agent-md > truncated case 2'
       \`\`\`
 
       details:
@@ -847,7 +856,8 @@ describe('md', () => {
           "failedTests": 0,
           "passedTests": 13,
           "skippedTests": 1,
-          "todoTests": 0
+          "todoTests": 0,
+          "flakyTests": 0
         },
         "durationMs": {
           "total": 0,
@@ -915,7 +925,8 @@ describe('md', () => {
           "failedTests": 0,
           "passedTests": 13,
           "skippedTests": 1,
-          "todoTests": 0
+          "todoTests": 0,
+          "flakyTests": 0
         },
         "durationMs": {
           "total": 0,
@@ -1075,7 +1086,8 @@ describe('md', () => {
           "failedTests": 0,
           "passedTests": 0,
           "skippedTests": 0,
-          "todoTests": 0
+          "todoTests": 0,
+          "flakyTests": 0
         },
         "durationMs": {
           "total": 0,
@@ -1185,7 +1197,8 @@ describe('md', () => {
           "failedTests": 1,
           "passedTests": 0,
           "skippedTests": 0,
-          "todoTests": 0
+          "todoTests": 0,
+          "flakyTests": 0
         },
         "durationMs": {
           "total": 0,
@@ -1388,5 +1401,306 @@ describe('md', () => {
     expect(cli.exec.process?.exitCode).toBe(0);
     expect(cli.stdout).toContain('# Rstest Test Execution Report');
     expect(cli.stdout).not.toContain('Rstest v');
+  });
+
+  it.skipIf(process.platform === 'win32')(
+    'reports partial results when interrupted by SIGINT',
+    async ({ onTestFinished }) => {
+      const { cli, expectExecFailed } = await runRstestCli({
+        command: 'rstest',
+        args: ['run', '-c', './rstest.md.config.mts'],
+        onTestFinished,
+        options: {
+          nodeOptions: {
+            cwd: join(__dirname, 'fixtures-interrupted'),
+            env: { RSTEST_PARTIAL_RESULTS: '1' },
+          },
+        },
+      });
+
+      await cli.waitForStderr('ready for interruption');
+      cli.exec.process!.kill('SIGINT');
+      await expectExecFailed();
+      expect(cli.exec.process!.exitCode).toBe(130);
+
+      const report = cli.stdout.slice(cli.stdout.indexOf('---\n'));
+      expect(normalizeStdout(report)).toMatchInlineSnapshot(`
+        "---
+        tool: "@rstest/core@<version>"
+        timestamp: "<timestamp>"
+        ---
+
+        # Rstest Test Execution Report
+
+        Test run interrupted (SIGINT).
+
+        ## Summary
+
+        \`\`\`json
+        {
+          "status": "failed",
+          "interruptedBy": "SIGINT",
+          "counts": {
+            "testFiles": 0,
+            "failedFiles": 0,
+            "tests": 2,
+            "failedTests": 1,
+            "passedTests": 1,
+            "skippedTests": 0,
+            "todoTests": 0,
+            "flakyTests": 0
+          },
+          "durationMs": {
+            "total": 0,
+            "build": 0,
+            "tests": 0
+          },
+          "snapshot": {
+            "added": 0,
+            "updated": 0,
+            "unmatched": 0,
+            "removed": 0,
+            "unchecked": 0
+          }
+        }
+        \`\`\`
+
+        ## Failures
+
+        ### [F01] interrupted.test.ts :: fails before the signal
+
+        details:
+
+        \`\`\`json
+        {
+          "testPath": "interrupted.test.ts",
+          "project": "rstest",
+          "fullName": "fails before the signal",
+          "status": "failed",
+          "duration": 0,
+          "retryCount": 0,
+          "errors": [
+            {
+              "type": "Error",
+              "message": "failure before interruption",
+              "stackFrames": []
+            }
+          ]
+        }
+        \`\`\`
+
+        console:
+
+        \`\`\`text
+        [stdout] log: ready for interruption
+        \`\`\`
+
+        "
+      `);
+    },
+  );
+
+  it('reports flaky tests in summary counts and ## Flaky Tests section', async ({
+    onTestFinished,
+  }) => {
+    const { cli } = await runRstestCli({
+      command: 'rstest',
+      args: [
+        'run',
+        '-c',
+        './rstest.githubActions.flaky.config.mts',
+        '--reporters',
+        'md',
+      ],
+      onTestFinished,
+      unsetEnv: UNSET_ENV,
+      options: {
+        nodeOptions: {
+          cwd: __dirname,
+          env: {
+            AI_AGENT: 'rstest-e2e',
+          },
+        },
+      },
+    });
+
+    await cli.exec;
+    expect(cli.exec.process?.exitCode).toBe(0);
+
+    const normalized = normalizeStdout(cli.stdout).replace(
+      /runtime: .*/,
+      'runtime: "<runtime>"',
+    );
+    expect(normalized).toMatchInlineSnapshot(`
+      "---
+      tool: "@rstest/core@<version>"
+      timestamp: "<timestamp>"
+      runtime: "<runtime>"
+      ---
+
+      # Rstest Test Execution Report
+
+      ## Summary
+
+      \`\`\`json
+      {
+        "status": "passed",
+        "counts": {
+          "testFiles": 1,
+          "failedFiles": 0,
+          "tests": 1,
+          "failedTests": 0,
+          "passedTests": 1,
+          "skippedTests": 0,
+          "todoTests": 0,
+          "flakyTests": 1
+        },
+        "durationMs": {
+          "total": 0,
+          "build": 0,
+          "tests": 0
+        },
+        "snapshot": {
+          "added": 0,
+          "updated": 0,
+          "unmatched": 0,
+          "removed": 0,
+          "unchecked": 0
+        }
+      }
+      \`\`\`
+
+      ## Tests
+
+      ### Passed
+
+      - flaky-fixtures/githubActionsFlaky.test.ts :: passes after retry
+
+      ### Skipped
+
+      None.
+
+      ## Failures
+
+      No test failures reported.
+
+      ## Flaky Tests
+
+      - flaky-fixtures/githubActionsFlaky.test.ts :: passes after retry (retry x1)
+        - previousFailure: AssertionError: expected 1 to be 2 // Object.is equality
+        - repro: \`pnpm exec rstest 'flaky-fixtures/githubActionsFlaky.test.ts' --config 'rstest.githubActions.flaky.config.mts' --testNamePattern 'passes after retry'\`
+      "
+    `);
+  });
+
+  it('omits ## Flaky Tests when flaky option is false while keeping flakyTests count', async ({
+    onTestFinished,
+  }) => {
+    const tempDir = fs.mkdtempSync(join(os.tmpdir(), 'rstest-md-flaky-'));
+    const configPath = join(tempDir, 'rstest.config.mjs');
+    fs.writeFileSync(
+      configPath,
+      `export default {
+        root: ${JSON.stringify(__dirname)},
+        include: ['flaky-fixtures/githubActionsFlaky.test.ts'],
+        retry: 1,
+        reporters: [['md', { flaky: false }]],
+      };`,
+    );
+    onTestFinished(() => {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    });
+
+    const { cli } = await runRstestCli({
+      command: 'rstest',
+      args: ['run', '-c', configPath],
+      onTestFinished,
+      unsetEnv: UNSET_ENV,
+      options: {
+        nodeOptions: {
+          cwd: __dirname,
+          env: {
+            AI_AGENT: 'rstest-e2e',
+          },
+        },
+      },
+    });
+
+    await cli.exec;
+    expect(cli.exec.process?.exitCode).toBe(0);
+
+    const [, summaryJson = ''] =
+      /## Summary\n\n```json\n([\s\S]*?)\n```/.exec(cli.stdout) ?? [];
+    expect(JSON.parse(summaryJson).counts.flakyTests).toBe(1);
+    expect(cli.stdout).not.toContain('## Flaky Tests');
+  });
+
+  it('emits runnable --root and leading-dash --config repro flags', async ({
+    onTestFinished,
+  }) => {
+    const tempDir = fs.mkdtempSync(join(os.tmpdir(), 'rstest-md-repro-'));
+    onTestFinished(() => fs.rmSync(tempDir, { recursive: true, force: true }));
+
+    const webDir = join(tempDir, 'packages', 'web');
+    fs.mkdirSync(join(webDir, 'tests'), { recursive: true });
+    fs.writeFileSync(
+      join(webDir, '-ci.mjs'),
+      "export default { include: ['tests/**/*.test.js'] };",
+    );
+    fs.writeFileSync(
+      join(webDir, 'tests', 'foo.test.js'),
+      "import { expect, it } from '@rstest/core';\nit('sample', () => { expect(1).toBe(2); });",
+    );
+
+    const { cli } = await runRstestCli({
+      command: 'rstest',
+      args: [
+        'run',
+        '--root',
+        'packages/web',
+        '-c',
+        './-ci.mjs',
+        '--reporters',
+        'md',
+      ],
+      onTestFinished,
+      unsetEnv: UNSET_ENV,
+      options: { nodeOptions: { cwd: tempDir } },
+    });
+    await cli.exec;
+    expect(cli.exec.process?.exitCode).toBe(1);
+
+    const [, file, root, config, pattern] =
+      /rstest '([^']+)' --root '([^']+)' --config '([^']+)' --testNamePattern (\S+)/.exec(
+        cli.stdout,
+      ) ?? [];
+    expect([file, root, config, pattern]).toEqual([
+      'tests/foo.test.js',
+      'packages/web',
+      './-ci.mjs',
+      'sample',
+    ]);
+
+    const { cli: rerun } = await runRstestCli({
+      command: 'rstest',
+      args: [
+        'run',
+        file!,
+        '--root',
+        root!,
+        '--config',
+        config!,
+        '--testNamePattern',
+        pattern!,
+        '--reporters',
+        'md',
+      ],
+      onTestFinished,
+      unsetEnv: UNSET_ENV,
+      options: { nodeOptions: { cwd: tempDir } },
+    });
+    await rerun.exec;
+    expect(rerun.exec.process?.exitCode).toBe(1);
+    expect(rerun.stdout).toContain('tests/foo.test.js :: sample');
   });
 });

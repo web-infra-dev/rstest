@@ -285,7 +285,31 @@ export function createNodeExecutor(
   > => {
     const { nodeProjectsToRun: projects, entriesCache } = getPlan();
     await validateRunDependencies();
-    const pool = await createPool({ context });
+    const { rss } = getTraceRun();
+    if (rss) {
+      const compiling = new Set<string>();
+      const recordCompile = (
+        name: string,
+        event: 'compile:start' | 'compile:end',
+      ) => {
+        if (event === 'compile:start') compiling.add(name);
+        else compiling.delete(name);
+        const project = getPlan().projects.find(
+          (p) => p.environmentName === name,
+        );
+        rss.record(event, {
+          project: project?.name ?? name,
+          compiling: compiling.size,
+        });
+      };
+      rsbuildInstance.onBeforeEnvironmentCompile(({ environment }) =>
+        recordCompile(environment.name, 'compile:start'),
+      );
+      rsbuildInstance.onAfterEnvironmentCompile(({ environment }) =>
+        recordCompile(environment.name, 'compile:end'),
+      );
+    }
+    const pool = await createPool({ context, rss });
     // The prebundle runs in a child process and `createRsbuildServer` does not
     // await the first compile, so build them together. Watch projects stay
     // prepared even before they have entries: adding a matching file must reuse
@@ -570,7 +594,13 @@ export function createNodeExecutor(
                     : undefined,
                 onTraceEvents: traceRun.onEvents,
                 traceSpan: span,
-                onEnqueued: () => markProjectEnqueued(p.environmentName),
+                onEnqueued: () => {
+                  traceRun.rss?.record('pool:enqueued', {
+                    project: p.name,
+                    files: sortedEntries.length,
+                  });
+                  markProjectEnqueued(p.environmentName);
+                },
               });
 
             return {

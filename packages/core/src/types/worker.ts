@@ -126,6 +126,8 @@ export type TestEnvironmentModuleReference = {
   resolvedPath: string;
   /** Optional ESM prebundle. Loading falls back to `resolvedPath`. */
   bundlePath?: string;
+  /** Probe jsdom only when forced outside the automatic compatibility matrix. */
+  probeJsdom?: boolean;
 };
 
 export type CurrentTaskInfo = Pick<
@@ -175,7 +177,9 @@ export type RunWorkerOptions = {
      * outside `context` because it is dispatch metadata, not worker state.
      */
     environmentKey: string;
+    skipFileReady?: boolean;
     updateSnapshot: SnapshotUpdateState;
+    skipSuiteEvents?: boolean;
     type: 'run' | 'collect';
     /**
      * Bytes supplied eagerly by the host. Otherwise workers load the assets.

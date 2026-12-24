@@ -23,7 +23,7 @@
     "@rstest/core": "workspace:*",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "playwright": "^1.66.0",
+    "playwright": "^1.66.1",
     "typescript": "^6.0.3"
   }
 }

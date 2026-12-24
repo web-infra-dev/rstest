@@ -1,8 +1,17 @@
-import { describe, expect, it } from '@rstest/core';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'pathe';
+import { describe, expect, it, onTestFinished } from '@rstest/core';
 import {
   buildPackageManagerReproCommand,
   computeSummary,
+  formatInlineCode,
+  formatPreviousFailureSummary,
+  getWorkerReporterOptions,
+  markInternalReporter,
   pushFencedBlock,
+  resolveReproFlags,
+  toReportCounts,
 } from '../../src/reporter/utils';
 import type { TestFileResult, TestResult } from '../../src/types';
 import { emptyFileSummary } from './helpers';
@@ -101,6 +110,129 @@ describe('computeSummary', () => {
   });
 });
 
+describe('resolveReproFlags', () => {
+  it('returns empty flags when no config file was loaded or when the default config is auto-discovered', () => {
+    expect(resolveReproFlags({ cwd: '/repo' })).toEqual({});
+    expect(
+      resolveReproFlags({
+        cwd: '/repo',
+        configFilePath: '/repo/rstest.config.ts',
+      }),
+    ).toEqual({});
+  });
+
+  it('returns a relative configPath for non-default, nested, or parent configs', () => {
+    expect(
+      resolveReproFlags({
+        cwd: '/repo',
+        configFilePath: '/repo/rstest.e2e.config.mts',
+      }),
+    ).toEqual({ configPath: 'rstest.e2e.config.mts' });
+    expect(
+      resolveReproFlags({
+        cwd: '/repo',
+        configFilePath: '/repo/configs/rstest.config.ts',
+      }),
+    ).toEqual({ configPath: 'configs/rstest.config.ts' });
+    expect(
+      resolveReproFlags({
+        cwd: '/repo/packages/web',
+        configFilePath: '/repo/rstest.base.config.ts',
+      }),
+    ).toEqual({ configPath: '../../rstest.base.config.ts' });
+  });
+
+  it('resolves --root against cwd and --config against cliRoot when --root is passed', () => {
+    expect(
+      resolveReproFlags({
+        cwd: '/repo',
+        cliRoot: '/repo/packages/web',
+        configFilePath: '/repo/packages/web/custom.config.mjs',
+      }),
+    ).toEqual({
+      root: 'packages/web',
+      configPath: 'custom.config.mjs',
+    });
+    expect(
+      resolveReproFlags({
+        cwd: '/repo',
+        cliRoot: '/repo/packages/web',
+        configFilePath: '/repo/packages/web/rstest.config.ts',
+      }),
+    ).toEqual({
+      root: 'packages/web',
+    });
+    expect(
+      resolveReproFlags({
+        cwd: '/repo',
+        cliRoot: '/repo',
+        configFilePath: '/repo/custom.config.mjs',
+      }),
+    ).toEqual({
+      root: '.',
+      configPath: 'custom.config.mjs',
+    });
+    expect(
+      resolveReproFlags({
+        cwd: '/repo',
+        cliRoot: '.',
+        configFilePath: '/repo/rstest.config.ts',
+      }),
+    ).toEqual({
+      root: '.',
+    });
+  });
+
+  it('prefixes leading-dash relative paths with ./ so CLI option parsing keeps them as values', () => {
+    expect(
+      resolveReproFlags({
+        cwd: '/repo',
+        configFilePath: '/repo/-ci.mjs',
+      }),
+    ).toEqual({ configPath: './-ci.mjs' });
+    expect(
+      resolveReproFlags({
+        cwd: '/repo',
+        cliRoot: '/repo/-web',
+        configFilePath: '/repo/-web/-ci.mjs',
+      }),
+    ).toEqual({ root: './-web', configPath: './-ci.mjs' });
+  });
+
+  it('keeps --config when an earlier default extension would shadow the selected default config', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rstest-repro-config-'));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+
+    const mtsConfig = join(dir, 'rstest.config.mts');
+    const tsConfig = join(dir, 'rstest.config.ts');
+    writeFileSync(mtsConfig, 'export default {};');
+    writeFileSync(tsConfig, 'export default {};');
+
+    expect(resolveReproFlags({ cwd: dir, configFilePath: mtsConfig })).toEqual(
+      {},
+    );
+    expect(resolveReproFlags({ cwd: dir, configFilePath: tsConfig })).toEqual({
+      configPath: 'rstest.config.ts',
+    });
+  });
+
+  it('omits cross-drive absolute paths', () => {
+    expect(
+      resolveReproFlags({
+        cwd: 'D:/repo',
+        configFilePath: 'C:/temp/rstest.config.ts',
+      }),
+    ).toEqual({});
+    expect(
+      resolveReproFlags({
+        cwd: 'D:/repo',
+        cliRoot: 'C:/other/web',
+        configFilePath: 'C:/other/web/custom.config.mjs',
+      }),
+    ).toEqual({});
+  });
+});
+
 describe('buildPackageManagerReproCommand', () => {
   it('escapes RegExp characters in the test name pattern', () => {
     expect(
@@ -113,6 +245,61 @@ describe('buildPackageManagerReproCommand', () => {
       "pnpm exec rstest 'src/index.test.ts' --testNamePattern 'parser > parses foo\\(bar\\) \\[a\\] \\+ \\$1'",
     );
   });
+
+  it('includes --root and --config when provided across package managers', () => {
+    expect(
+      buildPackageManagerReproCommand('tests/foo.test.js', 'sample', 'pnpm', {
+        root: 'packages/web',
+        configPath: 'custom.config.mjs',
+      }),
+    ).toBe(
+      "pnpm exec rstest 'tests/foo.test.js' --root 'packages/web' --config 'custom.config.mjs' --testNamePattern sample",
+    );
+    expect(
+      buildPackageManagerReproCommand(
+        'e2e/foo.test.ts',
+        'suite > runs',
+        'yarn',
+        { configPath: 'my configs/rstest.e2e.config.mts' },
+      ),
+    ).toBe(
+      "yarn exec rstest -- 'e2e/foo.test.ts' --config 'my configs/rstest.e2e.config.mts' --testNamePattern 'suite > runs'",
+    );
+  });
+
+  it('escapes line breaks in the test name pattern to keep repro single-line', () => {
+    const fullName = 'suite > line 1\r\nline 2\nline 3';
+    const command = buildPackageManagerReproCommand(
+      'src/index.test.ts',
+      fullName,
+      'pnpm',
+    );
+    expect(command).not.toMatch(/[\r\n]/);
+    expect(command).toBe(
+      "pnpm exec rstest 'src/index.test.ts' --testNamePattern 'suite > line 1\\r\\nline 2\\nline 3'",
+    );
+    const [, pattern = ''] = /--testNamePattern '([^']+)'/.exec(command) ?? [];
+    expect(new RegExp(pattern).test(fullName)).toBe(true);
+    expect(new RegExp(pattern).test('suite > line 1 line 2 line 3')).toBe(
+      false,
+    );
+  });
+});
+
+describe('formatInlineCode', () => {
+  it.each([
+    [
+      "pnpm exec rstest 'a.ts' --testNamePattern 'foo\\(bar\\)'",
+      "`pnpm exec rstest 'a.ts' --testNamePattern 'foo\\(bar\\)'`",
+    ],
+    ['returns `undefined`', '`` returns `undefined` ``'],
+    ['uses ``double`` ticks', '``` uses ``double`` ticks ```'],
+    [' bounded ', '`  bounded  `'],
+    [' leading', '` leading`'],
+    [' ', '` `'],
+  ])('wraps %j as a CommonMark code span', (input, expected) => {
+    expect(formatInlineCode(input)).toBe(expected);
+  });
 });
 
 describe('pushFencedBlock', () => {
@@ -124,5 +311,97 @@ describe('pushFencedBlock', () => {
     const lines: string[] = [];
     pushFencedBlock(lines, 'text', content);
     expect(lines.join('\n')).toBe(`${fence}text\n${content}\n${fence}\n`);
+  });
+});
+
+describe('getWorkerReporterOptions', () => {
+  it('keeps file and suite subscriptions independent across reporters', () => {
+    const file = { onTestFileReady() {} };
+    const suite = { onTestSuiteResult() {} };
+    markInternalReporter(file);
+    markInternalReporter(suite);
+
+    expect(getWorkerReporterOptions([file])).toEqual({
+      skipFileReady: false,
+      skipSuiteEvents: true,
+    });
+    expect(getWorkerReporterOptions([suite])).toEqual({
+      skipFileReady: true,
+      skipSuiteEvents: false,
+    });
+    expect(getWorkerReporterOptions([file, suite])).toEqual({
+      skipFileReady: false,
+      skipSuiteEvents: false,
+    });
+  });
+
+  it('keeps both notifications for custom reporters that can add hooks later', () => {
+    const reporter = { onTestFileStart() {} };
+    expect(getWorkerReporterOptions([reporter])).toEqual({
+      skipFileReady: false,
+      skipSuiteEvents: false,
+    });
+  });
+});
+
+describe('toReportCounts', () => {
+  it('projects every summary counter into report counts including flakyTests', () => {
+    expect(
+      toReportCounts({
+        files: { total: 3, failed: 1 },
+        tests: {
+          total: 10,
+          passed: 6,
+          failed: 1,
+          skipped: 2,
+          todo: 1,
+          flaky: 2,
+        },
+      }),
+    ).toEqual({
+      testFiles: 3,
+      failedFiles: 1,
+      tests: 10,
+      failedTests: 1,
+      passedTests: 6,
+      skippedTests: 2,
+      todoTests: 1,
+      flakyTests: 2,
+    });
+  });
+});
+
+describe('formatPreviousFailureSummary', () => {
+  it('strips ANSI, deduplicates retry errors, and truncates long summaries', () => {
+    expect(
+      formatPreviousFailureSummary(
+        {
+          retryErrors: [
+            {
+              name: 'AssertionError',
+              message: `${'\u001b[31m'}expected 1\nto be 2${'\u001b[39m'}`,
+            },
+            { name: 'AssertionError', message: 'expected 1 to be 2' },
+            { name: 'Error', message: 'network timeout' },
+          ],
+        },
+        200,
+        '... [truncated]',
+      ),
+    ).toBe('AssertionError: expected 1 to be 2; Error: network timeout');
+
+    expect(
+      formatPreviousFailureSummary(
+        {
+          retryErrors: [{ name: 'Error', message: 'a'.repeat(50) }],
+        },
+        30,
+        '... [truncated]',
+      ),
+    ).toBe('Error: aaaaaaaa... [truncated]');
+
+    expect(
+      formatPreviousFailureSummary({ retryErrors: [] }, 200, '... [truncated]'),
+    ).toBeUndefined();
   });
 });

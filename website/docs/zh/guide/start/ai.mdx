@@ -95,6 +95,6 @@ https://rstest.rs/guide/start/index.md
 
 ## Markdown reporter
 
-在 Agent 环境中未显式配置 Reporter 时，Rstest 默认启用 `md` Reporter（`['md']`），向 stdout 输出精简的 Markdown 文档供 LLM 解析。设置 `RSTEST_NO_AGENT=1` 可关闭 Agent 环境检测并保留默认的控制台 Reporter。
+在 Agent 环境中未显式配置 Reporter 时，Rstest 默认启用 `md` Reporter（`['md']`），向 stdout 输出精简的 Markdown 文档供 LLM 解析；在 [Browser Mode](/guide/browser-testing/) 下，[`browser.headless`](/config/test/browser#headless) 也会默认为 `true`。设置 `RSTEST_NO_AGENT=1` 可关闭 Agent 环境检测，恢复常规默认配置；如果只想打开浏览器窗口并继续使用 `md` Reporter，传入 `--no-browser.headless` 即可。
 
 预设、CLI 参数与配置项详情见 [Markdown Reporter](/guide/basic/reporters#markdown-reporter)。

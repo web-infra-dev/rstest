@@ -7,6 +7,7 @@ import {
   determineAgent,
   filterProjects,
   formatError,
+  getAbsolutePath,
   isTTY,
 } from '../utils';
 import { flushOutputStreams, logger } from '../utils/logger';
@@ -180,7 +181,10 @@ const runtimeOptionDefinitions: OptionDefinition[] = [
     '--browser.instances <name>',
     'Run only the configured browser instances matching these instance names or browserName values (chromium, firefox, webkit) — comma-separated and/or repeat the flag (default: all configured instances)',
   ],
-  ['--browser.headless', 'Run browser in headless mode (default: true in CI)'],
+  [
+    '--browser.headless',
+    'Run browser in headless mode (default: true in CI, AI agents, or Linux without a display)',
+  ],
   [screenshotFlag, 'Save a screenshot when a browser test fails'],
   [
     screenshotCleanFlag,
@@ -646,6 +650,7 @@ const createCliRstest = async (options: CommonOptions) => {
   ] = await Promise.all([import('./init'), import('../api/createRstest')]);
   const cwd = process.cwd();
   const loaded = await loadCliConfig(options, cwd);
+  const cliRoot = options.root ? getAbsolutePath(cwd, options.root) : undefined;
   // Instance-level flags are written to the base config before creation.
   // Every other flag replays per project through run().
   if (options.teardownTimeout !== undefined) {
@@ -657,7 +662,7 @@ const createCliRstest = async (options: CommonOptions) => {
   applyAgentReporterDefault(loaded.content, options);
   const rstest = await createRstestInstance(
     { cwd, config: loaded, configLoader: options.configLoader },
-    { embedded: false, ...cliHostRuntime() },
+    { embedded: false, cliRoot, ...cliHostRuntime() },
   );
   return { rstest, loaded };
 };

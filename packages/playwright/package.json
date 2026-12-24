@@ -1,6 +1,6 @@
 {
   "name": "@rstest/playwright",
-  "version": "1.0.0-rc.1",
+  "version": "1.0.0",
   "description": "Playwright fixture integration for Rstest",
   "keywords": [
     "rstest",
@@ -35,12 +35,12 @@
   "devDependencies": {
     "@rstest/core": "workspace:*",
     "@rstest/tsconfig": "workspace:*",
-    "playwright": "^1.66.0",
+    "playwright": "^1.66.1",
     "rstack": "catalog:",
     "typescript": "^6.0.3"
   },
   "peerDependencies": {
-    "@rstest/core": "^1.0.0-beta.0",
+    "@rstest/core": "^1.0.0",
     "playwright": "^1.49.1"
   },
   "engines": {

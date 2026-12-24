@@ -156,7 +156,7 @@ export type BrowserInstanceConfig = {
   name?: string;
   /** Required: the browser this instance runs on. */
   browserName: BrowserName;
-  /** @default project `browser.headless` (which defaults to `true` in CI). */
+  /** @default project `browser.headless` (defaults to `true` in CI, AI coding agents, or Linux without a display). */
   headless?: boolean;
   /** @default project `browser.viewport` (which defaults to `{ width: 1280, height: 720 }`). */
   viewport?: BrowserViewport;

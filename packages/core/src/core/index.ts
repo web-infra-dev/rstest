@@ -18,6 +18,7 @@ export function createRstest(
     projects,
     trace,
     cwd = process.cwd(),
+    cliRoot,
     embedded = false,
     initializeReporters,
   }: {
@@ -26,6 +27,8 @@ export function createRstest(
     trace?: boolean;
     /** Working directory; defaults to `process.cwd()`. */
     cwd?: string;
+    /** Explicit CLI `--root` directory, when provided. */
+    cliRoot?: string;
     /**
      * When true, Rstest won't install `process.on('exit' | 'SIG*')` handlers
      * or stdin shortcuts. Set by the `@rstest/core/api` adapter.
@@ -40,6 +43,7 @@ export function createRstest(
   const context = new Rstest(
     {
       cwd,
+      cliRoot,
       command,
       fileFilters,
       configFilePath: result.filePath ?? undefined,

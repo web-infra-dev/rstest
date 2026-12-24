@@ -1,5 +1,7 @@
+import { setImmediate } from 'node:timers/promises';
+import { runInNewContext } from 'node:vm';
 import { threadId } from 'node:worker_threads';
-import { beforeAll, expect } from '@rstest/core';
+import { beforeAll, expect, it } from '@rstest/core';
 import { registerExtensions } from './check';
 
 // The native process survives VM files; this also makes the checks independent
@@ -30,12 +32,31 @@ beforeAll(() => {
   expect('value').toMatchInlineSnapshot(shared ? 'latest' : '"value"');
 });
 
-expect.extend({
-  toSetupValue: (value) => ({
-    pass: value === 'setup',
-    message: () => 'expected setup',
-  }),
+const toSetupValue = (value: unknown) => ({
+  pass: value === 'setup',
+  message: () => 'expected setup',
 });
+expect.extend({ toSetupValue });
+
+if (process.env.EXPECT_EXTENSION_GC === 'true') {
+  const matcherKey = Symbol.for('rstest.e2e.expectExtension.matcher');
+  if (fileCount === 1) {
+    Reflect.set(process, matcherKey, new WeakRef(toSetupValue));
+  } else {
+    const previous: WeakRef<typeof toSetupValue> = Reflect.get(
+      process,
+      matcherKey,
+    );
+    it('collects the previous setup matcher', async () => {
+      const gc: () => void = runInNewContext('gc');
+      for (let i = 0; i < 3; i++) {
+        await setImmediate();
+        gc();
+      }
+      expect(previous.deref()).toBeUndefined();
+    });
+  }
+}
 
 expect.addSnapshotSerializer({
   test: (value) => value === 'setup',

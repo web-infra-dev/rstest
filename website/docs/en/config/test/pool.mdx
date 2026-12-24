@@ -158,7 +158,7 @@ Common values:
 
 ### `pool.memoryLimit`
 
-As a VM worker runs successive files, its memory usage can grow. `pool.memoryLimit` controls when to recycle it: after each file, Rstest checks the worker's V8 `heapUsed`. If it reaches the threshold, Rstest recycles the worker and runs subsequent files in a new one.
+After each test file, Rstest checks the VM worker's V8 `heapUsed`. When heap usage reaches `pool.memoryLimit`, Rstest may first request garbage collection (GC) to avoid an unnecessary worker restart. If heap usage remains at or above the threshold, Rstest replaces the worker.
 
 For `vmForks` and `vmThreads`, the default threshold is `system memory / maxWorkers`.
 
@@ -169,7 +169,7 @@ To set a threshold, use one of these formats:
 - A number: values in `(0, 1]` are fractions of system memory; values greater than `1` are bytes.
 - A string: supports `%`, `KB`, `KiB`, `MB`, `MiB`, `GB`, and `GiB`, such as `'25%'` or `'256MB'`.
 
-For example, this configuration runs up to 4 VM workers. After each file, a worker whose heap usage reaches `256MB` is recycled:
+This configuration runs up to 4 VM workers and sets the threshold to `256MB` per worker.
 
 ```ts filename="rstest.config.ts"
 import { defineConfig } from '@rstest/core';

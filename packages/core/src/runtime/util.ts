@@ -221,23 +221,32 @@ const formatTemplate = (template: string, param: unknown): string => {
   const values = isArrayRow ? param : [param];
   let valueIndex = 0;
   // Match both forms in one pass so inserted values are never interpolated.
+  // A `$` key is a dotted path of names in any script, so `$café` is read
+  // whole and a period that ends the sentence stays outside the key.
   // cspell:ignore sdjifo
-  return template.replace(/%[sdjifoOc%]|\$([$\w.]+)/g, (specifier, key) => {
-    if (key !== undefined) {
-      if (isArrayRow) {
-        return specifier;
-      }
-      const value = getValue(param, key);
-      return formatTitleValue('$', value);
+  const placeholders =
+    /%[sdjifoOc%]|\$([$\p{ID_Continue}]+(?:\.[$\p{ID_Continue}]+)*)/gu;
+  let title = '';
+  let start = 0;
+  for (let match; (match = placeholders.exec(template));) {
+    const [specifier, key] = match;
+    title += template.slice(start, match.index);
+    if (key === undefined) {
+      title +=
+        specifier === '%%'
+          ? '%'
+          : formatTitleValue(specifier, values[valueIndex++]);
+    } else if (isArrayRow) {
+      title += specifier;
+    } else {
+      const { value, length } = resolveProperty(param, key);
+      title += formatTitleValue('$', value);
+      // Resume after the actual key: the suffix in `$a和$b` contains another placeholder.
+      placeholders.lastIndex = match.index + 1 + length;
     }
-
-    if (specifier === '%%') {
-      return '%';
-    }
-
-    const value = values[valueIndex++];
-    return formatTitleValue(specifier, value);
-  });
+    start = placeholders.lastIndex;
+  }
+  return title + template.slice(start);
 };
 
 /**
@@ -284,17 +293,41 @@ export const formatName = (
   return formatTemplate(templateStr, param);
 };
 
-function getValue(source: any, path: string): any {
-  // a[3].b -> a.3.b
-  const paths = path.replace(/\[(\d+)\]/g, '.$1').split('.');
-  let result = source;
-  for (const p of paths) {
-    result = result?.[p];
-    if (result === undefined) {
-      return undefined;
+function resolveProperty(value: unknown, path: string) {
+  let offset = 0;
+  for (const key of path.split('.')) {
+    const start = offset;
+    offset += key.length + 1;
+    const parent: Record<string, unknown> | undefined =
+      value == null ? undefined : Object(value);
+    value = parent?.[key];
+    if (value !== undefined) continue;
+
+    // A full key wins even when its value is explicitly undefined.
+    const asciiEnd = key.search(/[^\w$]/);
+    if (asciiEnd === -1 || (parent && key in parent)) continue;
+
+    // A Proxy can return a value for a key that fails the `in` check.
+    // Read each candidate once, starting with the Unicode name in `$naïve$b`.
+    const next = key.indexOf('$', asciiEnd);
+    if (next !== -1) {
+      const name = key.slice(0, next);
+      value = parent?.[name];
+      if (asciiEnd === 0 || value !== undefined || (parent && name in parent)) {
+        return { value, length: start + next };
+      }
+    }
+
+    // In `$task.ms毫秒和$count`, a missing path must still leave `毫秒和$count`
+    // for the template scanner.
+    if (asciiEnd === 0) continue;
+    const prefix = key.slice(0, asciiEnd);
+    value = parent?.[prefix];
+    if (next !== -1 || value !== undefined || (parent && prefix in parent)) {
+      return { value, length: start + asciiEnd };
     }
   }
-  return result;
+  return { value, length: path.length };
 }
 
 export function isTemplateStringsArray(

@@ -12,22 +12,32 @@ const RPC_TAG = '__rstest_rpc__' as const;
 export type WorkerCompileCache = 'prime' | 'reuse';
 
 export type WorkerRequest =
-  | { type: 'start'; workerId: number; compileCache?: WorkerCompileCache }
+  | {
+      type: 'start';
+      workerId: number;
+      compileCache?: WorkerCompileCache;
+      traceRss?: boolean;
+    }
   | { type: 'cleanup' }
   | {
       type: 'run';
       taskId: number;
       options: RunWorkerOptions['options'] & { type: 'run' };
-      memoryMetric?: keyof WorkerMemoryReport;
+      memoryLimit?: WorkerMemoryLimit;
     }
   | {
       type: 'collect';
       taskId: number;
       options: RunWorkerOptions['options'] & { type: 'collect' };
-      memoryMetric?: keyof WorkerMemoryReport;
+      memoryLimit?: WorkerMemoryLimit;
     };
 
 export type CollectTaskResult = ListCommandResult;
+
+export type WorkerMemoryLimit = {
+  metric: keyof WorkerMemoryReport;
+  bytes: number;
+};
 
 export type WorkerMemoryReport = {
   /** Resident set size (bytes) sampled just before the worker sent the response. */
@@ -52,8 +62,25 @@ type TransportSerializedError = {
   cause?: unknown;
 };
 
+export type WorkerRssSample = NodeJS.MemoryUsage & {
+  event:
+    | 'start'
+    | 'sample'
+    | 'task:start'
+    | 'task:end'
+    | 'cleanup:start'
+    | 'cleanup:end';
+  pid: number;
+  threadId: number;
+  sampledAt: number;
+  taskId?: number;
+  project?: string;
+  testPath?: string;
+};
+
 export type WorkerResponse =
-  | { type: 'started'; pid: number }
+  | { type: 'started'; pid: number; threadId?: number }
+  | { type: 'memory'; sample: WorkerRssSample }
   | { type: 'cleanupFinished'; error?: TransportSerializedError }
   | {
       type: 'workerCleanupStarted';

@@ -10,10 +10,41 @@ import { Rstest } from '../src/core/rstest';
 import type { RstestConfig } from '../src/types';
 import { normalizeBuildCache, resolveProjectBuildCache } from '../src/utils';
 
+const mockStdEnv = rs.hoisted(() => ({
+  isCI: false,
+  detectAgent: rs.fn((): { name?: string } => ({})),
+}));
+
 // Mock std-env to ensure consistent snapshot across environments
 rs.mock('std-env', () => ({
-  isCI: false,
+  get isCI() {
+    return mockStdEnv.isCI;
+  },
+  detectAgent: () => mockStdEnv.detectAgent(),
 }));
+
+const withPlatform = (platform: NodeJS.Platform, fn: () => void) => {
+  const original = Object.getOwnPropertyDescriptor(process, 'platform')!;
+  Object.defineProperty(process, 'platform', { ...original, value: platform });
+  try {
+    fn();
+  } finally {
+    Object.defineProperty(process, 'platform', original);
+  }
+};
+
+beforeEach(() => {
+  mockStdEnv.isCI = false;
+  mockStdEnv.detectAgent.mockReturnValue({});
+  rs.stubEnv('DISPLAY', ':99');
+  rs.stubEnv('WAYLAND_DISPLAY', undefined);
+  rs.stubEnv('RSTEST_NO_AGENT', undefined);
+  rs.stubEnv('ANTIGRAVITY_AGENT', undefined);
+});
+
+afterEach(() => {
+  rs.unstubAllEnvs();
+});
 
 describe('mergeRstestConfig', () => {
   it('should merge config correctly with default config', () => {
@@ -65,6 +96,34 @@ describe('mergeRstestConfig', () => {
     },
   );
 
+  it('overrides only the pool type when a later config uses shorthand', () => {
+    const { pool } = mergeRstestConfig(
+      {
+        pool: {
+          type: 'forks',
+          maxWorkers: 2,
+          execArgv: ['--trace-warnings'],
+        },
+      },
+      { pool: 'vmForks' },
+    );
+
+    expect(pool).toEqual({
+      type: 'vmForks',
+      maxWorkers: 2,
+      execArgv: ['--trace-warnings'],
+    });
+  });
+
+  it('keeps a shorthand pool type when a later config sets worker options', () => {
+    const { pool } = mergeRstestConfig(
+      { pool: 'vmForks' },
+      { pool: { maxWorkers: 2 } },
+    );
+
+    expect(pool).toEqual({ type: 'vmForks', maxWorkers: 2 });
+  });
+
   it('should handle globalSetup array conversion', () => {
     const merged = withDefaultConfig({
       globalSetup: './single-global-setup.ts',
@@ -73,12 +132,73 @@ describe('mergeRstestConfig', () => {
     expect(merged.globalSetup).toEqual(['./single-global-setup.ts']);
   });
 
+  it.each(['setupFiles', 'globalSetup'] as const)(
+    'appends consecutive %s strings in layer order',
+    (key) => {
+      const merged = mergeRstestConfig(
+        { [key]: './base.ts' },
+        { [key]: './preset.ts' },
+        { [key]: ['./first.ts', './second.ts'] },
+        { [key]: './local.ts' },
+      );
+
+      expect(merged[key]).toEqual([
+        './base.ts',
+        './preset.ts',
+        './first.ts',
+        './second.ts',
+        './local.ts',
+      ]);
+    },
+  );
+
   it('accepts a single-element reporter tuple', () => {
     // `[name]` is a valid runtime form (options default to `{}`); pin it at the
     // type level so the union cannot silently drop it again.
     const reporters: NonNullable<RstestConfig['reporters']> = [['default']];
 
     expect(withDefaultConfig({ reporters }).reporters).toEqual([['default']]);
+  });
+
+  it('runs console filters in order until a filter returns false', async () => {
+    const calls: string[] = [];
+    const config = await resolveExtends({
+      extends: [
+        {
+          onConsoleLog(content, type) {
+            calls.push(`first:${type}:${content}`);
+            return content !== 'skip';
+          },
+        },
+        {
+          onConsoleLog(content, type) {
+            calls.push(`second:${type}:${content}`);
+            return type === 'stderr' ? false : undefined;
+          },
+        },
+      ],
+      onConsoleLog(content, type) {
+        calls.push(`local:${type}:${content}`);
+        return content !== 'hide';
+      },
+    });
+
+    const { onConsoleLog } = withDefaultConfig(config);
+    expect(onConsoleLog?.('skip', 'stdout')).toBe(false);
+    expect(onConsoleLog?.('warn', 'stderr')).toBe(false);
+    expect(onConsoleLog?.('hide', 'stdout')).toBe(false);
+    expect(onConsoleLog?.('pass', 'stdout')).toBe(true);
+    expect(calls).toEqual([
+      'first:stdout:skip',
+      'first:stderr:warn',
+      'second:stderr:warn',
+      'first:stdout:hide',
+      'second:stdout:hide',
+      'local:stdout:hide',
+      'first:stdout:pass',
+      'second:stdout:pass',
+      'local:stdout:pass',
+    ]);
   });
 
   it('should merge expect.poll with its defaults', () => {
@@ -96,6 +216,63 @@ describe('mergeRstestConfig', () => {
         timeout: 200,
       },
     });
+  });
+
+  it('keeps same-environment options through shorthand and partial overrides', () => {
+    const merged = mergeRstestConfig(
+      {
+        testEnvironment: {
+          name: 'jsdom',
+          options: { url: 'https://example.com/' },
+          prebundle: false,
+        },
+      },
+      { testEnvironment: 'jsdom' },
+      {
+        testEnvironment: {
+          name: 'jsdom',
+          options: { pretendToBeVisual: true },
+        },
+      },
+    );
+
+    expect(merged.testEnvironment).toEqual({
+      name: 'jsdom',
+      options: { url: 'https://example.com/', pretendToBeVisual: true },
+      prebundle: false,
+    });
+  });
+
+  it('preserves array merging for two configs of the same environment', () => {
+    const merged = mergeRstestConfig(
+      { testEnvironment: { name: 'jsdom', options: { tags: ['a'] } } },
+      { testEnvironment: { name: 'jsdom', options: { tags: ['b'] } } },
+    );
+
+    expect(merged.testEnvironment).toEqual({
+      name: 'jsdom',
+      options: { tags: ['a', 'b'] },
+    });
+  });
+
+  it('drops environment-specific settings when switching environments', () => {
+    const preset = {
+      testEnvironment: {
+        name: 'jsdom',
+        options: { pretendToBeVisual: true },
+        prebundle: false,
+      },
+    } satisfies RstestConfig;
+
+    for (const testEnvironment of [
+      'happy-dom',
+      { name: 'happy-dom' },
+    ] as const) {
+      const merged = mergeRstestConfig(preset, { testEnvironment });
+      expect(withDefaultConfig(merged).testEnvironment).toEqual({
+        name: 'happy-dom',
+      });
+    }
   });
 
   it('should preserve test environment prebundle configuration', () => {
@@ -120,6 +297,17 @@ describe('mergeRstestConfig', () => {
     ).toEqual({
       name: 'jsdom',
     });
+  });
+
+  it('uses the last configured snapshot path resolver across presets', () => {
+    const resolveSnapshotPath = (path: string) => `${path}.custom`;
+    const merged = mergeRstestConfig(
+      { resolveSnapshotPath: () => 'preset.snap' },
+      { resolveSnapshotPath },
+      { globals: true },
+    );
+
+    expect(merged.resolveSnapshotPath).toBe(resolveSnapshotPath);
   });
 
   it('should override forceRerunTriggers', () => {
@@ -474,6 +662,25 @@ describe('mergeRstestConfig', () => {
     });
   });
 
+  it('keeps defaults excluded from the merge after an override', async () => {
+    const config = await resolveExtends({
+      extends: [
+        { exclude: ['**/old/**'] },
+        { exclude: { patterns: ['**/custom/**'], override: true } },
+        { exclude: ['**/more/**'] },
+      ],
+      exclude: { patterns: ['**/local/**'], override: false },
+    });
+
+    const { exclude } = withDefaultConfig(config);
+    expect(exclude.patterns).toEqual([
+      '**/custom/**',
+      '**/more/**',
+      '**/local/**',
+      '**/dist/.rstest-temp',
+    ]);
+  });
+
   it('should merge exclude correctly', () => {
     expect(
       mergeRstestConfig(
@@ -490,6 +697,7 @@ describe('mergeRstestConfig', () => {
     ).toEqual({
       exclude: {
         patterns: ['**/dist/**'],
+        override: true,
       },
     });
 
@@ -533,6 +741,7 @@ describe('mergeRstestConfig', () => {
     ).toEqual({
       exclude: {
         patterns: ['**/aa/**'],
+        override: true,
       },
     });
   });
@@ -845,5 +1054,182 @@ describe('default reporter selection', () => {
     // env-driven default must match the non-CI branch and `isGithubActions()`.
     expect(isGithubActions()).toBe(false);
     expect(getDefaultReporters()).toEqual(['default']);
+  });
+});
+
+describe('default browser.headless', () => {
+  const resolveBrowser = (
+    browser: RstestConfig['browser'] = {
+      enabled: true,
+      provider: 'playwright',
+    },
+  ) => withDefaultConfig({ browser }).browser;
+
+  it.each(['darwin', 'win32'] as const)(
+    'defaults to false on %s outside CI and AI agents',
+    (platform) => {
+      withPlatform(platform, () => {
+        rs.stubEnv('DISPLAY', undefined);
+        rs.stubEnv('WAYLAND_DISPLAY', undefined);
+
+        expect(resolveBrowser()).toMatchObject({
+          headless: false,
+          screenshotFailures: false,
+        });
+      });
+    },
+  );
+
+  it('defaults to true in CI', () => {
+    mockStdEnv.isCI = true;
+
+    withPlatform('darwin', () => {
+      expect(resolveBrowser()).toMatchObject({
+        headless: true,
+        screenshotFailures: true,
+      });
+    });
+  });
+
+  it('defaults to true in AI agent environments', () => {
+    withPlatform('darwin', () => {
+      mockStdEnv.detectAgent.mockReturnValue({ name: 'claude' });
+      expect(resolveBrowser()).toMatchObject({
+        headless: true,
+        screenshotFailures: true,
+      });
+    });
+  });
+
+  it('defaults to true under ANTIGRAVITY_AGENT fallback', () => {
+    withPlatform('darwin', () => {
+      rs.stubEnv('ANTIGRAVITY_AGENT', '1');
+      expect(resolveBrowser()).toMatchObject({
+        headless: true,
+        screenshotFailures: true,
+      });
+    });
+  });
+
+  it('respects RSTEST_NO_AGENT=1 when opting out of AI agent headless default', () => {
+    withPlatform('darwin', () => {
+      mockStdEnv.detectAgent.mockReturnValue({ name: 'claude' });
+      rs.stubEnv('RSTEST_NO_AGENT', '1');
+      expect(resolveBrowser()).toMatchObject({
+        headless: false,
+        screenshotFailures: false,
+      });
+    });
+  });
+
+  it.each([
+    [undefined, undefined],
+    ['', ''],
+    ['   ', '  '],
+  ] as const)(
+    'defaults to true on Linux without a display (DISPLAY=%j, WAYLAND_DISPLAY=%j), even with RSTEST_NO_AGENT=1',
+    (display, wayland) => {
+      withPlatform('linux', () => {
+        rs.stubEnv('RSTEST_NO_AGENT', '1');
+        rs.stubEnv('DISPLAY', display);
+        rs.stubEnv('WAYLAND_DISPLAY', wayland);
+
+        expect(resolveBrowser()).toMatchObject({
+          headless: true,
+          screenshotFailures: true,
+        });
+      });
+    },
+  );
+
+  it.each([
+    [':99', undefined],
+    [undefined, 'wayland-0'],
+  ] as const)(
+    'defaults to false on Linux with a display (DISPLAY=%j, WAYLAND_DISPLAY=%j)',
+    (display, wayland) => {
+      withPlatform('linux', () => {
+        rs.stubEnv('DISPLAY', display);
+        rs.stubEnv('WAYLAND_DISPLAY', wayland);
+
+        expect(resolveBrowser()).toMatchObject({
+          headless: false,
+          screenshotFailures: false,
+        });
+      });
+    },
+  );
+
+  it('preserves explicit browser.headless and browser.screenshotFailures overrides', () => {
+    mockStdEnv.isCI = true;
+    mockStdEnv.detectAgent.mockReturnValue({ name: 'claude' });
+
+    withPlatform('linux', () => {
+      rs.stubEnv('DISPLAY', undefined);
+      rs.stubEnv('WAYLAND_DISPLAY', undefined);
+
+      expect(
+        resolveBrowser({
+          enabled: true,
+          provider: 'playwright',
+          headless: false,
+        }),
+      ).toMatchObject({
+        headless: false,
+        screenshotFailures: false,
+      });
+
+      expect(
+        resolveBrowser({
+          enabled: true,
+          provider: 'playwright',
+          screenshotFailures: false,
+        }),
+      ).toMatchObject({
+        headless: true,
+        screenshotFailures: false,
+      });
+    });
+  });
+
+  it('applies the default consistently across Rstest projects while respecting per-project overrides', () => {
+    mockStdEnv.detectAgent.mockReturnValue({ name: 'claude' });
+
+    withPlatform('darwin', () => {
+      const context = new Rstest(
+        {
+          cwd: __dirname,
+          command: 'watch',
+          projects: [
+            {
+              config: {
+                name: 'default-browser',
+                browser: { enabled: true, provider: 'playwright' },
+              },
+            },
+            {
+              config: {
+                name: 'explicit-headed',
+                browser: {
+                  enabled: true,
+                  provider: 'playwright',
+                  headless: false,
+                },
+              },
+            },
+          ],
+        },
+        {},
+      );
+
+      expect(context.projects[0]!.normalizedConfig.browser).toMatchObject({
+        headless: true,
+        screenshotFailures: true,
+      });
+      expect(context.projects[1]!.normalizedConfig.browser).toMatchObject({
+        headless: false,
+        screenshotFailures: false,
+      });
+    });
   });
 });

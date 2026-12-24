@@ -60,7 +60,7 @@ Rstest 使用 Rspack 按依赖图打包测试，通过内置 SWC loader 无需�
 
 ### VM 模式 \{#vm-mode}
 
-当 worker 启动和依赖编译占用较多时间时，可以尝试 VM 模式提供的 `vmForks` 和 `vmThreads` pool。它们复用子进程或 worker 线程，同时为每个测试文件创建独立的 `vm.Context` 与模块依赖图，减少重复启动和编译开销。建议先使用默认的 `forks` pool，切换前在[选择 pool](/config/test/pool) 中确认内存回收与兼容性要求。
+当 worker 启动和依赖加载占用较多时间时，可以尝试 VM 模式提供的 `vmForks` 和 `vmThreads` pool。它们复用子进程或 worker 线程，同时为每个测试文件创建独立的 `vm.Context` 与模块缓存，减少重复启动和模块加载开销。建议先使用默认的 `forks` pool，切换前在[如何选择 pool 类型](/config/test/pool#如何选择-pool-类型)中确认内存回收与兼容性要求。
 
 ### 性能分析与调试 \{#profiling-and-debugging}
 
@@ -82,7 +82,7 @@ Rstest 使用 Rspack 按依赖图打包测试，通过内置 SWC loader 无需�
 
 ### Reporter 与 CI 集成 \{#reporters-and-ci-integration}
 
-内置 `default`、`verbose`、`junit`、`json`、`github-actions`、`md` 等多种 [Reporter](/guide/basic/reporters)，既可导出 JUnit XML 或在 GitHub 上直接标注失败位置，也支持编写自定义 Reporter。对于需要深度集成的平台或工具，可为用例附加结构化 [Metadata](/guide/advanced/metadata)，并通过 [JavaScript API](/api/javascript-api/instance) 以代码方式创建并调度测试运行。工作流示例见 [CI 指南](/guide/advanced/ci)。
+内置 `default`、`dot`、`verbose`、`junit`、`json`、`blob`、`github-actions`、`md` 等多种 [Reporter](/guide/basic/reporters)，既可导出 JUnit XML 或在 GitHub 上直接标注失败位置，也支持编写自定义 Reporter。对于需要深度集成的平台或工具，可为用例附加结构化 [Metadata](/guide/advanced/metadata)，并通过 [JavaScript API](/api/javascript-api/instance) 以代码方式创建并调度测试运行。工作流示例见 [CI 指南](/guide/advanced/ci)。
 
 ## AI 与 Coding Agent \{#ai-and-coding-agents}
 

@@ -1,7 +1,8 @@
 import { defineConfig } from '@rstest/core';
 
 export default defineConfig({
-  globalSetup: ['./setups/defaultExport.ts', './setups/namedExports.ts'],
+  globalSetup: './setups/namedExports.ts',
+  extends: { globalSetup: './setups/defaultExport.ts' },
   plugins: [
     {
       name: 'test-global-teardown-order',

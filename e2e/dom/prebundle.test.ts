@@ -78,8 +78,32 @@ describe.for(['jsdom', 'happy-dom'])('%s prebundle fallback', (environment) => {
   );
 });
 
+it.for(['forks', 'threads', 'vmForks', 'vmThreads'] as const)(
+  'falls back to native jsdom when the prebundle constructor fails under %s',
+  async (pool, { onTestFinished }) => {
+    const { cli, expectExecSuccess } = await runRstestCli({
+      command: 'rstest',
+      args: ['run', '--project', 'jsdom', '--pool.type', pool],
+      options: {
+        nodeOptions: {
+          cwd,
+          env: {
+            PREBUNDLE_FAILURE: 'constructor',
+            NODE_OPTIONS: `--require=${JSON.stringify(preload)}`,
+          },
+        },
+      },
+      onTestFinished,
+    });
+    await expectExecSuccess();
+    expect(cli.log).toContain('injected jsdom constructor failure');
+    expect(cli.log).toContain('falling back to its native entry');
+    expect(cli.stdout).toContain('Tests 1 passed');
+  },
+);
+
 it.for(['forks', 'threads'] as const)(
-  'probes jsdom once during build and shares the isolated %s cache',
+  'skips the supported jsdom probe and publishes the isolated %s cache before setup',
   async (pool, { onTestFinished }) => {
     const tempDir = fs.mkdtempSync(
       path.join(os.tmpdir(), 'rstest-jsdom-probe-'),
@@ -123,27 +147,26 @@ it.for(['forks', 'threads'] as const)(
     await expectExecSuccess();
     expect(cli.stdout).toContain('Tests 1 passed');
 
-    const setups = fs
+    const events = fs
       .readFileSync(logPath, 'utf8')
       .trim()
       .split('\n')
-      .map((line): { pid: number; directory?: string } => JSON.parse(line));
-    expect(setups).toHaveLength(2);
-    const [probe, worker] = setups;
-    assert.ok(probe && worker);
-    expect(probe.pid).not.toBe(worker.pid);
-    expect(probe.directory).toBe(worker.directory);
+      .map((line): { event: string; directory?: string } => JSON.parse(line));
+    const worker = events.at(-1);
+    assert.ok(worker);
     const [major = 0, minor = 0] = process.versions.node.split('.').map(Number);
     const supportsReadOnly = major > 26 || (major === 26 && minor >= 8);
     if (
       typeof nodeModule.flushCompileCache === 'function' &&
       (pool === 'forks' || supportsReadOnly)
     ) {
-      assert.ok(probe.directory);
-      expect(probe.directory).toContain('rstest-worker-');
-      expect(fs.existsSync(path.dirname(probe.directory))).toBe(false);
+      expect(events.map(({ event }) => event)).toEqual(['flush', 'setup']);
+      assert.ok(worker.directory);
+      expect(worker.directory).toContain('rstest-worker-');
+      expect(fs.existsSync(path.dirname(worker.directory))).toBe(false);
     } else {
-      expect(probe.directory).toBeUndefined();
+      expect(events.map(({ event }) => event)).toEqual(['setup']);
+      expect(worker.directory).toBeUndefined();
     }
   },
 );
@@ -223,4 +246,35 @@ it('falls back to native jsdom when the prebundle fails its compatibility probe'
   expect(cli.log).toContain('falling back to its native entry');
   expect(cli.log).toContain('injected prebundle probe failure');
   expect(cli.stdout).toContain('Tests 1 passed');
+});
+
+describe('jsdom 31 compatibility', () => {
+  const [major = 0, minor = 0, patch = 0] = process.versions.node
+    .split('.')
+    .map(Number);
+  const supported =
+    major >= 26 ||
+    (major === 24 && minor >= 15) ||
+    (major === 22 && (minor > 22 || (minor === 22 && patch >= 2)));
+
+  it.skipIf(!supported)(
+    'loads the automatic bundle and native jsdom 31',
+    async ({ onTestFinished }) => {
+      const { cli, expectExecSuccess } = await runRstestCli({
+        command: 'rstest',
+        args: ['run'],
+        options: {
+          nodeOptions: {
+            cwd: fileURLToPath(new URL('./fixtures-jsdom-31', import.meta.url)),
+            env: { DEBUG: 'rstest' },
+          },
+        },
+        onTestFinished,
+      });
+      await expectExecSuccess();
+      expect(cli.stdout).toContain('loaded bundled test environment jsdom');
+      expect(cli.log).not.toContain('falling back to its native entry');
+      expect(cli.stdout).toContain('Tests 4 passed');
+    },
+  );
 });

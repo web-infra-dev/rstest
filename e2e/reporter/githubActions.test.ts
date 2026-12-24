@@ -446,6 +446,9 @@ it.skipIf(!process.env.CI)(
           `**${label}**:\n\n\`\`\`\`\`text\n${content}\n\`\`\`\`\`\n`,
         );
       }
+      expect(stepSummary).toContain(
+        "pnpm exec rstest 'fixtures/summaryTruncation.test.ts' --config 'rstest.githubActions.longSummary.config.mts' --testNamePattern 'reports the following failure'",
+      );
       expect(stepSummary.trimEnd().endsWith('</details>')).toBe(true);
     } finally {
       fs.rmSync(stepSummaryPath, { force: true });
