@@ -384,10 +384,18 @@ export const loadModule = async ({
  * every project's runtime chunk is accumulated and kept — see
  * `keptRuntimeChunks`.
  * See https://github.com/web-infra-dev/rstest/issues/1373.
+ *
+ * `entryPaths` are the finished file's setup and test entry chunks. Evaluating
+ * an entry chunk runs its entry module, so those must load again for each file.
+ * Every other chunk only exports module factories, and each entry registers
+ * them with the runtime again, so the evaluated instance is reused instead of
+ * being compiled again for every file. Without `entryPaths`, only the runtime
+ * chunks are kept.
  */
 export const clearModuleCache = (
   keep?: string,
   evictAssetPaths?: readonly string[],
+  entryPaths?: readonly string[],
 ): void => {
   clearLoaderCache({
     cache: esmCache,
@@ -395,6 +403,11 @@ export const clearModuleCache = (
     accumulatedAssetFiles,
     keep,
     evictAssetPaths,
+    // A chunk that failed to link or evaluate must be loaded again.
+    isReusable: entryPaths
+      ? (distPath, esm) =>
+          esm.status === 'evaluated' && !entryPaths.includes(distPath)
+      : undefined,
   });
 };
 

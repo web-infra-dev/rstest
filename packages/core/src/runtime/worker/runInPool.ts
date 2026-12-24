@@ -918,11 +918,17 @@ export async function runInPool(
         // files. Its cache-control runtime invalidates setup and the next current
         // entry immediately before that file loads. Evict the finished test entry
         // asset once coverage no longer needs loaded source buffers.
+        // The ESM loader also keeps the shared chunks, so only entry chunks are
+        // compiled for each file. The CommonJS loader needs no entry list: the
+        // kept runtime does not require an installed chunk again.
         const evictAssetPaths =
           !coverageProvider || coverageProvider.needsCollectAssets === false
             ? [distPath]
             : undefined;
-        clearModuleCache(runtimeDistPath, evictAssetPaths);
+        clearModuleCache(runtimeDistPath, evictAssetPaths, [
+          distPath,
+          ...setupEntries.map((entry) => entry.distPath),
+        ]);
       }
     } catch (error) {
       errors.push(error);

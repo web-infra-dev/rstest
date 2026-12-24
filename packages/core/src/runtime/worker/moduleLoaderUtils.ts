@@ -59,23 +59,26 @@ export const defineRstestRequireResolve =
       : createNativeRequire(resolveBase).resolve(specifier, options);
   };
 
-export const clearLoaderCache = ({
+export const clearLoaderCache = <T>({
   cache,
   keptRuntimeChunks,
   accumulatedAssetFiles,
   keep,
   evictAssetPaths,
+  isReusable,
 }: {
-  cache: Map<string, unknown>;
+  cache: Map<string, T>;
   keptRuntimeChunks: Set<string>;
   accumulatedAssetFiles: AssetFiles;
   keep?: string;
   evictAssetPaths?: readonly string[];
+  /** Whether a loaded chunk other than a runtime chunk can serve later files. */
+  isReusable?: (distPath: string, module: T) => boolean;
 }): void => {
   if (keep) {
     keptRuntimeChunks.add(keep);
-    for (const key of cache.keys()) {
-      if (!keptRuntimeChunks.has(key)) {
+    for (const [key, module] of cache) {
+      if (!keptRuntimeChunks.has(key) && !isReusable?.(key, module)) {
         cache.delete(key);
       }
     }
