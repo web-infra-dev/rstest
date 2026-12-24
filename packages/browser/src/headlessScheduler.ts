@@ -360,11 +360,9 @@ export const createHeadlessScheduler = async ({
       resolveDone = resolve;
     });
 
-    // Event-driven death detection (vitest-style): a renderer crash or an
-    // unexpected page close produces no further messages, so fail the file at
-    // once. Per-test/hook timeouts are enforced inside the runner, so the host
-    // deliberately keeps no execution-duration watchdog. Our own teardown
-    // close is ignored because `settled`/`run.cancelled` are set by then.
+    // The runner document owns test and hook timeouts. If it disappears,
+    // fail immediately without imposing a time limit on the entire file.
+    // Our own teardown has already marked the run as settled or cancelled.
     const crashDeferred = createDeferred<string>();
     const onPageDead = (reason: string): void => {
       if (settled || run.cancelled || !runLifecycle.isTokenActive(run.token)) {
@@ -619,8 +617,22 @@ export const createHeadlessScheduler = async ({
         // this identity; results and screenshot RPCs attribute through it too.
         instanceName: file.row.instanceName,
       };
+      // The first top-level document is runner.html. A second one replaces
+      // the runner even on reload. Hash and history changes do not rerun
+      // the init script, and child frames must not count as runner pages.
+      const documentStart = '__rstest_document_start__';
+      let runnerDocumentStarted = false;
+      await page.exposeFunction(documentStart, () => {
+        if (runnerDocumentStarted) {
+          onPageDead(
+            `Browser page navigated away while running ${activeFile.testPath}.`,
+          );
+        }
+        runnerDocumentStarted = true;
+      });
       await page.addInitScript(
-        `window.__RSTEST_BROWSER_OPTIONS__ = ${serializeForInlineScript(inlineOptions)};`,
+        `if (window === window.top) window.${documentStart}();
+         window.__RSTEST_BROWSER_OPTIONS__ = ${serializeForInlineScript(inlineOptions)};`,
       );
 
       const projectServer = projectServers.get(file.projectName);
