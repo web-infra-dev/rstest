@@ -19,6 +19,18 @@
   --rstest-on-brand: #012b20;
 }
 
+.rp-doc img.rstest-dark-only {
+  display: none;
+}
+
+.dark .rp-doc img.rstest-light-only {
+  display: none;
+}
+
+.dark .rp-doc img.rstest-dark-only {
+  display: block;
+}
+
 // Restore Rspress's brand-tinted active sidebar and TOC highlights (overridden
 // to neutral tones by @rstackjs/doc-ui/theme.css).
 .rp-sidebar-item--active,

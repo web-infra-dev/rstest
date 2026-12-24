@@ -39,6 +39,7 @@ cpuprofile
 craco
 crossorigin
 ctsx
+Daangn
 datauri
 dedupe
 deepmerge
@@ -69,6 +70,7 @@ flexbugs
 fnames
 frontends
 fullhash
+Geti
 globalsetup
 Grotesk
 gzipped
@@ -154,6 +156,7 @@ quxx
 RANDOMBYTESREQUEST
 rasterizes
 rebranded
+Redpanda
 resvg
 rolldown
 rootdir
