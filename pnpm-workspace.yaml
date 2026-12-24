@@ -29,6 +29,7 @@ catalog:
   rstack: ^0.10.0
 
 overrides:
+  '@rspack/core': 'npm:@rspack-canary/core@2.4.0-canary-e2aa7d44-20261224092510'
   # Keep bundlerChain types aligned until Rslib depends on Rsbuild 2.4.
   '@rslib/core>@rsbuild/core': 'catalog:'
 
