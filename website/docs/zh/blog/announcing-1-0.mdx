@@ -37,6 +37,7 @@ Rstest 是基于 Rspack 的 JavaScript 测试框架，提供兼容 Jest、Vitest
 - **[更快、更省内存](#rspack-powered-execution)**：把依赖分析与环境预打包前移到构建阶段。[实际项目](#real-world-adoption)中，Redpanda Console 集成测试耗时减少 **72%**，Khan Academy Perseus 从 Jest 迁移后测试耗时减少 **30%–47%**。
 - **[复用已有构建配置](#reuse-build-config)**：通过适配器直接继承 Rsbuild、Rslib、Rspack 或自定义工具链配置，减少重复维护。
 - **[覆盖完整测试链路](#from-unit-to-e2e)**：同一套配置覆盖 Node.js、DOM、真实浏览器组件测试、Module Federation 与 Playwright E2E。
+- **[Agent 友好的测试体验](#agent-friendly-testing)**：在 Agent 环境中自动启用精简的 Markdown Reporter，并配套官方 Agent Skills 辅助迁移、编写与排查。
 - **[1.0 稳定化与提速减内存](#towards-stable-1-0)**：稳定 Reporter API 与 JavaScript API，相比 0.12.6 多项典型场景耗时再降 5%–16%，jsdom 峰值内存降幅超 30%。
 
 ## 真实项目实践 \{#real-world-adoption}
@@ -245,6 +246,22 @@ test('page title', async ({ page }) => {
 
 > 请参考 [E2E 测试](/guide/basic/e2e-testing)了解更多。
 
+## Agent 友好的测试体验 \{#agent-friendly-testing}
+
+随着 Coding Agent 越来越多地参与日常开发，测试反馈是否清晰、迁移和排查是否顺手，同样影响着开发效率。
+
+在 Agent 环境中运行时，Rstest 会自动启用面向 Agent 设计的 [Markdown Reporter](/guide/basic/reporters#markdown-reporter)（也可通过 `--reporters=md` 显式启用），以结构化的 Markdown 输出测试结果与失败复现命令，减少冗余输出与 Token 消耗，让 Agent 更快定位并修复问题。
+
+同时，我们在 [rstackjs/agent-skills](https://github.com/rstackjs/agent-skills) 提供了官方 Agent Skills，覆盖迁移、编写与排查等常见测试场景：
+
+- [migrate-to-rstest](https://github.com/rstackjs/agent-skills#migrate-to-rstest)：自动识别现有 Jest 或 Vitest 配置并辅助完成迁移。
+- [rstest-best-practices](https://github.com/rstackjs/agent-skills#rstest-best-practices)：提供 Rstest 配置与测试编写的最佳实践。
+- [rstest-debugging](https://github.com/rstackjs/agent-skills#rstest-debugging)：辅助排查测试异常与性能瓶颈。
+
+此外，Rstest 官网还提供预设的安装与迁移 Prompt、[llms.txt](https://rstest.rs/llms.txt) / [llms-full.txt](https://rstest.rs/llms-full.txt) 以及每个页面的 Markdown 版本，方便按需将最新文档提供给 Agent。
+
+> 请参考 [AI 使用指南](/guide/start/ai)了解更多。
+
 ## 迈向稳定的 1.0 \{#towards-stable-1-0}
 
 在扩展集成方面，Reporter API 正式稳定（[#1875](https://github.com/web-infra-dev/rstest/pull/1875)），`@rstest/core/api` 类型与配置覆盖机制也已完成定稿（[#2326](https://github.com/web-infra-dev/rstest/pull/2326)），方便编辑器扩展、CI 平台和团队内部工具长期接入。
@@ -283,7 +300,7 @@ test('page title', async ({ page }) => {
 - **新项目接入**：参考[快速开始](/guide/start/quick-start)选择 Node.js、DOM 或浏览器环境；Rstack 项目可通过[配置适配器](/guide/advanced/adapters)直接复用构建配置。
 - **从 0.x 升级**：将 `@rstest/*` 依赖更新至 `1.0.0` 即可，详见[升级指南](/guide/basic/upgrade-rstest)与 [v1.0.0 release notes](https://github.com/web-infra-dev/rstest/releases/tag/v1.0.0) 中的完整变更与不兼容说明。
 - **从已有框架迁移**：参考 [Jest 迁移指南](/guide/migration/jest) 与 [Vitest 迁移指南](/guide/migration/vitest) 了解配置与 API 差异。
-- **使用 Coding Agent**：参考 [AI 使用指南](/guide/start/ai)，通过预设提示词与 `migrate-to-rstest` Skill 自动识别现有 Jest 或 Vitest 配置并辅助迁移，也可配合 Markdown Reporter（`--reporters=md`）排查失败。
+- **使用 Coding Agent**：参考 [AI 使用指南](/guide/start/ai)，使用预设 Prompt 或官方 Skills 快速接入与迁移。
 
 ## 下一步 \{#whats-next}
 

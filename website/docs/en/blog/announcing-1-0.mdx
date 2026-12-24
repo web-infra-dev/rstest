@@ -38,6 +38,7 @@ Rstest is a JavaScript testing framework powered by Rspack, providing familiar J
 - **[Faster with lower memory usage](#rspack-powered-execution)**: Moves dependency analysis and test environment prebundle into the build phase. In [real-world migrations](#real-world-adoption), Redpanda Console cut integration test time by **72%**, and Khan Academy Perseus cut test time by **30%–47%** after migrating from Jest.
 - **[Reuse your existing build config](#reuse-build-config)**: Inherit Rsbuild, Rslib, Rspack, or custom toolchain configuration via adapters to avoid maintaining duplicate configs.
 - **[One setup from unit tests to E2E](#from-unit-to-e2e)**: Cover Node.js, DOM, real browser component testing, Module Federation, and Playwright E2E under a single configuration.
+- **[Agent-friendly testing experience](#agent-friendly-testing)**: Automatically switches to a concise Markdown reporter inside agent environments, paired with official Agent Skills for migration, authoring, and debugging.
 - **[1.0 stability and performance gains](#towards-stable-1-0)**: Stable Reporter API and JavaScript API, with 5%–16% faster execution across typical benchmarks and over 30% lower peak memory in jsdom compared to 0.12.6.
 
 ## Real-world adoption \{#real-world-adoption}
@@ -246,6 +247,22 @@ Unit tests and E2E tests share one runner, config, and reporting workflow. When 
 
 > See [E2E Testing](/guide/basic/e2e-testing) to learn more.
 
+## Agent-friendly testing experience \{#agent-friendly-testing}
+
+As coding agents become more involved in daily development, clear test feedback and smooth migration and debugging matter just as much to productivity.
+
+When running inside a coding agent environment, Rstest automatically enables its agent-friendly [Markdown reporter](/guide/basic/reporters#markdown-reporter) (also available via `--reporters=md`), outputting structured Markdown results and failure reproduction commands to reduce noise and token usage so agents can locate and fix issues faster.
+
+Alongside runtime defaults, we maintain official Agent Skills in [rstackjs/agent-skills](https://github.com/rstackjs/agent-skills) covering common testing scenarios:
+
+- [migrate-to-rstest](https://github.com/rstackjs/agent-skills#migrate-to-rstest): Detects existing Jest or Vitest setups and assists with migrating to Rstest.
+- [rstest-best-practices](https://github.com/rstackjs/agent-skills#rstest-best-practices): Provides best practices for configuring and writing Rstest tests.
+- [rstest-debugging](https://github.com/rstackjs/agent-skills#rstest-debugging): Helps diagnose test failures and performance bottlenecks.
+
+In addition, the Rstest docs provide ready-to-use setup and migration prompts, [llms.txt](https://rstest.rs/llms.txt) and [llms-full.txt](https://rstest.rs/llms-full.txt), and Markdown versions of every page so agents can pull up-to-date context on demand.
+
+> See the [AI Guide](/guide/start/ai) to learn more.
+
 ## Towards a stable 1.0 \{#towards-stable-1-0}
 
 For tooling integrations, the Reporter API is now stable ([#1875](https://github.com/web-infra-dev/rstest/pull/1875)), and `@rstest/core/api` types and configuration override semantics have been finalized ([#2326](https://github.com/web-infra-dev/rstest/pull/2326)), giving editor extensions, CI platforms, and internal tools a reliable contract.
@@ -284,7 +301,7 @@ See [rstest-benchmarks](https://github.com/rstackjs/rstest-benchmarks/actions/ru
 - **New projects**: Follow the [Quick Start](/guide/start/quick-start) to set up Node.js, DOM, or browser testing; Rstack projects can reuse existing build configs with [Config Adapters](/guide/advanced/adapters).
 - **Upgrading from 0.x**: Update your `@rstest/*` packages to `1.0.0`. See the [Upgrade Guide](/guide/basic/upgrade-rstest) and the [v1.0.0 release notes](https://github.com/web-infra-dev/rstest/releases/tag/v1.0.0) for the full list of changes and breaking changes.
 - **Migrating from another framework**: Check the [Jest Migration Guide](/guide/migration/jest) and [Vitest Migration Guide](/guide/migration/vitest) for config and API differences.
-- **Using coding agents**: Follow the [AI Guide](/guide/start/ai) to use starter prompts and the `migrate-to-rstest` skill to detect existing Jest or Vitest setups and assist with migration, or pair with the Markdown Reporter (`--reporters=md`) when debugging failures.
+- **Using coding agents**: Follow the [AI Guide](/guide/start/ai) to get started or migrate with starter prompts and official skills.
 
 ## What's next \{#whats-next}
 
