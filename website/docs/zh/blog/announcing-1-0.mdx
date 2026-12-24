@@ -296,7 +296,13 @@ test('page title', async ({ page }) => {
 
 ## 致谢 \{#acknowledgements}
 
-感谢 Jest、Vitest 和 Playwright 等开源项目及其贡献者。它们在测试 API、断言、Mock、快照和浏览器自动化方面的积累，为 Rstest 提供了重要参考与基础。也感谢参与早期试用、迁移和问题反馈的开发者，帮助我们在真实项目中持续完善 Rstest。
+走到 1.0，要特别感谢在 JavaScript 测试生态中一路铺路的开源项目与团队：
+
+- **[Jest](https://jestjs.io/)**：从零配置体验、断言与生命周期 API，到模块 Mock、Fake Timers 与快照测试，Jest 塑造了前端社区最熟悉的一套测试习惯，也让开发者上手 Rstest 时几乎不需要重新学习。感谢 Jest 团队与贡献者十余年来的维护。
+- **[Vitest](https://vitest.dev/)**：把现代构建工具与测试体验结合得很自然，在 API 设计、ESM 与 TypeScript 支持以及 Browser Mode 上做了大量扎实的工作。也特别感谢 Vitest 维护了 `@vitest/expect`、`@vitest/snapshot` 等独立包，让 Rstest 可以直接复用成熟的断言与快照能力，而不必从零实现；在 API 兼容和 Browser Mode 交互上，Rstest 也从 Vitest 学到了很多。感谢 Vitest 团队与社区贡献者。
+- **[Playwright](https://playwright.dev/)**：提供了稳定的跨浏览器自动化引擎、自动等待的 Locator 与 Trace 调试能力，让真实浏览器组件测试和 E2E 验证落到了实处。Rstest 的 Browser Mode 与 `@rstest/playwright` 都直接构建在 Playwright 之上。感谢 Playwright 团队的持续投入。
+
+同时也感谢每一位参与早期试用、提交 PR、反馈问题并在真实项目中完成迁移的开发者，是这些真实场景帮我们把 Rstest 一步步打磨到了 1.0。
 
 ---
 

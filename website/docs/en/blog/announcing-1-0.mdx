@@ -296,7 +296,13 @@ If you run into migration compatibility issues or performance bottlenecks in rea
 
 ## Acknowledgements \{#acknowledgements}
 
-Thank you to the open-source projects and contributors behind Jest, Vitest, and Playwright. Their work on test APIs, assertions, mocking, snapshots, and browser automation provided important inspiration and foundations for Rstest. Thank you also to all early adopters who tried Rstest, migrated real projects, and shared feedback along the way to 1.0.
+Reaching 1.0 would not have been possible without the open-source projects and teams that shaped JavaScript testing:
+
+- **[Jest](https://jestjs.io/)**: From zero-config ergonomics and assertion APIs to module mocking, fake timers, and snapshots, Jest established the testing conventions most JavaScript developers know today, making Rstest feel familiar from day one. Thank you to the Jest team and contributors for more than a decade of maintenance.
+- **[Vitest](https://vitest.dev/)**: Showed how naturally modern build tooling and testing can work together, with clean APIs, native ESM and TypeScript support, and Browser Mode. We are especially grateful that Vitest maintains standalone packages such as `@vitest/expect` and `@vitest/snapshot`, allowing Rstest to reuse mature assertion and snapshot implementations rather than building them from scratch; Rstest also learned a lot from Vitest in API compatibility and Browser Mode UX. Thank you to the Vitest team and community.
+- **[Playwright](https://playwright.dev/)**: Made real browser testing and E2E verification practical with its reliable cross-browser engine, auto-waiting locators, and trace tooling. Both Rstest's Browser Mode and `@rstest/playwright` are built directly on Playwright. Thank you to the Playwright team for their ongoing work.
+
+Thank you as well to everyone who tried Rstest early, contributed PRs, reported issues, and migrated real projects—your feedback is what carried Rstest to 1.0.
 
 ---
 
