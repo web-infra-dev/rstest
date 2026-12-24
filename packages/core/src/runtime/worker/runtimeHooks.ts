@@ -16,6 +16,8 @@ export const RSTEST_REGISTER_MOCK_LOOKUP =
   '__rstest_register_mock_lookup__' as const;
 export const RSTEST_REQUIRE_RESOLVE_HOOK =
   '__rstest_require_resolve__' as const;
+/** Creates the `require` of an ESM chunk that later files can reuse. */
+export const RSTEST_CREATE_REQUIRE_HOOK = '__rstest_create_require__' as const;
 export const RSTEST_IMPORT_META_RESOLVE_HOOK =
   '__rstest_import_meta_resolve__' as const;
 

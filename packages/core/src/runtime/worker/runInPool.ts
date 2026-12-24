@@ -52,6 +52,7 @@ import { createLazyPrepareStackTrace } from './lazyPrepareStackTrace';
 import {
   clearCompilationCache as clearEsModuleCompilationCache,
   clearModuleCache as clearEsModuleCache,
+  setRunningTestPath,
   getLoadedAssetFiles as getLoadedEsModuleAssetFiles,
   loadModule as loadEsModule,
   wrapperLength as esModuleWrapperLength,
@@ -699,10 +700,12 @@ const loadFiles = async ({
     ? loadEsModule
     : (await import('./loadModule')).loadModule;
 
+  const reusesChunks = !isolate && !vmContext;
+
   // A reused worker can hold several projects' runtime chunks at once, so pass
   // the current entry path to every self-scoped cleaner. Only its
   // owning chunk can map that path to a cached module id.
-  if (!isolate && !vmContext) {
+  if (reusesChunks) {
     await loadModule({
       codeContent: `if (global && global.__rstest_cache_cleaners__) {
   global.__rstest_cache_cleaners__.forEach((fn) => fn(${JSON.stringify(normalize(testPath))}));
@@ -735,6 +738,7 @@ const loadFiles = async ({
   await runSetupFiles(
     setupEntries,
     async ({ distPath: setupDistPath, testPath: setupTestPath }) => {
+      setRunningTestPath(reusesChunks ? setupTestPath : undefined);
       setFederationDynamicImportOrigin(
         federation,
         setupTestPath,
@@ -756,6 +760,7 @@ const loadFiles = async ({
   );
 
   tracker?.transition('collect');
+  setRunningTestPath(reusesChunks ? testPath : undefined);
   setFederationDynamicImportOrigin(federation, testPath, runtimeGlobal);
   await loadModule({
     codeContent: getAssetText(assetFiles, distPath),

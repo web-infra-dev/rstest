@@ -1,3 +1,2 @@
-import { getEvaluations } from './shared';
-
-getEvaluations('setup');
+// Its chunk must be evaluated again for each test file.
+export {};
