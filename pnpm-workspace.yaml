@@ -66,6 +66,7 @@ minimumReleaseAgeExclude:
   - '@module-federation/*'
   - '@swc-next/*'
   - '@rspack/*'
+  - '@rspack-canary/*'
   - '@rsbuild/*'
   - '@rslib/*'
   - '@rspress/*'
