@@ -97,6 +97,7 @@ expect.soft(1 + 2).toBe(4);
     | 'throws'
     | 'matchSnapshot'
     | 'toMatchSnapshot'
+    | 'toMatchDiffSnapshot'
     | 'toMatchInlineSnapshot'
     | 'toThrowErrorMatchingSnapshot'
     | 'toThrowErrorMatchingInlineSnapshot'
@@ -347,23 +348,109 @@ expect(before).toHaveBeenCalledBefore(after);
 
 See [Snapshot](/guide/basic/snapshot) for snapshot configuration, updates, and serialization rules.
 
-- `toMatchSnapshot(propertiesOrMessage?, message?)`: Compares against a saved `.snap` file.
-- `toMatchInlineSnapshot(propertiesOrSnapshot?, snapshotOrMessage?, message?)`: Compares against an inline snapshot in the test file.
-- `toThrowErrorMatchingSnapshot(message?)`: Checks that a thrown error matches a saved snapshot.
-- `toThrowErrorMatchingInlineSnapshot(snapshot?, message?)`: Checks that a thrown error matches an inline snapshot.
-- `toMatchFileSnapshot(filepath, message?)`: Async matcher comparing against a dedicated file.
+- `toMatchSnapshot(hint?)` or `toMatchSnapshot(properties, hint?)`: Compares against a saved `.snap` file.
+- `toMatchDiffSnapshot(after, options?, hint?)` <ApiMeta sup addedVersion="1.0.1" /> compares the diff between two values with a saved snapshot.
+- `toMatchInlineSnapshot(snapshot?, hint?)` or `toMatchInlineSnapshot(properties, snapshot?, hint?)`: Compares against an inline snapshot in the test file.
+- `toThrowErrorMatchingSnapshot(hint?)`: Checks that a thrown error matches a saved snapshot.
+- `toThrowErrorMatchingInlineSnapshot(snapshot?, hint?)`: Checks that a thrown error matches an inline snapshot.
+- `toMatchFileSnapshot(filepath, hint?)`: Async matcher comparing against a dedicated file.
+
+The optional `hint` helps identify a snapshot within a test. For external snapshots, Rstest appends it to the test name in the snapshot key. For inline and file snapshots, it identifies the assertion in mismatch reports without changing the expected text or file path. The `message` in `expect(value, message)` is a separate custom assertion message.
+
+`matchSnapshot` is an alias for `toMatchSnapshot`. With inline snapshots, the first string is the expected text and the second is the `hint`.
 
 ```ts
-expect('hello world').toMatchSnapshot();
+expect('hello world').toMatchSnapshot('greeting');
+expect('hello world').toMatchInlineSnapshot('"hello world"', 'greeting');
 
 expect(() => {
   throw new Error('fail');
-}).toThrowErrorMatchingSnapshot();
+}).toThrowErrorMatchingSnapshot('invalid input');
 
 await expect('hello world').toMatchFileSnapshot(
   '__snapshots__/file.output.txt',
+  'output',
 );
 ```
+
+#### toMatchDiffSnapshot
+
+- **Type:** `(after: unknown, options?: DiffSnapshotOptions, hint?: string) => void`
+
+Use `expect(before).toMatchDiffSnapshot(after)` to check what changed during a test. Rstest computes the diff from `before` to `after` and compares that text with the saved snapshot on subsequent runs. Even when the assertion passes, the `.snap` file contains the diff.
+
+##### Comparing with `toMatchSnapshot`
+
+Suppose publishing a post changes its status from `draft` to `published`. The first assertion captures the complete result. The second captures the transition.
+
+```ts
+import { expect, test } from '@rstest/core';
+
+test('publish', () => {
+  const before = { id: 7, status: 'draft' };
+  const after = { ...before, status: 'published' };
+
+  expect(after).toMatchSnapshot('result');
+  expect(before).toMatchDiffSnapshot(after, {}, 'status');
+});
+```
+
+The two assertions write these entries to the same `.snap` file.
+
+```js
+exports[`publish > result 1`] = `
+{
+  "id": 7,
+  "status": "published",
+}
+`;
+
+exports[`publish > status 1`] = `
+"Snapshot Diff:
+- First value
++ Second value
+
+  Object {
+    "id": 7,
+-   "status": "draft",
++   "status": "published",
+  }"
+`;
+```
+
+In `publish > status 1`, `-` marks the original value, `+` marks the updated value, and unchanged lines such as `id` provide context. If the initial status changes to `pending` but the final status stays `published`, `toMatchSnapshot` still passes and `toMatchDiffSnapshot` fails.
+
+A change is optional. When the values look identical, Rstest records `Compared values have no visual difference.`. Pass concrete values on both sides. If the diff tool cannot compare them, for example when given `expect.anything()` as the original value, the matcher throws.
+
+##### Naming a snapshot with `hint`
+
+The third argument, `hint`, labels the snapshot key and leaves the diff text unchanged. Pass `{}` or `undefined` as the second argument to keep the default options. Each distinct hint has its own counter within a test.
+
+```ts
+test('update', () => {
+  const before = 'draft';
+  const after = 'published';
+
+  // update 1
+  expect(before).toMatchDiffSnapshot(after);
+  // update > status 1
+  expect(before).toMatchDiffSnapshot(after, undefined, 'status');
+  // update > status 2
+  expect(before).toMatchDiffSnapshot(after, { contextLines: 1 }, 'status');
+});
+```
+
+##### Formatting the diff
+
+Use the second argument to control how much context the snapshot includes and how the two values are labeled. Import the `DiffSnapshotOptions` type from `@rstest/core` to share options across tests.
+
+| Option             | Default          | Effect                                                               |
+| ------------------ | ---------------- | -------------------------------------------------------------------- |
+| `expand`           | `false`          | Include all unchanged lines.                                         |
+| `contextLines`     | `5`              | Keep this many lines around each change when `expand` is false.      |
+| `aAnnotation`      | `'First value'`  | Label the original value (`-`).                                      |
+| `bAnnotation`      | `'Second value'` | Label the updated value (`+`).                                       |
+| `stablePatchmarks` | `false`          | Replace line numbers in collapsed diff headers with `@@ --- --- @@`. |
 
 ### Promise matchers
 

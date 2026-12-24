@@ -2,6 +2,7 @@
 description: Migration guide for moving from Jest to Rstest.
 ---
 
+import { ApiMeta } from '@components/ApiMeta';
 import { PackageManagerTabs } from '@theme';
 
 # Migrating from Jest
@@ -377,11 +378,11 @@ When `beforeEach` or `beforeAll` returns a function, Rstest registers it as a cl
 
 ## Snapshot format
 
-Rstest snapshots use a different key format than Jest. Existing Jest snapshot files will not match Rstest's generated keys on the first run — the snapshot bodies are unchanged, only the key formatting differs.
+When migrating Jest snapshots, check the snapshot keys and the serialized values separately. A change to the key alone can cause Rstest to report a new snapshot and mark the old one as obsolete.
 
 ### Key separator change
 
-Jest separates the suite name and test name with a space and appends the snapshot label after `: `. Rstest joins all three with `>`:
+Jest separates the suite name and test name with a space and appends the snapshot `hint` after `: `. Rstest joins all three with `>`.
 
 ```diff
 - overlay should not show a warning when "client.overlay.warnings" is "false": page html 1
@@ -392,8 +393,36 @@ For the example above, the parts are:
 
 1. `overlay` — suite name (`describe(...)`).
 2. `should not show a warning when "client.overlay.warnings" is "false"` — test name (`it(...)` / `test(...)`).
-3. `page html` — snapshot label from `.toMatchSnapshot('page html')`.
-4. `1` — snapshot index for that label in the test.
+3. `page html` — snapshot `hint` from `.toMatchSnapshot('page html')`.
+4. `1` — snapshot index for that `hint` in the test.
+
+### Migrating from `snapshot-diff`
+
+<ApiMeta addedVersion="1.0.1" />
+
+Rstest includes [`toMatchDiffSnapshot`](/api/runtime-api/test-api/expect#tomatchdiffsnapshot). If you use [snapshot-diff](https://github.com/jest-community/snapshot-diff) to generate a string for `toMatchSnapshot`, pass the original value to `expect` and the updated value to the matcher. Move the snapshot `hint` to the third argument.
+
+```diff
+- import snapshotDiff from 'snapshot-diff';
++ import { expect, test } from '@rstest/core';
+
+  test('publish', () => {
+    const before = { id: 7, status: 'draft' };
+    const after = { ...before, status: 'published' };
+    const options = { contextLines: 2 };
+
+-   expect(snapshotDiff(before, after, options)).toMatchSnapshot('status');
++   expect(before).toMatchDiffSnapshot(after, options, 'status');
+  });
+```
+
+If you already registered `toMatchDiffSnapshot`, keep the `expect(before).toMatchDiffSnapshot(after)` call. Remove `import 'snapshot-diff/extend-expect'` or the registration of `toMatchDiffSnapshot` in `expect.extend` from your setup file. Once all uses are migrated, remove the `snapshot-diff` dependency.
+
+- Keep `expand`, `contextLines`, `aAnnotation`, `bAnnotation`, and `stablePatchmarks`. Drop `colors` because Rstest generates plain text. To pass only a hint, use `expect(before).toMatchDiffSnapshot(after, {}, 'status')`.
+- If you passed **React elements** directly, render the component first. For example, use React Testing Library's `asFragment()` before and after the update and compare the two DOM fragments.
+- If you used `setSerializers()` or `getSnapshotDiffSerializer()`, remove those registrations and check for changes to custom formatting and the quotes around strings.
+
+In this example, `rstest -u` removes `publish: status 1` and writes `publish > status 1` with the same diff text. The text can also change when comparing `Error` objects or values of different types.
 
 ### Updating snapshots
 
@@ -406,7 +435,7 @@ rstest overlay -u        # update a filtered scope
 
 ### Reviewing the diff
 
-Separator-only key renames and key-order changes with no body diff are formatting-only; only body changes under the same key indicate real behavior changes.
+Match each old entry to its new key and compare the bodies. If the text changed, check whether the difference comes from serialization or a change in test behavior. Run the tests again without `-u` to confirm the saved snapshots match.
 
 ## ESM and CJS
 

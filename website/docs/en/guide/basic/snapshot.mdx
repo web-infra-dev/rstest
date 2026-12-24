@@ -2,6 +2,8 @@
 description: Capture and compare serialized outputs across test runs with Rstest snapshot testing.
 ---
 
+import { ApiMeta } from '@components/ApiMeta';
+
 # Snapshot testing
 
 Snapshot testing serializes a value and compares it against a stored reference on subsequent runs. When an intentional change alters the output, you update the snapshot; unexpected diffs fail the test.
@@ -34,6 +36,42 @@ exports[`component snapshot 1`] = `
 `;
 ```
 
+### Diff snapshots
+
+<ApiMeta addedVersion="1.0.1" />
+
+Use `toMatchDiffSnapshot` to capture what changed during a single test. For example, publishing a post should change its status and preserve its ID. Keep a separate copy of the original value if the operation mutates it in place.
+
+```ts
+import { expect, test } from '@rstest/core';
+
+test('publish', () => {
+  const before = { id: 7, status: 'draft' };
+  const after = { ...before, status: 'published' };
+  expect(before).toMatchDiffSnapshot(after, {}, 'status');
+});
+```
+
+Rstest saves the following entry. Subsequent runs compare the new diff with this text.
+
+```js
+exports[`publish > status 1`] = `
+"Snapshot Diff:
+- First value
++ Second value
+
+  Object {
+    "id": 7,
+-   "status": "draft",
++   "status": "published",
+  }"
+`;
+```
+
+If there is no visible change, the snapshot records `Compared values have no visual difference.`. Add `expect(after).not.toEqual(before)` if a change is required.
+
+If your project uses [snapshot-diff](https://github.com/jest-community/snapshot-diff), see the [example in the Jest migration guide](/guide/migration/jest#migrating-from-snapshot-diff).
+
 ### Inline snapshots
 
 For short outputs, `toMatchInlineSnapshot()` stores the serialized value directly inside the test file:
@@ -42,8 +80,8 @@ For short outputs, `toMatchInlineSnapshot()` stores the serialized value directl
 import { expect, test } from '@rstest/core';
 
 test('inline snapshot', () => {
-  const message = 'Hello World';
-  expect(message).toMatchInlineSnapshot(`"Hello World"`);
+  const greeting = 'Hello World';
+  expect(greeting).toMatchInlineSnapshot(`"Hello World"`, 'greeting');
 });
 ```
 
@@ -58,7 +96,10 @@ test('error snapshot', () => {
   const fail = () => {
     throw new Error('Invalid input');
   };
-  expect(fail).toThrowErrorMatchingInlineSnapshot(`[Error: Invalid input]`);
+  expect(fail).toThrowErrorMatchingInlineSnapshot(
+    `[Error: Invalid input]`,
+    'validation',
+  );
 });
 ```
 
@@ -150,7 +191,7 @@ By default, `.snap` files live in a `__snapshots__` directory beside each test f
 ## Best practices
 
 - **Keep snapshots focused**: Serialize only fields relevant to the behavior under test, and handle volatile fields (timestamps, random IDs) with [property matchers](#property-matchers) or custom serializers.
-- **Name multiple snapshots**: Pass a descriptive label when a single test asserts multiple snapshots:
+- **Name multiple snapshots**: Give each snapshot in a test a descriptive `hint`. For example, the first assertion below uses the key `component state changes > initial state 1`.
 
 ```ts
 test('component state changes', () => {

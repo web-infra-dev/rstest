@@ -9,3 +9,12 @@ exports[`retried test 1`] = `
 `;
 
 exports[`retried test 2`] = `"second"`;
+
+exports[`retried test 3`] = `
+"Snapshot Diff:
+- First value
++ Second value
+
+- draft
++ published"
+`;

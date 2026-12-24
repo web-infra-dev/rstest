@@ -38,6 +38,7 @@ const unsupported: ReadonlySet<string> = new Set(
     // while the callback does not throw; use `rstest.waitFor` instead.
     matchSnapshot: true,
     toMatchSnapshot: true,
+    toMatchDiffSnapshot: true,
     toMatchInlineSnapshot: true,
     toThrowErrorMatchingSnapshot: true,
     toThrowErrorMatchingInlineSnapshot: true,

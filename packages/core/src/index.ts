@@ -141,6 +141,7 @@ export type { Rspack } from '@rsbuild/core';
 export type {
   Assertion,
   DescribeAPI as Describe,
+  DiffSnapshotOptions,
   AsymmetricMatchersContaining,
   ExpectPollAssertion,
   ExpectStatic,

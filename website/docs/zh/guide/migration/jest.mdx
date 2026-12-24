@@ -2,6 +2,7 @@
 description: 介绍如何将 Jest 项目迁移到 Rstest。
 ---
 
+import { ApiMeta } from '@components/ApiMeta';
 import { PackageManagerTabs } from '@theme';
 
 # 从 Jest 迁移
@@ -377,11 +378,11 @@ Rstest 默认按声明的逆序执行 `afterEach` 和 `afterAll` Hook。设置 [
 
 ## Snapshot 格式
 
-Rstest 的 snapshot key 格式与 Jest 不同。原有的 Jest snapshot 文件在 Rstest 首次运行时不会匹配，snapshot body 本身不变，只是 key 格式不同。
+迁移 Jest 快照时，请分别核对快照键和序列化后的内容。即使只有键名变化，Rstest 也可能将新键对应的快照标记为新增，并将旧快照标记为过期。
 
 ### Key 分隔符变化
 
-Jest 用空格连接 suite 名和测试名，再用 `: ` 连接 snapshot label；Rstest 统一用 `>` 连接：
+Jest 用空格连接 suite 名和测试名，再用 `: ` 连接快照名称（`hint`）。Rstest 统一用 `>` 连接这三部分。
 
 ```diff
 - overlay should not show a warning when "client.overlay.warnings" is "false": page html 1
@@ -392,8 +393,36 @@ Jest 用空格连接 suite 名和测试名，再用 `: ` 连接 snapshot label�
 
 1. `overlay`：suite 名（`describe(...)`）。
 2. `should not show a warning when "client.overlay.warnings" is "false"`：测试名（`it(...)` / `test(...)`）。
-3. `page html`：`.toMatchSnapshot('page html')` 中的 label。
-4. `1`：该 label 在该测试中的 snapshot 序号。
+3. `page html`：`.toMatchSnapshot('page html')` 中的 `hint`。
+4. `1`：该测试中使用此 `hint` 的快照序号。
+
+### 从 `snapshot-diff` 迁移
+
+<ApiMeta addedVersion="1.0.1" />
+
+Rstest 内置了 [`toMatchDiffSnapshot`](/api/runtime-api/test-api/expect#tomatchdiffsnapshot)。如果原来用 [snapshot-diff](https://github.com/jest-community/snapshot-diff) 生成差异字符串再传给 `toMatchSnapshot`，迁移时将操作前的值传给 `expect`，将操作后的值传给匹配器。原来的快照名称（`hint`）移到第三个参数。
+
+```diff
+- import snapshotDiff from 'snapshot-diff';
++ import { expect, test } from '@rstest/core';
+
+  test('publish', () => {
+    const before = { id: 7, status: 'draft' };
+    const after = { ...before, status: 'published' };
+    const options = { contextLines: 2 };
+
+-   expect(snapshotDiff(before, after, options)).toMatchSnapshot('status');
++   expect(before).toMatchDiffSnapshot(after, options, 'status');
+  });
+```
+
+如果已注册 `toMatchDiffSnapshot`，可以保留 `expect(before).toMatchDiffSnapshot(after)` 的调用方式。从测试初始化文件中移除 `import 'snapshot-diff/extend-expect'`，或从 `expect.extend` 中移除 `toMatchDiffSnapshot` 的注册。所有调用迁移完成后，再移除 `snapshot-diff` 依赖。
+
+- 可以保留 `expand`、`contextLines`、`aAnnotation`、`bAnnotation` 和 `stablePatchmarks`。Rstest 生成纯文本差异，请移除 `colors` 选项。如果只需要指定名称，写成 `expect(before).toMatchDiffSnapshot(after, {}, 'status')`。
+- 如果原来直接传入 **React 元素**，请先渲染组件。例如，用 React Testing Library 的 `asFragment()` 分别获取更新前后的 DOM 片段，再比较这两个片段。
+- 如果使用了 `setSerializers()` 或 `getSnapshotDiffSerializer()`，请移除这些注册代码，并检查自定义格式和字符串外层引号是否变化。
+
+上例中，`rstest -u` 会移除旧键 `publish: status 1` 并写入新键 `publish > status 1`，差异正文保持一致。比较 `Error` 对象或两个不同类型的值时，正文格式也可能变化。
 
 ### 更新 snapshot
 
@@ -406,7 +435,7 @@ rstest overlay -u        # 仅更新匹配的测试
 
 ### Diff 审查
 
-如果只是分隔符变化或 key 顺序变动、body 内容并无差异，则属于纯格式变更；只有同一 key 下的 body 内容发生变化，才代表真实的行为差异。
+将旧快照与新键逐一对应，再比较正文。如果内容有变化，请确认差异来自序列化格式还是被测行为。最后去掉 `-u` 再运行一次测试，确认快照匹配。
 
 ## ESM 和 CJS
 
