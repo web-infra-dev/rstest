@@ -6,6 +6,26 @@ import {
 } from './utils';
 
 describe('browser mode - error handling', () => {
+  it('fails when navigation replaces the headless runner document', async () => {
+    const { cli, expectExecFailed } = await runBrowserCli('error', {
+      args: ['tests/navigation.test.ts', '-t', 'replaces the runner document'],
+    });
+
+    await expectExecFailed();
+    expect(cli.stdout + cli.stderr).toMatch(
+      /Browser page navigated away while running .*navigation\.test\.ts/,
+    );
+  });
+
+  it('allows same-document and child frame navigation', async () => {
+    const { cli, expectExecSuccess } = await runBrowserCli('error', {
+      args: ['tests/navigation.test.ts', '-t', 'keeps the runner document'],
+    });
+
+    await expectExecSuccess();
+    expect(cli.stdout).toContain('Test Files 1 passed');
+  });
+
   it('prints plain browser diffs and GitHub annotations in CI', async () => {
     const { cli, expectExecFailed } = await runBrowserCli('error', {
       args: ['tests/assertionError.test.ts'],
