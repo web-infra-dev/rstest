@@ -1,7 +1,7 @@
 {
   "name": "@rstest/core",
   "version": "1.0.0",
-  "description": "The Rsbuild-based test tool.",
+  "description": "The Rspack-based test tool.",
   "keywords": [
     "rstest",
     "test",
