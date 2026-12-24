@@ -94,6 +94,73 @@ html:not(.dark) .rstest-home .text-fg-muted {
   color: var(--home-hero-sub);
 }
 
+.home-release {
+  background: color-mix(in srgb, var(--rp-c-brand) 12%, var(--home-bg));
+  box-shadow: 0 3px 16px var(--rp-c-brand-tint);
+
+  &:hover,
+  &:focus-visible {
+    background: color-mix(in srgb, var(--rp-c-brand) 20%, var(--home-bg));
+  }
+}
+
+.home-release-lid {
+  transform-origin: 5px 21px;
+  transform: translateY(-1px) rotate(-18deg);
+}
+
+.home-release-confetti {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .home-release-lid,
+  .home-release-sparks {
+    transition: transform 500ms cubic-bezier(0.3, 1.7, 0.45, 1);
+  }
+
+  .home-release-sparks,
+  .home-release-confetti {
+    transform-origin: 18px 20px;
+  }
+
+  @starting-style {
+    .home-release-lid {
+      transform: none;
+    }
+
+    .home-release-sparks {
+      transform: scale(0);
+    }
+  }
+
+  .home-release:is(:hover, :focus-visible) {
+    .home-release-lid {
+      transform: translate(-3px, -2px) rotate(-42deg);
+    }
+
+    .home-release-sparks {
+      transform: translate(1px, -3px) scale(1.2);
+    }
+
+    .home-release-confetti {
+      animation: release-burst 650ms ease-out;
+    }
+  }
+
+  @keyframes release-burst {
+    from {
+      transform: scale(0);
+    }
+    30% {
+      opacity: 1;
+    }
+    to {
+      transform: scale(1.35) rotate(12deg);
+    }
+  }
+}
+
 // Flat 45-degree technical hatching for structural section separators.
 .rstest-home .home-hatch {
   background-image: repeating-linear-gradient(
