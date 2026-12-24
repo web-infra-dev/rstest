@@ -301,6 +301,18 @@ const createSpyState = (
       }
     }
 
+    // Some Proxies (e.g. happy-dom's element.style) report no descriptor for
+    // properties they expose. Remember whether the method is reachable before
+    // tinyspy installs its spy, and keep the original value for restore.
+    const reportsNoDescriptor =
+      !!obj &&
+      typeof methodName !== 'object' &&
+      Object.getOwnPropertyDescriptor(obj, propertyName) === undefined &&
+      propertyName in Object(obj);
+    const hiddenDescriptorOriginal = reportsNoDescriptor
+      ? Reflect.get(obj!, propertyName)
+      : undefined;
+
     const standalone = !obj && mockFn === undefined;
     const runtimeGlobal = obj
       ? undefined
@@ -396,6 +408,28 @@ const createSpyState = (
 
     const spyState = getInternalState(spyImpl);
     let restore = spyState.restore;
+
+    // A normal object that inherits the method gets an own copy from tinyspy,
+    // so its descriptor is readable now. Only when it is still missing does
+    // the object hide its descriptors: tinyspy then treats the property as
+    // inherited and its restore deletes it, so put the original back.
+    const hasHiddenDescriptor =
+      reportsNoDescriptor &&
+      Object.getOwnPropertyDescriptor(obj!, propertyName) === undefined;
+    if (hasHiddenDescriptor) {
+      const tinyspyRestore = restore;
+      restore = () => {
+        tinyspyRestore();
+        if (!Reflect.has(obj!, propertyName)) {
+          Object.defineProperty(obj!, propertyName, {
+            value: hiddenDescriptorOriginal,
+            writable: true,
+            enumerable: true,
+            configurable: true,
+          });
+        }
+      };
+    }
 
     // Plain implementations have no static helper overrides. Install the
     // public VM methods as we create their worker counterparts.
@@ -742,7 +776,7 @@ const createSpyState = (
         targetRestores = new Set();
         restoresByTarget.set(obj, targetRestores);
       }
-      let restoreProperty = spyState.restore;
+      let restoreProperty = restore;
       if (typeof methodName === 'object') {
         const side = 'getter' in methodName ? 'get' : 'set';
         let accessors = accessorRestores.get(targetRestores);
@@ -805,6 +839,14 @@ const createSpyState = (
         >;
       }
       Object.defineProperty(obj, propertyName, descriptor);
+    } else if (hasHiddenDescriptor) {
+      // The object reports no descriptor, so swap tinyspy's spy for Rstest's own.
+      Object.defineProperty(obj, propertyName, {
+        value: realmSpy,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
     }
 
     return realmSpy;
