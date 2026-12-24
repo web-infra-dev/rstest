@@ -138,12 +138,3 @@ html:not(.dark) .rstest-home .text-fg-muted {
     }
   }
 }
-
-.rstest-announcement {
-  background-image: linear-gradient(
-    110deg,
-    var(--rp-c-brand-dark),
-    var(--rp-c-brand-darker),
-    var(--rp-c-brand-dark)
-  );
-}

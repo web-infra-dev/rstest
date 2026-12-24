@@ -439,6 +439,22 @@ export function HomeLayout() {
             <div
               className={`relative z-10 grid grid-cols-6 text-center sm:grid-cols-8 lg:grid-cols-12 ${HERO_GRID_ROW_TRACKS}`}
             >
+              <Link
+                href={tUrl('/blog/announcing-1-0')}
+                className="group col-span-full row-start-1 mb-6 inline-flex h-8 items-center gap-2 self-end justify-self-center rounded-full border border-brand/40 bg-[var(--home-bg)] px-3.5 text-[14px] font-medium text-fg transition-colors hover:border-brand hover:bg-[var(--home-surface-hover)] md:mb-2"
+              >
+                <span
+                  aria-hidden
+                  className="size-1.5 rounded-full bg-brand ring-4 ring-brand-tint"
+                />
+                {lang === 'zh' ? 'Rstest 1.0 正式发布' : 'Rstest 1.0 is here'}
+                <span
+                  aria-hidden
+                  className="text-brand transition-transform group-hover:translate-x-0.5"
+                >
+                  →
+                </span>
+              </Link>
               <div className="col-span-6 row-start-2 row-span-3 flex flex-col items-center justify-center px-6 sm:contents">
                 <div className="sm:col-span-8 sm:row-start-2 sm:row-span-2 sm:flex sm:items-center sm:justify-center sm:px-10 lg:col-span-12">
                   <h1 className="text-[36px]/[1.05] font-semibold tracking-[-0.055em] sm:text-[66px]/[1.0] lg:text-[76px]/[0.98]">
