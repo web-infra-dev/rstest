@@ -10,6 +10,7 @@ import { JestMigrateFigure } from '../ui/JestMigrateFigure';
 import { PipelineStackFigure } from '../ui/PipelineStackFigure';
 import { PlaywrightBeltFigure } from '../ui/PlaywrightBeltFigure';
 import { PopperFigure } from '../ui/PopperFigure';
+import { ReleaseGift } from '../ui/ReleaseGift';
 import {
   Button,
   FeatureLink,
@@ -441,16 +442,13 @@ export function HomeLayout() {
             >
               <Link
                 href={tUrl('/blog/announcing-1-0')}
-                className="group col-span-full row-start-1 mb-6 inline-flex h-8 items-center gap-2 self-end justify-self-center rounded-full border border-brand/40 bg-[var(--home-bg)] px-3.5 text-[14px] font-medium text-fg transition-colors hover:border-brand hover:bg-[var(--home-surface-hover)] md:mb-2"
+                className="home-release group col-span-full row-start-1 mb-6 inline-flex h-8 items-center gap-2 self-end justify-self-center rounded-full border border-brand/60 pr-3.5 pl-2.5 text-[14px] font-medium text-fg transition-colors hover:border-brand md:mb-2"
               >
-                <span
-                  aria-hidden
-                  className="size-1.5 rounded-full bg-brand ring-4 ring-brand-tint"
-                />
+                <ReleaseGift />
                 {lang === 'zh' ? 'Rstest 1.0 正式发布' : 'Rstest 1.0 is here'}
                 <span
                   aria-hidden
-                  className="text-brand transition-transform group-hover:translate-x-0.5"
+                  className="text-brand transition-transform motion-safe:group-hover:translate-x-0.5"
                 >
                   →
                 </span>
