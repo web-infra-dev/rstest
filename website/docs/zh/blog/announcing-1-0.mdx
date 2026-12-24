@@ -37,7 +37,7 @@ Rstest 是基于 Rspack 的 JavaScript 测试框架，提供兼容 Jest、Vitest
 - **[更快、更省内存](#rspack-powered-execution)**：把依赖分析与环境预打包前移到构建阶段。[实际项目](#real-world-adoption)中，Redpanda Console 集成测试耗时减少 **72%**，Khan Academy Perseus 从 Jest 迁移后测试耗时减少 **30%–47%**。
 - **[复用已有构建配置](#reuse-build-config)**：通过适配器直接继承 Rsbuild、Rslib、Rspack 或自定义工具链配置，减少重复维护。
 - **[覆盖完整测试链路](#from-unit-to-e2e)**：同一套配置覆盖 Node.js、DOM、真实浏览器组件测试、Module Federation 与 Playwright E2E。
-- **[1.0 稳定化与提速减内存](#towards-stable-1-0)**：稳定 Reporter API 与 JavaScript API，相比 0.12.6 多项典型场景耗时再降 7%–25%，jsdom 峰值内存降幅超 27%。
+- **[1.0 稳定化与提速减内存](#towards-stable-1-0)**：稳定 Reporter API 与 JavaScript API，相比 0.12.6 多项典型场景耗时再降 5%–16%，jsdom 峰值内存降幅超 30%。
 
 ## 真实项目实践 \{#real-world-adoption}
 
@@ -132,7 +132,7 @@ Rstest 是基于 Rspack 的 JavaScript 测试框架，提供兼容 Jest、Vitest
 
 测试环境同样受益于构建预打包（prebundle）。Rstest 在 worker 加载前将 `jsdom` / `happy-dom` 及其可打包依赖构建为 ESM Bundle，省去运行时逐文件加载。在 100 个文件、1,000 个测试的基准中，`jsdom` 耗时减少 **37.8%**，`happy-dom` 减少 **53.0%**（详见 [Rstest 0.12 发布博客](/blog/announcing-0-12#prebundle)）。
 
-在 [rstackjs/rstest-benchmarks](https://github.com/rstackjs/rstest-benchmarks/actions/runs/49231355588) 的跨框架冷缓存测试中，Rstest 在依赖图复杂、文件数较多的场景下耗时优势明显：
+在 [rstackjs/rstest-benchmarks](https://github.com/rstackjs/rstest-benchmarks/actions/runs/51500700625) 的跨框架冷缓存测试中，Rstest 在依赖图复杂、文件数较多的场景下耗时优势明显：
 
 <WebOnly>
   <img
@@ -151,8 +151,8 @@ Rstest 是基于 Rspack 的 JavaScript 测试框架，提供兼容 Jest、Vitest
 
 | 场景       | Rstest (vmForks) | Jest + SWC | Vitest (vmForks) | Rstest (forks) | Vitest (forks) |
 | ---------- | ---------------: | ---------: | ---------------: | -------------: | -------------: |
-| Barrel     |        **0.73s** |      10.5s |            12.4s |      **1.57s** |          16.4s |
-| Many files |        **3.53s** |      5.14s |            6.77s |      **16.1s** |          24.6s |
+| Barrel     |        **0.59s** |      11.2s |            14.0s |      **1.43s** |          10.1s |
+| Many files |        **4.07s** |      5.65s |            8.47s |      **17.1s** |          28.9s |
 
 </MdOnly>
 
@@ -254,29 +254,29 @@ test('page title', async ({ page }) => {
 <WebOnly>
   <img
     src="/blog/announcing-1-0/benchmark-v1-upgrade.png"
-    alt="Rstest 0.12.6 到 1.0.0-rc.1 的执行耗时与峰值内存对比"
+    alt="Rstest 0.12.6 到 1.0.0 的执行耗时与峰值内存对比"
     className="rstest-light-only"
   />
   <img
     src="/blog/announcing-1-0/benchmark-v1-upgrade-dark.png"
-    alt="Rstest 0.12.6 到 1.0.0-rc.1 的执行耗时与峰值内存对比"
+    alt="Rstest 0.12.6 到 1.0.0 的执行耗时与峰值内存对比"
     className="rstest-dark-only"
   />
 </WebOnly>
 
 <MdOnly>
 
-| 场景            | 耗时（0.12.6 → 1.0.0-rc.1） |   耗时变化 | 峰值内存（0.12.6 → 1.0.0-rc.1） |   内存变化 |
-| --------------- | --------------------------: | ---------: | ------------------------------: | ---------: |
-| Barrel（large） |           1.89s → **1.42s** | **-24.7%** |           146 MiB → **142 MiB** |      -2.6% |
-| Many files      |         23.81s → **19.71s** | **-17.2%** |           224 MiB → **203 MiB** |  **-9.4%** |
-| Module graph    |           3.55s → **2.97s** | **-16.3%** |           286 MiB → **240 MiB** | **-16.1%** |
-| React + jsdom   |           7.89s → **7.32s** |  **-7.3%** |           597 MiB → **433 MiB** | **-27.5%** |
-| Vue + jsdom     |           6.43s → **5.99s** |  **-6.8%** |           597 MiB → **408 MiB** | **-31.6%** |
+| 场景            | 耗时（0.12.6 → 1.0.0） |   耗时变化 | 峰值内存（0.12.6 → 1.0.0） |   内存变化 |
+| --------------- | ---------------------: | ---------: | -------------------------: | ---------: |
+| Barrel（large） |      1.56s → **1.33s** | **-14.8%** |      144 MiB → **138 MiB** |      -3.7% |
+| Many files      |    16.39s → **13.73s** | **-16.2%** |      222 MiB → **202 MiB** |  **-9.1%** |
+| Module graph    |      3.96s → **3.45s** | **-13.0%** |      285 MiB → **241 MiB** | **-15.2%** |
+| React + jsdom   |      9.36s → **8.90s** |      -4.9% |      608 MiB → **424 MiB** | **-30.4%** |
+| Vue + jsdom     |      5.80s → **5.12s** | **-11.7%** |      599 MiB → **393 MiB** | **-34.3%** |
 
 </MdOnly>
 
-完整对比见 [rstest-benchmarks](https://github.com/rstackjs/rstest-benchmarks/actions/runs/50042005390)。
+完整对比见 [rstest-benchmarks](https://github.com/rstackjs/rstest-benchmarks/actions/runs/51500730147)。
 
 ### 从 0.x 升级至 1.0
 

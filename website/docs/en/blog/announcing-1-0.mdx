@@ -37,7 +37,7 @@ Rstest is a JavaScript testing framework powered by Rspack, providing familiar J
 - **[Faster with lower memory usage](#rspack-powered-execution)**: Moves dependency analysis and test environment prebundle into the build phase. In [real-world migrations](#real-world-adoption), Redpanda Console cut integration test time by **72%**, and Khan Academy Perseus cut test time by **30%–47%** after migrating from Jest.
 - **[Reuse your existing build config](#reuse-build-config)**: Inherit Rsbuild, Rslib, Rspack, or custom toolchain configuration via adapters to avoid maintaining duplicate configs.
 - **[One setup from unit tests to E2E](#from-unit-to-e2e)**: Cover Node.js, DOM, real browser component testing, Module Federation, and Playwright E2E under a single configuration.
-- **[1.0 stability and performance gains](#towards-stable-1-0)**: Stable Reporter API and JavaScript API, with 7%–25% faster execution across typical benchmarks and over 27% lower peak memory in jsdom compared to 0.12.6.
+- **[1.0 stability and performance gains](#towards-stable-1-0)**: Stable Reporter API and JavaScript API, with 5%–16% faster execution across typical benchmarks and over 30% lower peak memory in jsdom compared to 0.12.6.
 
 ## Real-world adoption \{#real-world-adoption}
 
@@ -132,7 +132,7 @@ Barrel files are a clear example. When a test only uses a handful of re-exported
 
 Test environments also benefit from build-time prebundle. Before workers start, Rstest bundles `jsdom` or `happy-dom` and their dependencies into an ESM bundle, avoiding file-by-file runtime loading. In a 100-file, 1,000-test benchmark, this reduced `jsdom` time by **37.8%** and `happy-dom` time by **53.0%** (see the [Rstest 0.12 release blog](/blog/announcing-0-12#prebundle) for details).
 
-In cross-framework cold-cache benchmarks from [rstackjs/rstest-benchmarks](https://github.com/rstackjs/rstest-benchmarks/actions/runs/49231355588), Rstest shows strong speed advantages in complex dependency graphs and large file counts:
+In cross-framework cold-cache benchmarks from [rstackjs/rstest-benchmarks](https://github.com/rstackjs/rstest-benchmarks/actions/runs/51500700625), Rstest shows strong speed advantages in complex dependency graphs and large file counts:
 
 <WebOnly>
   <img
@@ -151,8 +151,8 @@ In cross-framework cold-cache benchmarks from [rstackjs/rstest-benchmarks](https
 
 | Scenario   | Rstest (vmForks) | Jest + SWC | Vitest (vmForks) | Rstest (forks) | Vitest (forks) |
 | ---------- | ---------------: | ---------: | ---------------: | -------------: | -------------: |
-| Barrel     |        **0.73s** |      10.5s |            12.4s |      **1.57s** |          16.4s |
-| Many files |        **3.53s** |      5.14s |            6.77s |      **16.1s** |          24.6s |
+| Barrel     |        **0.59s** |      11.2s |            14.0s |      **1.43s** |          10.1s |
+| Many files |        **4.07s** |      5.65s |            8.47s |      **17.1s** |          28.9s |
 
 </MdOnly>
 
@@ -254,29 +254,29 @@ For tooling integrations, the Reporter API is now stable ([#1875](https://github
 <WebOnly>
   <img
     src="/blog/announcing-1-0/benchmark-v1-upgrade.png"
-    alt="Execution time and peak memory comparison from Rstest 0.12.6 to 1.0.0-rc.1"
+    alt="Execution time and peak memory comparison from Rstest 0.12.6 to 1.0.0"
     className="rstest-light-only"
   />
   <img
     src="/blog/announcing-1-0/benchmark-v1-upgrade-dark.png"
-    alt="Execution time and peak memory comparison from Rstest 0.12.6 to 1.0.0-rc.1"
+    alt="Execution time and peak memory comparison from Rstest 0.12.6 to 1.0.0"
     className="rstest-dark-only"
   />
 </WebOnly>
 
 <MdOnly>
 
-| Scenario       | Time (0.12.6 → 1.0.0-rc.1) | Time Change | Peak Memory (0.12.6 → 1.0.0-rc.1) | Memory Change |
-| -------------- | -------------------------: | ----------: | --------------------------------: | ------------: |
-| Barrel (large) |          1.89s → **1.42s** |  **-24.7%** |             146 MiB → **142 MiB** |         -2.6% |
-| Many files     |        23.81s → **19.71s** |  **-17.2%** |             224 MiB → **203 MiB** |     **-9.4%** |
-| Module graph   |          3.55s → **2.97s** |  **-16.3%** |             286 MiB → **240 MiB** |    **-16.1%** |
-| React + jsdom  |          7.89s → **7.32s** |   **-7.3%** |             597 MiB → **433 MiB** |    **-27.5%** |
-| Vue + jsdom    |          6.43s → **5.99s** |   **-6.8%** |             597 MiB → **408 MiB** |    **-31.6%** |
+| Scenario       | Time (0.12.6 → 1.0.0) | Time Change | Peak Memory (0.12.6 → 1.0.0) | Memory Change |
+| -------------- | --------------------: | ----------: | ---------------------------: | ------------: |
+| Barrel (large) |     1.56s → **1.33s** |  **-14.8%** |        144 MiB → **138 MiB** |         -3.7% |
+| Many files     |   16.39s → **13.73s** |  **-16.2%** |        222 MiB → **202 MiB** |     **-9.1%** |
+| Module graph   |     3.96s → **3.45s** |  **-13.0%** |        285 MiB → **241 MiB** |    **-15.2%** |
+| React + jsdom  |     9.36s → **8.90s** |       -4.9% |        608 MiB → **424 MiB** |    **-30.4%** |
+| Vue + jsdom    |     5.80s → **5.12s** |  **-11.7%** |        599 MiB → **393 MiB** |    **-34.3%** |
 
 </MdOnly>
 
-See [rstest-benchmarks](https://github.com/rstackjs/rstest-benchmarks/actions/runs/50042005390) for the full comparison.
+See [rstest-benchmarks](https://github.com/rstackjs/rstest-benchmarks/actions/runs/51500730147) for the full comparison.
 
 ### Upgrading from 0.x to 1.0
 
