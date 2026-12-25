@@ -246,10 +246,12 @@ export const pluginBasic: (context: InternalContext) => RsbuildPlugin = (
                 const { pool, isolate } = context.normalizedConfig;
                 config.plugins.push(
                   new rspack.BannerPlugin({
-                    banner: createRequireBanner(
-                      isVmPoolType(pool.type) ||
+                    banner: createRequireBanner({
+                      useTrackedTimers:
+                        isVmPoolType(pool.type) ||
                         (isolate && testEnvironment.name !== 'node'),
-                    ),
+                      isReusable: isolate === false && !isVmPoolType(pool.type),
+                    }),
                     // Just before minify stage, to perform tree shaking.
                     stage: rspack.Compilation.PROCESS_ASSETS_STAGE_OPTIMIZE - 1,
                     raw: true,

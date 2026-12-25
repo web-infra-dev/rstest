@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname as nativeDirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import vm, { type SourceTextModule } from 'node:vm';
@@ -22,6 +23,7 @@ import {
   resolveImportSpecifier,
 } from './resolveDynamicImport';
 import {
+  RSTEST_CREATE_REQUIRE_HOOK,
   RSTEST_DYNAMIC_IMPORT_HOOK,
   RSTEST_REGISTER_MOCK_LOOKUP,
   RSTEST_IMPORT_META_RESOLVE_HOOK,
@@ -229,6 +231,34 @@ export const getLoadedAssetFiles = (): AssetFiles => accumulatedAssetFiles;
 // runtime chunk and keep all of them; reset only on a full clear.
 const keptRuntimeChunks = new Set<string>();
 
+// A shared chunk outlives the file that loaded it under `isolate: false`, so
+// its hooks must not resolve from that file. They read the running file here.
+let runningTestPath: string | undefined;
+
+/** With `undefined`, shared chunks resolve from the file that loaded them. */
+export const setRunningTestPath = (testPath: string | undefined): void => {
+  runningTestPath = testPath;
+};
+
+const createSharedChunkRequire = (getOrigin: () => string): NodeJS.Require => {
+  const requires = new Map<string, NodeJS.Require>();
+  const getRequire = () => {
+    const origin = getOrigin();
+    let nativeRequire = requires.get(origin);
+    if (!nativeRequire) {
+      nativeRequire = createRequire(origin);
+      requires.set(origin, nativeRequire);
+    }
+    return nativeRequire;
+  };
+  // Forwards calls and properties (`resolve`, `cache`, `main`).
+  return new Proxy(getRequire(), {
+    apply: (_target, thisArg, args) =>
+      Reflect.apply(getRequire(), thisArg, args),
+    get: (_target, property) => Reflect.get(getRequire(), property),
+  });
+};
+
 // Keep module instances per file; only setup compilation metadata is shared.
 export const loadModule = async ({
   codeContent,
@@ -254,9 +284,11 @@ export const loadModule = async ({
 }): Promise<any> => {
   // Fold this file's assets into the persistent map. Recursive loads (dynamic
   // imports) re-pass that same map, so skip the no-op self-merge.
-  if (assetFilesArg !== accumulatedAssetFiles) {
+  const isEntry = assetFilesArg !== accumulatedAssetFiles;
+  if (isEntry) {
     Object.assign(accumulatedAssetFiles, assetFilesArg);
   }
+  const getOrigin = () => (isEntry ? testPath : (runningTestPath ?? testPath));
   const assetFiles = accumulatedAssetFiles;
   const code = shouldInjectSourceURL()
     ? appendSourceURL(codeContent, distPath)
@@ -289,30 +321,41 @@ export const loadModule = async ({
         meta.filename = fileURLToPath(metaUrl);
         meta.dirname = nativeDirname(meta.filename);
         // @ts-expect-error
-        meta[RSTEST_DYNAMIC_IMPORT_HOOK] = defineRstestDynamicImport({
-          assetFiles,
-          testPath,
-          distPath: distPath || testPath,
-          runtimeDistPath,
-          interopDefault,
-          returnModule: false,
-          esmMode: EsmMode.Unknown,
-          vmContext,
-          cacheCompilation,
-        });
+        meta[RSTEST_CREATE_REQUIRE_HOOK] = () =>
+          isEntry
+            ? createRequire(meta.url)
+            : createSharedChunkRequire(getOrigin);
         // @ts-expect-error
-        meta[RSTEST_REQUIRE_RESOLVE_HOOK] = defineRstestRequireResolve({
-          assetFiles,
-          testPath,
-          distPath: distPath || testPath,
-          vmContext,
-          resolveFileUrl: true,
-        });
+        meta[RSTEST_DYNAMIC_IMPORT_HOOK] = (
+          ...args: Parameters<ReturnType<typeof defineRstestDynamicImport>>
+        ) =>
+          defineRstestDynamicImport({
+            assetFiles,
+            testPath: getOrigin(),
+            distPath: distPath || testPath,
+            runtimeDistPath,
+            interopDefault,
+            returnModule: false,
+            esmMode: EsmMode.Unknown,
+            vmContext,
+            cacheCompilation,
+          })(...args);
+        // @ts-expect-error
+        meta[RSTEST_REQUIRE_RESOLVE_HOOK] = (
+          ...args: Parameters<ReturnType<typeof defineRstestRequireResolve>>
+        ) =>
+          defineRstestRequireResolve({
+            assetFiles,
+            testPath: getOrigin(),
+            distPath: distPath || testPath,
+            vmContext,
+            resolveFileUrl: true,
+          })(...args);
       },
       importModuleDynamically: (specifier, _referencer, importAttributes) => {
         return defineRstestDynamicImport({
           assetFiles,
-          testPath,
+          testPath: getOrigin(),
           distPath: distPath || testPath,
           runtimeDistPath,
           interopDefault,
@@ -384,10 +427,19 @@ export const loadModule = async ({
  * every project's runtime chunk is accumulated and kept — see
  * `keptRuntimeChunks`.
  * See https://github.com/web-infra-dev/rstest/issues/1373.
+ *
+ * `entryPaths` are the finished file's setup and test entry chunks. Evaluating
+ * an entry chunk runs its entry module, so those must load again for each file.
+ * Every other chunk only exports module factories, and each entry registers
+ * them with the runtime again, so the evaluated instance is reused instead of
+ * being compiled again for every file. Its `require` and dynamic imports resolve
+ * from the running file (see `setRunningTestPath`). Without `entryPaths`, only
+ * the runtime chunks are kept.
  */
 export const clearModuleCache = (
   keep?: string,
   evictAssetPaths?: readonly string[],
+  entryPaths?: readonly string[],
 ): void => {
   clearLoaderCache({
     cache: esmCache,
@@ -395,6 +447,11 @@ export const clearModuleCache = (
     accumulatedAssetFiles,
     keep,
     evictAssetPaths,
+    // A chunk that failed to link or evaluate must be loaded again.
+    isReusable: entryPaths
+      ? (distPath, esm) =>
+          esm.status === 'evaluated' && !entryPaths.includes(distPath)
+      : undefined,
   });
 };
 

@@ -52,6 +52,7 @@ import { createLazyPrepareStackTrace } from './lazyPrepareStackTrace';
 import {
   clearCompilationCache as clearEsModuleCompilationCache,
   clearModuleCache as clearEsModuleCache,
+  setRunningTestPath,
   getLoadedAssetFiles as getLoadedEsModuleAssetFiles,
   loadModule as loadEsModule,
   wrapperLength as esModuleWrapperLength,
@@ -699,10 +700,12 @@ const loadFiles = async ({
     ? loadEsModule
     : (await import('./loadModule')).loadModule;
 
+  const reusesChunks = !isolate && !vmContext;
+
   // A reused worker can hold several projects' runtime chunks at once, so pass
   // the current entry path to every self-scoped cleaner. Only its
   // owning chunk can map that path to a cached module id.
-  if (!isolate && !vmContext) {
+  if (reusesChunks) {
     await loadModule({
       codeContent: `if (global && global.__rstest_cache_cleaners__) {
   global.__rstest_cache_cleaners__.forEach((fn) => fn(${JSON.stringify(normalize(testPath))}));
@@ -717,6 +720,9 @@ const loadFiles = async ({
 
   // run setup files
   tracker?.transition('setupFiles');
+  // Setup files can run in parallel, so no single path fits them. Their chunks
+  // resolve from the setup file that loaded them.
+  setRunningTestPath(undefined);
   // ESM entries statically import the same runtime chunk. Link it once before
   // starting concurrent entry graphs so SourceTextModule never sees it mid-link.
   if (sequence.setupFiles === 'parallel' && outputModule && runtimeDistPath) {
@@ -756,6 +762,7 @@ const loadFiles = async ({
   );
 
   tracker?.transition('collect');
+  setRunningTestPath(reusesChunks ? testPath : undefined);
   setFederationDynamicImportOrigin(federation, testPath, runtimeGlobal);
   await loadModule({
     codeContent: getAssetText(assetFiles, distPath),
@@ -918,11 +925,17 @@ export async function runInPool(
         // files. Its cache-control runtime invalidates setup and the next current
         // entry immediately before that file loads. Evict the finished test entry
         // asset once coverage no longer needs loaded source buffers.
+        // The ESM loader also keeps the shared chunks, so only entry chunks are
+        // compiled for each file. The CommonJS loader needs no entry list: the
+        // kept runtime does not require an installed chunk again.
         const evictAssetPaths =
           !coverageProvider || coverageProvider.needsCollectAssets === false
             ? [distPath]
             : undefined;
-        clearModuleCache(runtimeDistPath, evictAssetPaths);
+        clearModuleCache(runtimeDistPath, evictAssetPaths, [
+          distPath,
+          ...setupEntries.map((entry) => entry.distPath),
+        ]);
       }
     } catch (error) {
       errors.push(error);
