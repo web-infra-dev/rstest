@@ -1,6 +1,7 @@
 import cac, { type CAC, type Command } from 'cac';
 import { relative } from 'pathe';
 import type { RstestWatcher, RunOptions } from '../api/types';
+import type { RstestConfig } from '../types';
 import {
   bgColor,
   color,
@@ -16,7 +17,11 @@ import type { PackageInstallerConfirm } from '../utils/packageInstaller';
 import { setHostExitCode } from './exitCode';
 import type { CommonOptions } from './init';
 import { renderListTests, type ListCommandOptions } from './listRenderer';
-import { setCliColor, showRstest } from './prepare';
+import {
+  hasStructuredStdoutReporter,
+  setCliColor,
+  showRstest,
+} from './prepare';
 
 let cliPrompts: Promise<typeof import('@clack/prompts')> | undefined;
 const cliPackageInstallerConfirm: PackageInstallerConfirm = async (options) => {
@@ -680,6 +685,12 @@ const toRunOptions = (options: CommonOptions): RunOptions => {
   return runOptions as RunOptions;
 };
 
+const showBannerIfNeeded = (reporters: RstestConfig['reporters']): void => {
+  if (!determineAgent().isAgent && !hasStructuredStdoutReporter(reporters)) {
+    showRstest();
+  }
+};
+
 const runOnce = async ({
   options,
   filters,
@@ -690,6 +701,7 @@ const runOnce = async ({
   const unexpectedlyExitHandler = (err: unknown) => handleUnexpectedExit(err);
   try {
     const { rstest } = await createCliRstest(options);
+    showBannerIfNeeded(options.reporters ?? rstest.context.config.reporters);
     process.on('uncaughtException', unexpectedlyExitHandler);
     process.on('unhandledRejection', unexpectedlyExitHandler);
     await rstest.run({
@@ -719,9 +731,11 @@ const runOnce = async ({
 const runWatch = async ({
   options,
   filters,
+  isRestart = false,
 }: {
   options: CommonOptions;
   filters: string[];
+  isRestart?: boolean;
 }): Promise<void> => {
   // A related selection is resolved once here and frozen for the whole session,
   // so under watch later edits stay invisible and an empty resolution yields a
@@ -743,6 +757,9 @@ const runWatch = async ({
       createCliRstest(options),
       import('./restart'),
     ]);
+    if (!isRestart) {
+      showBannerIfNeeded(options.reporters ?? rstest.context.config.reporters);
+    }
     process.on('uncaughtException', handleUnexpectedExit);
     process.on('unhandledRejection', handleUnexpectedExit);
     let startup: Promise<RstestWatcher> | undefined;
@@ -774,7 +791,7 @@ const runWatch = async ({
           .catch((error) =>
             logger.log(color.red(`Error during cleanup: ${error}`)),
           );
-        await runWatch({ options, filters });
+        await runWatch({ options, filters, isRestart: true });
       },
     });
     const {
@@ -829,9 +846,6 @@ export function createCli(): CAC {
         watch?: boolean;
       },
     ) => {
-      if (!determineAgent().isAgent) {
-        showRstest();
-      }
       if (options.watch) {
         await runWatch({ options, filters });
       } else {
@@ -846,9 +860,6 @@ export function createCli(): CAC {
   );
   applyRuntimeCommandOptions(runCommand);
   runCommand.action(async (filters: string[], options: CommonOptions) => {
-    if (!determineAgent().isAgent) {
-      showRstest();
-    }
     await runOnce({ options, filters });
   });
 
@@ -858,9 +869,6 @@ export function createCli(): CAC {
   );
   applyRuntimeCommandOptions(watchCommand);
   watchCommand.action(async (filters: string[], options: CommonOptions) => {
-    if (!determineAgent().isAgent) {
-      showRstest();
-    }
     await runWatch({ options, filters });
   });
 
@@ -947,9 +955,6 @@ export function createCli(): CAC {
       path: string | undefined,
       options: CommonOptions & { cleanup?: boolean },
     ) => {
-      if (!determineAgent().isAgent) {
-        showRstest();
-      }
       try {
         const [
           { loadCliConfig, applyAgentReporterDefault, mergeWithCLIOptions },
@@ -970,6 +975,7 @@ export function createCli(): CAC {
           { cwd, config: loaded, configLoader: options.configLoader },
           { embedded: false, ...cliHostRuntime() },
         );
+        showBannerIfNeeded(rstest.context.config.reporters);
 
         // No payload-status check: `onExitCodeChange` already mirrored every
         // exit-code raise (including reporter failures after the payload).

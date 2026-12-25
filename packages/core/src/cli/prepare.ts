@@ -1,5 +1,7 @@
 import { stripVTControlCharacters } from 'node:util';
+import type { RstestConfig } from '../types';
 import { ENV } from '../utils/env';
+import { castArray } from '../utils/helper';
 import { logger, setColorOverride } from '../utils/logger';
 
 function initNodeEnv() {
@@ -22,17 +24,6 @@ export function initRstestEnv(): void {
 
 export function prepareCli(): void {
   initRstestEnv();
-
-  // Print a blank line to keep the greet log nice.
-  // Some package managers automatically output a blank line, some do not.
-  const { npm_execpath } = process.env;
-  if (
-    !npm_execpath ||
-    npm_execpath.includes('npx-cli.js') ||
-    npm_execpath.includes('.bun')
-  ) {
-    logger.log();
-  }
 }
 
 export function setCliColor(enabled: boolean): void {
@@ -60,7 +51,41 @@ export function setCliColor(enabled: boolean): void {
     stderr(stripVTControlCharacters(message), ...args);
 }
 
+const isStructuredStdoutReporter = (reporter: unknown): boolean => {
+  const [name, options] = Array.isArray(reporter) ? reporter : [reporter];
+  if (name === 'md') {
+    return true;
+  }
+  if (name !== 'json' && name !== 'junit') {
+    return false;
+  }
+  return !(
+    typeof options === 'object' &&
+    options !== null &&
+    'outputPath' in options &&
+    typeof options.outputPath === 'string' &&
+    options.outputPath.length > 0
+  );
+};
+
+export function hasStructuredStdoutReporter(
+  reporters: RstestConfig['reporters'],
+): boolean {
+  return castArray(reporters).some(isStructuredStdoutReporter);
+}
+
 export function showRstest(): void {
+  // Print a blank line to keep the greet log nice.
+  // Some package managers automatically output a blank line, some do not.
+  const { npm_execpath } = process.env;
+  if (
+    !npm_execpath ||
+    npm_execpath.includes('npx-cli.js') ||
+    npm_execpath.includes('.bun')
+  ) {
+    logger.log();
+  }
+
   logger.greet(`  Rstest v${RSTEST_VERSION}`);
   logger.log('');
 }
