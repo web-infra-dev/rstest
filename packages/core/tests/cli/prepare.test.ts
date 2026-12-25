@@ -1,49 +1,46 @@
 import { afterEach, describe, expect, it, rs } from '@rstest/core';
 import {
-  hasStructuredStdoutReporter,
   prepareCli,
+  shouldOmitCliBanner,
   showRstest,
 } from '../../src/cli/prepare';
 import { logger } from '../../src/utils/logger';
 
-describe('hasStructuredStdoutReporter', () => {
-  it('detects reporters writing structured documents to stdout', () => {
-    expect(hasStructuredStdoutReporter('json')).toBe(true);
-    expect(hasStructuredStdoutReporter('md')).toBe(true);
-    expect(hasStructuredStdoutReporter('junit')).toBe(true);
-    expect(hasStructuredStdoutReporter(['json'])).toBe(true);
-    expect(hasStructuredStdoutReporter([['json', {}]])).toBe(true);
-    expect(hasStructuredStdoutReporter([['json', { outputPath: '' }]])).toBe(
-      true,
-    );
-    expect(hasStructuredStdoutReporter([['junit', {}]])).toBe(true);
-    expect(hasStructuredStdoutReporter([['md', { preset: 'compact' }]])).toBe(
-      true,
-    );
-    expect(hasStructuredStdoutReporter(['md', {}])).toBe(true);
+describe('shouldOmitCliBanner', () => {
+  it('omits the banner for reporters writing structured documents to stdout', () => {
+    expect(shouldOmitCliBanner('json')).toBe(true);
+    expect(shouldOmitCliBanner('md')).toBe(true);
+    expect(shouldOmitCliBanner('junit')).toBe(true);
+    expect(shouldOmitCliBanner(['json'])).toBe(true);
+    expect(shouldOmitCliBanner([['json', {}]])).toBe(true);
+    expect(shouldOmitCliBanner([['json', { outputPath: '' }]])).toBe(true);
+    expect(shouldOmitCliBanner([['junit', {}]])).toBe(true);
+    expect(shouldOmitCliBanner([['md', { preset: 'compact' }]])).toBe(true);
+    expect(shouldOmitCliBanner(['md', {}])).toBe(true);
   });
 
-  it('ignores terminal, file-output, and custom reporters', () => {
-    expect(hasStructuredStdoutReporter(undefined)).toBe(false);
-    expect(hasStructuredStdoutReporter('default')).toBe(false);
-    expect(hasStructuredStdoutReporter(['default', 'github-actions'])).toBe(
+  it('keeps the banner for terminal, mixed terminal+structured, file-output, and custom reporters', () => {
+    expect(shouldOmitCliBanner(undefined)).toBe(false);
+    expect(shouldOmitCliBanner('default')).toBe(false);
+    expect(shouldOmitCliBanner(['default', 'github-actions'])).toBe(false);
+    expect(shouldOmitCliBanner(['verbose', 'dot', 'blob'])).toBe(false);
+    expect(shouldOmitCliBanner(['default', 'json'])).toBe(false);
+    expect(shouldOmitCliBanner([['verbose', {}], 'md'])).toBe(false);
+    expect(shouldOmitCliBanner(['dot', 'junit'])).toBe(false);
+    expect(shouldOmitCliBanner([['json', { outputPath: 'report.json' }]])).toBe(
       false,
     );
-    expect(hasStructuredStdoutReporter(['verbose', 'dot', 'blob'])).toBe(false);
+    expect(shouldOmitCliBanner([['junit', { outputPath: 'junit.xml' }]])).toBe(
+      false,
+    );
     expect(
-      hasStructuredStdoutReporter([['json', { outputPath: 'report.json' }]]),
-    ).toBe(false);
-    expect(
-      hasStructuredStdoutReporter([['junit', { outputPath: 'junit.xml' }]]),
-    ).toBe(false);
-    expect(
-      hasStructuredStdoutReporter([
+      shouldOmitCliBanner([
         'default',
         ['json', { outputPath: 'report.json' }],
         ['junit', { outputPath: 'junit.xml' }],
       ]),
     ).toBe(false);
-    expect(hasStructuredStdoutReporter([{}])).toBe(false);
+    expect(shouldOmitCliBanner([{}])).toBe(false);
   });
 });
 

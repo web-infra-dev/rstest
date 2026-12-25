@@ -17,11 +17,7 @@ import type { PackageInstallerConfirm } from '../utils/packageInstaller';
 import { setHostExitCode } from './exitCode';
 import type { CommonOptions } from './init';
 import { renderListTests, type ListCommandOptions } from './listRenderer';
-import {
-  hasStructuredStdoutReporter,
-  setCliColor,
-  showRstest,
-} from './prepare';
+import { setCliColor, shouldOmitCliBanner, showRstest } from './prepare';
 
 let cliPrompts: Promise<typeof import('@clack/prompts')> | undefined;
 const cliPackageInstallerConfirm: PackageInstallerConfirm = async (options) => {
@@ -686,7 +682,7 @@ const toRunOptions = (options: CommonOptions): RunOptions => {
 };
 
 const showBannerIfNeeded = (reporters: RstestConfig['reporters']): void => {
-  if (!determineAgent().isAgent && !hasStructuredStdoutReporter(reporters)) {
+  if (!determineAgent().isAgent && !shouldOmitCliBanner(reporters)) {
     showRstest();
   }
 };

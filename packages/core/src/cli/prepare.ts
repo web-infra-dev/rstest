@@ -51,6 +51,11 @@ export function setCliColor(enabled: boolean): void {
     stderr(stripVTControlCharacters(message), ...args);
 }
 
+const TERMINAL_REPORTERS = new Set<unknown>(['default', 'verbose', 'dot']);
+
+const isTerminalReporter = (reporter: unknown): boolean =>
+  TERMINAL_REPORTERS.has(Array.isArray(reporter) ? reporter[0] : reporter);
+
 const isStructuredStdoutReporter = (reporter: unknown): boolean => {
   const [name, options] = Array.isArray(reporter) ? reporter : [reporter];
   if (name === 'md') {
@@ -68,10 +73,13 @@ const isStructuredStdoutReporter = (reporter: unknown): boolean => {
   );
 };
 
-export function hasStructuredStdoutReporter(
+export function shouldOmitCliBanner(
   reporters: RstestConfig['reporters'],
 ): boolean {
-  return castArray(reporters).some(isStructuredStdoutReporter);
+  const list = castArray(reporters);
+  return (
+    list.some(isStructuredStdoutReporter) && !list.some(isTerminalReporter)
+  );
 }
 
 export function showRstest(): void {
