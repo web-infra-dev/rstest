@@ -147,6 +147,7 @@ pngquant
 pnpx
 postcssrc
 preact
+prebuild
 prebundle
 prebundled
 prebundling

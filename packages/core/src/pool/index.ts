@@ -1,3 +1,4 @@
+// See packages/core/src/pool/AGENTS.md (worker pool IPC & lifecycle invariants)
 import type { RssTrace } from '../utils/traceRss';
 import { fileURLToPath } from 'node:url';
 import type { SnapshotUpdateState } from '@vitest/snapshot';

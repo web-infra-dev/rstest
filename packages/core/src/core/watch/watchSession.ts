@@ -1,3 +1,4 @@
+// See packages/core/AGENTS.md (watch loop, folding & Promise-identity invariants)
 import type { SnapshotUpdateState } from '@vitest/snapshot';
 import { exitReporters } from '../../reporter';
 import type {

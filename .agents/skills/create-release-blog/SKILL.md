@@ -15,8 +15,8 @@ range. The post is an **article**, not a changelog: an opening overview, a few i
 highlight sections, then a single closing sentence linking to the GitHub release page.
 
 The user will polish the draft manually. Aim for a strong starting point — readable prose,
-real code samples pulled from the actual PRs — not a finished post. The **Style guidance**
-section below defines the voice, wording, and formatting conventions to follow.
+real code samples pulled from the actual PRs — not a finished post. Read `STYLE.md`
+before drafting steps 6–7 for voice, wording, and formatting conventions.
 
 This is **not** a GitHub release-note generator. For that, use the `create-draft-release-notes`
 skill. Release notes enumerate every commit; release blogs select 3–5 features and tell a
@@ -232,36 +232,10 @@ Rules for frontmatter `authors`:
 - Each entry takes `name` (display name), `avatar` (`https://github.com/<handle>.png`), and `github` (GitHub handle), rendered via `<BlogAuthors />` below the date line.
   Keep the order identical between EN and ZH frontmatter.
 
-Rules for the banner image:
+Rules for the banner and OG images (generation & `pngquant-bin` steps live in `website/scripts/release-image/README.md`):
 
-- Insert the banner **between** the H1 and the greeting. Use `<img>` JSX (not markdown
-  `![alt](url)`) so it can carry an inline `boxShadow` — the shadow separates the lower
-  edge from a white page background in light mode.
-- Do **not** set `width` / `aspectRatio` / `objectFit`. The banner is designed at its
-  intended on-page size; extra constraints crop or shrink the artwork.
-- Asset URL: `https://assets.rspack.rs/rstest/rstest-banner-v<major>-<minor>.png` (no
-  patch segment; blog posts are per-minor). Banners ship via PR against
-  [rstackjs/rstack-design-resources](https://github.com/rstackjs/rstack-design-resources).
-- Generate the banner and OG card together with `cd website && pnpm gen:release-image`
-  and compress both with `pnpm dlx pngquant-bin` before committing them to
-  design-resources. `website/AGENTS.md` ("Release image generation") owns the exact
-  commands and flags.
-- For a local preview before the CDN asset exists, temporarily copy the banner into
-  a `public` directory under `website/docs/` (create it if absent) and point `src` at
-  `/rstest-banner-v<major>-<minor>.png`. Revert both before opening the PR.
-- Inline style: `{{ boxShadow: '0 2px 6px rgba(0, 0, 0, 0.08)' }}`. No border, no
-  border-radius.
-
-Rules for the OG image:
-
-- The OG card is a **separate** asset from the banner: `rstest-og-image-v<major>-<minor>.png`
-  (2400×1260, 1.91:1 social-share aspect). Do not point `og:image` at the banner — a wide
-  strip renders poorly as a Twitter/Slack card.
-- Per-post override lives in `website/rstack.config.mts` via the top-level `head` function
-  (route-aware). Frontmatter `head` does **not** override the site-wide default reliably:
-  rspress doesn't dedupe `og:image`, so two tags end up in the HTML and scrapers pick the
-  first.
-- Confirm the OG asset resolves before publish (`curl -I`).
+- Insert the banner **below** `<BlogAuthors />` using `<img>` JSX with `style={{ boxShadow: '0 2px 6px rgba(0, 0, 0, 0.08)' }}` (no `width`/`aspectRatio`/`objectFit`/border). Use CDN URL `https://assets.rspack.rs/rstest/rstest-banner-v<major>-<minor>.png` (for local preview only, copy temporarily into `website/docs/public/` and revert before PR).
+- Wire the separate OG card (`rstest-og-image-v<major>-<minor>.png`) via the route-aware `head` function in `website/rstack.config.mts` (not frontmatter `head`, which Rspress does not dedupe) and confirm it resolves (`curl -I`) before publish.
 
 Rules for the intro:
 
@@ -334,71 +308,7 @@ Report:
 
 ## Style guidance
 
-### Voice and framing
-
-- **Feature-first leads.** Open every highlight section with what shipped: `Rstest X.Y now
-supports ...` / `Rstest X.Y adds a new ... flag` / `Rstest X.Y has changed the default of
-X from A to B`. Do **not** open with the user's pain (`When you're iterating on a single
-file...`), the abstract benefit (`Test runs have a fixed cost...`), or a narrative bridge
-  between sections (`The other large fixed cost is...`).
-- **No marketing register.** Skip "we're excited", "happy to announce", "huge thanks",
-  banner phrases. A factual greeting + bullets is the entire intro.
-- **Link, don't restate.** When docs exist for the feature, link to them rather than
-  copying explanations into the blog.
-- **Show real code.** A small, runnable snippet beats a paragraph describing it. (See
-  step 5 for sourcing — never invent API shapes.)
-
-### Wording and expression (EN)
-
-- **Subject is the product, not the team.** Never use `We added ...`. Use `You can ...`
-  sparingly for user-action sentences.
-- **Plain, declarative sentences.** Break up em-dash chains; prefer two short sentences over
-  one sentence with three parenthetical clauses. If a sentence has more than one em-dash,
-  it's almost always rewritable.
-- **No informal asides.** No parenthetical jokes, no scare-quoted phrases ("what I'm
-  working on right now"), no `feels slow` / `kind of wasteful`. Stay factual.
-- **Lead code blocks with a concrete action verb.** `To enable it, set ...:` / `You can
-enable it explicitly:` / `Configure as follows:`. Not `Here's an example:` or `Like so:`.
-- **Uniform section-closing reference link.** End each highlight section with a docs link
-  in one of these forms:
-  - `Please refer to [Page name](/path) to learn more.` — when linking to a full docs page.
-  - `... please refer to the [Section name](/path#anchor) section.` — when linking to a
-    specific section, typically appended to a sentence that lists what the section covers.
-    Do not use `See X for details`, `More at X`, or `Full behavior in X`.
-- **Cause-and-effect for opt-outs.** `If you do not need this feature, you can set X to Y to
-disable it.` — direct, no hedging.
-- **Concrete numbers, not vague comparisons.** `About 10× faster` / `approximately halves
-the build phase` / `from 8 s to 0.1 s`. Not `much faster` / `significantly improved`.
-
-### Wording and expression (ZH)
-
-Mirror the EN voice using these ZH conventions:
-
-- **Subject-led leads**: 「Rstest X.Y 现已支持 ...」/「Rstest X.Y 新增了 ...」/「Rstest X.Y
-  已将 X 调整为 Y」. Do not start with「当你 X 时」narrative bridges.
-- **Uniform section closing**: 「请参考 [Page name](/path) 了解更多。」
-- **Code-block intro**: 「要使用 X，将 Y 设置为 Z：」/「可以显式开启：」/「如下：」.
-- **Cause-and-effect**: 「如果你不需要此功能，可以将 X 设置为 Y 来禁用。」
-- **Preferred connectives**: 此时 / 由于 / 对于 / 无需 / 通过 / 得益于 / 受益于 / 现已 / 透传 / 即。
-- Avoid stacking 「——」破折号；用句号断句。Avoid 「我们」 first-person framing.
-- **The date line** uses the form `_2026 年 5 月 14 日_` (use 年/月/日, no leading zero, half-width space between numerals).
-
-### Formatting
-
-- **Heading case (EN)**: sentence-style (`## A new threads pool`, not `## A New Threads
-Pool`), per the website's `AGENTS.md`. Run `pnpm exec rs fmt --check` from the repository root to check.
-- **Section anchors**: every highlight heading takes an explicit `\{#kebab-case}` anchor
-  (e.g. `## A new threads pool \{#threads-pool}`). EN and ZH **must share the same anchor
-  slug** so the intro-bullet links resolve in both locales and cross-locale deep links
-  work. Pick slugs short enough to read in URLs (`#threads-pool`, not `#a-new-threads-pool`).
-- **Code-block titles**: when a snippet maps to a real file path (`rstest.config.ts`,
-  `package.json`, etc.), set `title="<path>"` on the fence so the rendered header shows it.
-- **First mention of a non-core package** uses the GitHub-link form
-  `[@rstest/adapter-rslib](https://github.com/web-infra-dev/rstest/tree/main/packages/adapter-rslib)`,
-  per `website/AGENTS.md`. No backticks around the npm name in links.
-- **Frontmatter date**: use the release date if the user supplies one; otherwise leave a
-  clear `TODO: release date` so it isn't silently wrong. Do **not** set it to the current
-  timestamp.
+Read `STYLE.md` in this skill directory for EN/ZH voice, wording, anchor, and formatting rules.
 
 ## Resources
 

@@ -122,7 +122,7 @@ Also avoid catch blocks that only `console.log` (`rs lint` already enforces `no-
 
 ## 7. Single source of truth — prevent drift
 
-When two declarations describe the same thing — types, constants, defaults, validation rules — one must derive from the other. Duplicating independently causes **drift**: they match today, diverge silently tomorrow. Derive via `extends`, `Pick`, `ReturnType`, `typeof`, `satisfies`, or simply importing the canonical definition.
+When two declarations describe the same thing — types, constants, defaults, validation rules — one must derive from the other. Duplicating independently causes **drift**: they match today, diverge silently tomorrow. Never hand-copy public option/API bags across CLI, `@rstest/core`, `@rstest/core/api`, or `@rstest/browser` — derive via `extends`, `Pick`, `Omit`, `ReturnType`, `typeof`, `satisfies`, or importing the canonical definition.
 
 ## 8. Search before creating utilities
 
