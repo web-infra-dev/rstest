@@ -29,27 +29,26 @@ const isNodePromise =
   typeof globalThis.process?.getBuiltinModule === 'function'
     ? globalThis.process.getBuiltinModule('node:util/types').isPromise
     : undefined;
-const promiseThen = Promise.prototype.then;
 
-// An iframe's Promise fails instanceof. The native then checks the receiver's
-// internal slots before reading any properties, even on a reactive Proxy.
-function observeForeignPromise(this: object, ...handlers: unknown[]) {
-  try {
-    Reflect.apply(promiseThen, this, handlers);
-  } catch (error) {
-    if (!(error instanceof TypeError)) throw error;
-  }
-}
+function isPromise(value: object): boolean {
+  if (isNodePromise) return isNodePromise(value);
+  if (value instanceof Promise) return true;
+  if (value instanceof Object) return false;
 
-function getPromiseThen(value: object): unknown {
-  if (isNodePromise) {
-    if (!isNodePromise(value)) return;
-  } else if (!(value instanceof Promise)) {
-    // Avoid a failed native then call for ordinary same-realm objects.
-    if (value instanceof Object) return;
-    return observeForeignPromise;
+  // An iframe has its own Promise.prototype. Inspect its descriptors without
+  // reading properties on a reactive Proxy or subscribing to the promise.
+  let proto: object | null = Object.getPrototypeOf(value);
+  while (proto) {
+    if (
+      Object.getOwnPropertyDescriptor(proto, Symbol.toStringTag)?.value ===
+        'Promise' &&
+      Object.hasOwn(proto, 'then')
+    ) {
+      return true;
+    }
+    proto = Object.getPrototypeOf(proto);
   }
-  return Reflect.get(value, 'then');
+  return false;
 }
 
 type MockHistory<T extends FunctionLike = FunctionLike> = Omit<
@@ -633,8 +632,8 @@ const createSpyState = (
         const isObject =
           (typeof result === 'object' && result !== null) ||
           typeof result === 'function';
-        if (isObject) {
-          const then = getPromiseThen(result);
+        if (isObject && isPromise(result)) {
+          const then: unknown = Reflect.get(result, 'then');
           if (typeof then === 'function') {
             const { settledResults } = mockState;
             const parentSettled = parentState?.settledResults;

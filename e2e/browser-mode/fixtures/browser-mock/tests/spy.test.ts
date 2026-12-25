@@ -22,15 +22,28 @@ it('tracks returned promises without reading properties of ordinary objects', as
   expect(mock.mock.settledResults).toEqual([{ type: 'fulfilled', value: 42 }]);
 });
 
-it('records a promise returned from another frame', async () => {
+it('observes the then method of a promise returned from another frame', async () => {
   const frame = document.createElement('iframe');
   document.body.append(frame);
   try {
-    const promise = frame.contentDocument!.defaultView!.Promise.resolve(42);
+    const realm = frame.contentDocument!.defaultView!;
+    const result = new Proxy(new realm.Object(), {
+      get() {
+        throw new Error('Unexpected property read');
+      },
+    });
+    expect(rs.fn(() => result)()).toBe(result);
+
+    const promise = realm.Promise.resolve(42);
     const mock = rs.fn(() => promise);
-    await mock();
+    expect(await mock()).toBe(42);
+
+    const other = realm.Promise.resolve(43);
+    promise.then = other.then.bind(other);
+    expect(await mock()).toBe(43);
     expect(mock.mock.settledResults).toEqual([
       { type: 'fulfilled', value: 42 },
+      { type: 'fulfilled', value: 43 },
     ]);
   } finally {
     frame.remove();
