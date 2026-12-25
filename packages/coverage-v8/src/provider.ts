@@ -84,6 +84,9 @@ type CoverageEntryGroup = {
  * session lives as long as the worker.
  */
 let workerSession: inspector.Session | undefined;
+// Each file gets a new provider. Only carry the result of the mode check
+// across files, never the worker's full coverage sample.
+let lastFileHadPreciseBlockCounts: boolean | undefined;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object';
@@ -749,18 +752,17 @@ export class CoverageProvider implements RstestCoverageProvider {
       workerSession = new inspector.Session();
       workerSession.connect();
       await workerSession.post('Profiler.enable');
-    } else {
-      // V8 keeps its counters while the coverage mode is unchanged, so dropping
-      // the previous file's counts costs one extra full take per file in a
-      // reused worker.
+    } else if (lastFileHadPreciseBlockCounts === undefined) {
+      // A file that failed before collection never drained its counters.
       await workerSession.post('Profiler.takePreciseCoverage');
     }
-    // Also selects precise coverage again after code under test disabled the
-    // profiler through its own session.
-    await workerSession.post('Profiler.startPreciseCoverage', {
-      callCount: true,
-      detailed: true,
-    });
+    if (!lastFileHadPreciseBlockCounts) {
+      await workerSession.post('Profiler.startPreciseCoverage', {
+        callCount: true,
+        detailed: true,
+      });
+    }
+    lastFileHadPreciseBlockCounts = undefined;
     this.session = workerSession;
   }
 
@@ -870,6 +872,11 @@ export class CoverageProvider implements RstestCoverageProvider {
     if (!this.session) return [];
 
     const coverage = await this.session.post('Profiler.takePreciseCoverage');
+    // Another inspector session can disable the profiler. Reuse the mode
+    // only when this sample shows block coverage with a non-binary count.
+    lastFileHadPreciseBlockCounts = coverage.result.some(({ functions }) =>
+      functions.some((fn) => fn.isBlockCoverage && fn.ranges[0]!.count > 1),
+    );
     const entries: CoverageEntry[] = [];
 
     for (const entry of coverage.result) {

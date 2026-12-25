@@ -15,6 +15,16 @@ import { CoverageProvider } from '../src/provider';
 import type { IstanbulFileCoverageData } from '../src/utils';
 import { convertV8CoverageWithAst } from '../src/v8AstConverter';
 
+const inspectorPost = rs.hoisted(() => rs.fn());
+rs.mock('node:inspector/promises', () => ({
+  default: {
+    Session: class {
+      connect() {}
+      post = inspectorPost;
+    },
+  },
+}));
+
 const createOptions = (
   overrides: Partial<NormalizedCoverageOptions> = {},
 ): NormalizedCoverageOptions => ({
@@ -134,6 +144,40 @@ function parseModule(code: string) {
 }
 
 describe('coverage-v8 provider', () => {
+  it('uses the file-end sample to decide whether to restart precise coverage', async () => {
+    const blocks = { isBlockCoverage: true, ranges: [{ count: 2 }] };
+    const singleHit = { isBlockCoverage: true, ranges: [{ count: 1 }] };
+    const functionOnly = { isBlockCoverage: false, ranges: [{ count: 2 }] };
+    const runFile = async (functions?: (typeof blocks)[]) => {
+      inspectorPost.mockClear();
+      const provider = new CoverageProvider(createOptions());
+      await provider.init();
+      if (functions) {
+        inspectorPost.mockResolvedValueOnce({
+          result: [{ url: 'node:internal/test', functions }],
+        });
+        await provider.collectRaw();
+      }
+      provider.cleanup();
+      return inspectorPost.mock.calls.map(([method]) => method);
+    };
+    const start = 'Profiler.startPreciseCoverage';
+    const take = 'Profiler.takePreciseCoverage';
+    inspectorPost.mockResolvedValue({ result: [] });
+    expect(await runFile([singleHit, blocks])).toEqual([
+      'Profiler.enable',
+      start,
+      take,
+    ]);
+    expect(await runFile([functionOnly, singleHit])).toEqual([take]);
+    expect(await runFile([])).toEqual([start, take]);
+    expect(await runFile([blocks])).toEqual([start, take]);
+
+    // A file that aborts before collection leaves its counters in the worker.
+    expect(await runFile()).toEqual([]);
+    expect(await runFile([blocks])).toEqual([take, start, take]);
+  });
+
   it.for(['inline', 'external'])(
     'reads disk-only sources relative to the generated file for %s maps',
     async (format, { onTestFinished }) => {
