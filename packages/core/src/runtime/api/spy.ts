@@ -204,7 +204,7 @@ const createSpyState = (
       ) => RealmMockFactory;
       factory = createFactory(
         'implementation',
-        'return function(...args) { return new.target ? Reflect.construct(implementation, args, new.target) : implementation.apply(this, args); };',
+        '"use strict"; return function(...args) { return new.target ? Reflect.construct(implementation, args, new.target) : implementation.apply(this, args); };',
       );
       realmMockFactories.set(realmFunction, factory);
     }
