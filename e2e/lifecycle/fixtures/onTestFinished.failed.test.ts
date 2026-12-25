@@ -9,6 +9,18 @@ describe('level A', () => {
     });
   });
 
+  it('runs the other callbacks when one throws', () => {
+    onTestFinished(() => {
+      console.log('[onTestFinished] registered first');
+    });
+    onTestFinished(() => {
+      throw new Error('second callback threw');
+    });
+    onTestFinished(() => {
+      console.log('[onTestFinished] registered third');
+    });
+  });
+
   afterEach(() => {
     console.log('[afterEach] in level A');
   });

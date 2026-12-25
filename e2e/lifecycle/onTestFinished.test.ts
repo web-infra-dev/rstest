@@ -25,7 +25,7 @@ describe('onTestFinished', () => {
   });
 
   it('onTestFinished should be invoked in the correct order', async () => {
-    const { cli } = await runRstestCli({
+    const { cli, expectExecSuccess } = await runRstestCli({
       command: 'rstest',
       args: ['run', 'onTestFinished.test'],
       options: {
@@ -35,7 +35,7 @@ describe('onTestFinished', () => {
       },
     });
 
-    await cli.exec;
+    await expectExecSuccess();
     const logs = cli.stdout.split('\n').filter(Boolean);
 
     expect(logs.filter((log) => log.startsWith('['))).toMatchInlineSnapshot(`
@@ -46,12 +46,18 @@ describe('onTestFinished', () => {
         "[afterEach] root",
         "[afterEach] root",
         "[onTestFinished] outer",
+        "[afterEach] root",
+        "[onTestFinished] registered third",
+        "[onTestFinished] registered second",
+        "[onTestFinished] registered first",
+        "[afterEach] root",
+        "[afterEach] root",
       ]
     `);
   });
 
   it('should run test failed when onTestFinished error', async () => {
-    const { expectExecFailed, expectStderrLog } = await runRstestCli({
+    const { cli, expectExecFailed, expectStderrLog } = await runRstestCli({
       command: 'rstest',
       args: ['run', 'onTestFinished.failed.test'],
       options: {
@@ -64,6 +70,16 @@ describe('onTestFinished', () => {
     await expectExecFailed();
 
     expectStderrLog('onTestFinished failed');
+    expectStderrLog('second callback threw');
+    expect(cli.stdout).toContain('Tests 2 failed');
+    expect(
+      cli.stdout
+        .split('\n')
+        .filter((line) => line.startsWith('[onTestFinished]')),
+    ).toEqual([
+      '[onTestFinished] registered third',
+      '[onTestFinished] registered first',
+    ]);
   });
 
   it('should run onTestFinished failed when onTestFinished outside', async () => {

@@ -1095,6 +1095,19 @@ const playwrightFixtures = {
     // trace still reaches context.close and browser recovery before returning.
     onTestFailed(cleanupContext, 0);
 
+    // The context must stay open for the test's own onTestFinished callbacks,
+    // and a failure in one must still retain the trace. Core 1.0.0 runs them
+    // first to last and later versions last to first, so register on both sides
+    // of the test and clean up on the second call.
+    let finishedCalls = 0;
+    const cleanupPassedTest = async () => {
+      finishedCalls += 1;
+      if (finishedCalls === 2 && task.result?.status !== 'failed') {
+        await cleanupContext();
+      }
+    };
+    onTestFinished(cleanupPassedTest, 0);
+
     if (artifacts) {
       try {
         await context.tracing.start({
@@ -1115,11 +1128,7 @@ const playwrightFixtures = {
     } finally {
       if (task.result?.status !== 'failed') {
         releaseBrowser = retainBrowser();
-        onTestFinished(async () => {
-          if (task.result?.status !== 'failed') {
-            await cleanupContext();
-          }
-        }, 0);
+        onTestFinished(cleanupPassedTest, 0);
       }
     }
   },

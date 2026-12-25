@@ -631,7 +631,7 @@ export class TestRunner {
         }
       }
 
-      for (const fn of [...test.onFinished]) {
+      for (const fn of [...test.onFinished].reverse()) {
         try {
           await this.runWithActiveTimeout(test, fn, () => fn(test.context));
         } catch (error) {

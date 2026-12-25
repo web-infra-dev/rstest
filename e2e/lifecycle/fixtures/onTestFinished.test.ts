@@ -30,3 +30,37 @@ it('does not run callbacks registered during cleanup', () => {
     });
   });
 });
+
+it('runs callbacks last to first', () => {
+  onTestFinished(() => {
+    console.log('[onTestFinished] registered first');
+  });
+  onTestFinished(() => {
+    console.log('[onTestFinished] registered second');
+  });
+  onTestFinished(() => {
+    console.log('[onTestFinished] registered third');
+  });
+});
+
+describe('nested cleanup', () => {
+  const settings = { theme: 'light' };
+
+  const useTheme = (theme: string) => {
+    const previous = settings.theme;
+    settings.theme = theme;
+    onTestFinished(() => {
+      settings.theme = previous;
+    });
+  };
+
+  it('switches theme twice', () => {
+    useTheme('dark');
+    useTheme('blue');
+    expect(settings.theme).toBe('blue');
+  });
+
+  it('starts with the original theme', () => {
+    expect(settings.theme).toBe('light');
+  });
+});
