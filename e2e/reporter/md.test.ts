@@ -1423,6 +1423,7 @@ describe('md', () => {
       await expectExecFailed();
       expect(cli.exec.process!.exitCode).toBe(130);
 
+      expect(cli.stdout).not.toContain('Rstest v');
       const report = cli.stdout.slice(cli.stdout.indexOf('---\n'));
       expect(normalizeStdout(report)).toMatchInlineSnapshot(`
         "---
@@ -1702,5 +1703,27 @@ describe('md', () => {
     await rerun.exec;
     expect(rerun.exec.process?.exitCode).toBe(1);
     expect(rerun.stdout).toContain('tests/foo.test.js :: sample');
+  });
+
+  it('omits the CLI banner and leading blank line outside AI agents', async ({
+    onTestFinished,
+  }) => {
+    const { cli } = await runRstestCli({
+      command: 'rstest',
+      args: ['run', 'agent-md-pass/many', '--reporters', 'md'],
+      onTestFinished,
+      unsetEnv: ['npm_execpath'],
+      options: {
+        nodeOptions: {
+          cwd: __dirname,
+          env: { RSTEST_NO_AGENT: '1' },
+        },
+      },
+    });
+
+    await cli.exec;
+    expect(cli.exec.process?.exitCode).toBe(0);
+    expect(cli.stdout.startsWith('---\n')).toBe(true);
+    expect(cli.stdout).not.toContain('Rstest v');
   });
 });
