@@ -496,4 +496,81 @@ describe('JsonReporter', () => {
       ]);
     });
   });
+
+  it('normalizes attachment paths relative to root and omits empty attachments', async () => {
+    const reporter = new JsonReporter({ options: {} });
+    const logs: string[] = [];
+    rs.spyOn(console, 'log').mockImplementation((...args) => {
+      logs.push(args.join(' '));
+    });
+    onTestFinished(() => {
+      rs.resetAllMocks();
+    });
+
+    const failedTest: TestResult = {
+      status: 'failed',
+      name: 'fails with screenshot',
+      fullName: 'fails with screenshot',
+      testPath: '/test/root/a.test.ts',
+      relativeTestPath: 'a.test.ts',
+      errors: [{ name: 'Error', message: 'boom' }],
+      project: 'default',
+      testId: 'case-1',
+      attachments: [
+        {
+          name: 'screenshot',
+          path: '/test/root/.rstest/screenshots/a.png',
+          relativePath: '.rstest/screenshots/a.png',
+          contentType: 'image/png',
+          retryCount: 1,
+        },
+      ],
+    };
+    const passedTest: TestResult = {
+      status: 'passed',
+      name: 'passes cleanly',
+      fullName: 'passes cleanly',
+      testPath: '/test/root/a.test.ts',
+      relativeTestPath: 'a.test.ts',
+      project: 'default',
+      testId: 'case-2',
+      attachments: [],
+    };
+    const fileResult: TestFileResult = {
+      status: 'failed',
+      name: 'a.test.ts',
+      fullName: 'a.test.ts',
+      testPath: '/test/root/a.test.ts',
+      relativeTestPath: 'a.test.ts',
+      results: [failedTest, passedTest],
+      project: 'default',
+      testId: 'file-1',
+      summary: {
+        ...emptyFileSummary,
+        total: 2,
+        passed: 1,
+        failed: 1,
+      },
+    };
+
+    await reporter.onTestRunEnd({
+      ...emptyRunEndPayload,
+      status: 'failed',
+      results: [fileResult],
+      testResults: [failedTest, passedTest],
+    });
+
+    const report = JSON.parse(logs.join('\n'));
+    const expected = [
+      {
+        name: 'screenshot',
+        path: '.rstest/screenshots/a.png',
+        contentType: 'image/png',
+        retryCount: 1,
+      },
+    ];
+    expect(report.files[0].results[0].attachments).toEqual(expected);
+    expect(report.tests[0].attachments).toEqual(expected);
+    expect(report.tests[1].attachments).toBeUndefined();
+  });
 });

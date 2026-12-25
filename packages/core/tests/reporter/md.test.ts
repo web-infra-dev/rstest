@@ -756,4 +756,85 @@ describe('MdReporter flaky tests', () => {
     expect(parseSummary(report).counts.flakyTests).toBe(0);
     expect(report).not.toContain('## Flaky Tests');
   });
+
+  it('includes failure attachments in details JSON even in compact preset and omits them when absent', async () => {
+    const { runEnd } = setupMdReporter({
+      preset: 'compact',
+      header: false,
+      reproduction: false,
+    });
+    const failedWithAttachment: TestResult = {
+      ...createFailedTest(PATH_A, 'with screenshot'),
+      attachments: [
+        {
+          name: 'screenshot',
+          path: `${ROOT_PATH}/.rstest/screenshots/fail.png`,
+          relativePath: '.rstest/screenshots/fail.png',
+          contentType: 'image/png',
+        },
+      ],
+    };
+    const failedWithoutAttachment = createFailedTest(PATH_A, 'no screenshot');
+
+    const report = await runEnd({
+      results: [
+        createFailedFile(PATH_A, [
+          failedWithAttachment,
+          failedWithoutAttachment,
+        ]),
+      ],
+      testResults: [failedWithAttachment, failedWithoutAttachment],
+    });
+
+    const detailsBlocks = Array.from(
+      report.matchAll(/details:\n\n```json\n([\s\S]*?)\n```/g),
+      (match) => JSON.parse(match[1]!),
+    );
+    expect(detailsBlocks).toHaveLength(2);
+    expect(detailsBlocks[0].attachments).toEqual([
+      {
+        name: 'screenshot',
+        path: '.rstest/screenshots/fail.png',
+        contentType: 'image/png',
+      },
+    ]);
+    expect(detailsBlocks[1]).not.toHaveProperty('attachments');
+  });
+
+  it('lists attachments with inline-code paths in ## Flaky Tests', async () => {
+    const { runEnd } = setupMdReporter({
+      header: false,
+      reproduction: false,
+      codeFrame: false,
+    });
+    const flakyTest: TestResult = {
+      ...createFlakyTest(PATH_A, 'recovers after retries', 2),
+      attachments: [
+        {
+          name: 'screenshot',
+          path: `${ROOT_PATH}/.rstest/screenshots/attempt-0.png`,
+          relativePath: '.rstest/screenshots/attempt-0.png',
+          contentType: 'image/png',
+          retryCount: 0,
+        },
+        {
+          name: 'screenshot',
+          path: `${ROOT_PATH}/.rstest/screenshots/attempt (1).png`,
+          relativePath: '.rstest/screenshots/attempt (1).png',
+          contentType: 'image/png',
+          retryCount: 1,
+        },
+      ],
+    };
+
+    const report = await runEnd({
+      status: 'passed',
+      results: [createPassedFile(PATH_A, [flakyTest])],
+      testResults: [flakyTest],
+    });
+
+    expect(report).toContain(
+      '  - attachments: screenshot: `.rstest/screenshots/attempt-0.png`, screenshot (Retry x1): `.rstest/screenshots/attempt (1).png`',
+    );
+  });
 });

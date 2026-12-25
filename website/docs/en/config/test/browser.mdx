@@ -272,7 +272,7 @@ Pass `--no-browser.headless` (or `--browser.headless=false`), or set `headless: 
 
 When capture is enabled, Rstest saves a PNG for each failed attempt under `.rstest/screenshots/` in the project root. If a retry passes or skips, you can still inspect the earlier screenshots.
 
-Each test file has its own screenshot subdirectory. Running the same file in another project or browser also uses a separate subdirectory. Filenames use the test name and UTC time (`YYYYMMDD-HHmmss`), for example `login-failed-20261127-100245.png`. If that name already exists, Rstest appends `-2`, `-3`, and so on before `.png`. The CLI prints the path of each saved screenshot.
+Each test file has its own screenshot subdirectory. Running the same file in another project or browser also uses a separate subdirectory. Filenames use the test name and UTC time (`YYYYMMDD-HHmmss`), for example `login-failed-20261127-100245.png`. If that name already exists, Rstest appends `-2`, `-3`, and so on before `.png`. Saved screenshots are attached to the test result (`TestResult.attachments`), shown in terminal output, and included in `md` and `json` reports.
 
 Removing a test file in watch mode also clears its screenshots unless `clean` is `false`. You can delete retained screenshots manually from `.rstest/screenshots/`.
 

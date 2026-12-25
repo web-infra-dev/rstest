@@ -238,6 +238,14 @@ interface SerializedError {
   errors?: SerializedError[];
 }
 
+interface TestAttachment {
+  name: string;
+  path: string; // Absolute path to the attachment file on disk.
+  relativePath: string; // POSIX path relative to rootPath.
+  contentType?: string;
+  retryCount?: number; // Zero-based attempt index when retry > 0.
+}
+
 interface TestResult {
   testId: string;
   status: TestResultStatus;
@@ -253,8 +261,11 @@ interface TestResult {
   project: string;
   meta?: TaskMeta;
   heap?: number; // Heap usage in bytes when logHeapUsage is enabled.
+  attachments?: TestAttachment[]; // Files attached to the test result, such as browser failure screenshots.
 }
 ```
+
+`attachments` and `TestAttachment` <ApiMeta sup addedVersion="1.0.1" /> carry on-disk files produced for a test (for example, Browser Mode failure screenshots). Built-in reporters display `relativePath`, while programmatic consumers can read `path` directly.
 
 ### TestFileResult
 

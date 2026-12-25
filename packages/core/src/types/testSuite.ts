@@ -68,6 +68,10 @@ export type RawTestCaseInfo = {
   runMode: TestRunMode;
 };
 
+export type RawTestCaseFailureInfo = RawTestCaseInfo & {
+  retryCount?: number;
+};
+
 export type TestCaseInfo = RawTestCaseInfo & {
   fullName: string;
   relativeTestPath: string;
@@ -233,6 +237,19 @@ export interface SerializedError {
   errors?: SerializedError[];
 }
 
+export interface TestAttachment {
+  name: string;
+  /** Absolute path to the attachment file on disk. */
+  path: string;
+  /** POSIX path relative to `rootPath`. */
+  relativePath: string;
+  contentType?: string;
+  /** Zero-based attempt index when `retry > 0` (mirrors `SerializedError.retryCount`). */
+  retryCount?: number;
+}
+
+export type RawTestAttachment = Omit<TestAttachment, 'relativePath'>;
+
 export type RawTestResult = {
   testId: string;
   status: TestResultStatus;
@@ -248,11 +265,13 @@ export type RawTestResult = {
   meta?: TaskMeta;
   /** Best-effort: semantics may change independently of the stable reporter contract. */
   heap?: number;
+  attachments?: RawTestAttachment[];
 };
 
-export type TestResult = RawTestResult & {
+export type TestResult = Omit<RawTestResult, 'attachments'> & {
   fullName: string;
   relativeTestPath: string;
+  attachments?: TestAttachment[];
 };
 
 export type TestFileSummary = {
@@ -264,19 +283,21 @@ export type TestFileSummary = {
   flaky: number;
 };
 
-type BaseTestFileResult<Result extends RawTestResult = RawTestResult> =
-  RawTestResult & {
-    /**
-     * Node pool loading time in milliseconds: worker-side assets, setup files,
-     * test module evaluation and collection. Excludes worker/environment startup
-     * and teardown. Absent when loading did not start or in browser mode.
-     */
-    loadDuration?: number;
-    results: Result[];
-    snapshotResult?: SnapshotResult;
-    /** Best-effort: semantics may change independently of the stable reporter contract. */
-    coverage?: Record<string, FileCoverageData>;
-  };
+type BaseTestFileResult<
+  Result extends RawTestResult = RawTestResult,
+  Base extends RawTestResult = RawTestResult,
+> = Base & {
+  /**
+   * Node pool loading time in milliseconds: worker-side assets, setup files,
+   * test module evaluation and collection. Excludes worker/environment startup
+   * and teardown. Absent when loading did not start or in browser mode.
+   */
+  loadDuration?: number;
+  results: Result[];
+  snapshotResult?: SnapshotResult;
+  /** Best-effort: semantics may change independently of the stable reporter contract. */
+  coverage?: Record<string, FileCoverageData>;
+};
 
 export type RawTestFileResult<Result extends RawTestResult = RawTestResult> =
   BaseTestFileResult<Result> & {
@@ -295,10 +316,9 @@ export type RawTestFileResult<Result extends RawTestResult = RawTestResult> =
     traceEvents?: import('../utils/trace').TraceEvent[];
   };
 
-export type TestFileResult = BaseTestFileResult<TestResult> &
-  TestResult & {
-    summary: TestFileSummary;
-  };
+export type TestFileResult = BaseTestFileResult<TestResult, TestResult> & {
+  summary: TestFileSummary;
+};
 
 export type RawUserConsoleLog = {
   content: string;

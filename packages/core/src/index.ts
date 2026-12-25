@@ -181,6 +181,7 @@ export type {
   RstestUtilities,
   TaskMeta,
   TaskMetaValue,
+  TestAttachment,
   TestCaseInfo,
   TestContext,
   TestAPIs,

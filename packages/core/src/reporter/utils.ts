@@ -6,8 +6,10 @@ import { parse as stackTraceParse } from 'stacktrace-parser';
 import stripAnsi from 'strip-ansi';
 import type {
   Duration,
+  RawTestAttachment,
   Reporter,
   SerializedError,
+  TestAttachment,
   TestFileResult,
   TestFileSummary,
   TestResult,
@@ -307,6 +309,14 @@ export const logCase = (
       }
     }
   }
+
+  for (const attachment of result.attachments ?? []) {
+    logger.log(
+      color.gray(
+        `    Attachment [${formatAttachmentLabel(attachment)}]: ${attachment.relativePath}`,
+      ),
+    );
+  }
 };
 
 export const getErrorType = (
@@ -334,6 +344,25 @@ export const getRetryErrorLabel = (
 
   return `Retry x${error.retryCount}`;
 };
+
+export const formatAttachmentLabel = (
+  attachment: Pick<RawTestAttachment, 'name' | 'retryCount'>,
+): string => {
+  const retryLabel = getRetryErrorLabel(attachment);
+  return retryLabel ? `${attachment.name} (${retryLabel})` : attachment.name;
+};
+
+export type ReportAttachment = RawTestAttachment;
+
+export const toReportAttachments = (
+  attachments?: TestAttachment[],
+): ReportAttachment[] | undefined =>
+  attachments?.length
+    ? attachments.map(({ relativePath, ...attachment }) => ({
+        ...attachment,
+        path: relativePath,
+      }))
+    : undefined;
 
 export const formatPreviousFailureSummary = (
   testResult: Pick<TestResult, 'retryErrors' | 'errors'>,

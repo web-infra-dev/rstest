@@ -52,10 +52,10 @@
  *       - `details:` JSON block containing testPath, project, fullName, status,
  *         duration, retryCount, errors array (each with type, message,
  *         expected/actual when no diff, topFrame or stackFrames based on
- *         `options.stack`, and `cause` when the error has one), and
- *         candidateFiles (when enabled and available). A `cause` holds the
- *         type, message, topFrame or stackFrames, and `cause` of the error
- *         it wraps.
+ *         `options.stack`, and `cause` when the error has one),
+ *         candidateFiles (when enabled and available), and attachments (when
+ *         present). A `cause` holds the type, message, topFrame or
+ *         stackFrames, and `cause` of the error it wraps.
  *       - `diff:` diff block per error (only when error has diff; expected/actual
  *         omitted from JSON in this case).
  *       - `codeFrame (error N):` text block per error (when
@@ -67,9 +67,9 @@
  *   - Printed only when `options.flaky.enabled === true`, `options.flaky.max > 0`,
  *     and at least one test passed after retry (`status === 'passed' && retryCount > 0`).
  *   - Lists up to `options.flaky.max` flaky tests with retry count, optional
- *     `previousFailure` summary, and optional inline-code `repro` command (when
- *     `options.reproduction !== false`), followed by a truncation note when
- *     additional flaky tests are omitted.
+ *     `previousFailure` summary, optional `attachments` list, and optional
+ *     inline-code `repro` command (when `options.reproduction !== false`),
+ *     followed by a truncation note when additional flaky tests are omitted.
  *
  * - Unhandled Errors
  *   - Printed only when `options.errors.unhandled === true` and
@@ -118,6 +118,7 @@ import {
   createUnknownFailure,
   ensureSingleBlankLine,
   type FailureItem,
+  formatAttachmentLabel,
   formatInlineCode,
   formatPreviousFailureSummary,
   getErrorType,
@@ -126,6 +127,7 @@ import {
   pushHeading,
   type ReproFlags,
   stringifyJson,
+  toReportAttachments,
   toReportCounts,
   toReportDuration,
   truncateString,
@@ -803,6 +805,14 @@ export class MdReporter implements Reporter {
         lines.push(`  - previousFailure: ${previousFailure}`);
       }
 
+      if (flakyTest.attachments?.length) {
+        const items = flakyTest.attachments.map(
+          (attachment) =>
+            `${formatAttachmentLabel(attachment)}: ${formatInlineCode(attachment.relativePath)}`,
+        );
+        lines.push(`  - attachments: ${items.join(', ')}`);
+      }
+
       if (this.options.reproduction) {
         lines.push(
           `  - repro: ${formatInlineCode(
@@ -1042,6 +1052,7 @@ export class MdReporter implements Reporter {
             };
           }),
           candidateFiles: candidateFiles.length ? candidateFiles : undefined,
+          attachments: toReportAttachments(failure.test.attachments),
         };
 
         lines.push('details:');

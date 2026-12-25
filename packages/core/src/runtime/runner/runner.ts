@@ -312,6 +312,7 @@ export class TestRunner {
       parentHooks: ParentHooks,
       retryCount: number,
       repeat: number,
+      hasRetry: boolean,
     ): Promise<RawTestResult> => {
       if (test.runMode === 'skip') {
         snapshotClient.skipTest(testPath, getTaskNameWithPrefix(test));
@@ -563,6 +564,7 @@ export class TestRunner {
           type: 'case',
           runMode: test.runMode,
           meta: test.meta,
+          ...(hasRetry && { retryCount }),
         });
       };
       if (result?.status === 'failed') {
@@ -966,6 +968,7 @@ export class TestRunner {
                   parentHooks,
                   retryCount,
                   repeat,
+                  retryBudget > 0,
                 );
 
                 if (currentResult.status === 'failed') {

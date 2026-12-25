@@ -1,16 +1,20 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'pathe';
-import { describe, expect, it, onTestFinished } from '@rstest/core';
+import { describe, expect, it, onTestFinished, rs } from '@rstest/core';
+import { stripVTControlCharacters } from 'node:util';
 import {
   buildPackageManagerReproCommand,
   computeSummary,
+  formatAttachmentLabel,
   formatInlineCode,
   formatPreviousFailureSummary,
   getWorkerReporterOptions,
+  logCase,
   markInternalReporter,
   pushFencedBlock,
   resolveReproFlags,
+  toReportAttachments,
   toReportCounts,
 } from '../../src/reporter/utils';
 import type { TestFileResult, TestResult } from '../../src/types';
@@ -403,5 +407,81 @@ describe('formatPreviousFailureSummary', () => {
     expect(
       formatPreviousFailureSummary({ retryErrors: [] }, 200, '... [truncated]'),
     ).toBeUndefined();
+  });
+});
+
+describe('attachments helpers', () => {
+  it('formats attachment labels with retry suffixes only for retryCount > 0', () => {
+    expect(formatAttachmentLabel({ name: 'screenshot' })).toBe('screenshot');
+    expect(formatAttachmentLabel({ name: 'screenshot', retryCount: 0 })).toBe(
+      'screenshot',
+    );
+    expect(formatAttachmentLabel({ name: 'screenshot', retryCount: 1 })).toBe(
+      'screenshot (Retry x1)',
+    );
+  });
+
+  it('normalizes report attachments to repo-relative paths and omits empty arrays', () => {
+    expect(toReportAttachments(undefined)).toBeUndefined();
+    expect(toReportAttachments([])).toBeUndefined();
+    expect(
+      toReportAttachments([
+        {
+          name: 'screenshot',
+          path: '/repo/.rstest/screenshots/fail.png',
+          relativePath: '.rstest/screenshots/fail.png',
+          contentType: 'image/png',
+          retryCount: 1,
+        },
+      ]),
+    ).toEqual([
+      {
+        name: 'screenshot',
+        path: '.rstest/screenshots/fail.png',
+        contentType: 'image/png',
+        retryCount: 1,
+      },
+    ]);
+  });
+
+  it('prints attachment paths in logCase for cases with attachments', () => {
+    const logs: string[] = [];
+    rs.spyOn(console, 'log').mockImplementation((...args) => {
+      logs.push(stripVTControlCharacters(args.join(' ')));
+    });
+    onTestFinished(() => {
+      rs.resetAllMocks();
+    });
+
+    logCase(
+      {
+        ...test('passed', 'flaky'),
+        retryCount: 2,
+        attachments: [
+          {
+            name: 'screenshot',
+            path: '/root/.rstest/screenshots/first.png',
+            relativePath: '.rstest/screenshots/first.png',
+            contentType: 'image/png',
+            retryCount: 0,
+          },
+          {
+            name: 'screenshot',
+            path: '/root/.rstest/screenshots/second.png',
+            relativePath: '.rstest/screenshots/second.png',
+            contentType: 'image/png',
+            retryCount: 1,
+          },
+        ],
+      },
+      { slowTestThreshold: 300, hideSkippedTests: false },
+    );
+
+    expect(logs).toContain(
+      '    Attachment [screenshot]: .rstest/screenshots/first.png',
+    );
+    expect(logs).toContain(
+      '    Attachment [screenshot (Retry x1)]: .rstest/screenshots/second.png',
+    );
   });
 });

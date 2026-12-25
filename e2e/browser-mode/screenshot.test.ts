@@ -647,6 +647,87 @@ test('fails in both projects', () => {
     }
   });
 
+  it('reports failure and flaky screenshots as attachments in md and json reporters without stdout screenshot logs', async () => {
+    const mdFailed = await runScreenshot([
+      '--project=project-a',
+      '--reporters=md',
+      'tests/failure.test.ts',
+    ]);
+    await mdFailed.cli.exec;
+    expect(mdFailed.cli.exec.exitCode).toBe(1);
+    expect(mdFailed.cli.stdout).not.toContain(
+      'Saved failed browser test screenshot:',
+    );
+    const detailsMatch = mdFailed.cli.stdout.match(
+      /details:\n\n```json\n([\s\S]*?)\n```/,
+    );
+    expect(detailsMatch).toBeTruthy();
+    const details = JSON.parse(detailsMatch![1]!);
+    expect(details.attachments).toEqual([
+      {
+        name: 'screenshot',
+        path: expect.stringMatching(
+          /^\.rstest\/screenshots\/failure\.test\.ts-[0-9a-f]+\/captures-the-failed-page-state-.*\.png$/,
+        ),
+        contentType: 'image/png',
+      },
+    ]);
+    expect(
+      fs.existsSync(path.join(fixtureDir, details.attachments[0].path)),
+    ).toBe(true);
+
+    const jsonFailed = await runScreenshot([
+      '--project=project-a',
+      '--reporters=json',
+      'tests/failure.test.ts',
+    ]);
+    await jsonFailed.cli.exec;
+    expect(jsonFailed.cli.exec.exitCode).toBe(1);
+    expect(jsonFailed.cli.stdout).not.toContain(
+      'Saved failed browser test screenshot:',
+    );
+    const jsonStart = jsonFailed.cli.stdout.indexOf('{');
+    const jsonReport = JSON.parse(jsonFailed.cli.stdout.slice(jsonStart));
+    expect(jsonReport.tests[0].attachments).toEqual([
+      {
+        name: 'screenshot',
+        path: expect.stringMatching(
+          /^\.rstest\/screenshots\/failure\.test\.ts-[0-9a-f]+\/captures-the-failed-page-state-.*\.png$/,
+        ),
+        contentType: 'image/png',
+      },
+    ]);
+    expect(jsonReport.files[0].results[0].attachments).toEqual(
+      jsonReport.tests[0].attachments,
+    );
+
+    const mdFlaky = await runScreenshot([
+      '--project=project-a',
+      '--retry=2',
+      '--reporters=md',
+      'tests/retry-pass.test.ts',
+    ]);
+    await mdFlaky.cli.exec;
+    expect(mdFlaky.cli.exec.exitCode).toBe(0);
+    expect(mdFlaky.cli.stdout).not.toContain(
+      'Saved failed browser test screenshot:',
+    );
+    const flakyAttachmentsLine = mdFlaky.cli.stdout
+      .split('\n')
+      .find((line) => line.startsWith('  - attachments: '));
+    expect(flakyAttachmentsLine).toMatch(
+      /^ {2}- attachments: screenshot: `\.rstest\/screenshots\/.+\.png`, screenshot \(Retry x1\): `\.rstest\/screenshots\/.+\.png`$/,
+    );
+    const flakyPaths = Array.from(
+      flakyAttachmentsLine!.matchAll(/`([^`]+)`/g),
+      (match) => match[1]!,
+    );
+    expect(flakyPaths).toHaveLength(2);
+    for (const screenshotPath of flakyPaths) {
+      expect(fs.existsSync(path.join(fixtureDir, screenshotPath))).toBe(true);
+    }
+  });
+
   it.each([
     {
       policy: 'removes',
@@ -674,7 +755,7 @@ test('fails in both projects', () => {
           .filter((entry) => entry.endsWith('.png'));
 
       try {
-        await result.cli.waitForStdout('Saved failed browser test screenshot:');
+        await result.cli.waitForStdout('Attachment [screenshot]:');
         await result.cli.waitForStdout('Waiting for file changes...');
         expect(getFailureScreenshots()).toHaveLength(1);
 
@@ -691,7 +772,7 @@ test('fails in both projects', () => {
         );
 
         await result.cli.waitForStdout('Re-running 1 affected test file(s)');
-        await result.cli.waitForStdout('Saved failed browser test screenshot:');
+        await result.cli.waitForStdout('Attachment [screenshot]:');
         await result.cli.waitForStdout('Waiting for file changes...');
         expect(getFailureScreenshots()).toHaveLength(afterEdit);
         expect(
@@ -1159,6 +1240,36 @@ test('captures a screenshot', async () => {
       );
       expect(asyncScreenshotBuffer.readUInt32BE(20)).toBeGreaterThan(1900);
       fs.writeFileSync(screenshotTestPath, originalTest);
+    },
+  );
+
+  it.runIf(shouldRunHeadedBrowserTests)(
+    'attaches headed failure screenshots without retries',
+    async () => {
+      const headedRun = await runScreenshot([
+        '--config=rstest.headed.config.mts',
+        '--project=project-a',
+        '--browser.screenshotFailures',
+        '--reporters=json',
+        'tests/failure.test.ts',
+      ]);
+      await headedRun.cli.exec;
+      expect(headedRun.cli.exec.exitCode).toBe(1);
+      const report = parseJsonReport(headedRun.cli.stdout);
+      expect(report.tests[0].attachments).toEqual([
+        {
+          name: 'screenshot',
+          path: expect.stringMatching(
+            /^\.rstest\/screenshots\/failure\.test\.ts-[0-9a-f]+\/captures-the-failed-page-state-.*\.png$/,
+          ),
+          contentType: 'image/png',
+        },
+      ]);
+      expect(
+        fs.existsSync(
+          path.join(fixtureDir, report.tests[0].attachments[0].path),
+        ),
+      ).toBe(true);
     },
   );
 });

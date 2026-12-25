@@ -26,6 +26,7 @@ import {
   logWatchReadyMessage,
   PhaseTracker,
   type RunnerEventSink,
+  type RawTestAttachment,
   type RawTestFileResult,
   type RawTestResult,
   type RawUserConsoleLog,
@@ -928,6 +929,7 @@ export const runBrowserController = async (
     string,
     Record<ScreenshotMatchOutcome | 'unmatched', number>
   >();
+  const attachmentsByFile = new Map<string, Map<string, RawTestAttachment[]>>();
   const initialSnapshotUpdate =
     options?.updateSnapshot ?? context.snapshotManager.options.updateSnapshot;
   let currentUpdateSnapshot = initialSnapshotUpdate;
@@ -1107,6 +1109,8 @@ export const runBrowserController = async (
         })
       : undefined;
     const screenshotBrowserName = screenshotRow?.browserName ?? browserName;
+    const isScreenshotMatcher =
+      request.kind === 'screenshot' && request.method !== 'captureFailure';
     const screenshotConfig = screenshotRow?.expect?.toMatchScreenshot;
     const {
       comparatorOptions,
@@ -1114,16 +1118,16 @@ export const runBrowserController = async (
       resolveScreenshotPath,
       ...matcherDefaults
     } = screenshotConfig ?? {};
-    const assertionScreenshotOptions = request.args[1] as
-      ScreenshotMatchOptions | undefined;
-    const screenshotOptions =
-      request.kind === 'screenshot'
-        ? {
-            ...matcherDefaults,
-            ...comparatorOptions,
-            ...assertionScreenshotOptions,
-          }
-        : undefined;
+    const assertionScreenshotOptions = isScreenshotMatcher
+      ? (request.args[1] as ScreenshotMatchOptions | undefined)
+      : undefined;
+    const screenshotOptions = isScreenshotMatcher
+      ? {
+          ...matcherDefaults,
+          ...comparatorOptions,
+          ...assertionScreenshotOptions,
+        }
+      : undefined;
     if (
       screenshotOptions &&
       assertionScreenshotOptions?.maxDiffPixels !== undefined &&
@@ -1138,7 +1142,7 @@ export const runBrowserController = async (
       delete screenshotOptions.maxDiffPixels;
     }
     const dispatchRequest =
-      screenshotOptions && request.kind === 'screenshot'
+      screenshotOptions && isScreenshotMatcher
         ? {
             ...request,
             args: [
@@ -1188,15 +1192,21 @@ export const runBrowserController = async (
         if (request.method === 'captureFailure') {
           const result = await dispatch();
           const project = projectByName.get(request.projectName);
-          const testName = request.args[0];
+          const [testName, testId, retryCount] = request.args;
           if (
             !project ||
             typeof testName !== 'string' ||
+            typeof testId !== 'string' ||
+            (retryCount !== undefined &&
+              (typeof retryCount !== 'number' ||
+                !Number.isInteger(retryCount) ||
+                retryCount < 0)) ||
             typeof result !== 'string'
           ) {
             throw new Error('Invalid failed-test screenshot response.');
           }
-          await failureScreenshotCleanups.get(fileKeyOf(request));
+          const key = fileKeyOf(request);
+          await failureScreenshotCleanups.get(key);
           const filepath = await saveFailureScreenshot({
             projectRoot: project.rootPath,
             projectName: request.projectName,
@@ -1205,7 +1215,22 @@ export const runBrowserController = async (
             instanceName: screenshotRow?.instanceName ?? request.instanceName,
             image: Buffer.from(result, 'base64'),
           });
-          logger.info(`Saved failed browser test screenshot: ${filepath}`);
+          if (isRunCurrent && !isRunCurrent()) {
+            return;
+          }
+          let fileAttachments = attachmentsByFile.get(key);
+          if (!fileAttachments) {
+            fileAttachments = new Map();
+            attachmentsByFile.set(key, fileAttachments);
+          }
+          const caseAttachments = fileAttachments.get(testId) ?? [];
+          caseAttachments.push({
+            name: 'screenshot',
+            path: filepath,
+            contentType: 'image/png',
+            ...(retryCount !== undefined && { retryCount }),
+          });
+          fileAttachments.set(testId, caseAttachments);
           return;
         }
         const [testName] = request.args;
@@ -1540,6 +1565,7 @@ export const runBrowserController = async (
     const project = reportedNameOf(payload);
     const fileKey = reporterFileKey(project, payload.testPath);
     screenshotCountsByFile.delete(fileKey);
+    attachmentsByFile.delete(fileKey);
     if (phaseTrackers) {
       const tracker = new PhaseTracker({
         trace: { testPath: payload.testPath, project },
@@ -1606,16 +1632,31 @@ export const runBrowserController = async (
     sinkForProjectName(payload.project).onTestCaseStart(payload);
   };
 
+  const mergeCaseAttachments = (
+    payload: RawTestResult,
+    caseAttachments?: RawTestAttachment[],
+  ): RawTestResult =>
+    caseAttachments?.length
+      ? {
+          ...payload,
+          attachments: payload.attachments
+            ? [...payload.attachments, ...caseAttachments]
+            : [...caseAttachments],
+        }
+      : payload;
+
   const handleTestCaseResult = async (
     payload: RawTestResult,
   ): Promise<void> => {
+    const fileKey = reporterFileKey(payload.project, payload.testPath);
     const result = await sinkForProjectName(payload.project).onTestCaseResult(
-      payload,
+      mergeCaseAttachments(
+        payload,
+        attachmentsByFile.get(fileKey)?.get(payload.testId),
+      ),
     );
     caseResults.push(result);
-    phaseTrackers
-      ?.get(reporterFileKey(payload.project, payload.testPath))
-      ?.recordCaseResult(payload);
+    phaseTrackers?.get(fileKey)?.recordCaseResult(payload);
 
     silentConsoleControllerForProjectName(
       payload.project,
@@ -1632,6 +1673,16 @@ export const runBrowserController = async (
     payload: RawTestFileResult,
   ): Promise<void> => {
     const key = reporterFileKey(payload.project, payload.testPath);
+    const fileAttachments = attachmentsByFile.get(key);
+    attachmentsByFile.delete(key);
+    if (fileAttachments) {
+      payload.results = payload.results.map((caseResult) =>
+        mergeCaseAttachments(
+          caseResult,
+          fileAttachments.get(caseResult.testId),
+        ),
+      );
+    }
     const screenshotCounts = screenshotCountsByFile.get(key);
     screenshotCountsByFile.delete(key);
     if (screenshotCounts) {

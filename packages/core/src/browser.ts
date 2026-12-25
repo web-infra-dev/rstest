@@ -101,6 +101,7 @@ export type {
   ListBrowserTestsOptions,
   ListCommandResult,
   Reporter,
+  RawTestAttachment,
   RawTestCaseInfo,
   RawTestFileInfo,
   RawTestFileResult,
