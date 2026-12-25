@@ -190,6 +190,26 @@ These options are converted before creating the compiler so Rstest can select th
 | `context`                                                         | Persistent cache paths    | Resolves relative `cache.storage.directory`, `cache.storage.location`, and `cache.buildDependencies`                                         |
 | `mode`                                                            | Persistent cache identity | Contributes to the default cache name (`<name>-<mode>`, defaulting mode to `'production'`); compiler `mode` is set by Rstest from `NODE_ENV` |
 
+`withRspackConfig()` uses Rspack's `target` to infer `testEnvironment`; it does not pass the application's ECMAScript target to the test compiler. A custom `builtin:swc-loader` rule without an explicit target instead uses the test compiler's target. With an unversioned `'node'` target, SWC can lower modern syntax such as array spread to ES5.
+
+Set `jsc.target` in your rule to the ECMAScript version your project supports. This example uses `'es2024'`:
+
+```js filename="rspack.config.mjs"
+export default {
+  module: {
+    rules: [
+      {
+        test: /\.ts$/,
+        loader: 'builtin:swc-loader',
+        options: {
+          jsc: { parser: { syntax: 'typescript' }, target: 'es2024' },
+        },
+      },
+    ],
+  },
+};
+```
+
 ### Merged with Rstest compiler hooks
 
 These options affect the Rspack compilation via `tools.rspack`, while Rstest retains invariants needed by the test runtime:
