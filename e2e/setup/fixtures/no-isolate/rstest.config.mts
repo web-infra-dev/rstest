@@ -5,5 +5,6 @@ export default defineConfig({
   setupFiles: ['./rstest.setup.ts'],
   exclude: ['**/node_modules/**', '**/dist/**'],
   isolate: false,
+  restoreMocks: true,
   pool: { maxWorkers: 1 },
 });
