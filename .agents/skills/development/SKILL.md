@@ -111,7 +111,7 @@ Add a brief note in the PR explaining **why** browser mode is unaffected, so rev
 
 ## Adapter impact
 
-If the new or changed configuration option also exists in Rsbuild, check whether the adapters (`@rstest/adapter-rsbuild`, `@rstest/adapter-rslib`) need to transform it.
+If the new or changed configuration option also exists in Rsbuild, Rslib, or Rspack, check whether the adapters (`@rstest/adapter-rsbuild`, `@rstest/adapter-rslib`, `@rstest/adapter-rspack`) need to transform it.
 
 ### When adapters need updates
 
@@ -120,7 +120,7 @@ If the new or changed configuration option also exists in Rsbuild, check whether
 
 ### Testing adapters
 
-- If `@rstest/core` already has an e2e test covering the underlying feature, **do not duplicate it** in the adapter package. Prefer a **unit test** inside the adapter package (`packages/adapter-rsbuild/` or `packages/adapter-rslib/`) that verifies the config transformation logic.
+- If `@rstest/core` already has an e2e test covering the underlying feature, **do not duplicate it** in the adapter package. Prefer a **unit test** inside the adapter package (`packages/adapter-rsbuild/`, `packages/adapter-rslib/`, or `packages/adapter-rspack/`) that verifies the config transformation logic.
 - Only add a separate adapter e2e test (`e2e/adapterTransformImport/`) when the transformation itself has complex behavior that unit tests cannot adequately cover.
 
 ### Adapter docs
@@ -140,7 +140,7 @@ Documentation is not a follow-up task — it ships with the code. **Do not merge
 ### Docs conventions
 
 - Writing style, format, bilingual sync, and `ApiMeta` marker rules are owned by `website/AGENTS.md` — read it before editing docs rather than restating its rules here.
-- **Signature fidelity:** if you changed a public type in `packages/core/src/types/`, or edited a `**Type:**` / `**类型：**` block, run the `api-doc-sync` skill. The doc signatures are hand-written copies of the real types and drift silently (missing overloads, wrong arg order, en/zh divergence); `api-doc-sync` grounds them against source and `tsc`.
+- **Signature fidelity:** whenever you change an exported public type (`packages/core/src/types/`, `packages/core/src/api/types.ts`, or `packages/adapter-*/src/`) or edit a `**Type:**` / `**类型：**` block, verify the documented signature directly against exported source types or built `.d.ts` (never from memory) and keep `en/`, `zh/`, and `<ApiMeta>` markers aligned per `website/AGENTS.md`.
 
 ## Self-Check Before committing
 

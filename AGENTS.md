@@ -12,6 +12,7 @@ When working on code in a specific package, read that package's `AGENTS.md` file
 - For @rstest/browser-react: `packages/browser-react/AGENTS.md`
 - For @rstest/playwright: `packages/playwright/AGENTS.md`
 - For @rstest/coverage-istanbul: `packages/coverage-istanbul/AGENTS.md`
+- For @rstest/coverage-v8: `packages/coverage-v8/AGENTS.md`
 - For @rstest/adapter-rslib: `packages/adapter-rslib/AGENTS.md`
 - For @rstest/adapter-rsbuild: `packages/adapter-rsbuild/AGENTS.md`
 - For @rstest/adapter-rspack: `packages/adapter-rspack/AGENTS.md`
@@ -19,7 +20,7 @@ When working on code in a specific package, read that package's `AGENTS.md` file
 
 If a package does not have its own `AGENTS.md`, follow this root file and copy the closest local patterns.
 
-`pnpm check-harness-docs` validates the package index and the command, path, and dependency claims written inside `AGENTS.md`/`SKILL.md` files.
+`pnpm check-harness-docs` validates the package/nested doc index, `.claude/skills` symlink, skill frontmatter, command/path claims, `// See` doc pointers, and soft size budgets inside `AGENTS.md`/`SKILL.md` files.
 
 **Altitude rule**: document only what the code cannot express — cross-boundary data flow, invariants, coupling points, pitfalls — phrased as constraints on future changes. No file inventories, no `file:line` references (the checker validates paths, not line numbers — line refs are undetectable drift); refer to symbols. A claim you cannot verify gets deleted, not hedged.
 
@@ -55,7 +56,7 @@ pnpm install                  # Install all workspace dependencies
 pnpm build                    # Build all packages under packages/*
 pnpm test                     # Run unit tests via rstest
 pnpm e2e                      # Run e2e tests
-pnpm lint                     # Formatting + spell check + doc type sync + harness docs + lint/type check
+pnpm lint                     # Formatting + spell check + harness docs + lint/type check
 pnpm lint:type                # Run rs lint --type-check (needs built package .d.ts)
 pnpm typecheck                # Alias of lint:type
 pnpm format                   # Format files, including heading case, via rs fmt
@@ -126,4 +127,3 @@ Available workflow skills in `.agents/skills/`:
 | rstack-docs-writer         | Write or revise Markdown and MDX documentation, including READMEs and guides      |
 | create-draft-release-notes | Create or update draft GitHub releases and organize generated release notes       |
 | create-release-blog        | Draft bilingual release blog posts from a version range                           |
-| api-doc-sync               | Verify/fix that hand-written API doc signatures stay faithful to exported types   |
