@@ -98,6 +98,37 @@ describe('test worker behavior', () => {
       expect(cli.log).toContain('VM_TEARDOWN_UNCAUGHT');
     },
   );
+
+  it('reports a rejection left by a nested timer without worker cleanup', async () => {
+    const { expectExecFailed, cli } = await runRstestCli({
+      command: 'rstest',
+      args: ['run', 'rejectionInNestedTimer.test.ts', '--pool', 'vmThreads'],
+      options: { nodeOptions: { cwd: fixtureDir } },
+    });
+
+    await expectExecFailed();
+    expect(cli.log).toContain('NESTED_TIMER_REJECTION');
+  });
+
+  it.for(['run', 'list'])(
+    'reports a timer rejection left by worker cleanup (%s)',
+    async (command) => {
+      const { expectExecFailed, cli } = await runRstestCli({
+        command: 'rstest',
+        args: [
+          command,
+          'rejectionInWorkerCleanup.test.ts',
+          '--pool',
+          'vmThreads',
+        ],
+        options: { nodeOptions: { cwd: fixtureDir } },
+      });
+
+      await expectExecFailed();
+      expect(cli.log).toContain('WORKER_CLEANUP_REJECTION');
+    },
+  );
+
   it('should output node warnings correctly', async () => {
     const { expectExecSuccess, expectStderrLog, cli } = await runRstestCli({
       command: 'rstest',
@@ -249,6 +280,7 @@ describe('test worker behavior', () => {
 
       await expectExecFailed();
       expect(cli.log).toContain('unhandledRejection: LAST_TEST_REJECTION');
+      expect(cli.log).toContain('unhandledRejection: LAST_TIMER_REJECTION');
       expect(cli.log).not.toContain('Worker stderr before exit');
     },
   );
