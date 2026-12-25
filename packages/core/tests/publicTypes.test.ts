@@ -222,6 +222,23 @@ describe('public types and built-in reporter options', () => {
         const second = rs.fn();
         expect(1).to.be.a('number');
         expect(1).to.toMatchSnapshot();
+        const user = { id: 1 };
+        expect(user).matchSnapshot('alias');
+        expect(user).toMatchSnapshot({ id: expect.any(Number) }, 'user');
+        expect(user).toMatchInlineSnapshot('{ "id": 1 }', 'user');
+        expect(user).toMatchInlineSnapshot({ id: expect.any(Number) }, '{}', 'user');
+        expect(() => {}).toThrowErrorMatchingSnapshot('error');
+        expect(() => {}).toThrowErrorMatchingInlineSnapshot('[Error: fail]', 'error');
+        await expect('text').toMatchFileSnapshot('./result.txt', 'result');
+        const options: import('@rstest/core').DiffSnapshotOptions = {
+          expand: false, contextLines: 2, stablePatchmarks: true,
+          aAnnotation: 'Before', bAnnotation: 'After',
+        };
+        expect(1).toMatchDiffSnapshot('1', options, 'type');
+        // @ts-expect-error diff snapshots always disable colors
+        expect(1).toMatchDiffSnapshot(2, { colors: true });
+        // @ts-expect-error poll cannot retry snapshot assertions
+        await expect.poll(() => 1).to.toMatchDiffSnapshot(2);
         expect(first).toHaveBeenCalledBefore(second);
         expect(second).toHaveBeenCalledAfter(first);
         expect(first).to.have.been.calledBefore(second);
@@ -845,6 +862,7 @@ describe('public types and built-in reporter options', () => {
         import '@rstest/core/globals';
         import type { Rstest } from '@rstest/core';
 
+        expect('draft').toMatchDiffSnapshot('published');
         export const declaredGlobals = {
           test, describe, it, expect, assert,
           beforeAll, afterAll, beforeEach, afterEach,

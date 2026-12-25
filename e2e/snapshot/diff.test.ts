@@ -1,3 +1,4 @@
+import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from '@rstest/core';
@@ -72,4 +73,49 @@ it('keeps diff lines plain when project env sets NO_COLOR in CI', async ({
   expect(addedLine).toBeTruthy();
   expect(removedLine).not.toContain(escapeChar);
   expect(addedLine).not.toContain(escapeChar);
+});
+
+it('stores a colorless diff and updates only the changed snapshot', async ({
+  onTestFinished,
+}) => {
+  const cwd = await mkdtemp(join(__dirname, 'fixtures-diff-'));
+  onTestFinished(() => rm(cwd, { recursive: true, force: true }));
+  const file = 'diffSnapshot.test.ts';
+  await copyFile(join(__dirname, 'fixtures', file), join(cwd, file));
+  const snapshot = join(cwd, '__snapshots__', `${file}.snap`);
+  const run = (env: Record<string, string>, ...args: string[]) =>
+    runRstestCli({
+      command: 'rstest',
+      args: ['run', file, ...args],
+      unsetEnv: ['FORCE_COLOR', 'NO_COLOR'],
+      options: { nodeOptions: { cwd, env } },
+    });
+
+  const initial = await run({ CI: '', FORCE_COLOR: '1' });
+  await initial.expectExecSuccess();
+  const original = await readFile(snapshot, 'utf8');
+  expect(original).not.toMatch(vtControlSequenceRegex);
+  expect(original).toContain('publish > status 1');
+  expect(original).toContain('@@ --- --- @@\n-   "old",\n+   "new",');
+  expect(original).toContain(
+    '-   "status": "draft",\n+   "status": "published",',
+  );
+  expect(original).toContain(
+    'Snapshot Diff:\nCompared values have no visual difference.',
+  );
+
+  const readOnly = { CI: 'true', NO_COLOR: '1' };
+  const stale = original.replace('published', 'archived');
+  await writeFile(snapshot, stale);
+  const mismatch = await run(readOnly);
+  await mismatch.expectExecFailed();
+  expect(mismatch.cli.stderr).toContain('publish > status 1');
+  expect(await readFile(snapshot, 'utf8')).toBe(stale);
+
+  const update = await run(readOnly, '-u');
+  await update.expectExecSuccess();
+  expect(update.cli.stdout).toContain('Snapshots 1 updated');
+  expect(await readFile(snapshot, 'utf8')).toBe(original);
+  const verify = await run(readOnly);
+  await verify.expectExecSuccess();
 });

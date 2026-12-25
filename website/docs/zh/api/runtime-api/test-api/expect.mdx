@@ -97,6 +97,7 @@ expect.soft(1 + 2).toBe(4);
     | 'throws'
     | 'matchSnapshot'
     | 'toMatchSnapshot'
+    | 'toMatchDiffSnapshot'
     | 'toMatchInlineSnapshot'
     | 'toThrowErrorMatchingSnapshot'
     | 'toThrowErrorMatchingInlineSnapshot'
@@ -347,23 +348,109 @@ expect(before).toHaveBeenCalledBefore(after);
 
 关于快照配置、更新流程与序列化规则，详见[快照测试](/guide/basic/snapshot)。
 
-- `toMatchSnapshot(propertiesOrMessage?, message?)`：与已保存的 `.snap` 快照对比。
-- `toMatchInlineSnapshot(propertiesOrSnapshot?, snapshotOrMessage?, message?)`：与测试文件中的内联快照对比。
-- `toThrowErrorMatchingSnapshot(message?)`：校验抛出的错误与已保存快照匹配。
-- `toThrowErrorMatchingInlineSnapshot(snapshot?, message?)`：校验抛出的错误与内联快照匹配。
-- `toMatchFileSnapshot(filepath, message?)`：异步匹配器，与指定独立文件对比。
+- `toMatchSnapshot(hint?)` 或 `toMatchSnapshot(properties, hint?)`：与已保存的 `.snap` 快照对比。
+- `toMatchDiffSnapshot(after, options?, hint?)` <ApiMeta sup addedVersion="1.0.1" /> 将两个值之间的差异与已保存的快照对比。
+- `toMatchInlineSnapshot(snapshot?, hint?)` 或 `toMatchInlineSnapshot(properties, snapshot?, hint?)`：与测试文件中的内联快照对比。
+- `toThrowErrorMatchingSnapshot(hint?)`：校验抛出的错误与已保存快照匹配。
+- `toThrowErrorMatchingInlineSnapshot(snapshot?, hint?)`：校验抛出的错误与内联快照匹配。
+- `toMatchFileSnapshot(filepath, hint?)`：异步匹配器，与指定独立文件对比。
+
+可选的 `hint` 用于区分同一测试中的多个快照。对于外部快照，Rstest 会把它追加到快照键中的测试名之后。对于内联快照和文件快照，`hint` 会出现在不匹配报告中，不影响预期文本或文件路径。`expect(value, message)` 中的 `message` 仍用于自定义断言错误消息。
+
+`matchSnapshot` 是 `toMatchSnapshot` 的别名。使用内联快照时，第一个字符串是预期文本，第二个字符串才是 `hint`。
 
 ```ts
-expect('hello world').toMatchSnapshot();
+expect('hello world').toMatchSnapshot('greeting');
+expect('hello world').toMatchInlineSnapshot('"hello world"', 'greeting');
 
 expect(() => {
   throw new Error('fail');
-}).toThrowErrorMatchingSnapshot();
+}).toThrowErrorMatchingSnapshot('invalid input');
 
 await expect('hello world').toMatchFileSnapshot(
   '__snapshots__/file.output.txt',
+  'output',
 );
 ```
+
+#### toMatchDiffSnapshot
+
+- **类型：** `(after: unknown, options?: DiffSnapshotOptions, hint?: string) => void`
+
+使用 `expect(before).toMatchDiffSnapshot(after)` 验证一次操作改变了什么。Rstest 会计算从 `before` 到 `after` 的差异，并在后续运行时将这段差异文本与已保存的快照对比。即使断言通过，`.snap` 文件中也会保留差异。
+
+##### 与 `toMatchSnapshot` 的区别
+
+假设发布文章会将状态从 `draft` 改为 `published`。下面的第一个断言记录发布后的完整对象，第二个断言记录发布前后的变化。
+
+```ts
+import { expect, test } from '@rstest/core';
+
+test('publish', () => {
+  const before = { id: 7, status: 'draft' };
+  const after = { ...before, status: 'published' };
+
+  expect(after).toMatchSnapshot('result');
+  expect(before).toMatchDiffSnapshot(after, {}, 'status');
+});
+```
+
+这两个断言会在同一个 `.snap` 文件中写入以下两条记录。
+
+```js
+exports[`publish > result 1`] = `
+{
+  "id": 7,
+  "status": "published",
+}
+`;
+
+exports[`publish > status 1`] = `
+"Snapshot Diff:
+- First value
++ Second value
+
+  Object {
+    "id": 7,
+-   "status": "draft",
++   "status": "published",
+  }"
+`;
+```
+
+在 `publish > status 1` 中，`-` 表示操作前的值，`+` 表示操作后的值。未变化的 `id` 行提供上下文。如果初始状态改为 `pending`，发布后仍为 `published`，那么 `toMatchSnapshot` 仍会通过，而 `toMatchDiffSnapshot` 会失败。
+
+两个值可以相同。没有可见变化时，Rstest 会记录 `Compared values have no visual difference.`。请传入两个具体的值。如果差异工具无法比较它们，例如将 `expect.anything()` 作为原始值，匹配器会抛出错误。
+
+##### 使用 `hint` 命名快照
+
+第三个参数 `hint` 用于给快照键添加名称，不影响差异正文。沿用默认选项时，第二个参数可以传 `{}` 或 `undefined`。同一个测试中，不同名称的快照分别从 1 开始编号。
+
+```ts
+test('update', () => {
+  const before = 'draft';
+  const after = 'published';
+
+  // update 1
+  expect(before).toMatchDiffSnapshot(after);
+  // update > status 1
+  expect(before).toMatchDiffSnapshot(after, undefined, 'status');
+  // update > status 2
+  expect(before).toMatchDiffSnapshot(after, { contextLines: 1 }, 'status');
+});
+```
+
+##### 设置差异格式
+
+第二个参数用于控制快照保留的上下文行数和前后两个值的标签。如需在多个测试中共用选项，可以从 `@rstest/core` 导入 `DiffSnapshotOptions` 类型。
+
+| 选项               | 默认值           | 作用                                                    |
+| ------------------ | ---------------- | ------------------------------------------------------- |
+| `expand`           | `false`          | 展示所有未变化的行。                                    |
+| `contextLines`     | `5`              | 当 `expand` 为 `false` 时，在每处变化前后各保留的行数。 |
+| `aAnnotation`      | `'First value'`  | 原始值（`-`）的标签。                                   |
+| `bAnnotation`      | `'Second value'` | 更新后值（`+`）的标签。                                 |
+| `stablePatchmarks` | `false`          | 将折叠差异的行号标记替换为 `@@ --- --- @@`。            |
 
 ### Promise 匹配器
 

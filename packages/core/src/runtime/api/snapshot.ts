@@ -24,9 +24,15 @@ import {
   SnapshotClient,
   stripSnapshotIndentation,
 } from '@vitest/snapshot';
-import type { Assertion, TestCase, WorkerState } from '../../types';
+import type {
+  Assertion,
+  DiffSnapshotOptions,
+  TestCase,
+  WorkerState,
+} from '../../types';
 import { getTaskNameWithPrefix } from '../../utils/helper';
 import { fileContext } from '../fileContext';
+import { formatDiffSnapshot } from './diffSnapshot';
 
 export const isolateSnapshotSerializers = (): (() => void) => {
   const serializers = getSerializers().slice();
@@ -200,7 +206,7 @@ export const SnapshotPlugin: () => ChaiPlugin = () => {
         function (
           this: Record<string, unknown>,
           properties?: object,
-          message?: string,
+          hint?: string,
         ) {
           utils.flag(this, '_name', key);
           const isNot = utils.flag(this, 'negate');
@@ -209,17 +215,14 @@ export const SnapshotPlugin: () => ChaiPlugin = () => {
           }
           const expected = utils.flag(this, 'object');
           const test = getTestOrThrow(key, this);
-          if (
-            typeof properties === 'string' &&
-            typeof message === 'undefined'
-          ) {
-            message = properties;
+          if (typeof properties === 'string' && typeof hint === 'undefined') {
+            hint = properties;
             properties = undefined;
           }
           const errorMessage = utils.flag(this, 'message');
           getSnapshotClient().assert({
             received: expected,
-            message,
+            message: hint,
             isInline: false,
             properties,
             errorMessage,
@@ -231,8 +234,33 @@ export const SnapshotPlugin: () => ChaiPlugin = () => {
 
     utils.addMethod(
       chai.Assertion.prototype,
+      'toMatchDiffSnapshot',
+      function (
+        this: Assertion,
+        after: unknown,
+        options?: DiffSnapshotOptions,
+        hint?: string,
+      ) {
+        utils.flag(this, '_name', 'toMatchDiffSnapshot');
+        if (utils.flag(this, 'negate')) {
+          throw new Error('toMatchDiffSnapshot cannot be used with "not"');
+        }
+        const test = getTestOrThrow('toMatchDiffSnapshot', this);
+        const before = utils.flag(this, 'object');
+        getSnapshotClient().assert({
+          received: formatDiffSnapshot(before, after, options),
+          message: hint,
+          isInline: false,
+          errorMessage: utils.flag(this, 'message'),
+          ...getTestMeta(test),
+        });
+      },
+    );
+
+    utils.addMethod(
+      chai.Assertion.prototype,
       'toMatchFileSnapshot',
-      function (this: Assertion, file: string, message?: string) {
+      function (this: Assertion, file: string, hint?: string) {
         utils.flag(this, '_name', 'toMatchFileSnapshot');
         const isNot = utils.flag(this, 'negate');
         if (isNot) {
@@ -245,7 +273,7 @@ export const SnapshotPlugin: () => ChaiPlugin = () => {
 
         const promise = getSnapshotClient().assertRaw({
           received: expected,
-          message,
+          message: hint,
           isInline: false,
           rawSnapshot: {
             file,
@@ -270,7 +298,7 @@ export const SnapshotPlugin: () => ChaiPlugin = () => {
         this: Record<string, unknown>,
         properties?: object,
         inlineSnapshot?: string,
-        message?: string,
+        hint?: string,
       ) {
         utils.flag(this, '_name', 'toMatchInlineSnapshot');
         const isNot = utils.flag(this, 'negate');
@@ -282,7 +310,7 @@ export const SnapshotPlugin: () => ChaiPlugin = () => {
         const expected = utils.flag(this, 'object');
         const error = utils.flag(this, 'error');
         if (typeof properties === 'string') {
-          message = inlineSnapshot;
+          hint = inlineSnapshot;
           inlineSnapshot = properties;
           properties = undefined;
         }
@@ -293,7 +321,7 @@ export const SnapshotPlugin: () => ChaiPlugin = () => {
 
         getSnapshotClient().assert({
           received: expected,
-          message,
+          message: hint,
           isInline: true,
           properties,
           inlineSnapshot,
@@ -306,7 +334,7 @@ export const SnapshotPlugin: () => ChaiPlugin = () => {
     utils.addMethod(
       chai.Assertion.prototype,
       'toThrowErrorMatchingSnapshot',
-      function (this: Record<string, unknown>, message?: string) {
+      function (this: Record<string, unknown>, hint?: string) {
         utils.flag(this, '_name', 'toThrowErrorMatchingSnapshot');
         const isNot = utils.flag(this, 'negate');
         if (isNot) {
@@ -320,7 +348,7 @@ export const SnapshotPlugin: () => ChaiPlugin = () => {
         const errorMessage = utils.flag(this, 'message');
         getSnapshotClient().assert({
           received: getError(expected, promise),
-          message,
+          message: hint,
           errorMessage,
           ...getTestMeta(test),
         });
@@ -332,7 +360,7 @@ export const SnapshotPlugin: () => ChaiPlugin = () => {
       function __INLINE_SNAPSHOT__(
         this: Record<string, unknown>,
         inlineSnapshot: string,
-        message: string,
+        hint?: string,
       ) {
         const isNot = utils.flag(this, 'negate');
         if (isNot) {
@@ -353,7 +381,7 @@ export const SnapshotPlugin: () => ChaiPlugin = () => {
 
         getSnapshotClient().assert({
           received: getError(expected, promise),
-          message,
+          message: hint,
           inlineSnapshot,
           isInline: true,
           error,

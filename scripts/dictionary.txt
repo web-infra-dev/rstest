@@ -130,6 +130,7 @@ osascript
 outbase
 outro
 pageerror
+patchmarks
 pathinfo
 pcss
 perfetto
