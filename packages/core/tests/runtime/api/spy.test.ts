@@ -36,6 +36,20 @@ describe('initSpy fn()', () => {
     expect(isVmObject(new mock())).toBe(true);
   });
 
+  it('forwards the original receiver to the implementation in a VM realm', () => {
+    const realm: typeof globalThis = runInNewContext('globalThis');
+    const { fn } = initSpy(undefined, () => realm);
+    const mock = fn(function (this: unknown) {
+      return this;
+    });
+
+    expect(mock()).toBeUndefined();
+    expect(mock.call(null)).toBeNull();
+    expect(mock.call(0)).toBe(0);
+    expect(mock.call(realm)).toBe(realm);
+    expect(mock.mock.contexts).toEqual([undefined, null, 0, realm]);
+  });
+
   it('copies VM helper descriptors without invoking inherited setters', () => {
     const realm: typeof globalThis = runInNewContext('globalThis');
     const { fn } = initSpy(undefined, () => realm);
