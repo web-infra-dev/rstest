@@ -28,6 +28,27 @@ describe('Rspack adapter', () => {
     expect(cli.stdout).toContain('Test Files 1 passed');
   });
 
+  it.each(['commonjs', 'commonjs2', 'umd'])(
+    'should run test files with a %s application library',
+    async (libraryType) => {
+      const { cli, expectExecSuccess } = await runRstestCli({
+        command: 'rstest',
+        args: ['run'],
+        unsetEnv: ['RSTEST_OUTPUT_MODULE'],
+        options: {
+          nodeOptions: {
+            cwd: join(__dirname, 'fixtures'),
+            env: { RSPACK_TEST_LIBRARY_TYPE: libraryType },
+          },
+        },
+      });
+
+      await expectExecSuccess();
+      expect(cli.stdout).toContain('applies Rspack externals');
+      expect(cli.stdout).toContain('Test Files 1 passed');
+    },
+  );
+
   it('should apply in-place modifyRspackConfig mutations returning void', async ({
     onTestFinished,
   }) => {

@@ -236,6 +236,7 @@ These options describe application entry points, multi-compiler orchestration, d
 | `extends`         | Rspack CLI resolves extended configs while loading the file, before conversion                                                  |
 | `entry`           | Rstest generates entry points from test files                                                                                   |
 | `output.path`     | Rstest controls the output directory                                                                                            |
+| `output.library`  | Library wrappers apply to application entries, not test bundles; use `output.module` to choose the test bundle format           |
 | `context`         | Rstest sets compiler `context` to project root; Rspack `context` only resolves cache paths                                      |
 | `mode`            | Rstest sets compiler `mode` from `NODE_ENV` (`'production'` or `'development'`); Rspack `mode` only contributes to cache naming |
 | `node`            | Rstest preserves each source module's filename and directory                                                                    |

@@ -520,6 +520,8 @@ describe('toRstestConfig', () => {
         optimization: { moduleIds: 'deterministic' },
         output: {
           path: '/user-output',
+          module: false,
+          library: { type: 'umd' },
           uniqueName: 'user-build',
         },
         watchOptions: { aggregateTimeout: 500 },
@@ -531,7 +533,12 @@ describe('toRstestConfig', () => {
         devtool: 'nosources-source-map',
         externalsPresets: { node: false },
         optimization: { runtimeChunk: 'single' },
-        output: { path: '/rstest-output', iife: false },
+        output: {
+          path: '/rstest-output',
+          iife: false,
+          module: true,
+          library: { type: 'module' },
+        },
         watchOptions: { ignored: '**/**' },
       }),
     ).toEqual({
@@ -544,6 +551,8 @@ describe('toRstestConfig', () => {
       output: {
         iife: false,
         path: '/rstest-output',
+        module: true,
+        library: { type: 'module' },
         uniqueName: 'user-build',
       },
       watchOptions: { aggregateTimeout: 500, ignored: '**/**' },

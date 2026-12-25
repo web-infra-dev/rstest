@@ -278,7 +278,10 @@ const buildRspackToolConfig = (
 
     if (output) {
       const baseOutput = config.output || {};
-      const mergedOutput = { ...baseOutput, ...output };
+      // Test entries use Rstest's library wrapper and its resolved output.module.
+      // The application's module setting is already mapped in toRstestConfig.
+      const { library: _library, module: _module, ...testOutput } = output;
+      const mergedOutput = { ...baseOutput, ...testOutput };
       // Preserve rstest's output path
       if (baseOutput.path) {
         mergedOutput.path = baseOutput.path;

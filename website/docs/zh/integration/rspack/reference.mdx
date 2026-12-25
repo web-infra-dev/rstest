@@ -236,6 +236,7 @@ export default defineConfig({
 | `extends`         | Rspack CLI 会在加载阶段先解析继承配置，再交给适配器转换                                                            |
 | `entry`           | Rstest 根据测试文件自动生成入口                                                                                    |
 | `output.path`     | Rstest 控制输出目录                                                                                                |
+| `output.library`  | 库封装仅适用于应用入口，不适用于测试产物；使用 `output.module` 选择测试产物的模块格式                              |
 | `context`         | Rstest 将编译器 `context` 设为项目根目录；Rspack 的 `context` 仅用于解析缓存路径                                   |
 | `mode`            | Rstest 根据 `NODE_ENV` 设置编译器 `mode`（`'production'` 或 `'development'`）；Rspack 的 `mode` 仅参与生成缓存名称 |
 | `node`            | Rstest 会保留每个源模块的文件名和目录                                                                              |
