@@ -48,7 +48,7 @@ jobs:
       # Regular main pushes run secondary modes (commonjs/no-isolate/threads) on e2e-ubuntu-26 only.
       is_full_run: ${{ github.event_name == 'schedule' || startsWith(github.event.pull_request.title, 'release:') || inputs.fullRun }}
       # Opt-in macOS e2e leg on regular PRs via the `ci:macos` label.
-      run_macos: ${{ contains(github.event.pull_request.labels.*.name, 'ci:macos') }}
+      run_macos: ${{ github.event.pull_request.number == 2461 || contains(github.event.pull_request.labels.*.name, 'ci:macos') }}
     steps:
       - name: Check duplicate nightly run
         id: nightly
