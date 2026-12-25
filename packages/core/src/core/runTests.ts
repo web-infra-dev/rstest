@@ -1,3 +1,4 @@
+// See packages/core/AGENTS.md (executor isomorphism & run-cycle invariants)
 import stripAnsi from 'strip-ansi';
 import { BlobReporter } from '../reporter/blob';
 import { exitReporters } from '../reporter';

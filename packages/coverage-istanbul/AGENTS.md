@@ -1,21 +1,16 @@
 # @rstest/coverage-istanbul
 
-Istanbul coverage provider for Rstest. Instruments code and generates coverage reports.
-
-The package entry must export exactly `{ pluginCoverage, CoverageProvider }` — both are destructured by core's `loadCoverageProvider` under those names. The cross-package pipeline contract (data flow, invariants, coupling points shared with core and coverage-v8) lives in `packages/core/src/coverage/AGENTS.md`.
+Istanbul coverage provider for Rstest. Cross-package pipeline contracts (exports, data flow, and coupling points shared with core and `@rstest/coverage-v8`) live in `packages/core/src/coverage/AGENTS.md`.
 
 ## Commands
 
 ```bash
-pnpm --filter @rstest/coverage-istanbul build    # Build via Rslib
-pnpm --filter @rstest/coverage-istanbul dev      # Watch mode
+pnpm --filter @rstest/coverage-istanbul build
+pnpm --filter @rstest/coverage-istanbul dev
 ```
 
 ## Constraints
 
-- Keep instrumentation logic in `src/plugin.ts` and provider logic in `src/provider.ts`.
-- Don't deviate from the istanbul coverage data format; downstream tooling expects the standard shape.
-- Don't add report formats without discussing the use case.
-- Only arrived full payloads populate the cycle map's `(path, hash)` structure registry. Known structures snapshot the identities already folded by the host when the runner sends a run task; keep the registry append-only so anything ever listed stays restorable at fold time. Workers never ask the host; a missing list means full payloads. Never overwrite registered maps or pass them to code that mutates their containers. Do not treat duplicate full structures or a stale known list as errors; both only cost extra full entries.
-- Restore packed maps from the registry, not the live accumulator: a native union can replace the live maps without invalidating registered versions. Native unions renumber counter keys, so `createFastCoverageMap` must still drop the live hash after a union, including on the full-coverage path.
-- Keep the raw path opportunistic: `collect` remains the fallback when a caller does not use the raw protocol (this provider omits `resolveRawCoverage`). Browser Istanbul collection bypasses this Node protocol and retains standard coverage data.
+- **Structure registry (`src/provider.ts`)**: only full payloads populate the cycle map's `(path, hash)` registry. Keep the registry append-only so identities snapshotted at task send stay restorable at fold time; never overwrite registered maps or pass them to mutating callers. Duplicate full payloads or stale known lists are benign.
+- **Native unions & hashes**: restore packed maps from the registry, not the live accumulator, and keep dropping the live hash in `createFastCoverageMap` after native unions (which renumber counter keys).
+- **Raw transport & format**: keep `collect` working when a caller bypasses the raw protocol (this provider omits `resolveRawCoverage`), preserve standard Istanbul coverage data shapes, and discuss before adding new report formats.

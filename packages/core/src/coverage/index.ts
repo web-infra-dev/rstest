@@ -1,3 +1,4 @@
+// See packages/core/src/coverage/AGENTS.md (cross-package coverage pipeline invariants)
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';

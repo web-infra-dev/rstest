@@ -13,7 +13,7 @@ A change is verified only when you have **observed the real behavior change** �
 
 None of these, alone, justify claiming a behavioral change works:
 
-- **Typecheck / lint green.** Proves the types compose, not that the behavior changed.
+- **Typecheck / lint green.** Proves internal workspace types compose, not that behavior changed or that published `.d.ts` emits cleanly for external `strict + declaration` consumers.
 - **Unit tests green.** They exercise source via the workspace runner, not the built CLI → runner → reporter pipeline users run.
 - **"My new test passes."** A test that passes both before and after the fix proves nothing — it must flip (protocol: `development` → Flip-and-Verify).
 - **"The code path is clearly hit."** Reading the code and reasoning that it must work is prediction, not observation.
@@ -32,16 +32,18 @@ If verification is genuinely impossible (needs real CI, a specific OS, a headed 
 
 ## What to observe, by change shape
 
-| Change touches                      | Minimum real observation                                                                                                                    |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| Core runtime / runner / pool        | A targeted e2e run plus its exit code, on a fixture that exercises the changed behavior                                                     |
-| Reporter / console output           | The actual stdout/stderr the CLI prints, not just assertion results                                                                         |
-| CLI flags / config options          | Two runs — with and without the option — confirming the behavior differs                                                                    |
-| Browser mode                        | A browser e2e run (headless is the default; `@rstest/browser-ui` changes require `RSTEST_E2E_RUN_HEADED=true`; see `testing` → Browser E2E) |
-| Adapters (rsbuild / rslib / rspack) | A fixture run through the adapter, confirming the transformed config takes effect at runtime                                                |
-| Coverage providers                  | The emitted report content, not just "the run succeeded"                                                                                    |
-| Watch mode                          | An actual watch session reacting to a file change, not a one-shot run                                                                       |
-| Lint rules / hooks / gates          | The gate firing on an injected violation with the intended message, then passing when clean                                                 |
+| Change touches                      | Minimum real observation                                                                                                                     |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Core runtime / runner / pool        | A targeted e2e run plus its exit code, on a fixture that exercises the changed behavior                                                      |
+| Reporter / console output           | The actual stdout/stderr the CLI prints, not just assertion results                                                                          |
+| CLI flags / config options          | Two runs — with and without the option — confirming the behavior differs                                                                     |
+| Browser mode                        | A browser e2e run (headless is the default; `@rstest/browser-ui` changes require `RSTEST_E2E_RUN_HEADED=true`; see `testing` → Browser E2E)  |
+| Adapters (rsbuild / rslib / rspack) | A fixture run through the adapter, confirming the transformed config takes effect at runtime                                                 |
+| Coverage providers                  | The emitted report content, not just "the run succeeded"                                                                                     |
+| Watch mode                          | An actual watch session reacting to a file change, not a one-shot run                                                                        |
+| Lint rules / hooks / gates          | The gate firing on an injected violation with the intended message, then passing when clean                                                  |
+| Public types / exports / packaging  | `tests/publicTypes.test.ts` (isolated `skipLibCheck: false` under `Bundler` + `NodeNext`) and `RSTEST_PUBLISH_CHECK=true` (`publint`/`attw`) |
+| Performance / UI layout             | Like-for-like measurement on a realistic project/fixture (not synthetic toys) or inspected live UI geometry/rendering                        |
 
 ## False-signal gotchas
 

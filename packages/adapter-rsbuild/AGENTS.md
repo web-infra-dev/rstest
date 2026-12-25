@@ -1,17 +1,15 @@
 # @rstest/adapter-rsbuild
 
-Converts Rsbuild config to Rstest config via `toRstestConfig`.
+Converts Rsbuild config to Rstest config via `withRsbuildConfig` and `toRstestConfig`.
 
 ## Commands
 
 ```bash
 pnpm --filter @rstest/adapter-rsbuild build
-pnpm --filter @rstest/adapter-rsbuild dev     # Watch mode
 pnpm --filter @rstest/adapter-rsbuild test
 ```
 
 ## Constraints
 
-- Don't add features unrelated to Rsbuild config conversion — keep the adapter thin.
-- Don't change the semantics of Rsbuild config options during conversion; map them, don't reinterpret them.
-- Route conversion logic shared with the other adapters through `@rstest/core/internal/adapter` in core, so adapter-rsbuild, adapter-rslib, and adapter-rspack stay in lockstep instead of forking local copies.
+- Map Rsbuild config onto Rstest without reinterpreting option semantics; keep the adapter thin.
+- Route conversion logic shared across adapters through `@rstest/core/internal/adapter` so `adapter-rsbuild`, `adapter-rslib`, and `adapter-rspack` stay in lockstep.

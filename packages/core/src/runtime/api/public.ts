@@ -1,3 +1,4 @@
+// See packages/core/AGENTS.md (hostile user-realm & live-binding API invariants)
 import type { Rstest, RstestUtilities } from '../../types';
 import { registerFileCleanup as registerLocalFileCleanup } from '../runner/fileCleanup';
 import { registerWorkerCleanup as registerLocalWorkerCleanup } from '../runner/workerCleanup';

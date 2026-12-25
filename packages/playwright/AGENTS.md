@@ -1,20 +1,6 @@
 # @rstest/playwright
 
-Playwright fixture integration for Rstest. Provides Node-side Playwright browser automation fixtures and Playwright-style assertions for tests running in Rstest workers.
-
-## Do
-
-- Keep this package independent from Rsbuild-specific dev/build helpers
-- Treat Playwright as a peer dependency
-- Reuse `@rstest/core` runtime APIs instead of duplicating test runner behavior
-- Keep browser/context/page/request lifecycle cleanup deterministic
-- Keep generated setup module options JSON-serializable; use certificate path options instead of direct `Buffer` values, and use `test.extend` for functions, class instances, and test-specific values
-
-## Don't
-
-- Don't depend on `@rsbuild/core`
-- Don't couple this package to Rstest browser mode internals
-- Don't try to match the full Playwright Test API in one step
+Node-side Playwright browser automation fixtures and Playwright-style assertions for Rstest workers.
 
 ## Commands
 
@@ -22,3 +8,9 @@ Playwright fixture integration for Rstest. Provides Node-side Playwright browser
 pnpm --filter @rstest/playwright build
 pnpm --filter @rstest/playwright test
 ```
+
+## Constraints
+
+- **Package isolation**: stay independent of `@rsbuild/core` and Rstest browser mode internals; keep `playwright` as a peer dependency.
+- **Serializable setup options (`src/config.ts`)**: generated `data:` URL setup modules must keep options JSON-serializable (use certificate paths rather than raw `Buffer`, and `test.extend` for functions or class instances).
+- **Cross-module config bridge (`src/config.ts`)**: `Symbol.for('rstest.playwright.config')` on `globalThis` bridges separate module graphs between generated setup modules and the fixture bundle, cleaned up per file via `registerFileCleanup`.

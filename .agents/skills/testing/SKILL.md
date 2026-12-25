@@ -114,8 +114,9 @@ Important:
 
 ## Test behavior, not source shape
 
-Protect runtime invariants at the narrowest existing interface that exposes their observable result. Use integration or E2E coverage for cross-module orchestration. Do not add a production seam or abstraction solely to make an isolated unit test possible; use fakes or spies only when the code already has a natural interface for them.
+Protect runtime invariants at the narrowest existing interface that exposes their observable result. Use integration or E2E coverage for cross-module orchestration. Do not extract helpers, add hooks/exports, or complicate production code solely to make an isolated unit test possible; use fakes or spies only when the code already has a natural interface for them.
 
+- **Avoid test bloat**: when an E2E or integration test already proves the user-facing contract, do not stack redundant source-coupled unit tests on top of it. Prefer minimal smoke or built-artifact probes over noisy edge-case matrices.
 - Treat first-party implementation source text as private. Do not add tests that read it and use regexes, strings, snapshots, or counts to pin helper names, call sites, imports, or control-flow shape; comments, formatting, and behavior-preserving refactors make those assertions lie.
 - Reading source is appropriate when that source is itself the runtime input under test, such as a raw injected module or a transform fixture. Inspecting emitted bundles and generated files as product outputs is also appropriate.
 

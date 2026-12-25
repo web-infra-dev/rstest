@@ -5,16 +5,11 @@ Converts Rspack config to Rstest config via `withRspackConfig`.
 ## Commands
 
 ```bash
-# Build
 pnpm --filter @rstest/adapter-rspack build
-pnpm --filter @rstest/adapter-rspack dev     # Watch mode
-
-# Test
 pnpm --filter @rstest/adapter-rspack test
 ```
 
 ## Constraints
 
-- Route conversion logic shared with the other adapters through `@rstest/core/internal/adapter` in core, so this adapter, adapter-rsbuild, and adapter-rslib stay in lockstep instead of forking local copies.
-- Don't change the semantics of a user's rspack options during conversion — the adapter maps config onto Rstest, it never reinterprets it.
-- Don't maintain an options list in this file: the exported `WithRspackConfigOptions` type in `src/index.ts` is the source of truth, and the website owns user-facing API docs.
+- Map Rspack config onto Rstest without reinterpreting option semantics; route shared adapter logic through `@rstest/core/internal/adapter`.
+- Keep `SUPPORTS_DERIVED_CACHE_LOCATION` (`src/index.ts`, Rspack ≥ 2.1.8) guarding derived persistent cache locations, and keep test-incompatible plugins (such as `HtmlRspackPlugin`) stripped during conversion.
