@@ -1242,4 +1242,34 @@ test('captures a screenshot', async () => {
       fs.writeFileSync(screenshotTestPath, originalTest);
     },
   );
+
+  it.runIf(shouldRunHeadedBrowserTests)(
+    'attaches headed failure screenshots without retries',
+    async () => {
+      const headedRun = await runScreenshot([
+        '--config=rstest.headed.config.mts',
+        '--project=project-a',
+        '--browser.screenshotFailures',
+        '--reporters=json',
+        'tests/failure.test.ts',
+      ]);
+      await headedRun.cli.exec;
+      expect(headedRun.cli.exec.exitCode).toBe(1);
+      const report = parseJsonReport(headedRun.cli.stdout);
+      expect(report.tests[0].attachments).toEqual([
+        {
+          name: 'screenshot',
+          path: expect.stringMatching(
+            /^\.rstest\/screenshots\/failure\.test\.ts-[0-9a-f]+\/captures-the-failed-page-state-.*\.png$/,
+          ),
+          contentType: 'image/png',
+        },
+      ]);
+      expect(
+        fs.existsSync(
+          path.join(fixtureDir, report.tests[0].attachments[0].path),
+        ),
+      ).toBe(true);
+    },
+  );
 });
