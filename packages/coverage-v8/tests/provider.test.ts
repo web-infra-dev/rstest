@@ -15,6 +15,16 @@ import { CoverageProvider } from '../src/provider';
 import type { IstanbulFileCoverageData } from '../src/utils';
 import { convertV8CoverageWithAst } from '../src/v8AstConverter';
 
+const inspectorPost = rs.hoisted(() => rs.fn());
+rs.mock('node:inspector/promises', () => ({
+  default: {
+    Session: class {
+      connect() {}
+      post = inspectorPost;
+    },
+  },
+}));
+
 const createOptions = (
   overrides: Partial<NormalizedCoverageOptions> = {},
 ): NormalizedCoverageOptions => ({
@@ -134,6 +144,35 @@ function parseModule(code: string) {
 }
 
 describe('coverage-v8 provider', () => {
+  it('reuses precise block coverage only when the previous counts confirm it', async () => {
+    const startFile = async () => {
+      inspectorPost.mockClear();
+      const provider = new CoverageProvider(createOptions());
+      await provider.init();
+      provider.cleanup();
+      return inspectorPost.mock.calls.map(([method]) => method);
+    };
+    const start = 'Profiler.startPreciseCoverage';
+    const take = 'Profiler.takePreciseCoverage';
+    expect(await startFile()).toEqual(['Profiler.enable', start]);
+
+    const blocks = { isBlockCoverage: true, ranges: [{ count: 2 }] };
+    const singleHit = { isBlockCoverage: true, ranges: [{ count: 1 }] };
+    const functionOnly = { isBlockCoverage: false, ranges: [{ count: 2 }] };
+    inspectorPost.mockResolvedValueOnce({
+      result: [{ functions: [singleHit, blocks] }],
+    });
+    expect(await startFile()).toEqual([take]);
+
+    inspectorPost.mockResolvedValueOnce({
+      result: [{ functions: [functionOnly, singleHit] }],
+    });
+    expect(await startFile()).toEqual([take, start]);
+
+    inspectorPost.mockResolvedValueOnce({ result: [] });
+    expect(await startFile()).toEqual([take, start]);
+  });
+
   it.for(['inline', 'external'])(
     'reads disk-only sources relative to the generated file for %s maps',
     async (format, { onTestFinished }) => {

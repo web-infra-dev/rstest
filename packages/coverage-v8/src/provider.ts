@@ -745,22 +745,28 @@ export class CoverageProvider implements RstestCoverageProvider {
   async init(
     _options?: Parameters<RstestCoverageProvider['init']>[0],
   ): Promise<void> {
+    let hasPreciseBlockCounts = false;
     if (!workerSession) {
       workerSession = new inspector.Session();
       workerSession.connect();
       await workerSession.post('Profiler.enable');
     } else {
-      // V8 keeps its counters while the coverage mode is unchanged, so dropping
-      // the previous file's counts costs one extra full take per file in a
-      // reused worker.
-      await workerSession.post('Profiler.takePreciseCoverage');
+      // Discard hits between files. Another inspector session can disable the
+      // profiler, so reuse the mode only if this sample proves both block
+      // coverage and exact counts (binary coverage never exceeds one).
+      const { result } = await workerSession.post(
+        'Profiler.takePreciseCoverage',
+      );
+      hasPreciseBlockCounts = result.some(({ functions }) =>
+        functions.some((fn) => fn.isBlockCoverage && fn.ranges[0]!.count > 1),
+      );
     }
-    // Also selects precise coverage again after code under test disabled the
-    // profiler through its own session.
-    await workerSession.post('Profiler.startPreciseCoverage', {
-      callCount: true,
-      detailed: true,
-    });
+    if (!hasPreciseBlockCounts) {
+      await workerSession.post('Profiler.startPreciseCoverage', {
+        callCount: true,
+        detailed: true,
+      });
+    }
     this.session = workerSession;
   }
 
