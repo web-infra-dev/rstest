@@ -8,6 +8,7 @@ import type {
 import type { InternalContext, InternalProjectContext } from './core';
 import type { KnownCoverageStructure } from './coverage';
 import type {
+  RawTestCaseFailureInfo,
   RawTestCaseInfo,
   RawTestFileInfo,
   RawTestResult,
@@ -62,7 +63,7 @@ export type RuntimeRPC = {
   onTestSuiteStart: (test: RawTestSuiteInfo) => Promise<void>;
   onTestSuiteResult: (result: RawTestResult) => Promise<void>;
   onTestCaseStart: (test: RawTestCaseInfo) => Promise<void>;
-  onTestCaseFailure: (test: RawTestCaseInfo) => Promise<void>;
+  onTestCaseFailure: (test: RawTestCaseFailureInfo) => Promise<void>;
   onTestCaseResult: (result: RawTestResult) => Promise<void>;
   getCountOfFailedTests: () => Promise<number>;
   onConsoleLog: (log: RawUserConsoleLog) => void;

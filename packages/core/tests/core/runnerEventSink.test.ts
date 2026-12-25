@@ -10,6 +10,7 @@ import type {
   InternalProjectContext,
   RawTestFileResult,
   RawUserConsoleLog,
+  TestAttachment,
   TestCaseInfo,
   TestFileResult,
 } from '../../src/types';
@@ -504,5 +505,81 @@ describe('createRunnerEventSink', () => {
     expect(typeof rpc.resolveSnapshotPath).toBe('function');
     expect('getAssetsByEntry' in rpc).toBe(false);
     expect('onTestFileResult' in rpc).toBe(false);
+  });
+
+  it('enriches attachment relativePath, strips empty arrays, and preserves recorded relativePath on replay', async () => {
+    const { context, projectConfig } = makeContext();
+    const sink = createRunnerEventSink(context, projectConfig);
+
+    const caseResult = await sink.onTestCaseResult({
+      testId: 'case:attach',
+      testPath: '/root/tests/a.test.ts',
+      project: 'test',
+      name: 'fails with screenshot',
+      status: 'failed',
+      attachments: [
+        {
+          name: 'screenshot',
+          path: '/root/.rstest/screenshots/a.png',
+          contentType: 'image/png',
+          retryCount: 1,
+        },
+      ],
+    });
+
+    expect(caseResult.attachments).toEqual([
+      {
+        name: 'screenshot',
+        path: '/root/.rstest/screenshots/a.png',
+        relativePath: '.rstest/screenshots/a.png',
+        contentType: 'image/png',
+        retryCount: 1,
+      },
+    ]);
+
+    const emptyAttachmentsCase = await sink.emitTestCaseResult({
+      testId: 'case:empty',
+      testPath: '/root/tests/a.test.ts',
+      project: 'test',
+      name: 'no attachments',
+      status: 'passed',
+      attachments: [],
+    });
+    expect(emptyAttachmentsCase).not.toHaveProperty('attachments');
+
+    const replayedAttachment: TestAttachment = {
+      name: 'screenshot',
+      path: '/shard-machine/.rstest/screenshots/replayed.png',
+      relativePath: '.rstest/screenshots/replayed.png',
+      contentType: 'image/png',
+    };
+    const replayedFile = await sink.onTestFileResult({
+      testId: 'file:/other-root/tests/a.test.ts',
+      testPath: '/other-root/tests/a.test.ts',
+      project: 'test',
+      name: '',
+      status: 'failed',
+      attachments: [],
+      results: [
+        {
+          testId: 'case:replay',
+          testPath: '/other-root/tests/a.test.ts',
+          project: 'test',
+          name: 'replayed',
+          status: 'failed',
+          attachments: [replayedAttachment],
+        },
+      ],
+    });
+
+    expect(replayedFile).not.toHaveProperty('attachments');
+    expect(replayedFile.results[0]?.attachments).toEqual([
+      {
+        name: 'screenshot',
+        path: '/shard-machine/.rstest/screenshots/replayed.png',
+        relativePath: '.rstest/screenshots/replayed.png',
+        contentType: 'image/png',
+      },
+    ]);
   });
 });

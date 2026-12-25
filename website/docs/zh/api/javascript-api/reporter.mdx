@@ -238,6 +238,14 @@ interface SerializedError {
   errors?: SerializedError[];
 }
 
+interface TestAttachment {
+  name: string;
+  path: string; // 磁盘上附件文件的绝对路径。
+  relativePath: string; // 相对于 rootPath 的 POSIX 路径。
+  contentType?: string;
+  retryCount?: number; // 当 retry > 0 时的从 0 开始的尝试序号。
+}
+
 interface TestResult {
   testId: string;
   status: TestResultStatus;
@@ -253,8 +261,11 @@ interface TestResult {
   project: string;
   meta?: TaskMeta;
   heap?: number; // 启用 logHeapUsage 时采样的堆内存用量（字节）。
+  attachments?: TestAttachment[]; // 关联到测试结果的附件文件，例如 Browser Mode 失败截图。
 }
 ```
+
+`attachments` 和 `TestAttachment` <ApiMeta sup addedVersion="1.0.1" /> 用于携带测试生成的磁盘文件（例如 Browser Mode 失败截图）。内置 Reporter 会输出 `relativePath`，编程 API 消费方可直接读取绝对路径 `path`。
 
 ### TestFileResult
 

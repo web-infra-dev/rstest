@@ -303,7 +303,7 @@ export default defineConfig({
 - `consoleLogs`: Captured user console output (omitted when no logs were captured)
 - `unhandledErrors`: Array of top-level unhandled errors (`[]` when none occurred)
 
-`testPath` values are written relative to the root directory so reports remain consistent across machines and CI workspaces.
+`testPath` and attachment `path` values are written relative to the root directory so reports remain consistent across machines and CI workspaces.
 
 ### Markdown reporter
 
@@ -365,7 +365,7 @@ Each report starts with YAML frontmatter and `# Rstest Test Execution Report`, f
 
 If a signal interrupts a one-shot CLI run before results are finalized, Rstest prints `Test run interrupted (<signal>).` below the title and includes the signal name in the `interruptedBy` field of `## Summary`.
 
-When all tests pass on a full run, `## Failures` omits test lists for brevity; when tests fail, each failure includes a `repro` command, JSON `details`, and `diff`:
+When all tests pass on a full run, `## Failures` omits test lists for brevity; when tests fail, each failure includes a `repro` command, JSON `details` (including any `attachments`, such as Browser Mode failure screenshots), and `diff`. Flaky entries under `## Flaky Tests` also list attachment paths when present:
 
 ````md
 ## Summary

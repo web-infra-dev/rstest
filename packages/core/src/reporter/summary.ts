@@ -34,7 +34,11 @@ import {
   TEST_DELIMITER,
 } from '../utils';
 import { getFileSummary } from '../utils/testSummary';
-import { formatBuildTime, getRetryErrorLabel } from './utils';
+import {
+  formatAttachmentLabel,
+  formatBuildTime,
+  getRetryErrorLabel,
+} from './utils';
 
 const identity = (text: string): string => text;
 
@@ -262,6 +266,15 @@ export const printSummaryErrorLogs = async ({
         }
         await printError(error, getSourcemap, rootPath);
       }
+    }
+
+    if (test.attachments?.length) {
+      for (const attachment of test.attachments) {
+        logger.stderr(
+          `${color.dim(`  Attachment [${formatAttachmentLabel(attachment)}]:`)} ${attachment.relativePath}`,
+        );
+      }
+      logger.stderr('');
     }
   }
 

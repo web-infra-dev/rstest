@@ -14,12 +14,16 @@ import type {
 import { logger } from '../utils';
 import {
   PerFileEventBuffer,
+  type ReportAttachment,
   type ReportCounts,
+  toReportAttachments,
   toReportCounts,
   toReportDuration,
 } from './utils';
 
-type JsonTestResult = Omit<TestResult, 'relativeTestPath'>;
+type JsonTestResult = Omit<TestResult, 'relativeTestPath' | 'attachments'> & {
+  attachments?: ReportAttachment[];
+};
 
 type JsonReport = {
   tool: 'rstest';
@@ -30,7 +34,11 @@ type JsonReport = {
   durationMs: ReturnType<typeof toReportDuration>;
   snapshot: SnapshotSummary;
   files: Array<
-    Omit<TestFileResult, 'results' | 'relativeTestPath' | 'summary'> & {
+    Omit<
+      TestFileResult,
+      'results' | 'relativeTestPath' | 'summary' | 'attachments'
+    > & {
+      attachments?: ReportAttachment[];
       results: JsonTestResult[];
     }
   >;
@@ -61,9 +69,13 @@ export class JsonReporter implements Reporter {
   }
 
   private normalizeTest(test: TestResult): JsonTestResult {
-    const { relativeTestPath, ...result } = test;
-    result.testPath = relativeTestPath;
-    return result;
+    const { relativeTestPath, attachments, ...result } = test;
+    const normalizedAttachments = toReportAttachments(attachments);
+    return {
+      ...result,
+      testPath: relativeTestPath,
+      ...(normalizedAttachments && { attachments: normalizedAttachments }),
+    };
   }
 
   private createReport({
@@ -90,10 +102,17 @@ export class JsonReporter implements Reporter {
       // field the report exposes, and per-file counts stay out because the
       // run-level `summary` already carries them.
       files: results.map((fileResult) => {
-        const { relativeTestPath, summary: _summary, ...file } = fileResult;
+        const {
+          relativeTestPath,
+          summary: _summary,
+          attachments,
+          ...file
+        } = fileResult;
+        const normalizedAttachments = toReportAttachments(attachments);
         return {
           ...file,
           testPath: relativeTestPath,
+          ...(normalizedAttachments && { attachments: normalizedAttachments }),
           results: fileResult.results.map((test) => {
             const normalized = this.normalizeTest(test);
             normalizedTests.set(test, normalized);

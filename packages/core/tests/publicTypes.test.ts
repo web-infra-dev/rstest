@@ -722,6 +722,7 @@ describe('public types and built-in reporter options', () => {
           SerializedError as CoreSerializedError,
           SnapshotSummary as CoreSnapshotSummary,
           TaskMeta as CoreTaskMeta,
+          TestAttachment as CoreTestAttachment,
           TestFileResult as CoreTestFileResult,
           TestResult as CoreTestResult,
           TestResultStatus as CoreTestResultStatus,
@@ -785,6 +786,14 @@ describe('public types and built-in reporter options', () => {
           >,
           AssertTrue<
             ExactSame<CoreTestResult, TestRunResult['testResults'][number]>
+          >,
+          AssertTrue<
+            ExactSame<
+              CoreTestAttachment,
+              NonNullable<
+                TestRunResult['testResults'][number]['attachments']
+              >[number]
+            >
           >,
           AssertTrue<ExactSame<CoreTestRunSummary, TestRunResult['summary']>>,
           AssertTrue<
