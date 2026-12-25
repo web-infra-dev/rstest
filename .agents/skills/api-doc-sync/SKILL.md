@@ -135,9 +135,7 @@ then `pnpm exec rs fmt --check` the touched `.mdx` files.
 
 ## Notes
 
-- The parity script is safe to wire into CI / pre-push as a hard gate — it is
-  fully deterministic. The source-fidelity pass (step 2) is the judgement half
-  and runs here, on demand.
+- The parity script is wired into `pnpm run check-doc-types` (`lint:static`, CI, and `.rstack/hooks/pre-push`) as a hard gate — it enforces en/zh `**Type:**` signature parity, rejects malformed `**Type**:` labels, and checks `<ApiMeta>` tag parity. The source-fidelity pass (step 2) is the judgement half and runs here, on demand.
 - This skill does **not** generate signatures from source. Generation would
   make drift impossible but discards the curated/simplified style the docs use
   on purpose; that trade-off is intentionally out of scope.

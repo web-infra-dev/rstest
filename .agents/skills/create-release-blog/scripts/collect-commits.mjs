@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { argv, stderr, stdout } from 'node:process';
 
 const TYPE_MAP = {
@@ -25,7 +25,7 @@ function classify(type, breaking) {
 }
 
 function collect(range) {
-  const log = execSync(`git log ${range} --pretty=format:%H%x09%s`, {
+  const log = execFileSync('git', ['log', range, '--pretty=format:%H%x09%s'], {
     encoding: 'utf8',
   });
 

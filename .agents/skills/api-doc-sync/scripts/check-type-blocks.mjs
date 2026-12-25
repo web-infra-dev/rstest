@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 
-// Extract every `**Type:**` / `**类型：**` signature block from the docs
-// pages and check that the English and Chinese pages declare structurally
-// identical signatures — only the label and translated `//` comments may
-// differ. This is the DETERMINISTIC half of the `api-doc-sync` skill: en/zh
-// parity is a hard rule, so it is enforced here rather than left to judgement.
-// The semantic "does this signature match the exported type" half is done by
-// the agent with `tsc` (see SKILL.md).
+// Extract every `**Type:**` / `**类型：**` signature block and `<ApiMeta ... />`
+// version badge from the docs pages and check that the English and Chinese
+// pages declare structurally identical signatures (only the label and
+// translated `//` comments may differ) and matching `<ApiMeta>` tags. This is
+// the DETERMINISTIC half of the `api-doc-sync` skill: en/zh parity is a hard
+// rule, so it is enforced here rather than left to judgement. The semantic
+// "does this signature match the exported type" half is done by the agent with
+// `tsc` (see SKILL.md).
 //
 // Usage:
 //   node check-type-blocks.mjs [docsRoot]
@@ -17,7 +18,7 @@
 //   node check-type-blocks.mjs --json [docsRoot]
 //     Emit machine-readable JSON instead of the human report.
 //
-// Exit code is 1 when any en/zh signature mismatch (or missing counterpart)
+// Exit code is 1 when any en/zh drift (or malformed label / missing counterpart)
 // is found, so the script doubles as a CI/pre-push guard.
 
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -29,6 +30,8 @@ const asJson = args.includes('--json');
 const docsRoot = args.find((a) => !a.startsWith('--')) ?? 'website/docs';
 
 const LABEL_RE = /^\s*(?:-\s*)?\*\*(?:Type:|类型：)\*\*\s*(.*)$/;
+const MALFORMED_LABEL_RE = /^\s*(?:-\s*)?\*\*(?:Type|类型)\*\*[:：]/;
+const API_META_RE = /<ApiMeta\b([^>]*)\/>/g;
 
 /** Recursively list `.mdx` files under `dir`. */
 function listMdx(dir) {
@@ -68,16 +71,22 @@ function isFenceClose(line, fence) {
   return m !== null && m[1][0] === fence.marker && m[1].length >= fence.len;
 }
 
+/** Canonicalize `<ApiMeta ... />` attributes into a sorted attribute string. */
+function normalizeApiMetaAttrs(rawAttrs) {
+  const tokens = rawAttrs.match(/\w+(?:="[^"]*")?/g) ?? [];
+  return tokens.sort().join(' ');
+}
+
 /**
- * Parse `**Type:**` blocks from a doc file. Each block is anchored to the
- * nearest preceding heading so en/zh entries can be compared position-free.
- * Supports bulleted (`- **Type:**`) and standalone (`**Type:**`) labels in
- * inline (`**Type:** \`...\``), fenced (`**Type:**` followed by a code fence),
- * and list (`**Type:**` followed by `-` bullet overloads) forms.
+ * Parse `**Type:**` blocks, malformed Type labels, and `<ApiMeta ... />` tags
+ * from a doc file. Each item is anchored to the nearest preceding heading so
+ * en/zh entries can be compared reliably.
  */
-function parseTypeBlocks(file) {
+function parseDocPage(file) {
   const lines = readFileSync(file, 'utf8').split('\n');
   const blocks = [];
+  const malformedLabels = [];
+  const apiMetas = [];
   // Count every `**Type:**` label so the caller can assert each one produced a
   // block — a label with no block means a signature form the parser does not
   // recognize, which must fail loudly instead of being silently under-counted.
@@ -104,6 +113,18 @@ function parseTypeBlocks(file) {
     const headingMatch = /^#{1,6}\s+(.*)$/.exec(line);
     if (headingMatch) {
       heading = headingMatch[1].trim();
+      continue;
+    }
+
+    for (const match of line.replace(/`[^`]*`/g, '').matchAll(API_META_RE)) {
+      apiMetas.push({
+        heading,
+        attrs: normalizeApiMetaAttrs(match[1]),
+      });
+    }
+
+    if (MALFORMED_LABEL_RE.test(line)) {
+      malformedLabels.push({ line: i + 1, text: line.trim() });
       continue;
     }
 
@@ -142,10 +163,7 @@ function parseTypeBlocks(file) {
       blocks.push({ heading, signature: body.join('\n').trim() });
       i = j;
     } else if (j < lines.length && /^\s*-\s/.test(lines[j])) {
-      // List form: contiguous `-` bullet overloads, e.g.
-      //   - **Type:**
-      //     - `(a: string) => void`
-      //     - `(a: string, b: number) => void`
+      // List form: contiguous `-` bullet overloads.
       const body = [];
       while (j < lines.length && /^\s*-\s/.test(lines[j])) {
         body.push(lines[j].trim());
@@ -159,6 +177,8 @@ function parseTypeBlocks(file) {
   return {
     blocks,
     labels,
+    malformedLabels,
+    apiMetas,
     unclosedFence: unclosedFence || activeFence !== null,
   };
 }
@@ -178,10 +198,10 @@ function listRel(root) {
   }
 }
 
-/** Parse a page; returns `{ blocks, labels }`, or `null` when the file is missing. */
+/** Parse a page, or return `null` when the file is missing. */
 function tryParse(file) {
   try {
-    return parseTypeBlocks(file);
+    return parseDocPage(file);
   } catch {
     return null;
   }
@@ -191,9 +211,8 @@ function tryParse(file) {
  * Normalize a heading for en/zh comparison. Headings with an explicit Rspress
  * anchor (`\{#some-id}` or `{#some-id}`) carry a locale-invariant identity even
  * when prose is translated. Otherwise headings are API/option names that only
- * legitimately differ in punctuation width and spacing
- * (`expect.element (Browser Mode)` vs `expect.element（Browser Mode）`), so fold
- * fullwidth forms via NFKC and drop whitespace before comparing.
+ * legitimately differ in punctuation width and spacing, so fold fullwidth forms
+ * via NFKC and drop whitespace before comparing.
  */
 function normalizeHeading(heading) {
   const explicitAnchor = /(?:\\)?\{#([^}]+)\}\s*$/.exec(heading);
@@ -237,18 +256,15 @@ function normalizeForCompare(signature) {
 const enRoot = join(docsRoot, 'en');
 const zhRoot = join(docsRoot, 'zh');
 
-// A missing root means a bad docsRoot or wrong cwd — fail loudly rather than
-// scanning an empty union and reporting a vacuous "in sync" that disables the
-// gate it advertises.
 assertRoot(enRoot);
 assertRoot(zhRoot);
 
 const findings = [];
 let pagesWithTypes = 0;
 let blockCount = 0;
+let pagesWithApiMeta = 0;
+let apiMetaCount = 0;
 
-// Iterate the union of en/zh relative paths: anchoring on en alone would let a
-// zh-only page, or a zh block added where the en page has none, slip past.
 const pages = [...new Set([...listRel(enRoot), ...listRel(zhRoot)])].sort();
 
 for (const rel of pages) {
@@ -258,8 +274,6 @@ for (const rel of pages) {
   const en = tryParse(enFile);
   const zh = tryParse(zhFile);
 
-  // Check unclosed fences before the zero-label early exit so an unclosed fence
-  // cannot silently swallow every `**Type:**` label in the rest of the file.
   let hasUnclosedFence = false;
   for (const [loc, parsed] of [
     ['en', en],
@@ -278,8 +292,24 @@ for (const rel of pages) {
     continue;
   }
 
-  // No Type labels on either side → nothing to compare.
-  if ((en?.labels ?? 0) === 0 && (zh?.labels ?? 0) === 0) {
+  for (const [loc, parsed] of [
+    ['en', en],
+    ['zh', zh],
+  ]) {
+    for (const bad of parsed?.malformedLabels ?? []) {
+      findings.push({
+        page: rel,
+        kind: 'malformed-label',
+        detail: `${loc}:${bad.line}: colon outside bold ("${bad.text}") — use **Type:** or **类型：**`,
+      });
+    }
+  }
+
+  const hasTypes = (en?.labels ?? 0) > 0 || (zh?.labels ?? 0) > 0;
+  const hasApiMeta =
+    (en?.apiMetas.length ?? 0) > 0 || (zh?.apiMetas.length ?? 0) > 0;
+
+  if (!hasTypes && !hasApiMeta) {
     continue;
   }
 
@@ -292,9 +322,33 @@ for (const rel of pages) {
     continue;
   }
 
-  // Coverage self-check: every `**Type:**` label must have produced a block. A
-  // shortfall means a signature form the parser does not recognize was silently
-  // dropped — fail loudly and skip the (now unreliable) comparison for this page.
+  if (hasApiMeta) {
+    pagesWithApiMeta++;
+    apiMetaCount += en.apiMetas.length;
+    if (en.apiMetas.length !== zh.apiMetas.length) {
+      findings.push({
+        page: rel,
+        kind: 'apimeta-count-mismatch',
+        detail: `en has ${en.apiMetas.length} <ApiMeta> tag(s), zh has ${zh.apiMetas.length}`,
+      });
+    } else {
+      for (let k = 0; k < en.apiMetas.length; k++) {
+        if (en.apiMetas[k].attrs !== zh.apiMetas[k].attrs) {
+          findings.push({
+            page: rel,
+            kind: 'apimeta-mismatch',
+            heading: en.apiMetas[k].heading,
+            detail: { en: en.apiMetas[k].attrs, zh: zh.apiMetas[k].attrs },
+          });
+        }
+      }
+    }
+  }
+
+  if (!hasTypes) {
+    continue;
+  }
+
   let coverageGap = false;
   for (const [loc, parsed] of [
     ['en', en],
@@ -329,27 +383,27 @@ for (const rel of pages) {
   }
 
   for (let k = 0; k < enBlocks.length; k++) {
-    const en = enBlocks[k];
-    const zh = zhBlocks[k];
-    if (normalizeHeading(en.heading) !== normalizeHeading(zh.heading)) {
-      // Blocks are paired by position; divergent headings mean a block moved or
-      // a section was renamed on one side, so the locales no longer document the
-      // same APIs even when the signatures still line up.
+    const enBlock = enBlocks[k];
+    const zhBlock = zhBlocks[k];
+    if (
+      normalizeHeading(enBlock.heading) !== normalizeHeading(zhBlock.heading)
+    ) {
       findings.push({
         page: rel,
         kind: 'heading-mismatch',
-        detail: { en: en.heading, zh: zh.heading },
+        detail: { en: enBlock.heading, zh: zhBlock.heading },
       });
       continue;
     }
     if (
-      normalizeForCompare(en.signature) !== normalizeForCompare(zh.signature)
+      normalizeForCompare(enBlock.signature) !==
+      normalizeForCompare(zhBlock.signature)
     ) {
       findings.push({
         page: rel,
         kind: 'signature-mismatch',
-        heading: en.heading,
-        detail: { en: en.signature, zh: zh.signature },
+        heading: enBlock.heading,
+        detail: { en: enBlock.signature, zh: zhBlock.signature },
       });
     }
   }
@@ -357,17 +411,17 @@ for (const rel of pages) {
 
 if (asJson) {
   stdout.write(
-    `${JSON.stringify({ pagesWithTypes, blockCount, findings }, null, 2)}\n`,
+    `${JSON.stringify({ pagesWithTypes, blockCount, pagesWithApiMeta, apiMetaCount, findings }, null, 2)}\n`,
   );
   exit(findings.length > 0 ? 1 : 0);
 }
 
 stdout.write(
-  `Scanned ${blockCount} **Type:** block(s) across ${pagesWithTypes} en/zh doc page(s) in ${relative(cwd(), docsRoot) || docsRoot}.\n`,
+  `Scanned ${blockCount} **Type:** block(s) across ${pagesWithTypes} page(s) and ${apiMetaCount} <ApiMeta> tag(s) across ${pagesWithApiMeta} page(s) in ${relative(cwd(), docsRoot) || docsRoot}.\n`,
 );
 
 if (findings.length === 0) {
-  stdout.write('✔ en/zh type signatures are in sync.\n');
+  stdout.write('✔ en/zh type signatures and <ApiMeta> tags are in sync.\n');
   exit(0);
 }
 
@@ -377,6 +431,10 @@ for (const f of findings) {
     stdout.write(`  [${f.page}] under "${f.heading}":\n`);
     stdout.write(`    en: ${f.detail.en.replace(/\n/g, '\\n')}\n`);
     stdout.write(`    zh: ${f.detail.zh.replace(/\n/g, '\\n')}\n`);
+  } else if (f.kind === 'apimeta-mismatch') {
+    stdout.write(`  [${f.page}] <ApiMeta> mismatch under "${f.heading}":\n`);
+    stdout.write(`    en: <ApiMeta ${f.detail.en} />\n`);
+    stdout.write(`    zh: <ApiMeta ${f.detail.zh} />\n`);
   } else if (f.kind === 'heading-mismatch') {
     stdout.write(`  [${f.page}] heading-mismatch:\n`);
     stdout.write(`    en: ${f.detail.en}\n`);
@@ -386,6 +444,6 @@ for (const f of findings) {
   }
 }
 stdout.write(
-  '\n  Update both English and Chinese type blocks; only comments may differ between locales.\n',
+  '\n  Update both English and Chinese docs; only comments may differ between locales.\n',
 );
 exit(1);

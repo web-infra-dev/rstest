@@ -1,6 +1,6 @@
 ---
 name: typescript
-description: 'TypeScript anti-slop guardrails. Use when writing or reviewing .ts, .tsx, and .mts files. Covers patterns that Biome, tsc, and rslint do not catch.'
+description: 'TypeScript anti-slop guardrails. Use when writing or reviewing .ts, .tsx, and .mts files. Covers patterns that rs fmt, tsc, and rs lint do not catch.'
 metadata:
   internal: true
 ---
@@ -71,7 +71,7 @@ if ('testName' in config) {
 
 ## 4. Minimize `any`
 
-`noExplicitAny` is **off** in this repository, so self-police. Prefer `unknown` + narrowing, or a generic, before reaching for `any`. Never let `any` leak into exported APIs, config types, or cross-package contracts.
+`@typescript-eslint/no-explicit-any` is **off** in this repository, so self-police. Prefer `unknown` + narrowing, or a generic, before reaching for `any`. Never let `any` leak into exported APIs, config types, or cross-package contracts.
 
 ## 5. No One-Use abstractions
 
@@ -118,7 +118,7 @@ try {
 await loadConfig(path);
 ```
 
-Also avoid: bare rethrow (`catch (e) { throw e; }`), empty catch blocks, catch blocks that only `console.log`.
+Also avoid catch blocks that only `console.log` (`rs lint` already enforces `no-empty` and `no-useless-catch`).
 
 ## 7. Single source of truth — prevent drift
 
@@ -126,7 +126,7 @@ When two declarations describe the same thing — types, constants, defaults, va
 
 ## 8. Search before creating utilities
 
-Before writing a helper function, search the codebase. If it exists, import it. If it exists but isn't exported, export it. Don't create a second `isObject()` or `normalizeSlashes()`.
+Before writing a helper function, search the codebase. If it exists, import it. If it exists but isn't exported, export it. Don't create a second `isError()` or `toError()`.
 
 ## 9. No Over-Engineered types
 

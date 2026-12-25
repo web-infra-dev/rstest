@@ -1,6 +1,7 @@
 ---
 name: create-release-blog
-description: 'Generate a narrative version release blog post from commits within a tag range. Use when the user wants to draft an article-style release blog (overview + a few feature highlights + a short list of minor changes), not a commit-dump release note. Asks the user to multi-select which features to highlight, then writes a bilingual draft under website/docs/{en,zh}/blog/.'
+description: 'Draft a bilingual release blog post under website/docs/{en,zh}/blog/ from commits in a tag range (overview + selected feature highlights).'
+disable-model-invocation: true
 metadata:
   internal: true
 ---
@@ -61,7 +62,7 @@ It prints JSON like:
 previous patch, or last tag of the previous major). `latest` is the most recent
 tag below `nextVersion`.
 
-Use `AskUserQuestion` to pick the range start:
+Prompt the user with a multiple-choice question to pick the range start:
 
 - If `sameTierEqualsLatest` is `false` and both are non-null, offer **two** options:
   1. `<sameTier>` — labeled e.g. "Previous minor (v0.9.0)" with a description
@@ -102,7 +103,7 @@ the user in the next step.
 - `breaking` entries come first and are pre-recommended as defaults — breaking changes almost
   always warrant a highlight section.
 - Within `feat`, rank by user-facing significance:
-  - **Scope priority**: `core` > `browser`/`browser-react`/`coverage-istanbul` >
+  - **Scope priority**: `core` > `browser`/`browser-react`/`playwright`/`coverage-istanbul`/`coverage-v8` >
     `adapter-*` > internal/tooling scopes.
   - **PR weight** (signal of size): `gh pr view <N> --json additions,deletions,files`; bigger
     user-facing diffs outrank tiny ones. Discount lockfiles, generated code, and fixture-only
@@ -132,8 +133,7 @@ Then write **one sentence** of user-side value per candidate:
   (one-liner, just a checklist), infer the user impact from the `files` field and the related
   docs path, and say so explicitly: "PR body was thin; summary inferred from changed files."
 
-Present **all** candidates as a numbered markdown list — do not use `AskUserQuestion`, which
-caps at 4 options per question and is too narrow for this step. Format:
+Present **all** candidates as a numbered markdown list (avoid multiple-choice widgets that cap at 4 options). Format:
 
 ```text
 1. **`feat(core): subject`** ([#1234](https://github.com/web-infra-dev/rstest/pull/1234))
@@ -175,13 +175,18 @@ description: 'One-line summary used on the blog list and as OG description.'
 date: YYYY-MM-DD HH:mm:ss
 sidebar: false
 authors:
-  - name: <github-handle>
+  - name: <display-name>
     avatar: 'https://github.com/<github-handle>.png'
+    github: '<github-handle>'
 ---
+
+import { BlogAuthors } from '@rstackjs/doc-ui/blog-authors';
+
+# Announcing Rstest X.Y
 
 _Month Day, Year_
 
-# Announcing Rstest X.Y
+<BlogAuthors />
 
 <img
   src="https://assets.rspack.rs/rstest/rstest-banner-vX-Y.png"
@@ -224,7 +229,7 @@ Rules for frontmatter `authors`:
   `authors`, the blog list shows the generic `Rstest Team`.
 - Ask the user who should be credited and in what order; do **not** infer from `git log`
   or PR authorship.
-- Each entry takes `name` (GitHub handle) and `avatar` (`https://github.com/<handle>.png`).
+- Each entry takes `name` (display name), `avatar` (`https://github.com/<handle>.png`), and `github` (GitHub handle), rendered via `<BlogAuthors />` below the date line.
   Keep the order identical between EN and ZH frontmatter.
 
 Rules for the banner image:
@@ -237,7 +242,7 @@ Rules for the banner image:
 - Asset URL: `https://assets.rspack.rs/rstest/rstest-banner-v<major>-<minor>.png` (no
   patch segment; blog posts are per-minor). Banners ship via PR against
   [rstackjs/rstack-design-resources](https://github.com/rstackjs/rstack-design-resources).
-- Generate the banner and OG card together with `pnpm gen:release-image` from `website/`
+- Generate the banner and OG card together with `cd website && pnpm gen:release-image`
   and compress both with `pnpm dlx pngquant-bin` before committing them to
   design-resources. `website/AGENTS.md` ("Release image generation") owns the exact
   commands and flags.
@@ -273,8 +278,9 @@ Rules for the intro:
 Rules for the closing release-notes link:
 
 - Close the post with a **single sentence** linking to the GitHub release page for this
-  version. No `## More improvements` heading, no per-PR bullet list — the release page
-  already enumerates everything.
+  version. Only add a brief `## Other improvements` section when a release has a few
+  notable cross-cutting changes that do not warrant full highlight sections — never dump a
+  per-PR changelog, because the release page already enumerates everything.
 - Template: `For a full list of changes, see the [vX.Y.Z release notes](https://github.com/web-infra-dev/rstest/releases/tag/vX.Y.Z).`
   The URL must use the `v`-prefixed tag (`v0.10.0`, not `0.10.0`).
 - Place it as the **last** paragraph of the post, immediately after the last highlight
@@ -292,7 +298,7 @@ Path: `website/docs/zh/blog/announcing-<major>-<minor>.mdx`. Mirror the EN struc
 - Translate **every** heading and prose paragraph. Headings that must be translated include:
   - `# Announcing Rstest X.Y` → `# Rstest X.Y 发布`
   - Each `##` highlight section heading.
-- **Translate the date line** above the title: `_May 14, 2026_` → `_2026 年 5 月 14 日_`.
+- **Translate the date line** below the title: `_May 14, 2026_` → `_2026 年 5 月 14 日_`.
 - **Translate the intro greeting and bullet preamble**: `Rstest X.Y has been released.` →
   `Rstest X.Y 已经发布。` (full-width period, no exclamation). `Notable changes:` →
   `主要变更：`.
