@@ -25,3 +25,16 @@ describe('level A', () => {
     console.log('[afterEach] in level A');
   });
 });
+
+const test = it.extend<{ resource: undefined }>({
+  resource: async ({ onTestFinished, task }, use) => {
+    await use(undefined);
+    onTestFinished(() => {
+      console.log(`[onTestFinished] fixture sees: ${task.result?.status}`);
+    });
+  },
+});
+
+test('fails when an assertion is never awaited', ({ resource: _ }) => {
+  void expect.poll(() => 1).toBe(1);
+});

@@ -21,7 +21,11 @@ describe('onTestFinished', () => {
     await expectExecSuccess();
     expect(
       cli.stdout.split('\n').filter((line) => line.startsWith('[')),
-    ).toEqual(['[fixture] teardown', '[onTestFinished] cleanup']);
+    ).toEqual([
+      '[fixture] teardown',
+      '[onTestFinished] cleanup',
+      '[onTestFinished] registered in teardown',
+    ]);
   });
 
   it('onTestFinished should be invoked in the correct order', async () => {
@@ -52,8 +56,10 @@ describe('onTestFinished', () => {
         "[onTestFinished] registered first",
         "[afterEach] root",
         "[afterEach] root",
+        "[afterEach] root",
       ]
     `);
+    expect(cli.log).not.toContain('was not awaited');
   });
 
   it('should run test failed when onTestFinished error', async () => {
@@ -71,7 +77,8 @@ describe('onTestFinished', () => {
 
     expectStderrLog('onTestFinished failed');
     expectStderrLog('second callback threw');
-    expect(cli.stdout).toContain('Tests 2 failed');
+    expectStderrLog('was not awaited');
+    expect(cli.stdout).toContain('Tests 3 failed');
     expect(
       cli.stdout
         .split('\n')
@@ -79,6 +86,7 @@ describe('onTestFinished', () => {
     ).toEqual([
       '[onTestFinished] registered third',
       '[onTestFinished] registered first',
+      '[onTestFinished] fixture sees: failed',
     ]);
   });
 

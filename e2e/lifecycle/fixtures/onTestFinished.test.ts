@@ -43,6 +43,24 @@ it('runs callbacks last to first', () => {
   });
 });
 
+it('accepts assertions awaited in any callback', () => {
+  const start = () => [
+    expect.poll(() => 1).toBe(1),
+    expect(Promise.resolve(1)).resolves.toBe(1),
+  ];
+
+  let early: Promise<void>[] = [];
+  onTestFinished(async () => {
+    await Promise.all(early);
+  });
+  early = start();
+
+  const late = start();
+  onTestFinished(async () => {
+    await Promise.all(late);
+  });
+});
+
 describe('nested cleanup', () => {
   const settings = { theme: 'light' };
 
