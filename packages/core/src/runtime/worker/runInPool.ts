@@ -663,6 +663,7 @@ const preparePool = async (
     try {
       await cleanupPreparedPool(true);
     } catch (cleanupError) {
+      // eslint-disable-next-line preserve-caught-error -- cleanupError is preserved in AggregateError.errors; setting cause duplicates it in walkErrorTree
       throw new AggregateError(
         [error, cleanupError],
         'Failed to prepare and clean up the test runtime.',

@@ -5,7 +5,7 @@ import {
   Sparkles,
   XCircle,
 } from 'lucide-react';
-import React from 'react';
+import type React from 'react';
 import type { BrowserHostConfig, TestErrors, TestLocation } from '../types';
 
 export type TestStatus = 'idle' | 'running' | 'passed' | 'failed' | 'skipped';

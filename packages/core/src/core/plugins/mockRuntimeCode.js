@@ -18,7 +18,7 @@ rstestRequireHandlers.apply = function (target, thisArg, args) {
       errMsg.includes('__webpack_modules__[moduleId] is not a function') ||
       errMsg.includes('__rspack_modules[moduleId] is not a function')
     ) {
-      throw new Error(`[Rstest] Cannot find module "${args[0]}"`);
+      throw new Error(`[Rstest] Cannot find module "${args[0]}"`, { cause: e });
     }
     throw e;
   }

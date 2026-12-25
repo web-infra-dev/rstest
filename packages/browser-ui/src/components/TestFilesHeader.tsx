@@ -1,6 +1,6 @@
 import { Input, Tooltip } from 'antd';
 import { ChevronRight, RotateCw, Search } from 'lucide-react';
-import React from 'react';
+import type React from 'react';
 import type { StatusCounts } from './StatusGrid';
 import { StatusGrid } from './StatusGrid';
 

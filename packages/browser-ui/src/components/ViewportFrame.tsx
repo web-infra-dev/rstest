@@ -1,5 +1,6 @@
 import type { GlobalToken } from 'antd/es/theme/interface';
-import React, { useLayoutEffect, useRef } from 'react';
+import type React from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import type { ViewportSelection } from '../utils/viewport';
 import { clamp, viewportSizeOf } from '../utils/viewport';
 
