@@ -25,6 +25,7 @@ describe('Rspack adapter', () => {
     expect(cli.stdout).toContain('applies Rspack externals');
     expect(cli.stdout).toContain('applies Rspack-only resolve options');
     expect(cli.stdout).toContain('applies resolve.tsConfig references');
+    expect(cli.stdout).toContain('keeps modern syntax for custom swc rules');
     expect(cli.stdout).toContain('Test Files 1 passed');
   });
 

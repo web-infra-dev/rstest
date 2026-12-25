@@ -85,6 +85,22 @@ describe('toRstestConfig', () => {
     expect(config.testEnvironment).toBe('node');
   });
 
+  it('should use a versioned node target for compiler rules', () => {
+    const config = toRstestConfig({
+      rspackConfig: nodeConfig,
+    });
+
+    expect(applyRspackTool(config, { target: 'node' }).target).toBe('node20');
+  });
+
+  it('should keep non-node compiler targets unchanged', () => {
+    const config = toRstestConfig({
+      rspackConfig: baseConfig,
+    });
+
+    expect(applyRspackTool(config, { target: 'web' }).target).toBe('web');
+  });
+
   it('should allow modification of rspack config', () => {
     const config = toRstestConfig({
       rspackConfig: baseConfig,

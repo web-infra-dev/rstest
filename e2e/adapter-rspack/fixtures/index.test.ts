@@ -1,4 +1,5 @@
 import { expect, it } from '@rstest/core';
+import { copy } from './swc-target';
 
 const externalPath: typeof import('node:path') = require('strip-ansi');
 const {
@@ -18,4 +19,10 @@ it('applies Rspack-only resolve options', () => {
 
 it('applies resolve.tsConfig references', () => {
   expect(tsconfigReferenceValue).toBe('resolved by Rspack fallback');
+});
+
+it('keeps modern syntax for custom swc rules', () => {
+  expect(String(copy)).toContain('...items');
+  const run = new Function(`return (${copy})`)();
+  expect(run(new Set([1, 2]))).toEqual([1, 2]);
 });

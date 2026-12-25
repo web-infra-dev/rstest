@@ -8,6 +8,15 @@ export default {
   externals: {
     'strip-ansi': 'commonjs node:path',
   },
+  module: {
+    rules: [
+      {
+        test: /\.ts$/,
+        loader: 'builtin:swc-loader',
+        options: { jsc: { parser: { syntax: 'typescript' } } },
+      },
+    ],
+  },
   resolve: {
     fallback: {
       'adapter-fallback': join(import.meta.dirname, 'fallback.ts'),

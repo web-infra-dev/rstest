@@ -227,6 +227,9 @@ const buildRspackToolConfig = (
 
   return (config, { mergeConfig }): Configuration => {
     const nextConfig = mergeConfig(config, {
+      // Rstest compiles tests for Node >= 20. A bare `node` target leaves
+      // merged SWC rules without a syntax target, so they fall back to ES5.
+      ...(config.target === 'node' ? { target: 'node20' } : {}),
       ...(amd !== undefined ? { amd } : {}),
       ...(externals !== undefined ? { externals } : {}),
       ...(externalsType !== undefined ? { externalsType } : {}),
