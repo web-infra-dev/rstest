@@ -1,3 +1,4 @@
+import { createHook } from 'node:async_hooks';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import type { Context } from 'node:vm';
@@ -173,6 +174,11 @@ const runGlobalCleanups = (): void => {
  */
 const waitForPendingRejections = (): Promise<unknown> =>
   new Promise((resolve) => getRealTimers().setTimeout(resolve));
+
+const isTimer = (type: string): boolean =>
+  type === 'Timeout' || type === 'Immediate';
+const getActiveResourcesInfo = process.getActiveResourcesInfo.bind(process);
+const hasActiveTimers = (): boolean => getActiveResourcesInfo().some(isTimer);
 
 let isTeardown = false;
 /**
@@ -822,11 +828,38 @@ export async function runInPool(
     },
   } = options;
 
+  // Early exits can skip the normal rejection wait. Worker cleanup can also
+  // schedule new rejections after the file's errors have been collected.
+  let needsTeardownWait = true;
+  const waitForFileRejections = async () => {
+    if (hasActiveTimers()) {
+      await waitForPendingRejections();
+      return;
+    }
+
+    // Neither timer in a nested unref() pair appears in active resources.
+    // Observe timers created during this turn, excluding our own wait.
+    const pending = waitForPendingRejections();
+    needsTeardownWait = false;
+    const hook = createHook({
+      init(_id, type) {
+        if (isTimer(type)) needsTeardownWait = true;
+      },
+    });
+    hook.enable();
+    try {
+      await pending;
+    } finally {
+      hook.disable();
+    }
+  };
+
   let deferredResult: RawTestFileResult | undefined;
   const cleanupWorkerFixtureScope = async (): Promise<unknown> => {
     if (!workerFixtureManager.hasInstances() && !hasWorkerCleanups()) {
       return;
     }
+    needsTeardownWait = true;
     await lifecycleHooks.onWorkerCleanupStart?.(deferredResult);
     let cleanupError: unknown;
     try {
@@ -905,7 +938,9 @@ export async function runInPool(
   );
 
   const teardown = async () => {
-    await new Promise((resolve) => getRealTimers().setTimeout(resolve));
+    if (needsTeardownWait || hasActiveTimers()) {
+      await waitForPendingRejections();
+    }
 
     const errors: unknown[] = [];
     if (isVmPool) {
@@ -1005,7 +1040,7 @@ export async function runInPool(
         runtimeGlobal: rstestContext.global,
       });
       const tests = await runner.collectTests();
-      await waitForPendingRejections();
+      await waitForFileRejections();
       lifecycleHooks.onTaskErrorHandlingChange?.(false);
       collectResult = {
         project,
@@ -1331,7 +1366,7 @@ export async function runInPool(
       }
     }
 
-    await waitForPendingRejections();
+    await waitForFileRejections();
     lifecycleHooks.onTaskErrorHandlingChange?.(false);
     if (unhandledErrors.length > 0) {
       results.status = 'failed';
