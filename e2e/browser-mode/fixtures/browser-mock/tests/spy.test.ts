@@ -3,6 +3,40 @@ import { increment } from '../src/increment';
 
 rs.mock('../src/increment', { spy: true });
 
+it('tracks returned promises without reading properties of ordinary objects', async () => {
+  const reads: PropertyKey[] = [];
+  const result = new Proxy(
+    {},
+    {
+      get(target, key) {
+        reads.push(key);
+        return Reflect.get(target, key);
+      },
+    },
+  );
+  rs.fn(() => result)();
+  expect(reads).toEqual([]);
+
+  const mock = rs.fn(async () => 42);
+  await mock();
+  expect(mock.mock.settledResults).toEqual([{ type: 'fulfilled', value: 42 }]);
+});
+
+it('records a promise returned from another frame', async () => {
+  const frame = document.createElement('iframe');
+  document.body.append(frame);
+  try {
+    const promise = frame.contentDocument!.defaultView!.Promise.resolve(42);
+    const mock = rs.fn(() => promise);
+    await mock();
+    expect(mock.mock.settledResults).toEqual([
+      { type: 'fulfilled', value: 42 },
+    ]);
+  } finally {
+    frame.remove();
+  }
+});
+
 it('spy mode preserves the original implementation and tracks calls', () => {
   expect(increment(1)).toBe(2);
   expect(rs.isMockFunction(increment)).toBe(true);

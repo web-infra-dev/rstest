@@ -12,17 +12,23 @@ describe('test spy', () => {
     expect(mock).toHaveResolvedWith('ok');
   });
 
-  it('records errors thrown while inspecting a returned value', () => {
-    const error = new Error('tag getter');
-    const mock = rstest.fn(() => ({
-      get [Symbol.toStringTag]() {
-        throw error;
+  it('does not track property reads on a Proxy returned by a mock', () => {
+    const reads: PropertyKey[] = [];
+    const result = new Proxy(
+      {},
+      {
+        get(target, key) {
+          reads.push(key);
+          return Reflect.get(target, key);
+        },
       },
-    }));
+    );
+    const mock = rstest.fn(() => result);
 
-    expect(mock).toThrow(error);
-    expect(mock.mock.results).toEqual([{ type: 'throw', value: error }]);
-    expect(mock).not.toHaveReturned();
+    const returned = mock();
+    expect(reads).toEqual([]);
+    expect(returned).toBe(result);
+    expect(mock.mock.settledResults).toEqual([]);
   });
 
   afterAll(() => {

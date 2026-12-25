@@ -25,6 +25,33 @@ import {
 const isMockFunction = (fn: any): fn is MockInstance =>
   typeof fn === 'function' && '_isMockFunction' in fn && fn._isMockFunction;
 
+const isNodePromise =
+  typeof globalThis.process?.getBuiltinModule === 'function'
+    ? globalThis.process.getBuiltinModule('node:util/types').isPromise
+    : undefined;
+const promiseThen = Promise.prototype.then;
+
+// An iframe's Promise fails instanceof. The native then checks the receiver's
+// internal slots before reading any properties, even on a reactive Proxy.
+function observeForeignPromise(this: object, ...handlers: unknown[]) {
+  try {
+    Reflect.apply(promiseThen, this, handlers);
+  } catch (error) {
+    if (!(error instanceof TypeError)) throw error;
+  }
+}
+
+function getPromiseThen(value: object): unknown {
+  if (isNodePromise) {
+    if (!isNodePromise(value)) return;
+  } else if (!(value instanceof Promise)) {
+    // Avoid a failed native then call for ordinary same-realm objects.
+    if (value instanceof Object) return;
+    return observeForeignPromise;
+  }
+  return Reflect.get(value, 'then');
+}
+
 type MockHistory<T extends FunctionLike = FunctionLike> = Omit<
   MockContext<T>,
   'lastCall'
@@ -606,14 +633,8 @@ const createSpyState = (
         const isObject =
           (typeof result === 'object' && result !== null) ||
           typeof result === 'function';
-        if (
-          isObject &&
-          // The tag finds a promise from another realm (a test's `Promise` in a
-          // VM context); `instanceof` finds a subclass with its own tag.
-          ((result as object) instanceof Promise ||
-            Object.prototype.toString.call(result) === '[object Promise]')
-        ) {
-          const then: unknown = Reflect.get(result, 'then');
+        if (isObject) {
+          const then = getPromiseThen(result);
           if (typeof then === 'function') {
             const { settledResults } = mockState;
             const parentSettled = parentState?.settledResults;
