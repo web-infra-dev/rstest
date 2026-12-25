@@ -239,7 +239,7 @@ export default defineConfig({
 
 `fs` 和 `fs/promises` 使用 worker 的原生模块。`fs` 与 `node:fs`、`fs.promises` 与 `fs/promises` 等别名共享底层状态。复合操作、stream 和 `syncBuiltinESMExports()` 均保持 Node.js 原生行为，包括原生实现在初始化时提前缓存内部方法引用的情况。直接赋值以及 `graceful-fs` 等依赖施加的补丁可能跨文件保留；如果某些直接修改不应跨文件生效，需要自行恢复。
 
-每个 VM 测试文件结束时，Rstest 会重置已注册的 mock（包括调用记录和待执行的单次实现），并恢复 spy。清理发生在文件清理回调之后、环境 teardown 之前，即使测试或清理回调失败也会执行。这不受 `clearMocks`、`resetMocks` 和 `restoreMocks` 影响，这些配置控制的是测试用例之间的清理。恢复后还会同步 Node.js 内置模块的 ESM 导出。这种在文件结束时执行的 mock 清理仅适用于 VM pool。
+每个 VM 测试文件结束时，Rstest 会重置已注册的 mock（包括调用记录和待执行的单次实现），并恢复 spy。清理发生在文件清理回调之后、环境 teardown 之前，即使测试或清理回调失败也会执行。这不受 `clearMocks`、`resetMocks` 和 `restoreMocks` 影响，这些配置控制的是测试用例之间的清理。恢复后还会同步 Node.js 内置模块的 ESM 导出。只有 VM pool 会无条件地重置 mock。
 
 测试仍需在文件结束前 `await` 或取消异步任务。teardown 会清理受 Rstest 管理的定时器，但不会取消任意 Promise 链、原生 I/O 或后台任务。
 

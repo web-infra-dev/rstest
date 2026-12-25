@@ -298,6 +298,7 @@ const preparePool = async (
 
   const cleanupFns: (() => MaybePromise<void>)[] = [];
   const isVmPool = isVmPoolType(context.pool);
+  let restoreFileSpies: (() => void) | undefined;
   let vmContext: Context | undefined;
   let initialVmContextKeys: Set<string | symbol> | undefined;
   let runtimeGlobal = globalThis as VmRuntimeGlobal;
@@ -327,12 +328,19 @@ const preparePool = async (
         errors.push(result.reason);
       }
     }
-    if (isVmPool) {
-      try {
+    try {
+      if (isVmPool) {
         disposeRstestUtilities();
-      } catch (error) {
-        errors.push(error);
+      } else if (
+        !context.runtimeConfig.isolate &&
+        context.runtimeConfig.restoreMocks
+      ) {
+        // The next file's setup runs before its first beforeEach. A stale spy
+        // would restore the old descriptor over the new setup's replacement.
+        restoreFileSpies?.();
       }
+    } catch (error) {
+      errors.push(error);
     }
     const cleanupResults = await Promise.allSettled(
       cleanupFns.map((fn) => fn()),
@@ -566,6 +574,7 @@ const preparePool = async (
         runtimeGlobal,
       },
     );
+    restoreFileSpies = api.rstest.restoreAllMocks;
 
     if (isVmPool) {
       const { isolateExpectExtensions } = await import('../api/expect');

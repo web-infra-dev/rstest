@@ -12,6 +12,8 @@ description: 在每个测试前恢复被 spy 替换的对象方法。
 
 启用 `restoreMocks` 后，Rstest 会在每个测试执行前调用 [rs.restoreAllMocks()](/api/runtime-api/rstest/mock-functions#rsrestoreallmocks)。
 
+同时设置 `restoreMocks: true` 和 [`isolate: false`](/config/test/isolate) 时，`forks` 和 `threads` 还会在每个文件的清理回调执行完毕后恢复 spy。这样，恢复上一个文件的 spy 时就不会覆盖下一个文件的 [`setupFiles`](/config/test/setup-files) 设置的方法。
+
 import { Tab, Tabs } from '@theme';
 
 <Tabs defaultValue='rstest.config.ts'>
