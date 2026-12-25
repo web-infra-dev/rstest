@@ -366,23 +366,47 @@ describe('initSpy fn()', () => {
     ]);
   });
 
-  it.each(['tag', 'then getter', 'then call'])(
+  it('does not inspect a non-Promise return value', () => {
+    const { fn } = initSpy();
+    const result = {
+      get [Symbol.toStringTag]() {
+        throw new Error('unexpected tag read');
+      },
+      get then() {
+        throw new Error('unexpected then read');
+      },
+    };
+    const mock = fn(() => result);
+
+    expect(mock()).toBe(result);
+    expect(mock.mock.settledResults).toEqual([]);
+  });
+
+  it('records settled results of a promise from another realm', async () => {
+    const { fn } = initSpy();
+    const promise: Promise<number> = runInNewContext('Promise.resolve(42)');
+    const mock = fn(() => promise);
+
+    await mock();
+
+    expect(mock.mock.settledResults).toEqual([
+      { type: 'fulfilled', value: 42 },
+    ]);
+  });
+
+  it.each(['then getter', 'then call'])(
     'records a throw when the Promise %s throws',
     (stage) => {
       const { fn } = initSpy();
       const error = new Error(stage);
-      const result = {
-        get [Symbol.toStringTag]() {
-          if (stage === 'tag') throw error;
-          return 'Promise';
-        },
-        get then() {
+      const result = Object.defineProperty(Promise.resolve(), 'then', {
+        get() {
           if (stage === 'then getter') throw error;
           return () => {
             throw error;
           };
         },
-      };
+      });
       const mock = fn(() => result);
 
       expect(mock).toThrow(error);

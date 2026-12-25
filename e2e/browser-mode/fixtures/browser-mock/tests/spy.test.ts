@@ -3,6 +3,53 @@ import { increment } from '../src/increment';
 
 rs.mock('../src/increment', { spy: true });
 
+it('tracks returned promises without reading properties of ordinary objects', async () => {
+  const reads: PropertyKey[] = [];
+  const result = new Proxy(
+    {},
+    {
+      get(target, key) {
+        reads.push(key);
+        return Reflect.get(target, key);
+      },
+    },
+  );
+  rs.fn(() => result)();
+  expect(reads).toEqual([]);
+
+  const mock = rs.fn(async () => 42);
+  await mock();
+  expect(mock.mock.settledResults).toEqual([{ type: 'fulfilled', value: 42 }]);
+});
+
+it('observes the then method of a promise returned from another frame', async () => {
+  const frame = document.createElement('iframe');
+  document.body.append(frame);
+  try {
+    const realm = frame.contentDocument!.defaultView!;
+    const result = new Proxy(new realm.Object(), {
+      get() {
+        throw new Error('Unexpected property read');
+      },
+    });
+    expect(rs.fn(() => result)()).toBe(result);
+
+    const promise = realm.Promise.resolve(42);
+    const mock = rs.fn(() => promise);
+    expect(await mock()).toBe(42);
+
+    const other = realm.Promise.resolve(43);
+    promise.then = other.then.bind(other);
+    expect(await mock()).toBe(43);
+    expect(mock.mock.settledResults).toEqual([
+      { type: 'fulfilled', value: 42 },
+      { type: 'fulfilled', value: 43 },
+    ]);
+  } finally {
+    frame.remove();
+  }
+});
+
 it('spy mode preserves the original implementation and tracks calls', () => {
   expect(increment(1)).toBe(2);
   expect(rs.isMockFunction(increment)).toBe(true);
