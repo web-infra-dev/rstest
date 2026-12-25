@@ -45,10 +45,22 @@ it('restores both sides of a spied accessor', () => {
     },
   };
   const original = Object.getOwnPropertyDescriptor(target, 'value');
+  const inherited = Object.create(
+    Object.freeze({
+      get value() {
+        return 1;
+      },
+    }),
+  );
+  const getter = rs.spyOn(inherited, 'value', 'get').mockReturnValue(2);
+  expect(inherited.value).toBe(2);
+  expect(getter).toHaveBeenCalledTimes(1);
   rs.spyOn(target, 'value', 'set');
   rs.spyOn(target, 'value', 'get');
 
   rs.restoreAllMocks();
 
   expect(Object.getOwnPropertyDescriptor(target, 'value')).toEqual(original);
+  expect(Object.hasOwn(inherited, 'value')).toBe(false);
+  expect(inherited.value).toBe(1);
 });

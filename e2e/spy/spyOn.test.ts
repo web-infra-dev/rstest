@@ -2,6 +2,29 @@ import { describe, expect, it, rstest } from '@rstest/core';
 import * as utils from './fixtures/util';
 
 describe('test spyOn', () => {
+  it('spies on a non-configurable inherited setter without changing the prototype', () => {
+    class Signal {
+      stored = 0;
+      get value() {
+        return this.stored;
+      }
+      set value(next: number) {
+        this.stored = next;
+      }
+    }
+    Object.defineProperty(Signal.prototype, 'value', { configurable: false });
+    const signal = new Signal();
+    const setter = rstest.spyOn(signal, 'value', 'set');
+    signal.value = 2;
+    expect(signal.value).toBe(2);
+    expect(setter).toHaveBeenCalledWith(2);
+    new Signal().value = 3;
+    expect(setter).toHaveBeenCalledTimes(1);
+
+    setter.mockRestore();
+    expect(Object.hasOwn(signal, 'value')).toBe(false);
+  });
+
   it('spyOn', () => {
     const sayHi = () => 'hi';
     const hi = {
