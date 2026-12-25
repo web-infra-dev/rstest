@@ -144,33 +144,38 @@ function parseModule(code: string) {
 }
 
 describe('coverage-v8 provider', () => {
-  it('reuses precise block coverage only when the previous counts confirm it', async () => {
-    const startFile = async () => {
+  it('uses the file-end sample to decide whether to restart precise coverage', async () => {
+    const blocks = { isBlockCoverage: true, ranges: [{ count: 2 }] };
+    const singleHit = { isBlockCoverage: true, ranges: [{ count: 1 }] };
+    const functionOnly = { isBlockCoverage: false, ranges: [{ count: 2 }] };
+    const runFile = async (functions?: (typeof blocks)[]) => {
       inspectorPost.mockClear();
       const provider = new CoverageProvider(createOptions());
       await provider.init();
+      if (functions) {
+        inspectorPost.mockResolvedValueOnce({
+          result: [{ url: 'node:internal/test', functions }],
+        });
+        await provider.collectRaw();
+      }
       provider.cleanup();
       return inspectorPost.mock.calls.map(([method]) => method);
     };
     const start = 'Profiler.startPreciseCoverage';
     const take = 'Profiler.takePreciseCoverage';
-    expect(await startFile()).toEqual(['Profiler.enable', start]);
+    inspectorPost.mockResolvedValue({ result: [] });
+    expect(await runFile([singleHit, blocks])).toEqual([
+      'Profiler.enable',
+      start,
+      take,
+    ]);
+    expect(await runFile([functionOnly, singleHit])).toEqual([take]);
+    expect(await runFile([])).toEqual([start, take]);
+    expect(await runFile([blocks])).toEqual([start, take]);
 
-    const blocks = { isBlockCoverage: true, ranges: [{ count: 2 }] };
-    const singleHit = { isBlockCoverage: true, ranges: [{ count: 1 }] };
-    const functionOnly = { isBlockCoverage: false, ranges: [{ count: 2 }] };
-    inspectorPost.mockResolvedValueOnce({
-      result: [{ functions: [singleHit, blocks] }],
-    });
-    expect(await startFile()).toEqual([take]);
-
-    inspectorPost.mockResolvedValueOnce({
-      result: [{ functions: [functionOnly, singleHit] }],
-    });
-    expect(await startFile()).toEqual([take, start]);
-
-    inspectorPost.mockResolvedValueOnce({ result: [] });
-    expect(await startFile()).toEqual([take, start]);
+    // A file that aborts before collection leaves its counters in the worker.
+    expect(await runFile()).toEqual([]);
+    expect(await runFile([blocks])).toEqual([take, start, take]);
   });
 
   it.for(['inline', 'external'])(

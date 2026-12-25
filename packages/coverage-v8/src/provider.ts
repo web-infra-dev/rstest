@@ -84,6 +84,9 @@ type CoverageEntryGroup = {
  * session lives as long as the worker.
  */
 let workerSession: inspector.Session | undefined;
+// Each file gets a new provider. Only carry the result of the mode check
+// across files, never the worker's full coverage sample.
+let lastFileHadPreciseBlockCounts: boolean | undefined;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object';
@@ -745,28 +748,21 @@ export class CoverageProvider implements RstestCoverageProvider {
   async init(
     _options?: Parameters<RstestCoverageProvider['init']>[0],
   ): Promise<void> {
-    let hasPreciseBlockCounts = false;
     if (!workerSession) {
       workerSession = new inspector.Session();
       workerSession.connect();
       await workerSession.post('Profiler.enable');
-    } else {
-      // Discard hits between files. Another inspector session can disable the
-      // profiler, so reuse the mode only if this sample proves both block
-      // coverage and exact counts (binary coverage never exceeds one).
-      const { result } = await workerSession.post(
-        'Profiler.takePreciseCoverage',
-      );
-      hasPreciseBlockCounts = result.some(({ functions }) =>
-        functions.some((fn) => fn.isBlockCoverage && fn.ranges[0]!.count > 1),
-      );
+    } else if (lastFileHadPreciseBlockCounts === undefined) {
+      // A file that failed before collection never drained its counters.
+      await workerSession.post('Profiler.takePreciseCoverage');
     }
-    if (!hasPreciseBlockCounts) {
+    if (!lastFileHadPreciseBlockCounts) {
       await workerSession.post('Profiler.startPreciseCoverage', {
         callCount: true,
         detailed: true,
       });
     }
+    lastFileHadPreciseBlockCounts = undefined;
     this.session = workerSession;
   }
 
@@ -876,6 +872,11 @@ export class CoverageProvider implements RstestCoverageProvider {
     if (!this.session) return [];
 
     const coverage = await this.session.post('Profiler.takePreciseCoverage');
+    // Another inspector session can disable the profiler. Reuse the mode
+    // only when this sample shows block coverage with a non-binary count.
+    lastFileHadPreciseBlockCounts = coverage.result.some(({ functions }) =>
+      functions.some((fn) => fn.isBlockCoverage && fn.ranges[0]!.count > 1),
+    );
     const entries: CoverageEntry[] = [];
 
     for (const entry of coverage.result) {
