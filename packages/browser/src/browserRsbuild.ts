@@ -77,7 +77,7 @@ import {
 } from './watchInvalidation';
 import { collectWatchTestFiles } from './watchRerunPlanner';
 
-const { createRsbuild, rspack } = rsbuild;
+const { createRsbuild, logger: RsbuildLogger, rspack } = rsbuild;
 type RsbuildInstance = rsbuild.RsbuildInstance;
 type RsbuildEnvironmentConfig = rsbuild.EnvironmentConfig &
   Pick<rsbuild.RsbuildConfig, 'root'>;
@@ -1709,10 +1709,18 @@ export const createBrowserRuntime = async ({
       ...staticRstestAliases,
     };
 
+    // Keep Rsbuild's info/start/ready logs off stdout so structured reporters
+    // (`json`, `md`) and `rstest list --json` stay parseable, while retaining
+    // warnings on stderr for framework warning guards.
+    if (isDebug) {
+      RsbuildLogger.level = 'verbose';
+    }
+
     const rsbuildInstance = await createRsbuild({
       callerName: 'rstest',
       rsbuildConfig: {
         root: context.rootPath,
+        logLevel: isDebug ? undefined : 'warn',
         mode: 'development',
         server: {
           printUrls: false,
