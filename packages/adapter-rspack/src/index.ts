@@ -278,7 +278,18 @@ const buildRspackToolConfig = (
 
     if (output) {
       const baseOutput = config.output || {};
-      const mergedOutput = { ...baseOutput, ...output };
+      // Test entries use Rstest's bundle/chunk format and its resolved output.module.
+      // The application's module setting is already mapped in toRstestConfig.
+      const {
+        chunkFormat: _chunkFormat,
+        chunkLoading: _chunkLoading,
+        enabledLibraryTypes: _enabledLibraryTypes,
+        library: _library,
+        module: _module,
+        workerChunkLoading: _workerChunkLoading,
+        ...testOutput
+      } = output;
+      const mergedOutput = { ...baseOutput, ...testOutput };
       // Preserve rstest's output path
       if (baseOutput.path) {
         mergedOutput.path = baseOutput.path;

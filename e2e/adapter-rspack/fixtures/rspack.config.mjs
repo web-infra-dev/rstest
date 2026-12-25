@@ -2,6 +2,9 @@ import { join } from 'node:path';
 
 export default {
   target: 'node',
+  output: process.env.RSPACK_TEST_LIBRARY_TYPE
+    ? { library: { type: process.env.RSPACK_TEST_LIBRARY_TYPE } }
+    : undefined,
   externals: {
     'strip-ansi': 'commonjs node:path',
   },

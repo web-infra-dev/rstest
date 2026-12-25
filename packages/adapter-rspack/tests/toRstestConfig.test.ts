@@ -520,6 +520,12 @@ describe('toRstestConfig', () => {
         optimization: { moduleIds: 'deterministic' },
         output: {
           path: '/user-output',
+          module: false,
+          library: { type: 'umd' },
+          enabledLibraryTypes: ['umd'],
+          chunkFormat: 'commonjs',
+          chunkLoading: 'require',
+          workerChunkLoading: 'import-scripts',
           uniqueName: 'user-build',
         },
         watchOptions: { aggregateTimeout: 500 },
@@ -531,7 +537,15 @@ describe('toRstestConfig', () => {
         devtool: 'nosources-source-map',
         externalsPresets: { node: false },
         optimization: { runtimeChunk: 'single' },
-        output: { path: '/rstest-output', iife: false },
+        output: {
+          path: '/rstest-output',
+          iife: false,
+          module: true,
+          library: { type: 'module' },
+          chunkFormat: 'module',
+          chunkLoading: 'import',
+          workerChunkLoading: 'import',
+        },
         watchOptions: { ignored: '**/**' },
       }),
     ).toEqual({
@@ -544,9 +558,44 @@ describe('toRstestConfig', () => {
       output: {
         iife: false,
         path: '/rstest-output',
+        module: true,
+        library: { type: 'module' },
+        chunkFormat: 'module',
+        chunkLoading: 'import',
+        workerChunkLoading: 'import',
         uniqueName: 'user-build',
       },
       watchOptions: { aggregateTimeout: 500, ignored: '**/**' },
+    });
+  });
+
+  it('should omit application bundle format output options when unset in base config', () => {
+    const config = toRstestConfig({
+      rspackConfig: {
+        output: {
+          module: true,
+          library: { type: 'umd' },
+          enabledLibraryTypes: ['modern-module'],
+          chunkFormat: 'commonjs',
+          chunkLoading: 'jsonp',
+          workerChunkLoading: 'import-scripts',
+          uniqueName: 'user-build',
+        },
+      },
+    });
+
+    expect(config.output).toEqual({ module: true });
+    expect(
+      applyRspackTool(config, {
+        output: {
+          path: '/rstest-output',
+          iife: false,
+        },
+      }).output,
+    ).toEqual({
+      path: '/rstest-output',
+      iife: false,
+      uniqueName: 'user-build',
     });
   });
 
