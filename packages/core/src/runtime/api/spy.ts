@@ -279,6 +279,7 @@ const createSpyState = (
         ? Object.values(methodName)[0]!
         : methodName;
     let existing: FunctionLike | undefined = mockFn;
+    let inheritedAccessor: PropertyDescriptor | undefined;
     if (obj) {
       let descriptor: PropertyDescriptor | undefined;
       let current: object | null = obj;
@@ -286,6 +287,16 @@ const createSpyState = (
         descriptor = Object.getOwnPropertyDescriptor(current, propertyName);
         if (descriptor) break;
         current = Object.getPrototypeOf(current);
+      }
+      // tinyspy would copy a non-configurable prototype accessor onto the
+      // instance, preventing us from replacing its spy with the public one.
+      if (
+        typeof methodName === 'object' &&
+        current !== obj &&
+        descriptor &&
+        !('value' in descriptor)
+      ) {
+        inheritedAccessor = { ...descriptor, configurable: true };
       }
       existing =
         typeof methodName !== 'object'
@@ -309,12 +320,12 @@ const createSpyState = (
       runtimeGlobal && runtimeGlobal !== globalThis
         ? vmMockFactories.get(runtimeGlobal)
         : undefined;
-    const simple =
-      standalone ||
-      (typeof mockFn === 'function' && vm?.hasPlainMetadata(mockFn));
+    const plainVmMock =
+      typeof mockFn === 'function' && vm?.hasPlainMetadata(mockFn);
+    const simple = standalone || plainVmMock || inheritedAccessor !== undefined;
     const spyImpl = (
       simple
-        ? createStandaloneSpy(mockFn)
+        ? createStandaloneSpy(existing)
         : internalSpyOn(
             obj ?? { [propertyName]: mockFn },
             // tinyspy types keys as strings, but treats any non-object key as a property.
@@ -399,10 +410,9 @@ const createSpyState = (
 
     // Plain implementations have no static helper overrides. Install the
     // public VM methods as we create their worker counterparts.
-    let vmSpy =
-      simple && !standalone
-        ? wrapRealmMock(spyFn, spyImpl, runtimeGlobal)
-        : undefined;
+    let vmSpy = plainVmMock
+      ? wrapRealmMock(spyFn, spyImpl, runtimeGlobal)
+      : undefined;
     const wrapVmMethod = vmSpy && createRealmMethodWrapper(spyFn, vmSpy);
     const wrapMethod = makeCallable && createRealmMethodWrapper(spyFn, spyFn);
     type MethodKey = Exclude<keyof Mock<T>, '_isMockFunction' | 'mock'>;
@@ -754,7 +764,9 @@ const createSpyState = (
         // wrapped, including whether the property was inherited.
         const property = accessors.get(propertyName) ?? {
           active: 0,
-          restore: spyState.restore,
+          restore: inheritedAccessor
+            ? () => Reflect.deleteProperty(obj, propertyName)
+            : spyState.restore,
         };
         property.active++;
         accessors.set(propertyName, property);
@@ -784,7 +796,8 @@ const createSpyState = (
       project.restores.add(ref);
       restore = restoreSpy;
     }
-    const descriptor = Object.getOwnPropertyDescriptor(obj, propertyName);
+    const descriptor =
+      inheritedAccessor ?? Object.getOwnPropertyDescriptor(obj, propertyName);
     if (descriptor) {
       if (typeof methodName !== 'object') {
         if ('value' in descriptor) {

@@ -1065,29 +1065,54 @@ describe('initSpy spyOn', () => {
     },
   );
 
-  it('keeps the other accessor spied until an inherited property is restored', () => {
-    const { spyOn, restoreAllSpies } = initSpy();
-    class Target {
-      stored = 0;
+  it.each([true, false])(
+    'restores inherited accessors independently (configurable: %s)',
+    (configurable) => {
+      const { spyOn, restoreAllSpies } = initSpy();
+      class Target {
+        stored = 0;
+        get value() {
+          return this.stored;
+        }
+        set value(next: number) {
+          this.stored = next;
+        }
+      }
+      Object.defineProperty(Target.prototype, 'value', { configurable });
+      const original = Object.getOwnPropertyDescriptor(
+        Target.prototype,
+        'value',
+      );
+      const target = new Target();
+      const getter = spyOn(target, 'value', 'get');
+      const setter = spyOn(target, 'value', 'set');
+
+      expect(target.value).toBe(0);
+      expect(getter).toHaveBeenCalledTimes(1);
+      expect(
+        Object.getOwnPropertyDescriptor(Target.prototype, 'value'),
+      ).toEqual(original);
+      getter.mockRestore();
+      target.value = 2;
+      expect(setter).toHaveBeenCalledWith(2);
+      expect(target.value).toBe(2);
+      expect(getter).not.toHaveBeenCalled();
+
+      restoreAllSpies();
+      expect(Object.hasOwn(target, 'value')).toBe(false);
+    },
+  );
+
+  it('does not redefine a non-configurable own accessor', () => {
+    const { spyOn } = initSpy();
+    const target = {
       get value() {
-        return this.stored;
-      }
-      set value(next: number) {
-        this.stored = next;
-      }
-    }
-    const target = new Target();
-    const getter = spyOn(target, 'value', 'get');
-    const setter = spyOn(target, 'value', 'set');
-
-    getter.mockRestore();
-    target.value = 2;
-    expect(setter).toHaveBeenCalledWith(2);
-    expect(target.value).toBe(2);
-    expect(getter).not.toHaveBeenCalled();
-
-    restoreAllSpies();
-    expect(Object.hasOwn(target, 'value')).toBe(false);
+        return 1;
+      },
+    };
+    Object.defineProperty(target, 'value', { configurable: false });
+    expect(() => spyOn(target, 'value', 'get')).toThrow(TypeError);
+    expect(target.value).toBe(1);
   });
 
   it('restores the spy via Symbol.dispose', () => {
