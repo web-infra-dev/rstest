@@ -1,5 +1,5 @@
+import { createHook } from 'node:async_hooks';
 import { createRequire } from 'node:module';
-import { getActiveResourcesInfo } from 'node:process';
 import { pathToFileURL } from 'node:url';
 import type { Context } from 'node:vm';
 import { isMainThread, threadId } from 'node:worker_threads';
@@ -175,10 +175,10 @@ const runGlobalCleanups = (): void => {
 const waitForPendingRejections = (): Promise<unknown> =>
   new Promise((resolve) => getRealTimers().setTimeout(resolve));
 
-const hasActiveTimers = (): boolean =>
-  getActiveResourcesInfo().some(
-    (type) => type === 'Timeout' || type === 'Immediate',
-  );
+const isTimer = (type: string): boolean =>
+  type === 'Timeout' || type === 'Immediate';
+const getActiveResourcesInfo = process.getActiveResourcesInfo.bind(process);
+const hasActiveTimers = (): boolean => getActiveResourcesInfo().some(isTimer);
 
 let isTeardown = false;
 /**
@@ -822,11 +822,27 @@ export async function runInPool(
   // Early exits can skip the normal rejection wait. Worker cleanup can also
   // schedule new rejections after the file's errors have been collected.
   let needsTeardownWait = true;
-  const waitForFileRejections = () => {
-    // A timer can fire during this wait and leave an unref'ed callback that
-    // no longer appears in the active resources at teardown.
-    needsTeardownWait = hasActiveTimers();
-    return waitForPendingRejections();
+  const waitForFileRejections = async () => {
+    if (hasActiveTimers()) {
+      await waitForPendingRejections();
+      return;
+    }
+
+    // Neither timer in a nested unref() pair appears in active resources.
+    // Observe timers created during this turn, excluding our own wait.
+    const pending = waitForPendingRejections();
+    needsTeardownWait = false;
+    const hook = createHook({
+      init(_id, type) {
+        if (isTimer(type)) needsTeardownWait = true;
+      },
+    });
+    hook.enable();
+    try {
+      await pending;
+    } finally {
+      hook.disable();
+    }
   };
 
   let deferredResult: RawTestFileResult | undefined;

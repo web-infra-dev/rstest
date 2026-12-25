@@ -110,6 +110,21 @@ describe('test worker behavior', () => {
     expect(cli.log).toContain('NESTED_TIMER_REJECTION');
   });
 
+  it.for(['forks', 'threads', 'vmForks', 'vmThreads'])(
+    'reports a rejection left by nested unreferenced timers (%s)',
+    async (pool) => {
+      const { expectExecFailed, cli } = await runRstestCli({
+        command: 'rstest',
+        args: ['run', 'rejectionInUnrefTimers.test.ts', '--pool', pool],
+        options: { nodeOptions: { cwd: fixtureDir } },
+      });
+
+      await expectExecFailed();
+      expect(cli.log).toContain('UNREF_TIMER_REJECTION');
+      expect(cli.log).toMatch(/Test Files\s+1 failed/);
+    },
+  );
+
   it.for(['run', 'list'])(
     'reports a timer rejection left by worker cleanup (%s)',
     async (command) => {
