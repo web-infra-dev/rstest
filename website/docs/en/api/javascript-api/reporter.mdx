@@ -265,7 +265,7 @@ interface TestResult {
 }
 ```
 
-`attachments` and `TestAttachment` <ApiMeta sup addedVersion="1.0.1" /> carry on-disk files produced for a test (for example, Browser Mode failure screenshots). Built-in reporters display `relativePath`, while programmatic consumers can read `path` directly.
+`attachments` and `TestAttachment` <ApiMeta sup addedVersion="1.0.1" /> carry on-disk files produced for a test (for example, Browser Mode failure screenshots or `@rstest/playwright` trace artifacts). Built-in reporters display `relativePath`, while programmatic consumers can read `path` directly.
 
 ### TestFileResult
 
