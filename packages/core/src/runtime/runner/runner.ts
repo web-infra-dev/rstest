@@ -621,20 +621,23 @@ export class TestRunner {
       }
 
       this.tearingDown.add(test);
-      for (const fn of fixtureCleanups) {
-        try {
-          await fn();
-        } catch (error) {
-          result.status = 'failed';
-          result.errors ??= [];
-          result.errors.push(...(await formatTestError(error)));
-          test.context.task.result = result;
-          if (!failureScreenshotCaptured) {
-            await captureFailedAttempt();
+      try {
+        for (const fn of fixtureCleanups) {
+          try {
+            await fn();
+          } catch (error) {
+            result.status = 'failed';
+            result.errors ??= [];
+            result.errors.push(...(await formatTestError(error)));
+            test.context.task.result = result;
+            if (!failureScreenshotCaptured) {
+              await captureFailedAttempt();
+            }
           }
         }
+      } finally {
+        this.tearingDown.delete(test);
       }
-      this.tearingDown.delete(test);
 
       for (const fn of [...test.onFinished]) {
         try {
