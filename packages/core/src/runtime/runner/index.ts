@@ -147,6 +147,7 @@ export function createRunner({
               await hooks.onFileCleanupEnd?.();
             }
           } catch (cleanupError) {
+            // eslint-disable-next-line preserve-caught-error -- cleanupError is preserved in AggregateError.errors; setting cause duplicates it in walkErrorTree
             throw new AggregateError(
               [error, cleanupError],
               [

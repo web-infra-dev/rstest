@@ -93,32 +93,9 @@ Also avoid: interfaces with single implementations, factory functions that creat
 
 **Threshold:** extract when used in 3+ places, or when the extraction meaningfully shortens a complex function.
 
-## 6. No Catch-and-Rethrow without context
+## 6. No swallowing errors in `catch`
 
-If a `catch` block doesn't add information or recover, delete the `try/catch`.
-
-```typescript
-// wrong — catches and rethrows with just a message rewrite
-try {
-  await loadConfig(path);
-} catch (error) {
-  throw new Error(
-    `Failed to load: ${error instanceof Error ? error.message : error}`,
-  );
-}
-
-// right — use cause to preserve the chain
-try {
-  await loadConfig(path);
-} catch (error) {
-  throw new Error(`Failed to load config at ${path}`, { cause: error });
-}
-
-// also right — just don't catch if you add nothing
-await loadConfig(path);
-```
-
-Also avoid: bare rethrow (`catch (e) { throw e; }`), empty catch blocks, catch blocks that only `console.log`.
+`rs lint` already enforces `preserve-caught-error`, `no-empty`, and `no-useless-catch`. Also avoid `catch` blocks that only `console.log` or swallow errors without recovering.
 
 ## 7. Single source of truth — prevent drift
 
@@ -137,6 +114,5 @@ Before writing a helper function, search the codebase. If it exists, import it. 
 
 ## Repository conventions
 
-- Use `import type` for type-only imports.
 - Public config properties: use JSDoc with `@default`.
 - Preserve existing file-local patterns unless there is a clear bug or maintenance win.

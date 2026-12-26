@@ -7,7 +7,7 @@ import {
   Monitor,
   SquareArrowOutUpRight,
 } from 'lucide-react';
-import React from 'react';
+import type React from 'react';
 import { openInEditor, splitRelativePath, toRelativePath } from '../utils';
 import { STATUS_META, type TestStatus } from '../utils/constants';
 import type { ViewportSelection } from '../utils/viewport';
