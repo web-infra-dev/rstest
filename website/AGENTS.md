@@ -100,8 +100,8 @@ The templates live **in this repo** under `scripts/release-image/` ([satori](htt
 - First mention of a new package: include GitHub link
 - Keep technical terms in English (e.g., Context, Hook, Provider, CI)
 - For TypeScript API signatures in docs, prefer `T[]` over `Array<T>`. For unions that allow either a single value or an array, prefer `A | B | (A | B)[]` over `A | B | Array<A | B>`.
-- Keep `**Type:**` blocks structurally identical across both locales; `pnpm lint` enforces this parity, and only comments may differ.
-- When documenting a newly added API or config option, add an `ApiMeta` version marker near that section. Import it with `import { ApiMeta } from '@components/ApiMeta';` and render it as `<ApiMeta addedVersion="x.y.z" />`. Use the intended release version when specified, including minor releases such as `0.12.0`; the current package version does not require new features to ship in the next patch. If no target release is specified, default to the owning package's current version with its patch segment incremented by 1 (e.g. `0.10.6` → `0.10.7`). Keep the English and Chinese markers aligned.
+- **Signature fidelity**: Verify hand-written `**Type:**` / `**类型：**` blocks directly against exported source types (`packages/core/src/types/`, `packages/core/src/api/types.ts`, `packages/adapter-*/src/`, or built `.d.ts`) — never write or judge signatures from memory. Keep signatures structurally identical across `docs/en/` and `docs/zh/` (only comments may differ).
+- **Version markers**: For newly added APIs or config options, import `ApiMeta` from `@components/ApiMeta` and render `<ApiMeta addedVersion="x.y.z" />` near that section. Use the specified target release (including minor releases like `0.12.0`); otherwise default to the owning package's current version with its patch incremented by 1 (e.g. `0.10.6` → `0.10.7`).
 - If a config option has a corresponding CLI flag, surface it alongside type and default in both EN and ZH, matching the style of neighboring config pages.
 - **Punctuation by language**: In `docs/zh/`, use full-width punctuation (`：，。；（）`) for Chinese prose — including the `**类型：**` / `**默认值：**` / `**CLI：**` metadata lines and `**标签**：` bullet lead-ins. Keep half-width only inside code and inline code. In `docs/en/`, use half-width punctuation only. In both languages, keep the metadata colon inside the bold (`**Type:**` / `**类型：**`, not `**Type**:`).
 
@@ -112,6 +112,6 @@ The templates live **in this repo** under `scripts/release-image/` ([satori](htt
 
 ## Bilingual maintenance
 
-- Keep English (`docs/en/`) and Chinese (`docs/zh/`) documentation in sync
+- Keep `docs/en/` and `docs/zh/` aligned in heading structure, `**Type:**` / `**类型：**` signatures, and `<ApiMeta>` version markers
 - Technical terms should remain in English in Chinese docs
 - **Translation principle**: When translating between languages, treat the source document as finalized. The target document should faithfully follow the source's content and structure — do not rewrite or "optimize" during translation.
