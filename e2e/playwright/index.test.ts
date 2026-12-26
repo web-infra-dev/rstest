@@ -320,6 +320,124 @@ describe('@rstest/playwright', () => {
     expect(cli.stdout).toContain('[rstest-playwright] Trace saved:');
   });
 
+  it('attaches Playwright trace artifacts to test results for json and md reporters', async () => {
+    const jsonRun = await runRstestCli({
+      command: 'rstest',
+      args: ['run', 'trace.test.ts', '--reporters=json'],
+      options: {
+        nodeOptions: {
+          cwd: join(__dirname, 'fixtures'),
+        },
+      },
+    });
+
+    await jsonRun.expectExecSuccess();
+    const jsonStart = jsonRun.cli.stdout.indexOf('{');
+    const jsonReport = JSON.parse(jsonRun.cli.stdout.slice(jsonStart)) as {
+      tests: Array<{
+        name: string;
+        attachments?: Array<{
+          name: string;
+          path: string;
+          contentType?: string;
+          retryCount?: number;
+        }>;
+      }>;
+    };
+    const byName = new Map(jsonReport.tests.map((test) => [test.name, test]));
+
+    expect(
+      byName.get('writes Playwright trace debug artifacts')?.attachments,
+    ).toEqual([
+      {
+        name: 'trace',
+        path: expect.stringMatching(
+          /^\.rstest test traces\/writes-Playwright-trace-debug-artifacts-[0-9a-f]+\/trace\.zip$/,
+        ),
+        contentType: 'application/zip',
+      },
+      {
+        name: 'trace-summary',
+        path: expect.stringMatching(
+          /^\.rstest test traces\/writes-Playwright-trace-debug-artifacts-[0-9a-f]+\/trace-summary\.json$/,
+        ),
+        contentType: 'application/json',
+      },
+      {
+        name: 'trace-debug',
+        path: expect.stringMatching(
+          /^\.rstest test traces\/writes-Playwright-trace-debug-artifacts-[0-9a-f]+\/debug\.md$/,
+        ),
+        contentType: 'text/markdown',
+      },
+    ]);
+    expect(
+      byName.get('does not trace a passing initial attempt')?.attachments,
+    ).toBeUndefined();
+    expect(
+      byName
+        .get('keeps retry trace attempts separate')
+        ?.attachments?.map((a) => [a.name, a.retryCount]),
+    ).toEqual([
+      ['trace', 0],
+      ['trace-summary', 0],
+      ['trace-debug', 0],
+      ['trace', 1],
+      ['trace-summary', 1],
+      ['trace-debug', 1],
+    ]);
+    expect(
+      byName
+        .get('traces only the first retry')
+        ?.attachments?.map((a) => [a.name, a.retryCount]),
+    ).toEqual([
+      ['trace', 1],
+      ['trace-summary', 1],
+      ['trace-debug', 1],
+    ]);
+
+    const mdRun = await runRstestCli({
+      command: 'rstest',
+      args: ['run', 'trace-on-finished-failure.test.ts', '--reporters=md'],
+      options: {
+        nodeOptions: {
+          cwd: join(__dirname, 'fixtures'),
+        },
+      },
+    });
+
+    await mdRun.cli.exec;
+    expect(mdRun.cli.exec.process?.exitCode).toBe(1);
+    const detailsMatch = mdRun.cli.stdout.match(
+      /details:\n\n```json\n([\s\S]*?)\n```/,
+    );
+    expect(detailsMatch).toBeTruthy();
+    const details = JSON.parse(detailsMatch![1]!);
+    expect(details.attachments).toEqual([
+      {
+        name: 'trace',
+        path: expect.stringMatching(
+          /^\.rstest-on-finished-traces\/retains-trace-when-onTestFinished-fails-[0-9a-f]+\/trace\.zip$/,
+        ),
+        contentType: 'application/zip',
+      },
+      {
+        name: 'trace-summary',
+        path: expect.stringMatching(
+          /^\.rstest-on-finished-traces\/retains-trace-when-onTestFinished-fails-[0-9a-f]+\/trace-summary\.json$/,
+        ),
+        contentType: 'application/json',
+      },
+      {
+        name: 'trace-debug',
+        path: expect.stringMatching(
+          /^\.rstest-on-finished-traces\/retains-trace-when-onTestFinished-fails-[0-9a-f]+\/debug\.md$/,
+        ),
+        contentType: 'text/markdown',
+      },
+    ]);
+  });
+
   it('can enable Playwright trace from env', async () => {
     const { cli, expectExecSuccess } = await runRstestCli({
       command: 'rstest',

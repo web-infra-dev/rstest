@@ -165,6 +165,7 @@ import type {
   ReporterContext,
   SerializedError,
   SnapshotSummary,
+  TestAttachment,
   TestCaseInfo,
   TestFileInfo,
   TestFileResult,
@@ -183,6 +184,7 @@ import type {
 - `Reporter` / `ReporterContext`: Custom reporter interface and constructor context (`{ rootPath, config }`).
 - `TestFileInfo` / `TestSuiteInfo` / `TestCaseInfo` / `TestInfo`: Discovery and lifecycle task metadata passed to reporter start/ready hooks.
 - `TestResult` / `TestFileResult` / `TestResultStatus`: Per-case, per-suite, and per-file execution results and status union (`'skipped' | 'passed' | 'failed' | 'todo'`).
+- `TestAttachment` <ApiMeta sup addedVersion="1.0.1" />: On-disk file attachment record stored on `TestResult.attachments`.
 - `TestRunStartPayload` / `TestRunEndPayload` / `TestRunStatus` / `TestRunSummary`: Run-level hook payloads, run status (`'passed' | 'failed' | 'error'`), and aggregate counts.
 - `Duration` / `SerializedError` / `UserConsoleLog`: Phase timings, JSON-serializable errors, and captured stdio log records.
 - `SnapshotSummary` / `CoverageMapData`: Snapshot summary and Istanbul coverage map types.

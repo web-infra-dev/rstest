@@ -10,6 +10,7 @@ import type {
   SerializedError,
   OnTestFailedHandler,
   OnTestFinishedHandler,
+  RawTestAttachment,
   Rstest,
   RstestExpect,
   RunnerHooks,
@@ -932,6 +933,7 @@ export class TestRunner {
             // repeats so a final pass can surface the full flakiness picture
             // via `result.retryErrors`.
             const retryErrors: SerializedError[] = [];
+            const allAttachments: RawTestAttachment[] = [];
 
             hooks.onTestCaseStart?.({
               testId: test.testId,
@@ -971,6 +973,16 @@ export class TestRunner {
                   retryBudget > 0,
                 );
 
+                if (currentResult.attachments?.length) {
+                  allAttachments.push(
+                    ...currentResult.attachments.map((attachment) =>
+                      retryBudget > 0 && attachment.retryCount === undefined
+                        ? { ...attachment, retryCount }
+                        : attachment,
+                    ),
+                  );
+                }
+
                 if (currentResult.status === 'failed') {
                   repeatRetryErrors.push(
                     ...(currentResult.errors || []).map((error) => ({
@@ -1006,6 +1018,9 @@ export class TestRunner {
             result.retryCount = totalRetryCount;
             if (result.status === 'passed' && retryErrors.length > 0) {
               result.retryErrors = retryErrors;
+            }
+            if (allAttachments.length > 0) {
+              result.attachments = allAttachments;
             }
             result.heap = sampleHeapUsed(state.runtimeConfig.logHeapUsage);
             hooks.onTestCaseResult?.(result);
