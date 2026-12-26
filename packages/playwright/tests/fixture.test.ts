@@ -5,9 +5,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import { expect as coreExpect } from '@rstest/core';
+import { expect as coreExpect, type TestContext } from '@rstest/core';
 import { afterEach, beforeEach, expect, test } from '../src';
 import {
+  attachTraceArtifacts,
   getDebugOptions,
   resolveLaunchOptions,
   shouldCaptureTrace,
@@ -351,6 +352,74 @@ test('selects Playwright trace attempts by mode', () => {
   expect(
     retryCounts.map((count) => shouldCaptureTrace('on-all-retries', count)),
   ).toEqual([false, true, true]);
+});
+
+test('attaches Playwright trace artifacts to task.result.attachments', () => {
+  const artifacts = {
+    tracePath: '/tmp/traces/trace.zip',
+    summaryPath: '/tmp/traces/trace-summary.json',
+    debugPath: '/tmp/traces/debug.md',
+    options: { summary: true },
+  };
+  const baseTask = {
+    id: 'test-1',
+    name: 'trace test',
+    retryCount: 0,
+    meta: {},
+  };
+
+  expect(() => attachTraceArtifacts(baseTask, artifacts)).not.toThrow();
+
+  const withSummaryTask: TestContext['task'] = {
+    ...baseTask,
+    result: {
+      testId: 'test-1',
+      status: 'failed',
+      name: 'trace test',
+      testPath: '/tmp/trace.test.ts',
+      project: 'test',
+    },
+  };
+  attachTraceArtifacts(withSummaryTask, artifacts);
+  expect(withSummaryTask.result?.attachments).toEqual([
+    {
+      name: 'trace',
+      path: '/tmp/traces/trace.zip',
+      contentType: 'application/zip',
+    },
+    {
+      name: 'trace-summary',
+      path: '/tmp/traces/trace-summary.json',
+      contentType: 'application/json',
+    },
+    {
+      name: 'trace-debug',
+      path: '/tmp/traces/debug.md',
+      contentType: 'text/markdown',
+    },
+  ]);
+
+  const withoutSummaryTask: TestContext['task'] = {
+    ...baseTask,
+    result: {
+      testId: 'test-1',
+      status: 'failed',
+      name: 'trace test',
+      testPath: '/tmp/trace.test.ts',
+      project: 'test',
+    },
+  };
+  attachTraceArtifacts(withoutSummaryTask, {
+    ...artifacts,
+    options: { summary: false },
+  });
+  expect(withoutSummaryTask.result?.attachments).toEqual([
+    {
+      name: 'trace',
+      path: '/tmp/traces/trace.zip',
+      contentType: 'application/zip',
+    },
+  ]);
 });
 
 test.extend({}).describe('extended test API', () => {

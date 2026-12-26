@@ -541,6 +541,42 @@ const writeTraceSummary = async ({
   );
 };
 
+export const attachTraceArtifacts = (
+  task: TestContext['task'],
+  artifacts: {
+    tracePath: string;
+    summaryPath: string;
+    debugPath: string;
+    options: { summary: boolean };
+  },
+): void => {
+  if (!task.result) {
+    return;
+  }
+
+  const attachments = (task.result.attachments ??= []);
+  attachments.push({
+    name: 'trace',
+    path: artifacts.tracePath,
+    contentType: 'application/zip',
+  });
+
+  if (artifacts.options.summary) {
+    attachments.push(
+      {
+        name: 'trace-summary',
+        path: artifacts.summaryPath,
+        contentType: 'application/json',
+      },
+      {
+        name: 'trace-debug',
+        path: artifacts.debugPath,
+        contentType: 'text/markdown',
+      },
+    );
+  }
+};
+
 const printTraceSavedMessage = (
   artifacts: TraceArtifacts,
   task: TestContext['task'],
@@ -942,6 +978,8 @@ const playwrightFixtures = {
       if (activeArtifacts.options.summary) {
         await writeTraceSummary({ artifacts: activeArtifacts, task });
       }
+
+      attachTraceArtifacts(task, activeArtifacts);
 
       if (!traceReported) {
         printTraceSavedMessage(activeArtifacts, task);

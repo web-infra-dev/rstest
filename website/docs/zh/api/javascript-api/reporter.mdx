@@ -265,7 +265,7 @@ interface TestResult {
 }
 ```
 
-`attachments` 和 `TestAttachment` <ApiMeta sup addedVersion="1.0.1" /> 用于携带测试生成的磁盘文件（例如 Browser Mode 失败截图）。内置 Reporter 会输出 `relativePath`，编程 API 消费方可直接读取绝对路径 `path`。
+`attachments` 和 `TestAttachment` <ApiMeta sup addedVersion="1.0.1" /> 用于携带测试生成的磁盘文件（例如 Browser Mode 失败截图或 `@rstest/playwright` trace 产物）。内置 Reporter 会输出 `relativePath`，编程 API 消费方可直接读取绝对路径 `path`。
 
 ### TestFileResult
 
