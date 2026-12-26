@@ -111,7 +111,7 @@ afterEach(async () => {
 
 - **Type:** `(fn: (ctx: TestContext) => void | Promise<void>, timeout?: number) => void`
 
-Registers a callback that runs after the current test finishes, regardless of whether it passed or failed. Runs after `afterEach`. Must be called inside a running test.
+Registers a callback that runs after the current test finishes, regardless of whether it passed or failed. Runs after `afterEach`. Must be called inside a running test. Multiple callbacks in the same test run in reverse registration order: the last one registered runs first.
 
 ```ts
 import { onTestFinished, test } from '@rstest/core';
@@ -143,7 +143,7 @@ describe.concurrent('concurrent suite', () => {
 
 - **Type:** `(fn: (ctx: TestContext) => void | Promise<void>, timeout?: number) => void`
 
-Registers a callback that runs only when the current test fails. Must be called inside a running test.
+Registers a callback that runs only when the current test fails. Must be called inside a running test. Multiple callbacks in the same test run in reverse registration order: the last one registered runs first.
 
 ```ts
 import { onTestFailed, test } from '@rstest/core';

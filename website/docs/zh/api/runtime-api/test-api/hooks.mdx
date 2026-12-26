@@ -111,7 +111,7 @@ afterEach(async () => {
 
 - **类型：** `(fn: (ctx: TestContext) => void | Promise<void>, timeout?: number) => void`
 
-注册在当前测试结束后运行的回调，无论测试通过还是失败都会执行。执行时机在 `afterEach` 之后，且必须在测试函数内部调用。
+注册在当前测试结束后运行的回调，无论测试通过还是失败都会执行。执行时机在 `afterEach` 之后，且必须在测试函数内部调用。同一测试中的多个回调按注册的逆序执行：最后注册的最先执行。
 
 ```ts
 import { onTestFinished, test } from '@rstest/core';
@@ -144,7 +144,7 @@ describe.concurrent('并发套件', () => {
 
 - **类型：** `(fn: (ctx: TestContext) => void | Promise<void>, timeout?: number) => void`
 
-注册仅在当前测试失败时运行的回调。必须在测试函数内部调用。
+注册仅在当前测试失败时运行的回调。必须在测试函数内部调用。同一测试中的多个回调按注册的逆序执行：最后注册的最先执行。
 
 ```ts
 import { onTestFailed, test } from '@rstest/core';
