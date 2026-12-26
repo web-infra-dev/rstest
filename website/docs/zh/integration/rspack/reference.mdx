@@ -190,6 +190,26 @@ export default defineConfig({
 | `context`                                                       | 持久化缓存路径           | 用于解析 `cache.storage.directory`、`cache.storage.location` 和 `cache.buildDependencies` 中的相对路径                 |
 | `mode`                                                          | 持久化缓存标识           | 参与生成默认缓存名称（`<name>-<mode>`，未设置时按 `'production'` 处理）；编译器 `mode` 由 Rstest 根据 `NODE_ENV` 控制  |
 
+`withRspackConfig()` 根据 Rspack 的 `target` 推断 `testEnvironment`，不会将应用的 ECMAScript 目标版本传给测试编译器。自定义 `builtin:swc-loader` 规则如果没有显式指定目标版本，就会使用测试编译器的 `target`。当该值为不带版本号的 `'node'` 时，SWC 可能会将数组展开等现代语法转换为 ES5。
+
+在规则中设置 `jsc.target`，选择项目支持的 ECMAScript 版本。以下示例使用 `'es2024'`：
+
+```js filename="rspack.config.mjs"
+export default {
+  module: {
+    rules: [
+      {
+        test: /\.ts$/,
+        loader: 'builtin:swc-loader',
+        options: {
+          jsc: { parser: { syntax: 'typescript' }, target: 'es2024' },
+        },
+      },
+    ],
+  },
+};
+```
+
 ### 与 Rstest 编译器 hook 合并
 
 这些选项通过 `tools.rspack` 参与 Rspack 编译，同时 Rstest 会保留测试运行时所需的约束：
