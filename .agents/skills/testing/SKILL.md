@@ -99,7 +99,7 @@ Important:
 - Fixtures default to `headless: true` — no browser windows locally
 - Headed smoke tests are skipped locally by default (CI only)
 - To opt in locally: `cd e2e && RSTEST_E2E_RUN_HEADED=true pnpm test browser-mode/basic.test.ts`
-- Tests that launch Firefox are skipped unless `RSTEST_E2E_RUN_FIREFOX=true`; Rstest CI enables them after installing Firefox. Locally, install it with `pnpm exec playwright install firefox`, then opt in with `cd e2e && RSTEST_E2E_RUN_FIREFOX=true pnpm test browser-mode/multiBrowserRules.test.ts programmatic/index.test.ts`.
+- Tests that launch Firefox are skipped unless `RSTEST_E2E_RUN_FIREFOX=true`; Rstest CI enables them after installing Firefox. Locally, install it with `pnpm exec playwright install firefox`, then opt in with `cd e2e && RSTEST_E2E_RUN_FIREFOX=true pnpm test browser-mode/hybridHeaded.test.ts browser-mode/multiBrowserRules.test.ts browser-mode/viewport.test.ts programmatic/index.test.ts`.
 
 ### Browser E2E debugging
 
@@ -123,7 +123,7 @@ Protect runtime invariants at the narrowest existing interface that exposes thei
 
 CI runs unit tests (the `ut` job) only on Ubuntu. Use e2e tests for OS-specific coverage. For macOS issues, prefer a focused local run on a Mac and use the `ci:macos` PR label when the local environment cannot cover the affected behavior.
 
-The `rstest/os-agnostic-tests` rule in `rstack.config.mts` enforces this separation during `pnpm lint`. Its tests live in `scripts/lint/os-agnostic-rule.test.ts` (in the `lint` project).
+The `rstest-repo/os-agnostic-tests` rule in `rstack.config.mts` enforces this separation during `pnpm lint`. Its tests live in `scripts/lint/os-agnostic-rule.test.ts` (in the `lint` project).
 
 - Do not write unit tests whose behavior or expectations depend on the host OS (reading `process.platform`, `os.platform()`, etc.). CI would only ever exercise the Linux branch.
 - To cover platform-dependent code paths in a unit test, stub the platform for the test's duration so every branch runs deterministically on any host — see `withPlatform` in `packages/core/tests/core/related.test.ts`.

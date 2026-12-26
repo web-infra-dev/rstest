@@ -1,2 +1,3 @@
 pnpm run check-spell
-pnpm run check-doc-types
+pnpm run check-harness-docs
+pnpm run check-package-metadata

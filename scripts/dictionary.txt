@@ -48,6 +48,7 @@ desynced
 dgimsuvy
 distpath
 DNSCHANNEL
+docblocks
 docgen
 dogfooding
 dorny
@@ -57,6 +58,7 @@ endgroup
 envinfo
 estree
 ewma
+extensionless
 facti
 fanout
 fastpaths
@@ -69,6 +71,7 @@ flexbox
 flexbugs
 fnames
 frontends
+frontmatter
 fullhash
 Geti
 globalsetup
@@ -89,6 +92,7 @@ jsesc
 jsxs
 koppers
 Lauer
+lifecycles
 lightningcss
 liyincode
 llms
@@ -121,6 +125,7 @@ nolyfill
 nosources
 npmjs
 ntqry
+onchange
 onclosetag
 onopentag
 ontext
@@ -144,6 +149,8 @@ pnpx
 postcssrc
 preact
 prebundle
+prebundled
+prebundling
 preflights
 prefresh
 preprocessors
@@ -210,12 +217,14 @@ treeshaking
 tsbuildinfo
 tsdoc
 tsup
+typeless
 unattributably
 unawaited
 unencapsulated
 unhandledrejection
 Unhashed
 unocss
+unobserve
 unpatch
 unplugin
 unrepresentable
@@ -223,12 +232,14 @@ unrouted
 unsharded
 unshift
 unsilenceable
+unskip
 unstub
 upath
 vitest
 vnode
 walltime
 watchpack
+webassembly
 webm
 webp
 worktree

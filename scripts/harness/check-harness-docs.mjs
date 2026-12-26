@@ -1,60 +1,68 @@
 #!/usr/bin/env node
 
 // Deterministic drift checker for the agent-harness docs (AGENTS.md files and
-// .agents/skills/*/SKILL.md). Modeled on
-// .agents/skills/api-doc-sync/scripts/check-type-blocks.mjs: per-violation
-// messages, non-zero exit on drift.
+// .agents/skills/*/SKILL.md): per-violation messages, non-zero exit on drift.
 //
 // Markdown and shell are parsed by `marked` and `shell-quote` (both zero
 // dependency) rather than by regex. Hand-rolled fence/quote matching fails
 // silently — an info string like ```bash title="x" used to leave the opening
 // fence unrecognized, so the *closing* fence opened a block and the rest of the
 // doc went unchecked with no diagnostic. Regex is kept only where the task is
-// classification, not parsing (is this token a path? an npm name?).
+// classification, not parsing.
 //
-// Checks (all deterministic, no prose/semantic judgment):
-//   C1 — root AGENTS.md references every packages/*/AGENTS.md by path, and its
-//        "Monorepo structure" section lists every direct child of packages/.
-//   C2 — commands in ```bash fences (`shell-quote` splits words, strips quotes,
-//        and drops comments): `pnpm --filter <pkg> <script>` scripts
-//        exist in the target package; `npm run <script>` scripts exist in the
-//        doc's owning package; bare `pnpm <script>` resolves to a root script
-//        (or, in a package doc, to a root or owning-package script).
+// Hard checks (exit 1 on any violation):
+//   C1 — index, reachability, symlink, and skill frontmatter:
+//        - root AGENTS.md references every tracked packages/*/AGENTS.md and
+//          website/AGENTS.md, and its "## Monorepo structure" section (when
+//          present) lists every tracked packages/* package directory.
+//        - nested packages/<pkg>/<subpath>/AGENTS.md files are referenced by
+//          their owning packages/<pkg>/AGENTS.md.
+//        - .claude/skills is a symlink targeting ../.agents/skills.
+//        - every tracked .agents/skills/<dir>/SKILL.md has YAML frontmatter
+//          with `name` matching <dir> and a non-empty `description`.
+//   C2 — command/script validity in ```bash fences and inline command codespans
+//        (`shell-quote` splits words, strips quotes, and drops comments):
+//        tracks `cd <dir> &&`, strips leading `VAR=val` env prefixes, unwraps
+//        `pnpm run`, and validates `pnpm --filter <pkg> <script>`, `npm run`,
+//        bare `pnpm <script>`, and `node <repo-script>`.
 //   C3 — inline-code tokens shaped like repo paths exist on disk (resolved
-//        against the doc's directory first, then the doc's owning package dir,
-//        then the repo root). Trailing
-//        `:line` anchors are stripped — paths are validated, line numbers are
-//        not. Runtime/output prefixes (dist/, coverage/, node_modules/,
-//        .rstest-temp) are skipped by rule, not allowlist.
-//   C4 — inline-code npm-name tokens inside `## Dependencies` / `## Tech stack`
-//        sections of a package doc must appear in that package's package.json
-//        (deps/devDeps/peerDeps/optionalDeps). Bare single-word tokens are only
-//        checked when they are a known dependency name somewhere in the
-//        workspace, to keep prose words out of scope.
+//        against the doc's directory, its owning package dir, and repo root).
+//        `file:line` anchors are forbidden in AGENTS.md (Altitude rule).
+//        Runtime/output prefixes (dist/, coverage/, node_modules/,
+//        .rstest-temp) are skipped by rule. Also validates `// See <doc>.md`
+//        code pointers in tracked source files under packages/.
 //
-// Doc set: tracked plus untracked-but-not-ignored files, so newly written docs
-// are gated before their first commit (identical to plain `git ls-files` once
-// everything is committed).
-//
-// Allowlist: scripts/harness/check-harness-docs.allow.json — `{file, token,
-// reason}` entries suppress a violation whose doc path and offending token both
-// match. Every entry must carry a reason; review entries in PR like code.
+// Soft warnings (exit 0; printed to stderr in human mode):
+//   W1 — size/density budgets to prevent write-only doc sedimentation:
+//        - AGENTS.md word count > 1,500
+//        - single AGENTS.md list-item line > 80 words
+//        - SKILL.md word count > 2,000
 //
 // Usage:
 //   node scripts/harness/check-harness-docs.mjs          # human output, exit 1 on drift
-//   node scripts/harness/check-harness-docs.mjs --json   # machine-readable violations
+//   node scripts/harness/check-harness-docs.mjs --json   # JSON { violations, warnings }
 //
-// Non-goals: no prose/behavioral checking, no signature checking (api-doc-sync
-// owns that), no auto-fix.
+// Non-goals: no prose/behavioral checking, no API doc signature checking,
+// no auto-fix.
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, lstatSync, readFileSync, readdirSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  readFileSync,
+  readdirSync,
+  readlinkSync,
+} from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
-import { argv, exit, stdout } from 'node:process';
+import { argv, exit, stderr, stdout } from 'node:process';
 import { Lexer } from 'marked';
 import { parse as parseShellWords } from 'shell-quote';
 
 const asJson = argv.slice(2).includes('--json');
+
+const AGENTS_WORD_BUDGET = 1500;
+const BULLET_WORD_BUDGET = 80;
+const SKILL_WORD_BUDGET = 2000;
 
 const repoRoot = resolve(
   execFileSync('git', ['rev-parse', '--show-toplevel'], {
@@ -66,7 +74,7 @@ function git(args) {
   return execFileSync('git', args, { cwd: repoRoot, encoding: 'utf8' });
 }
 
-/** Repo-relative doc paths: every AGENTS.md and every skill SKILL.md. */
+/** Repo-relative doc paths: every AGENTS.md and every tracked/new skill SKILL.md. */
 const docFiles = git([
   'ls-files',
   '--cached',
@@ -80,8 +88,22 @@ const docFiles = git([
   .filter(Boolean)
   .sort();
 
+/** Direct package dir names under `packages/` that actually hold a package.json. */
+const trackedPackageNames = git([
+  'ls-files',
+  '--cached',
+  '--others',
+  '--exclude-standard',
+  '--',
+  'packages/*/package.json',
+])
+  .split('\n')
+  .filter(Boolean)
+  .map((p) => p.split('/')[1])
+  .sort();
+
 // ---------------------------------------------------------------------------
-// Workspace model: package dirs, name → dir, script tables, dependency names.
+// Workspace model: package dirs, name → dir, script tables.
 // ---------------------------------------------------------------------------
 
 /** Globs from pnpm-workspace.yaml's `packages:` list (flat, quoted strings). */
@@ -160,22 +182,11 @@ for (const glob of workspaceGlobs()) {
   }
 }
 
-const DEP_FIELDS = [
-  'dependencies',
-  'devDependencies',
-  'peerDependencies',
-  'optionalDependencies',
-];
-
 /** Workspace package name → absolute dir. */
 const nameToDir = new Map();
-/** Every dependency name declared anywhere in the workspace (for C4 gating). */
-const knownDepNames = new Set();
 for (const dir of workspaceDirs) {
   const pkg = readPkg(dir);
-  if (!pkg) continue;
-  if (pkg.name && !nameToDir.has(pkg.name)) nameToDir.set(pkg.name, dir);
-  for (const dep of declaredDeps(dir)) knownDepNames.add(dep);
+  if (pkg?.name && !nameToDir.has(pkg.name)) nameToDir.set(pkg.name, dir);
 }
 
 /** Nearest workspace package dir at or above `absDir` (repo root at worst). */
@@ -189,28 +200,14 @@ function owningPackageDir(absDir) {
   return repoRoot;
 }
 
-/** All dependency names declared by the package at `dir`. */
-function declaredDeps(dir) {
-  const pkg = readPkg(dir) ?? {};
-  return new Set(DEP_FIELDS.flatMap((field) => Object.keys(pkg[field] ?? {})));
-}
-
 // ---------------------------------------------------------------------------
 // Doc parsing: marked's lexer, flattened into positioned events.
 // ---------------------------------------------------------------------------
 
 /**
- * Flatten a doc into ordered events: `heading` (section state for C1/C4),
- * `command` (one per line of a ```bash fence, for C2) and `codespan` (inline
- * code outside code blocks, for C3/C4).
- *
- * marked owns the grammar, so info strings, longer fences and inline code in
- * tables, lists and blockquotes are seen the way a renderer sees them. Line
- * numbers come from a cursor that only moves forward: container tokens move it
- * to their start so their children stay findable, leaf tokens consume their
- * `raw`. A `raw` that is not a contiguous substring of the source (a wrapped
- * blockquote paragraph, say) leaves the cursor where it is, which costs at
- * worst an imprecise line number in one message.
+ * Flatten a doc into ordered events: `heading` (section state for C1),
+ * `command` (one per line of a ```bash fence, for C2), and `codespan` (inline
+ * code outside code blocks, for C2/C3).
  */
 function docEvents(src) {
   const lineStarts = [0];
@@ -230,14 +227,12 @@ function docEvents(src) {
 
   const events = [];
   let cursor = 0;
-  /** Start offset of `raw`, cursor left at that start (container tokens). */
   const enter = (raw) => {
     const idx = src.indexOf(raw, cursor);
     if (idx === -1) return cursor;
     cursor = idx;
     return idx;
   };
-  /** Start offset of `raw`, cursor moved past it (leaf tokens). */
   const take = (raw) => {
     const idx = src.indexOf(raw, cursor);
     if (idx === -1) return cursor;
@@ -249,10 +244,8 @@ function docEvents(src) {
     for (const token of tokens ?? []) {
       if (token.type === 'code') {
         const startLine = lineOf(take(token.raw));
-        // CommonMark: the language is the first word of the info string.
         if ((token.lang ?? '').trim().split(/\s+/)[0] !== 'bash') continue;
         for (const [i, text] of token.text.split('\n').entries()) {
-          // +1: `token.text` starts on the line after the opening fence.
           events.push({ kind: 'command', line: startLine + 1 + i, text });
         }
         continue;
@@ -294,33 +287,22 @@ function parsedDoc(doc) {
 }
 
 // ---------------------------------------------------------------------------
-// Violations + allowlist.
+// Violations (hard) and warnings (soft).
 // ---------------------------------------------------------------------------
 
-const allowlistPath = join(
-  repoRoot,
-  'scripts/harness/check-harness-docs.allow.json',
-);
-const allowlist = existsSync(allowlistPath)
-  ? JSON.parse(readFileSync(allowlistPath, 'utf8'))
-  : [];
-for (const entry of allowlist) {
-  if (!entry.file || !entry.token || !entry.reason) {
-    stdout.write(
-      `check-harness-docs: malformed allowlist entry (file/token/reason all required): ${JSON.stringify(entry)}\n`,
-    );
-    exit(1);
-  }
-}
-
 const violations = [];
+const warnings = [];
+
 function report(check, file, line, token, message) {
-  if (allowlist.some((a) => a.file === file && a.token === token)) return;
   violations.push({ check, file, line, token, message });
 }
 
+function warn(check, file, line, token, message) {
+  warnings.push({ check, file, line, token, message });
+}
+
 // ---------------------------------------------------------------------------
-// C1 — root index completeness.
+// C1 — root index, nested reachability, .claude/skills symlink, skill frontmatter.
 // ---------------------------------------------------------------------------
 
 const rootDoc = parsedDoc('AGENTS.md').text;
@@ -338,21 +320,8 @@ const structureSection = (() => {
     .slice(headings[startAt].line - 1, end ? end.line - 1 : lines.length)
     .join('\n');
 })();
-if (structureSection === null) {
-  report(
-    'C1',
-    'AGENTS.md',
-    null,
-    'Monorepo structure',
-    'root AGENTS.md has no "## Monorepo structure" section',
-  );
-}
 
-for (const entry of readdirSync(join(repoRoot, 'packages'), {
-  withFileTypes: true,
-})) {
-  if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
-  const name = entry.name;
+for (const name of trackedPackageNames) {
   if (
     docFiles.includes(`packages/${name}/AGENTS.md`) &&
     !rootDoc.includes(`packages/${name}/AGENTS.md`)
@@ -379,8 +348,150 @@ for (const entry of readdirSync(join(repoRoot, 'packages'), {
   }
 }
 
+if (
+  docFiles.includes('website/AGENTS.md') &&
+  !rootDoc.includes('website/AGENTS.md')
+) {
+  report(
+    'C1',
+    'AGENTS.md',
+    null,
+    'website/AGENTS.md',
+    'website/AGENTS.md exists but is not referenced in root AGENTS.md',
+  );
+}
+
+// Nested packages/<pkg>/<subpath>/AGENTS.md must be linked from packages/<pkg>/AGENTS.md.
+for (const doc of docFiles) {
+  const m = /^packages\/([^/]+)\/(.+\/AGENTS\.md)$/.exec(doc);
+  if (!m) continue;
+  const [, pkgName, relFromPkg] = m;
+  const parentDoc = `packages/${pkgName}/AGENTS.md`;
+  if (!docFiles.includes(parentDoc)) {
+    report(
+      'C1',
+      doc,
+      null,
+      parentDoc,
+      `nested doc ${doc} has no parent ${parentDoc} to make it reachable`,
+    );
+    continue;
+  }
+  const parentText = parsedDoc(parentDoc).text;
+  if (!parentText.includes(relFromPkg) && !parentText.includes(doc)) {
+    report(
+      'C1',
+      parentDoc,
+      null,
+      doc,
+      `nested doc ${doc} is not referenced in ${parentDoc}`,
+    );
+  }
+}
+
+// .claude/skills symlink parity (accepts git's plain-text stub on Windows when core.symlinks=false).
+const claudeSkillsPath = join(repoRoot, '.claude/skills');
+try {
+  const stat = lstatSync(claudeSkillsPath);
+  let target = null;
+  if (stat.isSymbolicLink()) {
+    target = readlinkSync(claudeSkillsPath).replace(/\\/g, '/');
+  } else if (process.platform === 'win32' && stat.isFile()) {
+    target = readFileSync(claudeSkillsPath, 'utf8').trim().replace(/\\/g, '/');
+  }
+  if (target === null) {
+    report(
+      'C1',
+      '.claude/skills',
+      null,
+      '.claude/skills',
+      '.claude/skills must be a symlink targeting ../.agents/skills',
+    );
+  } else if (target !== '../.agents/skills') {
+    report(
+      'C1',
+      '.claude/skills',
+      null,
+      target,
+      `.claude/skills symlink points to "${target}", expected "../.agents/skills"`,
+    );
+  }
+} catch {
+  report(
+    'C1',
+    '.claude/skills',
+    null,
+    '.claude/skills',
+    '.claude/skills symlink is missing (expected target ../.agents/skills)',
+  );
+}
+
+/** Extract `name` and `description` from leading YAML frontmatter, or null if absent. */
+function parseSkillFrontmatter(text) {
+  const m = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text);
+  if (!m) return null;
+  const lines = m[1].split(/\r?\n/);
+  const fields = {};
+  for (let i = 0; i < lines.length; i++) {
+    const kv = /^([A-Za-z0-9_-]+):\s*(.*)$/.exec(lines[i]);
+    if (!kv) continue;
+    const [, key, rawVal] = kv;
+    let val = rawVal.trim();
+    if (val === '>' || val === '>-' || val === '|' || val === '|-') {
+      const block = [];
+      while (i + 1 < lines.length && /^\s+/.test(lines[i + 1])) {
+        i++;
+        block.push(lines[i].trim());
+      }
+      val = block.join(' ').trim();
+    } else if (
+      (val.startsWith("'") && val.endsWith("'")) ||
+      (val.startsWith('"') && val.endsWith('"'))
+    ) {
+      val = val.slice(1, -1).trim();
+    }
+    fields[key] = val;
+  }
+  return fields;
+}
+
+for (const doc of docFiles) {
+  const m = /^\.agents\/skills\/([^/]+)\/SKILL\.md$/.exec(doc);
+  if (!m) continue;
+  const dirName = m[1];
+  const fm = parseSkillFrontmatter(parsedDoc(doc).text);
+  if (!fm) {
+    report(
+      'C1',
+      doc,
+      1,
+      'frontmatter',
+      'SKILL.md is missing leading YAML frontmatter',
+    );
+    continue;
+  }
+  if (fm.name !== dirName) {
+    report(
+      'C1',
+      doc,
+      1,
+      fm.name ?? '',
+      `frontmatter name "${fm.name ?? ''}" does not match skill directory "${dirName}"`,
+    );
+  }
+  if (!fm.description) {
+    report(
+      'C1',
+      doc,
+      1,
+      'description',
+      'SKILL.md frontmatter requires a non-empty description',
+    );
+  }
+}
+
 // ---------------------------------------------------------------------------
-// C2 — command/script validity in ```bash fences.
+// C2 — command/script validity in ```bash fences and inline command codespans.
 // ---------------------------------------------------------------------------
 
 // pnpm subcommands / bins that are not workspace scripts.
@@ -389,19 +500,31 @@ const PNPM_BIN_ALLOWLIST = new Set(['rstest', 'install', 'dlx', 'exec']);
 /** Operators that end one command and start the next. */
 const COMMAND_SEPARATORS = new Set(['&&', '||', ';', '|', '&']);
 
+const ENV_ASSIGN_RE = /^[A-Za-z_][A-Za-z0-9_]*=/;
+
+const INLINE_COMMAND_RE =
+  /^(?:[A-Za-z_][A-Za-z0-9_]*=\S+\s+)*(?:pnpm(?:\s|$)|npm\s+run(?:\s|$)|cd\s+\S+\s*&&|node\s+\S+\.(?:m?js|cjs|m?ts)(?:\s|$))/;
+
 function scriptsOf(dir) {
   return new Set(Object.keys(readPkg(dir)?.scripts ?? {}));
 }
 
-/**
- * Words of each command on a shell line. `shell-quote` resolves quoting, so a
- * `#` or `|` inside a quoted argument stays part of that argument instead of
- * truncating the line. Everything after a real comment is dropped; redirection
- * operators contribute no words.
- */
 function commandsOf(text) {
+  const rawTokens = parseShellWords(text);
   const commands = [[]];
-  for (const word of parseShellWords(text)) {
+  for (let i = 0; i < rawTokens.length; i++) {
+    const word = rawTokens[i];
+    // Recombine doc placeholders like `<package>` that shell-quote splits as
+    // `<`, `package`, `>` redirection operators.
+    if (
+      word?.op === '<' &&
+      typeof rawTokens[i + 1] === 'string' &&
+      rawTokens[i + 2]?.op === '>'
+    ) {
+      commands.at(-1).push(`<${rawTokens[i + 1]}>`);
+      i += 2;
+      continue;
+    }
     if (typeof word === 'string') {
       commands.at(-1).push(word);
       continue;
@@ -413,25 +536,63 @@ function commandsOf(text) {
   return commands.filter((words) => words.length > 0);
 }
 
-/**
- * Docs write placeholders (`pnpm --filter <pkg> build`) and flag-only forms
- * (`pnpm --filter x --help`) where there is no script name to look up.
- */
 function isScriptPlaceholder(script) {
   return !script || script.startsWith('-') || script.includes('<');
 }
 
 function checkBashLine(doc, docDirAbs, line, text) {
-  for (const words of commandsOf(text)) {
-    const command = words.join(' ');
+  let lineCwd = repoRoot;
+
+  for (const rawWords of commandsOf(text)) {
+    const command = rawWords.join(' ');
+    const words = [...rawWords];
+    while (words.length > 0 && ENV_ASSIGN_RE.test(words[0])) {
+      words.shift();
+    }
+    if (words.length === 0) continue;
+
+    if (words[0] === 'cd' && words[1]) {
+      const target = words[1];
+      if (!target.includes('<') && target !== '-' && !target.startsWith('-')) {
+        const fromCurrent = resolve(lineCwd, target);
+        const fromRoot = resolve(repoRoot, target);
+        if (existsSync(fromCurrent)) lineCwd = fromCurrent;
+        else if (existsSync(fromRoot)) lineCwd = fromRoot;
+      }
+      continue;
+    }
+
+    if (words[0] === 'node' && words[1]) {
+      const scriptArg = words[1];
+      if (
+        !scriptArg.startsWith('-') &&
+        !scriptArg.includes('<') &&
+        !scriptArg.includes('*') &&
+        (scriptArg.includes('/') || /\.(?:m?js|cjs|m?ts)$/.test(scriptArg))
+      ) {
+        const exists =
+          existsSync(resolve(lineCwd, scriptArg)) ||
+          existsSync(resolve(docDirAbs, scriptArg)) ||
+          existsSync(resolve(repoRoot, scriptArg));
+        if (!exists) {
+          report(
+            'C2',
+            doc,
+            line,
+            command,
+            `\`${command}\`: script "${scriptArg}" does not exist on disk`,
+          );
+        }
+      }
+      continue;
+    }
 
     if (words[0] === 'pnpm' && words[1] === '--filter') {
       const spec = words[2] ?? '';
       const rest = words.slice(3);
       if (rest[0] === 'run') rest.shift();
       const script = rest[0];
-      // Glob filters fan out; script existence across a glob is meaningless.
-      if (/[*?{}]/.test(spec)) continue;
+      if (/[*?{}<>]/.test(spec)) continue;
       const pkgDir = spec.startsWith('./')
         ? join(repoRoot, spec)
         : nameToDir.get(spec);
@@ -461,7 +622,8 @@ function checkBashLine(doc, docDirAbs, line, text) {
     if (words[0] === 'npm' && words[1] === 'run') {
       const script = words[2] ?? '';
       if (isScriptPlaceholder(script)) continue;
-      const owning = owningPackageDir(docDirAbs);
+      const base = lineCwd !== repoRoot ? lineCwd : docDirAbs;
+      const owning = owningPackageDir(base);
       if (!scriptsOf(owning).has(script)) {
         report(
           'C2',
@@ -475,13 +637,26 @@ function checkBashLine(doc, docDirAbs, line, text) {
     }
 
     if (words[0] === 'pnpm' && words[1]) {
-      const word = words[1];
+      const word = words[1] === 'run' ? words[2] : words[1];
+      if (!word || isScriptPlaceholder(word)) continue;
       if (!/^[a-z][a-z0-9:._-]*$/.test(word)) continue;
-      if (PNPM_BIN_ALLOWLIST.has(word)) continue;
+      if (words[1] !== 'run' && PNPM_BIN_ALLOWLIST.has(word)) continue;
+
+      if (lineCwd !== repoRoot) {
+        const targetPkg = owningPackageDir(lineCwd);
+        if (!scriptsOf(targetPkg).has(word)) {
+          report(
+            'C2',
+            doc,
+            line,
+            command,
+            `\`${command}\`: "${word}" is not a script in ${relative(repoRoot, join(targetPkg, 'package.json'))}`,
+          );
+        }
+        continue;
+      }
+
       const owning = owningPackageDir(docDirAbs);
-      // In a root doc, a bare `pnpm <word>` must be a root script. In a
-      // package doc it may be run from the repo root or from the package dir,
-      // so either script table satisfies it.
       const ok =
         scriptsOf(repoRoot).has(word) ||
         (owning !== repoRoot && scriptsOf(owning).has(word));
@@ -499,10 +674,9 @@ function checkBashLine(doc, docDirAbs, line, text) {
 }
 
 // ---------------------------------------------------------------------------
-// C3 — inline-code path existence.
+// C3 — inline-code path existence, AGENTS.md file:line ban, and // See pointers.
 // ---------------------------------------------------------------------------
 
-// Runtime/output paths: never on disk in a clean checkout, skipped by rule.
 const PATH_SKIP_PREFIXES = [
   'dist/',
   'coverage/',
@@ -510,17 +684,8 @@ const PATH_SKIP_PREFIXES = [
   '.rstest-temp',
 ];
 
-/**
- * Whether a slash-bearing token names a repo location at all. A hard-coded list
- * of accepted roots drifts as the tree grows (it silently stopped covering
- * `benchmarks/` and `examples/`), so the tree answers instead: the token's first
- * segment must be a real directory under one of the resolution bases. Tokens
- * rooted anywhere else are prose, not paths.
- *
- * `..` counts as a root, `.` does not: `./x` in these docs describes a path in
- * the *consumer's* project (a config default, a CLI argument), while `../x` is
- * a real cross-package reference.
- */
+const FILE_LINE_RE = /:\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*$/;
+
 function looksLikeRepoPath(bases, token) {
   const head = token.split('/')[0];
   if (head === '..') return true;
@@ -534,25 +699,28 @@ function looksLikeRepoPath(bases, token) {
 function checkPathToken(doc, docDirAbs, owningDirAbs, line, token) {
   if (/[\s*?{}<>$()`,]/.test(token)) return;
   if (token.includes('://') || token.includes('...')) return;
-  if (token.startsWith('@')) return; // npm name, not a path
+  if (token.startsWith('@')) return;
   if (!token.includes('/')) return;
   const bases = [docDirAbs, owningDirAbs, repoRoot];
   if (!looksLikeRepoPath(bases, token)) return;
-  // Skip generated-output references anywhere in the path (e.g. a package's
-  // `dist/index.js` or `packages/core/dist/...`).
   const bare = token.replace(/^(\.\.\/)+|^\.\//, '');
   if (
     PATH_SKIP_PREFIXES.some((p) => bare.startsWith(p) || bare.includes(`/${p}`))
   )
     return;
-  // `file.ts:12`, `file.ts:83-133`, `file.ts:163,178` — validate the path,
-  // not the line anchor.
-  const path = token
-    .replace(/:\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*$/, '')
-    .replace(/\/$/, '');
-  // Nested docs (e.g. packages/core/src/pool/AGENTS.md) conventionally write
-  // package-relative paths like `src/core/runnerEventSink.ts`, so the owning
-  // package dir is a resolution base between the doc's dir and the repo root.
+
+  if (doc.endsWith('AGENTS.md') && FILE_LINE_RE.test(token)) {
+    report(
+      'C3',
+      doc,
+      line,
+      token,
+      `\`${token}\`: file:line references are forbidden in AGENTS.md (Altitude rule); refer to symbols instead`,
+    );
+    return;
+  }
+
+  const path = token.replace(FILE_LINE_RE, '').replace(/\/$/, '');
   if (existsSync(resolve(docDirAbs, path))) return;
   if (existsSync(resolve(owningDirAbs, path))) return;
   if (existsSync(resolve(repoRoot, path))) return;
@@ -565,81 +733,159 @@ function checkPathToken(doc, docDirAbs, owningDirAbs, line, token) {
   );
 }
 
-// ---------------------------------------------------------------------------
-// C4 — dependency-name claims in Dependencies / Tech stack sections.
-// ---------------------------------------------------------------------------
+// Validate `// See <doc>.md` comments in tracked/new source files under packages/.
+const SEE_DOC_RE =
+  /\/\/\s*See\s+((?:\.\.?\/|packages\/|\.agents\/|website\/)[^\s"'`),;]+\.md)\b/g;
 
-const DEP_SECTION_RE = /^(?:Dependencies|Tech stack)$/i;
-const NPM_NAME_RE = /^[a-z0-9~][a-z0-9._-]*$/;
+function checkSourceSeePointers() {
+  const sourceFiles = git([
+    'ls-files',
+    '--cached',
+    '--others',
+    '--exclude-standard',
+    '--',
+    'packages/**/*.ts',
+    'packages/**/*.tsx',
+    'packages/**/*.mts',
+    'packages/**/*.cts',
+    'packages/**/*.js',
+    'packages/**/*.mjs',
+  ])
+    .split('\n')
+    .filter(Boolean);
 
-function checkDepToken(doc, pkgDir, line, token) {
-  let name = token;
-  if (token.startsWith('@')) {
-    // `@scope/name` or a subpath entrypoint like `@scope/name/internal/x`.
-    const parts = token.split('/');
-    if (parts.length < 2 || !NPM_NAME_RE.test(parts[1])) return;
-    name = `${parts[0]}/${parts[1]}`;
-  } else {
-    if (token.includes('/') || !NPM_NAME_RE.test(token)) return;
-    // Bare single words without a hyphen are usually prose; only treat them as
-    // dependency claims when the word is a dependency somewhere in the
-    // workspace (`playwright`, `antd`, ...).
-    if (!token.includes('-') && !knownDepNames.has(token)) return;
+  for (const relFile of sourceFiles) {
+    const absFile = join(repoRoot, relFile);
+    let content;
+    try {
+      content = readFileSync(absFile, 'utf8');
+    } catch {
+      continue;
+    }
+    if (!content.includes('.md')) continue;
+    const fileDirAbs = dirname(absFile);
+    const lines = content.split('\n');
+    for (let i = 0; i < lines.length; i++) {
+      for (const match of lines[i].matchAll(SEE_DOC_RE)) {
+        const target = match[1];
+        const exists = target.startsWith('.')
+          ? existsSync(resolve(fileDirAbs, target))
+          : existsSync(resolve(repoRoot, target));
+        if (!exists) {
+          report(
+            'C3',
+            relFile,
+            i + 1,
+            target,
+            `\`// See ${target}\` points to a markdown doc that does not exist`,
+          );
+        }
+      }
+    }
   }
-  if (!declaredDeps(pkgDir).has(name)) {
-    report(
-      'C4',
+}
+
+// ---------------------------------------------------------------------------
+// W1 — soft word-count & bullet-density warnings (non-blocking).
+// ---------------------------------------------------------------------------
+
+function wordCount(text) {
+  const trimmed = text.trim();
+  return trimmed ? trimmed.split(/\s+/).length : 0;
+}
+
+function checkBudgets(doc, text) {
+  const words = wordCount(text);
+  if (doc.endsWith('AGENTS.md')) {
+    if (words > AGENTS_WORD_BUDGET) {
+      warn(
+        'W1',
+        doc,
+        null,
+        `${words}W`,
+        `${words} words exceeds ${AGENTS_WORD_BUDGET}W soft budget — consider pruning or moving mechanics to source JSDoc`,
+      );
+    }
+    const lines = text.split('\n');
+    let inFence = false;
+    for (let i = 0; i < lines.length; i++) {
+      if (/^\s*(?:```|~~~)/.test(lines[i])) {
+        inFence = !inFence;
+        continue;
+      }
+      if (inFence) continue;
+      if (/^\s*-\s+/.test(lines[i])) {
+        const bw = wordCount(lines[i].replace(/^\s*-\s+/, ''));
+        if (bw > BULLET_WORD_BUDGET) {
+          warn(
+            'W1',
+            doc,
+            i + 1,
+            `${bw}W`,
+            `bullet has ${bw} words (soft limit ${BULLET_WORD_BUDGET}W) — split or tighten`,
+          );
+        }
+      }
+    }
+  } else if (doc.endsWith('SKILL.md') && words > SKILL_WORD_BUDGET) {
+    warn(
+      'W1',
       doc,
-      line,
-      token,
-      `\`${token}\` is claimed as a dependency but "${name}" is not in ${relative(repoRoot, join(pkgDir, 'package.json'))}`,
+      null,
+      `${words}W`,
+      `${words} words exceeds ${SKILL_WORD_BUDGET}W soft budget — consider moving reference material to a sibling file`,
     );
   }
 }
 
 // ---------------------------------------------------------------------------
-// Scan every doc for C2/C3/C4.
+// Scan every doc for C2 / C3 / W1, plus code // See pointers.
 // ---------------------------------------------------------------------------
 
 for (const doc of docFiles) {
   const docDirAbs = join(repoRoot, dirname(doc));
   const owning = owningPackageDir(docDirAbs);
+  const { text, events } = parsedDoc(doc);
 
-  let depSectionLevel = 0; // heading level of the open Dependencies section
-  for (const event of parsedDoc(doc).events) {
+  checkBudgets(doc, text);
+
+  for (const event of events) {
     if (event.kind === 'command') {
       checkBashLine(doc, docDirAbs, event.line, event.text);
       continue;
     }
-
-    if (event.kind === 'heading') {
-      if (DEP_SECTION_RE.test(event.text)) depSectionLevel = event.depth;
-      else if (event.depth <= depSectionLevel) depSectionLevel = 0;
-      continue;
-    }
-
-    checkPathToken(doc, docDirAbs, owning, event.line, event.text);
-    // C4 only applies to package docs (root has no dependency sections).
-    if (depSectionLevel > 0 && owning !== repoRoot) {
-      checkDepToken(doc, owning, event.line, event.text);
+    if (event.kind === 'codespan') {
+      if (INLINE_COMMAND_RE.test(event.text.trim())) {
+        checkBashLine(doc, docDirAbs, event.line, event.text.trim());
+      } else {
+        checkPathToken(doc, docDirAbs, owning, event.line, event.text);
+      }
     }
   }
 }
+
+checkSourceSeePointers();
 
 // ---------------------------------------------------------------------------
 // Output.
 // ---------------------------------------------------------------------------
 
-violations.sort(
-  (a, b) =>
-    a.check.localeCompare(b.check) ||
-    a.file.localeCompare(b.file) ||
-    (a.line ?? 0) - (b.line ?? 0),
-);
+const sortFindings = (a, b) =>
+  a.check.localeCompare(b.check) ||
+  a.file.localeCompare(b.file) ||
+  (a.line ?? 0) - (b.line ?? 0);
+
+violations.sort(sortFindings);
+warnings.sort(sortFindings);
 
 if (asJson) {
-  stdout.write(`${JSON.stringify(violations, null, 2)}\n`);
+  stdout.write(`${JSON.stringify({ violations, warnings }, null, 2)}\n`);
   exit(violations.length > 0 ? 1 : 0);
+}
+
+for (const w of warnings) {
+  const loc = w.line === null ? w.file : `${w.file}:${w.line}`;
+  stderr.write(`WARN ${w.check} ${loc}: ${w.message}\n`);
 }
 
 for (const v of violations) {
