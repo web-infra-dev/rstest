@@ -10,7 +10,8 @@ import {
   Smartphone,
   Tablet,
 } from 'lucide-react';
-import React, { useMemo, useRef, useState } from 'react';
+import type React from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { clamp, type ViewportSelection } from '../utils/viewport';
 import {
   DEVICE_PRESETS,

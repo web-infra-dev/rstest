@@ -1,7 +1,8 @@
 import { Skeleton, Tree } from 'antd';
 import type { DataNode } from 'antd/es/tree';
 import { ChevronRight, Package } from 'lucide-react';
-import React, { useCallback, useMemo } from 'react';
+import type React from 'react';
+import { useCallback, useMemo } from 'react';
 import {
   appendSuiteSegment,
   caseKey,
