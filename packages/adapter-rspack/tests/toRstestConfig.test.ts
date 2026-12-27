@@ -652,4 +652,46 @@ describe('toRstestConfig', () => {
     const result = applyRspackTool(config, {});
     expect(result.experiments).toEqual({ css: true });
   });
+
+  it('should carry over versioned target tokens from rspack config', () => {
+    const arrayTargetConfig = toRstestConfig({
+      rspackConfig: { target: ['web', 'es2024'] },
+    });
+    expect(
+      applyRspackTool(arrayTargetConfig, { target: 'node' }).target,
+    ).toEqual(['node', 'es2024']);
+
+    const stringTargetConfig = toRstestConfig({
+      rspackConfig: { target: 'node20' },
+    });
+    expect(
+      applyRspackTool(stringTargetConfig, { target: ['node'] }).target,
+    ).toEqual(['node', 'node20']);
+
+    const es2022Config = toRstestConfig({
+      rspackConfig: { target: 'es2022' },
+    });
+    expect(applyRspackTool(es2022Config, {}).target).toEqual([
+      'node',
+      'es2022',
+    ]);
+  });
+
+  it('should not override existing versioned target or disabled target', () => {
+    const config = toRstestConfig({
+      rspackConfig: { target: ['web', 'es2024'] },
+    });
+
+    expect(
+      applyRspackTool(config, { target: ['node', 'es2022'] }).target,
+    ).toEqual(['node', 'es2022']);
+    expect(applyRspackTool(config, { target: false }).target).toBe(false);
+
+    const unversionedConfig = toRstestConfig({
+      rspackConfig: { target: 'web' },
+    });
+    expect(applyRspackTool(unversionedConfig, { target: 'node' }).target).toBe(
+      'node',
+    );
+  });
 });

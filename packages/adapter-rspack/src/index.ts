@@ -78,6 +78,26 @@ const findDefaultConfig = (cwd: string): string | null => {
   return null;
 };
 
+const VERSIONED_TARGET_RE = /^(?:es(?:\d+|next)|node\d+(?:\.\d+)*)$/i;
+
+type SingleTarget = Exclude<
+  NonNullable<RspackOptions['target']>,
+  false | unknown[]
+>;
+
+const extractVersionedTargets = (
+  target: RspackOptions['target'],
+): SingleTarget[] => {
+  if (!target) {
+    return [];
+  }
+  const list = Array.isArray(target) ? target : [target];
+  return list.filter(
+    (entry): entry is SingleTarget =>
+      typeof entry === 'string' && VERSIONED_TARGET_RE.test(entry),
+  );
+};
+
 const isHtmlRspackPlugin = (plugin: unknown): boolean =>
   plugin && (plugin as { constructor?: { name?: string } }).constructor
     ? (plugin as { constructor: { name?: string } }).constructor.name ===
@@ -208,6 +228,7 @@ const buildRspackToolConfig = (
     plugins,
     resolve,
     resolveLoader,
+    target,
     watchOptions,
   } = rspackConfig;
 
@@ -313,6 +334,24 @@ const buildRspackToolConfig = (
         ...(config.externalsPresets || {}),
         ...externalsPresets,
       };
+    }
+
+    const versionedTargets = extractVersionedTargets(target);
+    if (versionedTargets.length > 0 && config.target !== false) {
+      const baseTargets = Array.isArray(config.target)
+        ? config.target
+        : config.target
+          ? [config.target]
+          : ['node'];
+      const hasVersionedTarget = baseTargets.some(
+        (entry) => typeof entry === 'string' && VERSIONED_TARGET_RE.test(entry),
+      );
+      if (!hasVersionedTarget) {
+        nextConfig.target = [
+          ...baseTargets,
+          ...versionedTargets,
+        ] as Configuration['target'];
+      }
     }
 
     if (
