@@ -28,6 +28,25 @@ describe('Rspack adapter', () => {
     expect(cli.stdout).toContain('Test Files 1 passed');
   });
 
+  it('keeps a Node target from the imported config out of Browser Mode', async ({
+    onTestFinished,
+  }) => {
+    const { cli, expectExecSuccess } = await runRstestCli({
+      command: 'rstest',
+      args: ['run', '--config', 'rstest.browser.config.mts'],
+      unsetEnv: ['RSTEST_OUTPUT_MODULE'],
+      onTestFinished,
+      options: {
+        nodeOptions: {
+          cwd: join(__dirname, 'fixtures'),
+        },
+      },
+    });
+
+    await expectExecSuccess();
+    expect(cli.stdout).toContain('browser.case.ts');
+  });
+
   it.each(['commonjs', 'commonjs2', 'umd'])(
     'should run test files with a %s application library',
     async (libraryType) => {

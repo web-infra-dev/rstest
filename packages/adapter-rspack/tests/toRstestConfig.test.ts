@@ -677,6 +677,19 @@ describe('toRstestConfig', () => {
     ]);
   });
 
+  it('should keep Node targets out of browser builds', () => {
+    const nodeConfig = toRstestConfig({ rspackConfig: { target: 'node20' } });
+    expect(applyRspackTool(nodeConfig, { target: 'web' }).target).toBe('web');
+
+    const mixedConfig = toRstestConfig({
+      rspackConfig: { target: ['node20', 'es2022'] },
+    });
+    expect(applyRspackTool(mixedConfig, { target: 'web' }).target).toEqual([
+      'web',
+      'es2022',
+    ]);
+  });
+
   it('should not override existing versioned target or disabled target', () => {
     const config = toRstestConfig({
       rspackConfig: { target: ['web', 'es2024'] },

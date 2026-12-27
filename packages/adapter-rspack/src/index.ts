@@ -347,10 +347,18 @@ const buildRspackToolConfig = (
         (entry) => typeof entry === 'string' && VERSIONED_TARGET_RE.test(entry),
       );
       if (!hasVersionedTarget) {
-        nextConfig.target = [
-          ...baseTargets,
-          ...versionedTargets,
-        ] as Configuration['target'];
+        const inheritsNodeTargets =
+          baseTargets.length > 0 &&
+          baseTargets.every((entry) => entry === 'node');
+        const inheritedTargets = versionedTargets.filter(
+          (entry) => inheritsNodeTargets || !/^node/i.test(entry),
+        );
+        if (inheritedTargets.length > 0) {
+          nextConfig.target = [
+            ...baseTargets,
+            ...inheritedTargets,
+          ] as Configuration['target'];
+        }
       }
     }
 
