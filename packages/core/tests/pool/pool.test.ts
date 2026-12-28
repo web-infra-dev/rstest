@@ -332,6 +332,32 @@ describe('Pool - isolate', () => {
     }
   });
 
+  it('keeps a worker when queued tasks alternate between environments', async () => {
+    const pool = new Pool(
+      createPoolOptions({ isolate: false, minWorkers: 1, maxWorkers: 1 }),
+    );
+    try {
+      const environments = ['node', 'jsdom', 'node', 'jsdom', 'node', 'jsdom'];
+      const results = await Promise.all(
+        environments.map((environment) =>
+          pool.runTest(createTask('run', undefined, environment)),
+        ),
+      );
+      const identities = results.map((result) =>
+        Reflect.get(result, '_workerIdentity'),
+      );
+
+      // One worker per environment, not one per switch.
+      expect(new Set(identities).size).toBe(2);
+      expect(identities[2]).toBe(identities[0]);
+      expect(identities[4]).toBe(identities[0]);
+      expect(identities[3]).toBe(identities[1]);
+      expect(identities[5]).toBe(identities[1]);
+    } finally {
+      await pool.close();
+    }
+  });
+
   it('should replace a crashed reusable worker instead of reusing or deadlocking', async () => {
     const pool = new Pool(createPoolOptions({ isolate: false, minWorkers: 1 }));
     try {

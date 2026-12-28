@@ -12,6 +12,14 @@ import { toError } from '../utils/helper';
 /** Attempts per file when fork workers are killed by SIGKILL; the last runs alone. */
 export const MAX_OOM_ATTEMPTS = 3;
 
+type SlotWaiter = {
+  task: PoolTask;
+  retry: boolean;
+  exclusive: boolean;
+  resolve: (runner: PoolRunner) => void;
+  reject: (error: Error) => void;
+};
+
 /**
  * Deliberately minimal scheduler — matches the prior tinypool behavior:
  *   - one task per worker at a time (concurrentTasksPerWorker=1)
@@ -35,12 +43,7 @@ export class Pool {
   private readonly stoppingRunners = new Set<PoolRunner>();
   private readonly stoppingPromises = new Set<Promise<void>>();
   private readonly workerErrors: Error[] = [];
-  private readonly slotWaiters: Array<{
-    task: PoolTask;
-    exclusive: boolean;
-    resolve: (runner: PoolRunner) => void;
-    reject: (error: Error) => void;
-  }> = [];
+  private readonly slotWaiters: SlotWaiter[] = [];
   private ceiling: number;
   private epoch = 0;
   // A kill halves the ceiling only if its runner was claimed in the current
@@ -215,11 +218,12 @@ export class Pool {
     return new Promise((resolve, reject) => {
       const waiter = {
         task,
+        retry: attempt > 1,
         exclusive: attempt === MAX_OOM_ATTEMPTS,
         resolve,
         reject,
       };
-      if (attempt > 1) this.slotWaiters.unshift(waiter);
+      if (waiter.retry) this.slotWaiters.unshift(waiter);
       else this.slotWaiters.push(waiter);
       this.wakeWaiters();
     });
@@ -272,9 +276,35 @@ export class Pool {
     return runner;
   }
 
+  /**
+   * The next waiter to serve. A reused worker runs only tasks that match it, so
+   * a task that fits an idle worker goes first. Projects that enqueue at the
+   * same time (with coverage, a file filter or a shard) otherwise alternate
+   * their environments at the head, and nearly every task sheds an idle worker.
+   */
+  private nextWaiter(): SlotWaiter {
+    const head = this.slotWaiters[0]!;
+    if (head.retry || this.idleRunners.length === 0) {
+      return head;
+    }
+    return (
+      this.slotWaiters.find(({ task }) =>
+        this.idleRunners.some(
+          (idle) =>
+            idle.lastEnvironmentKey === task.options.environmentKey ||
+            idle.reuseKey === task.reuseKey,
+        ),
+      ) ?? head
+    );
+  }
+
+  private removeWaiter(waiter: SlotWaiter): void {
+    this.slotWaiters.splice(this.slotWaiters.indexOf(waiter), 1);
+  }
+
   private wakeWaiters(): void {
     while (this.slotWaiters.length > 0 && !this.isClosing && !this.isClosed) {
-      const waiter = this.slotWaiters[0]!;
+      const waiter = this.nextWaiter();
       const { task, exclusive } = waiter;
       const {
         reuseKey,
@@ -313,7 +343,7 @@ export class Pool {
           this.claimEpochs.set(reuse, this.epoch);
           this.activeRunners.add(reuse);
           if (exclusive) this.exclusiveRunner = reuse;
-          this.slotWaiters.shift();
+          this.removeWaiter(waiter);
           waiter.resolve(reuse);
           continue;
         }
@@ -346,7 +376,7 @@ export class Pool {
       this.claimEpochs.set(runner, this.epoch);
       this.activeRunners.add(runner);
       if (exclusive) this.exclusiveRunner = runner;
-      this.slotWaiters.shift();
+      this.removeWaiter(waiter);
       // Queue start before close can queue stop. Dispatch observes the same
       // promise and retains the runner on startup failure for ordered retry.
       void runner

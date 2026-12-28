@@ -1,3 +1,4 @@
+// @rstest-environment node
 import { expect, test } from '@rstest/core';
 import { sharedMock } from './sharedMock';
 
