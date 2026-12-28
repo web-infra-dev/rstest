@@ -36,6 +36,14 @@ test('keeps Happy DOM VM contexts on their own intrinsic constructors', async ()
   }
 });
 
+test('disconnects the Happy DOM document when a VM is torn down', async () => {
+  const { context, teardown } = await setupVM({}, { scope: 'file' });
+  const root: HTMLElement = runInContext('document.documentElement', context);
+  expect(root.isConnected).toBe(true);
+  await teardown();
+  expect(root.isConnected).toBe(false);
+});
+
 test('passes Node Headers to Happy DOM without replacing the global', async () => {
   const testGlobal = { Headers } as typeof globalThis;
   const { teardown } = await setupEnvironment(
