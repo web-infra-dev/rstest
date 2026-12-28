@@ -216,14 +216,18 @@ it('preserves task.result.attachments without retryCount when retry is disabled'
   expect(results[1]).not.toHaveProperty('attachments');
 });
 
+const createMismatchError = () => {
+  const error = new Error('mismatch');
+  error.name = 'ScreenshotMismatchError';
+  return error;
+};
+
 it('passes formatted attempt errors to onTestCaseFailure', async () => {
   const failedErrors: Array<Array<{ name?: string; message: string }>> = [];
   await runAttachmentFixture(
     () => {
       runtimeAPI.it('throws named error', () => {
-        const error = new Error('mismatch');
-        error.name = 'ScreenshotMismatchError';
-        throw error;
+        throw createMismatchError();
       });
     },
     {
@@ -239,12 +243,6 @@ it('passes formatted attempt errors to onTestCaseFailure', async () => {
     [{ name: 'ScreenshotMismatchError', message: 'mismatch' }],
   ]);
 });
-
-const createMismatchError = () => {
-  const error = new Error('mismatch');
-  error.name = 'ScreenshotMismatchError';
-  return error;
-};
 
 it.each([
   {
@@ -392,9 +390,12 @@ it('latches onTestCaseFailure before await when parallel afterEach hooks fail to
     },
   );
 
-  await expect.poll(() => afterEachRan, { timeout: 500 }).toBe(2);
-  await expect.poll(() => captureCalls, { timeout: 500 }).toBe(1);
-  releaseCapture();
-  await run;
+  try {
+    await expect.poll(() => afterEachRan, { timeout: 500 }).toBe(2);
+    await expect.poll(() => captureCalls, { timeout: 500 }).toBe(1);
+  } finally {
+    releaseCapture();
+    await run;
+  }
   expect(captureCalls).toBe(1);
 });

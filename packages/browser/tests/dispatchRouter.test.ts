@@ -71,7 +71,10 @@ describe('host dispatch router', () => {
           diff: 'dif',
         });
       }
-      throw new Error('Screenshot did not become stable within 150ms.');
+      if (request.method === 'unstable') {
+        throw new Error('Screenshot did not become stable within 150ms.');
+      }
+      throw new Error(`Unexpected dispatch method: ${request.method}`);
     });
 
     const headless = await router.dispatch(

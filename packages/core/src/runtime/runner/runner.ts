@@ -570,6 +570,7 @@ export class TestRunner {
           ...(result?.errors && { errors: [...result.errors] }),
         });
         if (pending === false) return;
+        // Latch before awaiting so parallel teardown errors only invoke the hook once.
         failureScreenshotCaptured = true;
         await pending;
       };

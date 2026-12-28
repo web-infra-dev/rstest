@@ -414,19 +414,23 @@ describe('dispatch transport', () => {
   ])(
     'preserves errorName and screenshotComparisonId on $name transport error responses',
     async ({ name, setup }) => {
-      setup((requestId) =>
-        requestId.startsWith('mismatch-')
-          ? {
-              requestId,
-              error: 'pixel mismatch',
-              errorName: SCREENSHOT_MISMATCH_ERROR_NAME,
-              screenshotComparisonId: 'cmp-1',
-            }
-          : {
-              requestId,
-              error: 'generic failure',
-            },
-      );
+      setup((requestId) => {
+        if (requestId.startsWith('mismatch-')) {
+          return {
+            requestId,
+            error: 'pixel mismatch',
+            errorName: SCREENSHOT_MISMATCH_ERROR_NAME,
+            screenshotComparisonId: 'cmp-1',
+          };
+        }
+        if (requestId.startsWith('generic-')) {
+          return {
+            requestId,
+            error: 'generic failure',
+          };
+        }
+        throw new Error(`Unexpected dispatch requestId: ${requestId}`);
+      });
       const { dispatchRpc, disposeDispatchTransport } = await loadModule();
       const sendErrorRequest = (requestId: string) =>
         dispatchRpc({
