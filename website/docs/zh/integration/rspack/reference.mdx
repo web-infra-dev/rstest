@@ -207,6 +207,10 @@ export default defineConfig({
 | `externalsPresets` | 合并兼容的 presets，随后由 Rstest 固定 `node: false` 以便按请求分配 external 类型                                                                                                                                                                                                  |
 | `cache`            | 直接应用 `false` 或 `{ type: 'memory' }`；对于 `{ type: 'persistent' }`，Rstest 会重新生成持久化缓存配置并保留解析后的 `storage.location`                                                                                                                                          |
 
+未启用 Browser Mode 时，Rstest 默认将 `builtin:swc-loader` 的编译目标设为 `node >= 20`。
+
+如果导入的规则已设置 `jsc.target` 或 `env.targets`，Rstest 会保留原有配置。此默认值不适用于函数形式的 `use` 或字符串形式的 loader 选项。
+
 :::warning
 由于适配器移除了 Rsbuild 内置的 CSS 插件（`rsbuild:css`、`rsbuild:less`、`rsbuild:sass`），使用此适配器时 `output.cssModules` 等 Rsbuild 专属 CSS 选项不可用，请在 Rspack 配置中处理 CSS 规则和 loader。
 :::

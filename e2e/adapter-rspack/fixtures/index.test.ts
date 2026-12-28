@@ -1,3 +1,4 @@
+import { runInNewContext } from 'node:vm';
 import { expect, it } from '@rstest/core';
 
 const externalPath: typeof import('node:path') = require('strip-ansi');
@@ -18,4 +19,9 @@ it('applies Rspack-only resolve options', () => {
 
 it('applies resolve.tsConfig references', () => {
   expect(tsconfigReferenceValue).toBe('resolved by Rspack fallback');
+});
+
+it('keeps serialized functions independent of SWC helpers', () => {
+  const copy = (items: Set<number>) => [...items];
+  expect(runInNewContext(`(${copy})(new Set([1, 2]))`)).toEqual([1, 2]);
 });
