@@ -154,6 +154,24 @@ describe('loadEsModule', () => {
     expect(second.default).toBe(vm.runInContext('globalThis', secondContext));
   });
 
+  it('drops evaluated VM modules on a full cache clear', async () => {
+    const options = {
+      codeContent: 'export default {};',
+      distPath: '/virtual/dist/entry.mjs',
+      testPath: '/virtual/tests/entry.test.ts',
+      rstestContext: {},
+      assetFiles: {},
+      interopDefault: false,
+      vmContext: vm.createContext(),
+    };
+    const first = await loadModule(options);
+    expect(await loadModule(options)).toBe(first);
+
+    clearModuleCache();
+
+    expect(await loadModule(options)).not.toBe(first);
+  });
+
   it('should evaluate external modules in the provided VM context', async () => {
     const vmContext = vm.createContext({});
     const externalPath = fixturePath('vm-external/index.mjs');

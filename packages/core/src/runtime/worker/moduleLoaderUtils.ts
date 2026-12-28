@@ -4,7 +4,11 @@ import type vm from 'node:vm';
 import path from 'pathe';
 import type { AssetFiles } from '../../types/worker';
 import { isRelativePath } from '../../utils/helper';
-import { clearCacheCleaners, clearSyntheticModuleCache } from './interop';
+import {
+  clearCacheCleaners,
+  clearSyntheticModuleCache,
+  type VmContextCache,
+} from './interop';
 import { getVmExternalModules } from './vm/externalModulesLoader';
 
 export const defineRstestRequireResolve =
@@ -60,14 +64,14 @@ export const defineRstestRequireResolve =
   };
 
 export const clearLoaderCache = <T>({
-  cache,
+  caches,
   keptRuntimeChunks,
   accumulatedAssetFiles,
   keep,
   evictAssetPaths,
   isReusable,
 }: {
-  cache: Map<string, T>;
+  caches: VmContextCache<T>;
   keptRuntimeChunks: Set<string>;
   accumulatedAssetFiles: AssetFiles;
   keep?: string;
@@ -76,6 +80,7 @@ export const clearLoaderCache = <T>({
   isReusable?: (distPath: string, module: T) => boolean;
 }): void => {
   if (keep) {
+    const cache = caches.get();
     keptRuntimeChunks.add(keep);
     for (const [key, module] of cache) {
       if (!keptRuntimeChunks.has(key) && !isReusable?.(key, module)) {
@@ -90,7 +95,9 @@ export const clearLoaderCache = <T>({
       }
     }
   } else {
-    cache.clear();
+    // On Node 20, linked VM modules can keep their own context alive.
+    // Drop the per-context maps along with the default cache.
+    caches.clear();
     keptRuntimeChunks.clear();
     // Nothing is kept, so no hook holds a reference to the accumulated assets.
     for (const key of Object.keys(accumulatedAssetFiles)) {
