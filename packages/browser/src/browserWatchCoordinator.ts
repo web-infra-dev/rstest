@@ -39,6 +39,7 @@ type BuildRerunOutcome = (options: {
   rawCoverage: unknown[];
   unhandledErrors?: Error[];
   drainBuildTime?: boolean;
+  cancelled?: boolean;
 }) => ExecutorCycleOutcome;
 
 type BrowserWatchCoordinatorDeps = {
@@ -110,6 +111,7 @@ export const createBrowserWatchCoordinator = ({
   };
   const pendingCycleScopes: QueuedCycleScope[] = [];
   let activeManualCycle = false;
+  let activeManualPaths: string[] = [];
 
   const getOrCreateCycleScope = (
     rawCycle: unknown,
@@ -323,6 +325,7 @@ export const createBrowserWatchCoordinator = ({
           ...filterWatchTestPaths(
             watchState.lastTestFiles.map((file) => file.testPath),
           ),
+          ...activeManualPaths,
           ...extraPaths,
         ].map(getTestPathKey),
       );
@@ -555,8 +558,11 @@ export const createBrowserWatchCoordinator = ({
           if (signal?.aborted) {
             return emptyOutcome();
           }
-          let rerunPlan!: ReturnType<typeof planWatchRerun>;
+          let candidatePaths: string[] = [];
           await dispatchRerunQueue.enqueue(async () => {
+            if (signal?.aborted) {
+              return;
+            }
             const newProjectEntries = await collectProjectEntries();
             const allCurrentPaths = [
               ...new Map(
@@ -572,7 +578,7 @@ export const createBrowserWatchCoordinator = ({
                 : inputPaths !== undefined
                   ? inputPaths
                   : 'all';
-            rerunPlan = planWatchRerun({
+            const rerunPlan = planWatchRerun({
               projectEntries: newProjectEntries,
               previousTestFiles: watchState.lastTestFiles,
               affectedTestFiles: [],
@@ -583,15 +589,19 @@ export const createBrowserWatchCoordinator = ({
             watchState.removeFailureScreenshots?.(
               rerunPlan.fileSetUpdate?.deletedTestFiles ?? [],
             );
+            if (signal?.aborted) {
+              return;
+            }
+            candidatePaths =
+              rerunPlan.decision.kind === 'rerun'
+                ? rerunPlan.decision.testPaths
+                : [];
+            activeManualPaths = candidatePaths;
+            await syncHeadedVisibleFiles(candidatePaths);
           });
           if (signal?.aborted) {
             return emptyOutcome();
           }
-          const candidatePaths =
-            rerunPlan.decision.kind === 'rerun'
-              ? rerunPlan.decision.testPaths
-              : [];
-          await syncHeadedVisibleFiles(candidatePaths);
           const planned = buildTargetPlan(candidatePaths, { projectFilter });
           headlessPaths = planned.headlessPaths;
           headlessRowFilter = planned.headlessRowFilter;
@@ -615,6 +625,7 @@ export const createBrowserWatchCoordinator = ({
             testTime: 0,
             rawCoverage: [],
             drainBuildTime: fromInvalidation,
+            cancelled: Boolean(signal?.aborted),
           });
         }
 
@@ -623,6 +634,16 @@ export const createBrowserWatchCoordinator = ({
         syncRuntimeConfig?.();
         setUpdateSnapshot?.(updateSnapshot);
         await watchState.awaitFailureScreenshotCleanups?.();
+        if (signal?.aborted) {
+          return buildRerunOutcome({
+            rerunTestPaths: [],
+            executedFileKeys: new Set(),
+            testTime: 0,
+            rawCoverage: [],
+            drainBuildTime: fromInvalidation,
+            cancelled: true,
+          });
+        }
 
         const laneTasks: Promise<unknown[]>[] = [];
         if (headlessLane && headlessPaths.length > 0) {
@@ -658,20 +679,23 @@ export const createBrowserWatchCoordinator = ({
           }
         }
 
-        const unhandledError = signal?.aborted
+        const cancelled = Boolean(signal?.aborted);
+        const unhandledError = cancelled
           ? undefined
           : (rerunError ?? fatalErrorRef.current ?? undefined);
         return buildRerunOutcome({
           rerunTestPaths,
-          executedFileKeys: signal?.aborted ? new Set() : executedFileKeys,
+          executedFileKeys,
           testTime: Math.max(0, Date.now() - rerunStartTime),
-          rawCoverage: signal?.aborted ? [] : rawCoverage,
+          rawCoverage: cancelled ? [] : rawCoverage,
           unhandledErrors: unhandledError ? [unhandledError] : undefined,
           drainBuildTime: fromInvalidation,
+          cancelled,
         });
       } finally {
         if (!fromInvalidation) {
           activeManualCycle = false;
+          activeManualPaths = [];
         }
         signal?.removeEventListener('abort', onAbort);
         setUpdateSnapshot?.(undefined);

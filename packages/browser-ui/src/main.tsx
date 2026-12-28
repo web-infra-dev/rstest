@@ -29,6 +29,7 @@ import { ViewportFrame } from './components/ViewportFrame';
 import {
   buildCollectedCaseMap,
   projectCaseInfo,
+  resetRunningCasesForFiles,
   upsertRunningCase,
 } from './core/caseMap';
 import { projectKey as toProjectKey, suiteKey } from './core/treeNodeKey';
@@ -309,6 +310,7 @@ const BrowserRunner: React.FC<{
         }
         return next;
       });
+      setCaseMap((prev) => resetRunningCasesForFiles(prev, files));
     });
   }, []);
 

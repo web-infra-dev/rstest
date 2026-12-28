@@ -115,7 +115,9 @@ const createQueuedWatchDriver = (
 
 const flushTurn = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
-const createCoordinatorHarness = () => {
+const createCoordinatorHarness = (options?: {
+  filterWatchTestPaths?: (testPaths: string[]) => string[];
+}) => {
   const chromiumRow = makeRow('web', 'chromium', false);
   const webkitRow = makeRow('web', 'webkit', false);
   const firefoxRow = makeRow('web', 'firefox', true);
@@ -175,6 +177,7 @@ const createCoordinatorHarness = () => {
   const makeHeadedLane = (row: BrowserProjectRuntime) => {
     let uiRerun:
       ((file: TestFileInfo, pattern?: string) => Promise<void>) | undefined;
+    const syncedFileSets: string[][] = [];
     const lane: HeadedLaneResult = {
       containerId: row.reportedName,
       row,
@@ -186,22 +189,27 @@ const createCoordinatorHarness = () => {
           patterns?: Map<string, string>,
         ) => {
           currentCycleRecord?.lanes.push(row.reportedName);
-          currentCycleRecord!.patterns[row.reportedName] = patterns?.get(
-            paths[0]!,
-          );
+          if (currentCycleRecord) {
+            currentCycleRecord.patterns[row.reportedName] = patterns?.get(
+              paths[0]!,
+            );
+          }
           return [];
         },
       ),
       cancelActiveRun: rstest.fn(async () => {
         cancelCount += 1;
       }),
-      syncFileSet: async () => {},
+      syncFileSet: async (files) => {
+        syncedFileSets.push(files.map((file) => file.testPath));
+      },
       setUiRerunHandler: (handler) => {
         uiRerun = handler;
       },
     };
     return {
       lane,
+      syncedFileSets,
       triggerUiRerun: (file: TestFileInfo, pattern?: string) =>
         uiRerun!(file, pattern),
     };
@@ -241,6 +249,7 @@ const createCoordinatorHarness = () => {
   const recordedBuildOutcomes: Array<{
     rerunTestPaths: string[];
     executedFileKeys?: ReadonlySet<string>;
+    cancelled?: boolean;
   }> = [];
 
   session = createBrowserWatchCoordinator({
@@ -253,6 +262,7 @@ const createCoordinatorHarness = () => {
     collectProjectEntries: async () => [
       { project: { name: 'web' } as any, testFiles: [...currentFiles] },
     ],
+    filterWatchTestPaths: options?.filterWatchTestPaths,
     logWatchReady: () => {},
     hasMatchingTestPath: () => true,
     getFatalCompileError: () => undefined,
@@ -261,8 +271,13 @@ const createCoordinatorHarness = () => {
       rerunTestPaths,
       executedFileKeys,
       testTime,
+      cancelled,
     }): ExecutorCycleOutcome => {
-      recordedBuildOutcomes.push({ rerunTestPaths, executedFileKeys });
+      recordedBuildOutcomes.push({
+        rerunTestPaths,
+        executedFileKeys,
+        cancelled,
+      });
       return {
         results: [],
         testResults: [],
@@ -532,7 +547,7 @@ describe('browser watch coordinator concurrency invariants', () => {
     ]);
   });
 
-  it('clears executedFileKeys when a manual cycle is aborted via signal', async () => {
+  it('passes cancelled: true while preserving executedFileKeys on aborted cycles so buildRerunOutcome strips stale coverage', async () => {
     const harness = createCoordinatorHarness();
     const controller = new AbortController();
 
@@ -546,8 +561,84 @@ describe('browser watch coordinator concurrency invariants', () => {
     controller.abort();
     await manualRerun;
 
-    expect(harness.recordedBuildOutcomes.at(-1)?.executedFileKeys?.size).toBe(
-      0,
-    );
+    const lastOutcome = harness.recordedBuildOutcomes.at(-1);
+    expect(lastOutcome?.cancelled).toBe(true);
+    expect(lastOutcome?.executedFileKeys?.size).toBe(3);
+  });
+
+  it('does not launch lanes when signal aborts while awaiting failure screenshot cleanups', async () => {
+    const harness = createCoordinatorHarness();
+    const cleanupStarted = Promise.withResolvers<void>();
+    const releaseCleanup = Promise.withResolvers<void>();
+    harness.watchState.awaitFailureScreenshotCleanups = async () => {
+      cleanupStarted.resolve();
+      await releaseCleanup.promise;
+    };
+
+    const controller = new AbortController();
+    const manualRerun = harness.session.runCycle({
+      testPaths: [harness.fileA.testPath],
+      updateSnapshot: 'none',
+      fromInvalidation: false,
+      signal: controller.signal,
+    });
+    await cleanupStarted.promise;
+    controller.abort();
+    releaseCleanup.resolve();
+    await manualRerun;
+
+    expect(harness.headlessLane.runScope).not.toHaveBeenCalled();
+    expect(harness.headedChromium.lane.runScope).not.toHaveBeenCalled();
+    expect(harness.recordedBuildOutcomes.at(-1)).toMatchObject({
+      rerunTestPaths: [],
+      cancelled: true,
+    });
+  });
+
+  it('preserves active manual paths in headed visible files during paused file-set sync unless deleted on disk', async () => {
+    const fileAlpha = '/root/web/alpha.test.ts';
+    const fileBeta = '/root/web/beta.test.ts';
+    const harness = createCoordinatorHarness({
+      filterWatchTestPaths: (paths) =>
+        paths.filter((path) => path.includes('alpha')),
+    });
+    harness.setCurrentFiles([fileAlpha, fileBeta]);
+    harness.watchState.lastTestFiles = [
+      { testPath: fileAlpha, projectName: 'web' },
+      { testPath: fileBeta, projectName: 'web' },
+    ];
+    harness.session.setAutoRun(false);
+
+    // Start a manual rerun targeting beta (outside the initial alpha filter).
+    const manualRerun = harness.session.runCycle({
+      testPaths: [fileBeta],
+      updateSnapshot: 'none',
+      fromInvalidation: false,
+    });
+    await harness.initialCycleStarted;
+    expect(harness.headedChromium.syncedFileSets.at(-1)).toEqual([
+      fileAlpha,
+      fileBeta,
+    ]);
+
+    // Saving alpha mid-run triggers a paused file-set sync; beta must remain visible.
+    await harness.watchSignals.runDispatchRerun();
+    expect(harness.headedChromium.syncedFileSets.at(-1)).toEqual([
+      fileAlpha,
+      fileBeta,
+    ]);
+
+    // Deleting beta on disk during the run still removes beta from visible files.
+    harness.setCurrentFiles([fileAlpha]);
+    await harness.watchSignals.runDispatchRerun();
+    expect(harness.headedChromium.syncedFileSets.at(-1)).toEqual([fileAlpha]);
+
+    // Restore disk state, finish the manual run, and confirm subsequent sync
+    // returns to the default alpha-only filter.
+    harness.setCurrentFiles([fileAlpha, fileBeta]);
+    harness.releaseInitialCycle();
+    await manualRerun;
+    await harness.watchSignals.runDispatchRerun();
+    expect(harness.headedChromium.syncedFileSets.at(-1)).toEqual([fileAlpha]);
   });
 });

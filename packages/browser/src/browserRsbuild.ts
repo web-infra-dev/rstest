@@ -2151,7 +2151,7 @@ export const createBrowserRuntime = async ({
               }
 
               if (!watchState.hooksEnabled) {
-                if (hadBaseline && watchState.autoRun) {
+                if (hadBaseline) {
                   watchState.hasPendingInitialRunCompile = true;
                 }
                 return;

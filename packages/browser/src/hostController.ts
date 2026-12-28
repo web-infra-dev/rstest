@@ -808,6 +808,7 @@ export const runBrowserController = async (
     rawCoverage,
     unhandledErrors,
     drainBuildTime = true,
+    cancelled = false,
   }: {
     rerunTestPaths: string[];
     executedFileKeys?: ReadonlySet<string>;
@@ -815,6 +816,7 @@ export const runBrowserController = async (
     rawCoverage: unknown[];
     unhandledErrors?: Error[];
     drainBuildTime?: boolean;
+    cancelled?: boolean;
   }): ExecutorCycleOutcome => {
     const deletedTestPaths = drainPendingDeletedTestPaths(watchState);
     const rerunPathSet = new Set(rerunTestPaths);
@@ -825,17 +827,20 @@ export const runBrowserController = async (
     const rerunResults = context.reporterResults.results.filter(matchesCycle);
     // Watch coverage is per-cycle on both transports: only the files this
     // rerun executed are reported. Only merge client-side Istanbul counters
-    // when Istanbul is active; passing `null` for V8 still strips `result.coverage`.
+    // when Istanbul is active and the cycle was not cancelled; passing `null`
+    // still strips `result.coverage` from any file that completed before abort.
     const coverageMap = buildBrowserCoverageMap(
       rerunResults,
-      context.normalizedConfig.coverage.provider === 'istanbul'
+      !cancelled && context.normalizedConfig.coverage.provider === 'istanbul'
         ? resolveCoverageProvider()
         : null,
     );
 
     return {
-      results: rerunResults,
-      testResults: context.reporterResults.testResults.filter(matchesCycle),
+      results: cancelled ? [] : rerunResults,
+      testResults: cancelled
+        ? []
+        : context.reporterResults.testResults.filter(matchesCycle),
       errors: unhandledErrors ?? [],
       testPaths: rerunTestPaths,
       deletedTestPaths,
@@ -844,7 +849,7 @@ export const runBrowserController = async (
         testTime,
       },
       coverage:
-        coverageMap?.files().length || rawCoverage.length
+        !cancelled && (coverageMap?.files().length || rawCoverage.length)
           ? {
               map: coverageMap?.toJSON(),
               raw: rawCoverage,
@@ -1992,7 +1997,7 @@ export const runBrowserController = async (
     void watchSignals.signalInvalidation([]);
   };
 
-  const flushInitialRunPendingChanges = (): void => {
+  const flushInitialRunPendingChanges = async (): Promise<void> => {
     if (signal?.aborted) {
       return;
     }
@@ -2006,10 +2011,7 @@ export const runBrowserController = async (
 
     const hadInitialRunRebuild = watchState.hasPendingInitialRunCompile;
     watchState.hasPendingInitialRunCompile = false;
-    if (!watchState.autoRun) {
-      return;
-    }
-    if (hasPendingAffectedTestFiles(watchState)) {
+    if (watchState.autoRun && hasPendingAffectedTestFiles(watchState)) {
       void watchState.triggerRerun?.().catch((error: unknown) => {
         watchState.signalFatalCompile?.(toError(error));
       });
@@ -2023,12 +2025,14 @@ export const runBrowserController = async (
     // A post-baseline compile finished during startup or the initial run with
     // no affected existing tests (either a clean headed lazyCompilation
     // activation, a startup additional pass, or a test file added/deleted on
-    // disk). Only schedule a catch-up rerun if the disk test file set actually
-    // drifted from the initial run's snapshot, and guard the buildTime reset
-    // with `buildTimeGeneration` so a newer compile's duration is never wiped.
+    // disk). Only schedule a catch-up rerun (or paused file-set sync) if the
+    // disk test file set actually drifted from the initial run's snapshot, and
+    // guard the buildTime reset with `buildTimeGeneration` so a newer compile's
+    // duration is never wiped.
     const buildTimeGenBeforeCheck = watchState.buildTimeGeneration;
-    void collectUnfilteredWatchEntries()
-      .then(async (entries) => {
+    const syncDriftedFileSet = async (): Promise<void> => {
+      try {
+        const entries = await collectUnfilteredWatchEntries();
         if (signal?.aborted) {
           return;
         }
@@ -2039,10 +2043,17 @@ export const runBrowserController = async (
         if (watchState.buildTimeGeneration === buildTimeGenBeforeCheck) {
           watchState.pendingBuildTimeMs = 0;
         }
-      })
-      .catch((error: unknown) => {
+      } catch (error) {
         watchState.signalFatalCompile?.(toError(error));
-      });
+      }
+    };
+
+    if (!watchState.autoRun) {
+      await syncDriftedFileSet();
+      return;
+    }
+
+    void syncDriftedFileSet();
   };
 
   // A fatal error the run reported outranks its results: it rides the returned
@@ -2052,7 +2063,7 @@ export const runBrowserController = async (
       await close?.();
     });
     if (watchSession) {
-      flushInitialRunPendingChanges();
+      await flushInitialRunPendingChanges();
     }
     return {
       ...errorResult,
@@ -2067,7 +2078,7 @@ export const runBrowserController = async (
     context.updateReporterResultState(reporterResults, caseResults);
   }
   if (watchSession) {
-    flushInitialRunPendingChanges();
+    await flushInitialRunPendingChanges();
   }
 
   return {

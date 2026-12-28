@@ -941,8 +941,18 @@ describe('programmatic createRstest', () => {
     expect(result.v8OffHasCoverage).toBe(false);
     expect(result.istanbulToV8).toEqual({
       istanbulFiles: expect.arrayContaining(['domHelper.ts']),
+      abortedCancelled: true,
+      abortedHasCoverage: false,
+      domAHasRawCoverageAfterAbort: false,
       v8Files: ['domHelper.ts'],
       v8FnHits: { 0: 1 },
+    });
+    expect(result.pausedInitSync).toEqual({
+      totalCycles: 2,
+      afterEditCycle: {
+        status: 'passed',
+        rerunTestPaths: ['dom-b.test.ts'],
+      },
     });
   });
 

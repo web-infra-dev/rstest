@@ -4,6 +4,7 @@ import type { CaseInfo } from '../utils/constants';
 import {
   buildCollectedCaseMap,
   projectCaseInfo,
+  resetRunningCasesForFiles,
   upsertRunningCase,
 } from './caseMap';
 
@@ -244,5 +245,49 @@ describe('projectCaseInfo', () => {
     });
     expect(info.parentNames).toEqual(['a', 'b']);
     expect(info.fullName).toBe('a  b  n');
+  });
+});
+
+describe('resetRunningCasesForFiles', () => {
+  const makeCase = (
+    id: string,
+    filePath: string,
+    status: CaseInfo['status'],
+  ): CaseInfo => ({
+    id,
+    name: id,
+    parentNames: [],
+    fullName: id,
+    status,
+    filePath,
+  });
+
+  it('resets only running cases in cancelled files to idle and preserves completed cases and unrelated files', () => {
+    const prev: Record<string, Record<string, CaseInfo>> = {
+      '/cancelled.test.ts': {
+        'c-done': makeCase('c-done', '/cancelled.test.ts', 'passed'),
+        'c-running': makeCase('c-running', '/cancelled.test.ts', 'running'),
+      },
+      '/other.test.ts': {
+        'o-running': makeCase('o-running', '/other.test.ts', 'running'),
+      },
+    };
+
+    const next = resetRunningCasesForFiles(prev, ['/cancelled.test.ts']);
+
+    expect(next['/cancelled.test.ts']?.['c-done']?.status).toBe('passed');
+    expect(next['/cancelled.test.ts']?.['c-running']?.status).toBe('idle');
+    expect(next['/other.test.ts']).toBe(prev['/other.test.ts']);
+    expect(next['/other.test.ts']?.['o-running']?.status).toBe('running');
+  });
+
+  it('returns the same reference when cancelled files have no running cases', () => {
+    const prev: Record<string, Record<string, CaseInfo>> = {
+      '/cancelled.test.ts': {
+        'c-done': makeCase('c-done', '/cancelled.test.ts', 'passed'),
+      },
+    };
+
+    expect(resetRunningCasesForFiles(prev, ['/cancelled.test.ts'])).toBe(prev);
   });
 });

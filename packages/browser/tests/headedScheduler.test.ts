@@ -138,6 +138,8 @@ describe('createHeadedScheduler', () => {
     notifySkipped,
     notifyCancelled,
     onUpdateHostConfig,
+    isConnected = false,
+    onNotifyTestFileUpdate,
   }: {
     bail?: number;
     files: string[];
@@ -150,6 +152,11 @@ describe('createHeadedScheduler', () => {
     notifySkipped?: () => Promise<void>;
     notifyCancelled?: (testFiles: string[]) => Promise<void>;
     onUpdateHostConfig?: () => Promise<void>;
+    isConnected?: boolean;
+    onNotifyTestFileUpdate?: (
+      testFiles: { testPath: string; projectName: string }[],
+      version: number,
+    ) => Promise<void>;
   }) => {
     let failedCount = 0;
     let contextIndex = 0;
@@ -207,7 +214,7 @@ describe('createHeadedScheduler', () => {
               hostMethods = methods;
               hostReady.resolve(methods);
               return {
-                isConnected: false,
+                isConnected,
                 reloadTestFile: async (testPath: string, runId: string) => {
                   reloaded.push(testPath);
                   onReload?.(testPath, runId);
@@ -222,7 +229,12 @@ describe('createHeadedScheduler', () => {
                     } satisfies RawTestFileResult);
                   }
                 },
-                notifyTestFileUpdate: async () => {},
+                notifyTestFileUpdate: async (
+                  testFiles: { testPath: string; projectName: string }[],
+                  version: number,
+                ) => {
+                  await onNotifyTestFileUpdate?.(testFiles, version);
+                },
                 notifyTestFilesSkipped: async (testFiles: string[]) => {
                   skipped.push(testFiles);
                   await notifySkipped?.();
@@ -590,7 +602,7 @@ describe('createHeadedScheduler', () => {
     },
   );
 
-  it('aborts runScope without reloading files if cancelActiveRun fires during refreshHostConfig', async () => {
+  it('aborts runScope without reloading files if cancelActiveRun fires during refreshHostConfig even when RPC stays hung', async () => {
     const configUpdateStarted = Promise.withResolvers<void>();
     const releaseConfigUpdate = Promise.withResolvers<void>();
     const h = createSchedulerHarness({
@@ -608,10 +620,94 @@ describe('createHeadedScheduler', () => {
     const rerunPromise = lane.runScope(['/a.test.ts'], 'none');
     await configUpdateStarted.promise;
     await lane.cancelActiveRun();
-    releaseConfigUpdate.resolve();
+
+    // `runScope` must settle immediately without waiting on `releaseConfigUpdate`.
+    await expect(rerunPromise).resolves.toEqual([]);
+    expect(h.reloaded).toEqual([]);
+    // Late rejection from the abandoned RPC must not become unhandled.
+    releaseConfigUpdate.reject(new Error('late disconnect'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+
+  it('aborts runScope and syncFileSet immediately if cancelActiveRun fires while notifyTestFileUpdate hangs', async () => {
+    const syncNotifyStarted = Promise.withResolvers<void>();
+    const scopeNotifyStarted = Promise.withResolvers<void>();
+    let blockNotify = false;
+    let blockedCalls = 0;
+    const h = createSchedulerHarness({
+      files: ['/a.test.ts'],
+      completeAs: () => 'passed',
+      isConnected: true,
+      onNotifyTestFileUpdate: async () => {
+        if (!blockNotify) {
+          return;
+        }
+        blockedCalls += 1;
+        if (blockedCalls === 1) {
+          syncNotifyStarted.resolve();
+          await new Promise<void>(() => {});
+        }
+        if (blockedCalls === 2) {
+          scopeNotifyStarted.resolve();
+          await new Promise<void>(() => {});
+        }
+      },
+    });
+
+    const lane = await h.start();
+    h.reset();
+    blockNotify = true;
+
+    // 1. Cancel while `syncFileSet` is blocked on `notifyTestFileUpdate`.
+    const syncPromise = lane.syncFileSet([
+      { testPath: '/a.test.ts', projectName: 'browser' },
+      { testPath: '/b.test.ts', projectName: 'browser' },
+    ]);
+    await syncNotifyStarted.promise;
+    await lane.cancelActiveRun();
+    await expect(syncPromise).resolves.toBeUndefined();
+
+    // 2. Next `runScope` sees an unacknowledged fileSetVersion and re-sends `notifyTestFileUpdate`.
+    // Cancelling during that RPC must exit before registering `waitForFrameSet`.
+    const rerunPromise = lane.runScope(['/a.test.ts'], 'none');
+    await scopeNotifyStarted.promise;
+    await lane.cancelActiveRun();
+    await expect(rerunPromise).resolves.toEqual([]);
+    expect(h.reloaded).toEqual([]);
+  });
+
+  it('flushes started V8 coverage and skips reloading when cancelled while startCoverage awaits', async () => {
+    const coverageStartEntered = Promise.withResolvers<void>();
+    const releaseCoverageStart = Promise.withResolvers<void>();
+    let startCalls = 0;
+    const takeMock = rstest.fn(async () => ({ url: 'unused' }));
+    const h = createSchedulerHarness({
+      files: ['/a.test.ts'],
+      completeAs: () => 'passed',
+      v8Coverage: {
+        start: async () => {
+          startCalls += 1;
+          if (startCalls === 2) {
+            coverageStartEntered.resolve();
+            await releaseCoverageStart.promise;
+          }
+        },
+        take: takeMock,
+      },
+    });
+
+    const lane = await h.start();
+    h.reset();
+    takeMock.mockClear();
+
+    const rerunPromise = lane.runScope(['/a.test.ts'], 'none');
+    await coverageStartEntered.promise;
+    await lane.cancelActiveRun();
+    releaseCoverageStart.resolve();
 
     await expect(rerunPromise).resolves.toEqual([]);
     expect(h.reloaded).toEqual([]);
+    expect(takeMock).toHaveBeenCalledTimes(1);
   });
 
   it('notifies the container to unmount only active open runs on cancelActiveRun and bounds hung RPCs', async () => {
