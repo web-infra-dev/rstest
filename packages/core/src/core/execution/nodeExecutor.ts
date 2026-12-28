@@ -277,6 +277,8 @@ export function createNodeExecutor(
   let pendingBuildTime: number | undefined;
   let notifyCompileFailed:
     ((hint: { isFirstCompile: boolean }) => void) | undefined;
+  const pendingDeletedEntries = new Set<string>();
+  const inFlightGlobalSetups = new Set<Promise<unknown>>();
 
   const validateRunDependencies = (): Promise<void> => {
     runDependencyValidationPromise ??= ensureTestEnvironmentDependencies(
@@ -378,7 +380,7 @@ export function createNodeExecutor(
   const syncWatchBaseline = async (): Promise<void> => {
     const { getRsbuildStats } = await ensureRunResources();
     const { nodeProjectsToRun: projects } = getPlan();
-    await Promise.all(
+    const statsList = await Promise.all(
       projects.map((p) =>
         getRsbuildStats({
           environmentName: p.environmentName,
@@ -386,6 +388,14 @@ export function createNodeExecutor(
         }),
       ),
     );
+    for (const stats of statsList) {
+      for (const entry of stats.entries) {
+        pendingDeletedEntries.delete(entry.testPath);
+      }
+      for (const deletedPath of stats.deletedEntries) {
+        pendingDeletedEntries.add(deletedPath);
+      }
+    }
     pendingBuildTime = undefined;
   };
 
@@ -605,7 +615,19 @@ export function createNodeExecutor(
         }
 
         const execute = async (selectedEntries: EntryInfo[]) => {
+          const emptyProjectResult = () => ({
+            results: [],
+            testResults: [],
+            errors: [],
+            bundleCoverage: [],
+            assetNames,
+            getAssetFiles,
+            getSourceMaps,
+          });
           try {
+            if (didClose || signal?.aborted) {
+              return emptyProjectResult();
+            }
             if (
               shouldRunGlobalSetup(
                 p,
@@ -624,8 +646,11 @@ export function createNodeExecutor(
                 () => Promise.all([getAssetFiles(files), getSourceMaps(files)]),
                 globalSetupTraceArgs,
               );
+              if (didClose || signal?.aborted) {
+                return emptyProjectResult();
+              }
 
-              const { success, errors } = await span(
+              const setupPromise = span(
                 'host:global-setup',
                 'host',
                 () =>
@@ -639,6 +664,13 @@ export function createNodeExecutor(
                   }),
                 globalSetupTraceArgs,
               );
+              inFlightGlobalSetups.add(setupPromise);
+              const { success, errors } = await setupPromise.finally(() => {
+                inFlightGlobalSetups.delete(setupPromise);
+              });
+              if (didClose || signal?.aborted) {
+                return emptyProjectResult();
+              }
               if (!success) {
                 return {
                   ...cycleFailureOutcome(
@@ -812,6 +844,27 @@ export function createNodeExecutor(
       };
     }
 
+    if (!signal?.aborted && pendingDeletedEntries.size > 0) {
+      const existingPaths = new Set<string>(
+        currentEntries.map((entry) => entry.testPath),
+      );
+      for (const project of allNodeProjects) {
+        for (const testPath of Object.values(
+          await globTestSourceEntries(project.environmentName),
+        )) {
+          existingPaths.add(testPath);
+        }
+      }
+      const deletedSet = new Set(currentDeletedEntries);
+      for (const deletedPath of pendingDeletedEntries) {
+        if (!existingPaths.has(deletedPath) && !deletedSet.has(deletedPath)) {
+          currentDeletedEntries.push(deletedPath);
+          deletedSet.add(deletedPath);
+        }
+      }
+      pendingDeletedEntries.clear();
+    }
+
     const workerCleanupErrors = signal?.aborted
       ? []
       : !isWatchMode
@@ -977,6 +1030,11 @@ export function createNodeExecutor(
     // pool that start is about to produce, not skip them.
     if (runResourcesPromise) {
       await runResourcesPromise.catch(() => undefined);
+    }
+    // Settle any in-flight Node globalSetup before returning so watch teardown
+    // sees every registered teardown callback instead of draining an empty queue.
+    while (inFlightGlobalSetups.size > 0) {
+      await Promise.allSettled([...inFlightGlobalSetups]);
     }
     if (runResources) {
       const resources = runResources;

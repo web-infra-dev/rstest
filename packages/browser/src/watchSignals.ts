@@ -44,8 +44,11 @@ export const createWatchSignals = (
   const abortHandlers: Array<() => Promise<void> | void> = [];
 
   const runInterrupts = async (
-    scope: 'all' | string = 'all',
+    scope: 'all' | 'none' | string = 'all',
   ): Promise<void> => {
+    if (scope === 'none') {
+      return;
+    }
     const matching =
       scope === 'all'
         ? interruptHandlers
@@ -139,7 +142,7 @@ export const createWatchSignals = (
        */
       onSignalled?: (rawCycle: unknown) => void,
       updateSnapshot?: SnapshotUpdateState,
-      interruptScope: 'all' | string = 'all',
+      interruptScope: 'all' | 'none' | string = 'all',
     ): Promise<{ cycle: Promise<void> }> {
       await runInterrupts(interruptScope);
       const { rawCycle, cycle } = runInvalidation(fileFilters, updateSnapshot);

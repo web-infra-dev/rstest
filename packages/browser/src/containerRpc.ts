@@ -150,6 +150,11 @@ class ContainerRpcSession {
     await this.rpc?.onTestFilesSkipped(testFiles);
   }
 
+  /** Notify container to unmount active runner iframes for cancelled files */
+  async notifyTestFilesCancelled(testFiles: string[]): Promise<void> {
+    await this.rpc?.onTestFilesCancelled(testFiles);
+  }
+
   /** Grant a run to a test file's frame and navigate it */
   async reloadTestFile(
     testFile: string,

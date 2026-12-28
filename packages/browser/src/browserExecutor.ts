@@ -72,7 +72,9 @@ export async function createBrowserExecutor(
     }
     const map = buildBrowserCoverageMap(
       result.results as TestFileResult[],
-      getCoverageProvider(),
+      context.normalizedConfig.coverage.provider === 'istanbul'
+        ? getCoverageProvider()
+        : null,
     );
     return {
       results: result.results,
@@ -170,6 +172,7 @@ export async function createBrowserExecutor(
         freezeShardedEntries,
         allowEmptyRun: true,
         appliedModifyRstestConfigEnvironments,
+        onTraceEvents: opts?.onTraceEvents,
         signal: abortController.signal,
         env: opts?.env,
         skipInitialRun: true,

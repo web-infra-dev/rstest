@@ -109,6 +109,7 @@ export const createBrowserWatchCoordinator = ({
     testNamePatterns: Map<string, Map<string, string>>;
   };
   const pendingCycleScopes: QueuedCycleScope[] = [];
+  let activeManualCycle = false;
 
   const getOrCreateCycleScope = (
     rawCycle: unknown,
@@ -339,15 +340,15 @@ export const createBrowserWatchCoordinator = ({
     requestedTestPaths?: RequestedTestPaths,
   ): Promise<void> => {
     const isAutoTrigger = requestedTestPaths === undefined;
-    if (isAutoTrigger && !watchState.autoRun) {
-      return;
-    }
+    const pausedAutoSync = isAutoTrigger && !watchState.autoRun;
     try {
       const newProjectEntries = await collectProjectEntries();
       const rerunPlan = planWatchRerun({
         projectEntries: newProjectEntries,
         previousTestFiles: watchState.lastTestFiles,
-        affectedTestFiles: drainPendingAffectedTestFiles(watchState),
+        affectedTestFiles: pausedAutoSync
+          ? []
+          : drainPendingAffectedTestFiles(watchState),
         requestedTestPaths,
         filterTestPaths: filterWatchTestPaths,
       });
@@ -360,8 +361,15 @@ export const createBrowserWatchCoordinator = ({
         watchState.awaitFailureScreenshotCleanups?.() ?? Promise.resolve();
 
       await syncHeadedVisibleFiles(
-        rerunPlan.decision.kind === 'rerun' ? rerunPlan.decision.testPaths : [],
+        !pausedAutoSync && rerunPlan.decision.kind === 'rerun'
+          ? rerunPlan.decision.testPaths
+          : [],
       );
+
+      if (pausedAutoSync) {
+        await failureScreenshotCleanup;
+        return;
+      }
 
       const scopeKind: 'auto' | 'explicit' = isAutoTrigger
         ? 'auto'
@@ -393,6 +401,7 @@ export const createBrowserWatchCoordinator = ({
         targetPaths,
         (rawCycle) => recordPathsForAll(rawCycle, targetPaths, scopeKind),
         updateSnapshot,
+        isAutoTrigger && activeManualCycle ? 'none' : 'all',
       );
       if (rerunPlan.deferredTestPaths) {
         const deferredPaths = rerunPlan.deferredTestPaths;
@@ -504,6 +513,9 @@ export const createBrowserWatchCoordinator = ({
         cancelPromise ??= cancelActiveLanes();
       };
       signal?.addEventListener('abort', onAbort, { once: true });
+      if (!fromInvalidation) {
+        activeManualCycle = true;
+      }
 
       try {
         if (fromInvalidation) {
@@ -651,13 +663,16 @@ export const createBrowserWatchCoordinator = ({
           : (rerunError ?? fatalErrorRef.current ?? undefined);
         return buildRerunOutcome({
           rerunTestPaths,
-          executedFileKeys,
+          executedFileKeys: signal?.aborted ? new Set() : executedFileKeys,
           testTime: Math.max(0, Date.now() - rerunStartTime),
           rawCoverage: signal?.aborted ? [] : rawCoverage,
           unhandledErrors: unhandledError ? [unhandledError] : undefined,
           drainBuildTime: fromInvalidation,
         });
       } finally {
+        if (!fromInvalidation) {
+          activeManualCycle = false;
+        }
         signal?.removeEventListener('abort', onAbort);
         setUpdateSnapshot?.(undefined);
         await cancelPromise;

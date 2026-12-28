@@ -498,4 +498,9 @@ export type ContainerRpcMethods = {
    * run reaches the `bail` limit and drains the remaining files host-side).
    */
   onTestFilesSkipped: (testFiles: string[]) => void | Promise<void>;
+  /**
+   * Release active iframe leases for cancelled test files so their runner
+   * documents unmount immediately and stop timers or network requests.
+   */
+  onTestFilesCancelled: (testFiles: string[]) => void | Promise<void>;
 };

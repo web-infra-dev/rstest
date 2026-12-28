@@ -237,6 +237,12 @@ const createCoordinatorHarness = () => {
     interrupts.push(webkitRow.reportedName);
   }, webkitRow.reportedName);
 
+  let currentFiles: string[] = [fileA.testPath];
+  const recordedBuildOutcomes: Array<{
+    rerunTestPaths: string[];
+    executedFileKeys?: ReadonlySet<string>;
+  }> = [];
+
   session = createBrowserWatchCoordinator({
     rootPath: '/root',
     watchState,
@@ -245,7 +251,7 @@ const createCoordinatorHarness = () => {
     headlessRows: [firefoxRow],
     headedLanes: [headedChromium.lane, headedWebkit.lane],
     collectProjectEntries: async () => [
-      { project: { name: 'web' } as any, testFiles: [fileA.testPath] },
+      { project: { name: 'web' } as any, testFiles: [...currentFiles] },
     ],
     logWatchReady: () => {},
     hasMatchingTestPath: () => true,
@@ -253,14 +259,18 @@ const createCoordinatorHarness = () => {
     fatalErrorRef: { current: null },
     buildRerunOutcome: ({
       rerunTestPaths,
+      executedFileKeys,
       testTime,
-    }): ExecutorCycleOutcome => ({
-      results: [],
-      testResults: [],
-      errors: [],
-      testPaths: rerunTestPaths,
-      duration: { buildTime: 0, testTime },
-    }),
+    }): ExecutorCycleOutcome => {
+      recordedBuildOutcomes.push({ rerunTestPaths, executedFileKeys });
+      return {
+        results: [],
+        testResults: [],
+        errors: [],
+        testPaths: rerunTestPaths,
+        duration: { buildTime: 0, testTime },
+      };
+    },
   });
 
   return {
@@ -272,6 +282,10 @@ const createCoordinatorHarness = () => {
     headlessLane,
     interrupts,
     executedCycles,
+    recordedBuildOutcomes,
+    setCurrentFiles: (files: string[]) => {
+      currentFiles = files;
+    },
     cancelActiveCycle: queuedDriver.cancel,
     getCancelCount: () => cancelCount,
     initialCycleStarted: initialCycleStarted.promise,
@@ -435,5 +449,105 @@ describe('browser watch coordinator concurrency invariants', () => {
       [{ project: 'web (firefox)', testPath: harness.fileA.testPath }],
       [{ project: 'web (chromium)', testPath: harness.fileA.testPath }],
     ]);
+  });
+
+  it('queues auto-run invalidations behind an active manual rerun without interrupting it', async () => {
+    const harness = createCoordinatorHarness();
+    const fileB = '/root/web/b.test.ts';
+    harness.setCurrentFiles([harness.fileA.testPath, fileB]);
+    harness.watchState.lastTestFiles = [
+      harness.fileA,
+      { testPath: fileB, projectName: 'web' },
+    ];
+
+    // Start a manual programmatic rerun (`fromInvalidation: false`) that pauses in headlessLane.
+    const manualRerun = harness.session.runCycle({
+      testPaths: [harness.fileA.testPath],
+      updateSnapshot: 'none',
+      fromInvalidation: false,
+    });
+    await harness.initialCycleStarted;
+    harness.interrupts.length = 0;
+
+    // While the manual rerun is in flight, an auto-run compile affects fileB.
+    harness.watchState.pendingAffectedTestFiles.set('web', new Set([fileB]));
+    await harness.watchSignals.runDispatchRerun();
+    await flushTurn();
+
+    // Auto-run must NOT interrupt the in-flight manual rerun.
+    expect(harness.interrupts).toEqual([]);
+
+    harness.releaseInitialCycle();
+    const manualOutcome = await manualRerun;
+    await harness.watchSignals.awaitSignalledCycle();
+
+    expect(manualOutcome.testPaths).toEqual([harness.fileA.testPath]);
+    expect(harness.executedCycles).toHaveLength(1);
+    expect(harness.executedCycles[0]).toEqual({
+      updateSnapshot: 'none',
+      lanes: ['web (firefox)', 'web (chromium)', 'web (webkit)'],
+      patterns: { 'web (chromium)': undefined, 'web (webkit)': undefined },
+    });
+  });
+
+  it('syncs lastTestFiles while autoRun is paused without scheduling reruns or replaying on resume', async () => {
+    const harness = createCoordinatorHarness();
+    const fileC = '/root/web/c.test.ts';
+    harness.releaseInitialCycle();
+    harness.session.setAutoRun(false);
+
+    // Add fileC while paused and trigger the watch dispatch sync.
+    harness.setCurrentFiles([harness.fileA.testPath, fileC]);
+    await harness.watchSignals.runDispatchRerun();
+
+    expect(harness.executedCycles).toHaveLength(0);
+    expect(harness.watchState.lastTestFiles.map((f) => f.testPath)).toEqual([
+      harness.fileA.testPath,
+      fileC,
+    ]);
+
+    // Delete then recreate fileC while paused — pendingDeletedTestFiles must not retain recreated fileC.
+    harness.setCurrentFiles([harness.fileA.testPath]);
+    await harness.watchSignals.runDispatchRerun();
+    expect(
+      harness.watchState.pendingDeletedTestFiles.map((f) => f.testPath),
+    ).toEqual([fileC]);
+
+    harness.setCurrentFiles([harness.fileA.testPath, fileC]);
+    await harness.watchSignals.runDispatchRerun();
+    expect(harness.watchState.pendingDeletedTestFiles).toEqual([]);
+
+    // Resume autoRun and edit only fileA — only fileA should rerun, not fileC.
+    harness.session.setAutoRun(true);
+    harness.watchState.pendingAffectedTestFiles.set(
+      'web',
+      new Set([harness.fileA.testPath]),
+    );
+    await harness.watchSignals.runDispatchRerun();
+    await harness.watchSignals.awaitSignalledCycle();
+
+    expect(harness.executedCycles).toHaveLength(1);
+    expect(harness.recordedBuildOutcomes.at(-1)?.rerunTestPaths).toEqual([
+      harness.fileA.testPath,
+    ]);
+  });
+
+  it('clears executedFileKeys when a manual cycle is aborted via signal', async () => {
+    const harness = createCoordinatorHarness();
+    const controller = new AbortController();
+
+    const manualRerun = harness.session.runCycle({
+      testPaths: [harness.fileA.testPath],
+      updateSnapshot: 'none',
+      fromInvalidation: false,
+      signal: controller.signal,
+    });
+    await harness.initialCycleStarted;
+    controller.abort();
+    await manualRerun;
+
+    expect(harness.recordedBuildOutcomes.at(-1)?.executedFileKeys?.size).toBe(
+      0,
+    );
   });
 });

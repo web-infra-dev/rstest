@@ -376,7 +376,16 @@ export async function finalizeRunCycle(
   const isFailure =
     results.some((r) => r.status === 'failed') || errors.length > 0;
   const noTestsDiscovered = results.length === 0 && errors.length === 0;
-  const testPaths = outcomes.flatMap((o) => o.testPaths);
+  let testPaths = outcomes.flatMap((o) => o.testPaths);
+  if (cancelled) {
+    const startedPaths = new Set<string>([
+      ...context.stateManager.testModules.map((file) => file.testPath),
+      ...Array.from(context.stateManager.runningModules.keys(), (key) =>
+        key.slice(key.indexOf('\0') + 1),
+      ),
+    ]);
+    testPaths = testPaths.filter((testPath) => startedPaths.has(testPath));
+  }
   const deletedTestPaths = outcomes.flatMap((o) => o.deletedTestPaths ?? []);
 
   if (getInterruptSignal()) {

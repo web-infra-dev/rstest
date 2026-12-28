@@ -193,7 +193,7 @@ export const createHeadedScheduler = async ({
   // config (config-wait) before the host declares its frames un-ready, i.e.
   // CONFIG_WAIT_TIMEOUT_MS <= RUNNER_FRAMES_READY_TIMEOUT_MS.
   const RUNNER_FRAMES_READY_TIMEOUT_MS = 30_000;
-  const SKIPPED_FILES_NOTIFY_TIMEOUT_MS = 1_000;
+  const UI_NOTIFY_TIMEOUT_MS = 1_000;
 
   let containerState = isWatchMode
     ? watchState.headedContainers.get(containerId)
@@ -694,30 +694,29 @@ export const createHeadedScheduler = async ({
     );
   };
 
-  // UI-only notification: `ContainerRpcSession` configures birpc with
+  // UI-only notifications: `ContainerRpcSession` configures birpc with
   // `timeout: -1`, so an unresponsive container renderer would otherwise wedge
-  // a bailed cycle indefinitely. Bound the wait, release immediately on abort,
-  // and swallow transport errors so UI sync never blocks bail finalization.
-  const notifySkippedFiles = async (skippedPaths: string[]): Promise<void> => {
-    if (skippedPaths.length === 0 || aborted) {
+  // bail finalization or cycle cancellation indefinitely. Bound the wait,
+  // release immediately on abort, and swallow transport errors.
+  const notifyContainerUi = async (
+    label: string,
+    sendNotification: () => Promise<void>,
+  ): Promise<void> => {
+    if (aborted) {
       return;
     }
     let timeoutId: NodeJS.Timeout | undefined;
     try {
-      const notify = rpcSession
-        .notifyTestFilesSkipped(skippedPaths)
-        .catch((error) => {
-          logger.debug(
-            `[Headed] Failed to notify UI of skipped files: ${error}`,
-          );
-        });
+      const notify = sendNotification().catch((error) => {
+        logger.debug(`[Headed] Failed to notify UI of ${label}: ${error}`);
+      });
       const timeout = new Promise<void>((resolve) => {
         timeoutId = setTimeout(() => {
           logger.debug(
-            `[Headed] Timed out notifying UI of ${skippedPaths.length} skipped file(s) after ${SKIPPED_FILES_NOTIFY_TIMEOUT_MS}ms`,
+            `[Headed] Timed out notifying UI of ${label} after ${UI_NOTIFY_TIMEOUT_MS}ms`,
           );
           resolve();
-        }, SKIPPED_FILES_NOTIFY_TIMEOUT_MS);
+        }, UI_NOTIFY_TIMEOUT_MS);
         timeoutId.unref();
       });
       await Promise.race([notify, timeout, abortDeferred.promise]);
@@ -726,6 +725,26 @@ export const createHeadedScheduler = async ({
         clearTimeout(timeoutId);
       }
     }
+  };
+
+  const notifySkippedFiles = async (skippedPaths: string[]): Promise<void> => {
+    if (skippedPaths.length === 0) {
+      return;
+    }
+    await notifyContainerUi(`${skippedPaths.length} skipped file(s)`, () =>
+      rpcSession.notifyTestFilesSkipped(skippedPaths),
+    );
+  };
+
+  const notifyCancelledFiles = async (
+    cancelledPaths: string[],
+  ): Promise<void> => {
+    if (cancelledPaths.length === 0) {
+      return;
+    }
+    await notifyContainerUi(`${cancelledPaths.length} cancelled file(s)`, () =>
+      rpcSession.notifyTestFilesCancelled(cancelledPaths),
+    );
   };
 
   const emitSkippedFiles = async (
@@ -866,9 +885,12 @@ export const createHeadedScheduler = async ({
     updateSnapshot: SnapshotUpdateState,
     testNamePatterns: Map<string, string> = new Map(),
   ): Promise<unknown[]> => {
-    await refreshHostConfig(updateSnapshot);
-    rawCoverage = [];
     const generation = cycleGeneration;
+    await refreshHostConfig(updateSnapshot);
+    if (isReloadStopped(generation)) {
+      return [];
+    }
+    rawCoverage = [];
     // Claimed in this synchronous prefix, before reloading suspends, so
     // nothing this cycle does can change what it runs or which patterns it
     // takes.
@@ -898,8 +920,10 @@ export const createHeadedScheduler = async ({
 
   const cancelActiveRun = async (): Promise<void> => {
     cycleGeneration += 1;
+    const cancelledPaths = runs.getOpenTestPaths();
     runs.retainPaths([]);
     releaseFrameSetWaiters();
+    await notifyCancelledFiles(cancelledPaths);
   };
 
   const syncFileSet = async (

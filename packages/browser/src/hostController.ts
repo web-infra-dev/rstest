@@ -613,29 +613,30 @@ export const runBrowserController = async (
     // Match `headlessScheduler`'s exact first-acquisition launch order so a
     // capped pool (e.g. `pool.maxWorkers: 1`) prewarms the first browser that
     // will run rather than evicting it before use.
-    const prewarmLaunchKeys = configOnly
-      ? undefined
-      : [
-          ...new Set(
-            expandToRows(
-              projectEntries.flatMap((entry) => {
-                const matchedFiles =
-                  isWatchMode && context.fileFilters !== undefined
-                    ? filterFiles(
-                        entry.testFiles,
-                        context.fileFilters,
-                        context.rootPath,
-                      )
-                    : entry.testFiles;
-                return matchedFiles.map((testPath) => ({
-                  testPath: normalize(testPath),
-                  projectName: entry.project.name,
-                }));
-              }),
-              groupRowsByProject(headlessRows),
-            ).map(({ row }) => row.launchKey),
-          ),
-        ];
+    const prewarmLaunchKeys =
+      configOnly || skipInitialRun
+        ? undefined
+        : [
+            ...new Set(
+              expandToRows(
+                projectEntries.flatMap((entry) => {
+                  const matchedFiles =
+                    isWatchMode && context.fileFilters !== undefined
+                      ? filterFiles(
+                          entry.testFiles,
+                          context.fileFilters,
+                          context.rootPath,
+                        )
+                      : entry.testFiles;
+                  return matchedFiles.map((testPath) => ({
+                    testPath: normalize(testPath),
+                    projectName: entry.project.name,
+                  }));
+                }),
+                groupRowsByProject(headlessRows),
+              ).map(({ row }) => row.launchKey),
+            ),
+          ];
     try {
       runtime = await createBrowserRuntime({
         context,
@@ -823,10 +824,13 @@ export const runBrowserController = async (
         : rerunPathSet.has(result.testPath);
     const rerunResults = context.reporterResults.results.filter(matchesCycle);
     // Watch coverage is per-cycle on both transports: only the files this
-    // rerun executed are reported.
+    // rerun executed are reported. Only merge client-side Istanbul counters
+    // when Istanbul is active; passing `null` for V8 still strips `result.coverage`.
     const coverageMap = buildBrowserCoverageMap(
       rerunResults,
-      resolveCoverageProvider(),
+      context.normalizedConfig.coverage.provider === 'istanbul'
+        ? resolveCoverageProvider()
+        : null,
     );
 
     return {

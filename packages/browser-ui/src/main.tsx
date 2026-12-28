@@ -291,6 +291,27 @@ const BrowserRunner: React.FC<{
     });
   }, []);
 
+  const handleTestFilesCancelled = useCallback((files: string[]) => {
+    if (files.length === 0) {
+      return;
+    }
+    leasesRef.current.release(files);
+    // Commit synchronously before the RPC reply so cancelled runner iframes
+    // unmount before the host starts a follow-up rerun.
+    flushSync(() => {
+      bumpLeases();
+      setFileStates((prev) => {
+        const next = { ...prev };
+        for (const file of files) {
+          if (next[file]?.status === 'running') {
+            next[file] = { status: 'idle' };
+          }
+        }
+        return next;
+      });
+    });
+  }, []);
+
   const containerId =
     options.containerId ??
     new URLSearchParams(window.location.search).get('containerId') ??
@@ -303,6 +324,7 @@ const BrowserRunner: React.FC<{
     containerId,
     options?.wsToken,
     handleTestFilesSkipped,
+    handleTestFilesCancelled,
   );
 
   // Consolidated effect for handling testFiles changes

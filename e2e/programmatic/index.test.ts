@@ -3,7 +3,10 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from '@rstest/core';
 import { join as joinPosix } from 'pathe';
 import { BROWSER_PORTS } from '../browser-mode/fixtures/ports';
-import { shouldRunFirefoxBrowserTests } from '../browser-mode/utils';
+import {
+  shouldRunFirefoxBrowserTests,
+  shouldRunHeadedBrowserTests,
+} from '../browser-mode/utils';
 import { parseMarkerPayload, runRstestCli } from '../scripts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -824,10 +827,14 @@ describe('programmatic createRstest', () => {
     });
     expect(result.cancelledFlag).toBe(true);
     expect(result.cancelledStatus).toBe('failed');
+    expect(result.cancelledRerunPaths).toEqual(['slow.test.ts']);
     expect(result.cancelElapsedMs).toBeLessThan(15_000);
     expect(result.afterCancelStatus).toBe('failed');
     expect(result.afterCancelBetaStatus).toBe('passed');
     expect(result.afterCancelRerunPaths).toEqual(['beta.test.ts']);
+    expect(result.afterPausedDeleteStatus).toBe('passed');
+    expect(result.afterPausedDeleteHasSnap).toBe(false);
+    expect(result.globalSetupTeardownRanOnMidSetupClose).toBe(true);
     expect(result.reporterPairsBalanced).toBe(true);
     expect(result.coverageEnabledAfterOn).toBe(true);
     expect(result.v8OnFiles).toContain('math.ts');
@@ -879,7 +886,9 @@ describe('programmatic createRstest', () => {
     const result = parsePayload(cli.stdout);
 
     expect(execution.exitCode).toBe(0);
-    expect(result.lazyBootSucceededWithoutLaunching).toBe(true);
+    expect(result.launchedBeforeRerun).toBe(false);
+    expect(result.launchedOnFirstRerun).toBe(true);
+    expect(result.lazyRerunStatus).toBe('error');
     expect(result.bootState).toEqual({
       autoRun: false,
       coverageEnabled: false,
@@ -893,6 +902,7 @@ describe('programmatic createRstest', () => {
       passedCases: ['case a1 edited'],
       hasCoverage: false,
     });
+    expect(result.browserTraceHasCaseEvent).toBe(true);
     expect(result.streamedEventsSample).toEqual([
       'start:1',
       'fileStart:dom-a.test.ts',
@@ -907,8 +917,20 @@ describe('programmatic createRstest', () => {
       rerunTestPaths: ['dom-b.test.ts'],
       hasCoverage: false,
     });
+    expect(result.manualSlowSummary).toEqual({
+      status: 'passed',
+      cancelled: false,
+      rerunTestPaths: ['manual-slow.test.ts'],
+      passedCases: ['manual slow case'],
+    });
+    expect(result.queuedAutoAfterManual).toEqual({
+      status: 'passed',
+      rerunTestPaths: ['dom-b.test.ts'],
+      hasCoverage: false,
+    });
     expect(result.cancelledFlag).toBe(true);
     expect(result.cancelledStatus).toBe('passed');
+    expect(result.cancelledRerunPaths).toEqual(['slow-browser.test.ts']);
     expect(result.cancelElapsedMs).toBeLessThan(15_000);
     expect(result.afterCancelStatus).toBe('passed');
     expect(result.afterCancelPaths).toEqual(['dom-b.test.ts']);
@@ -917,7 +939,37 @@ describe('programmatic createRstest', () => {
     expect(result.v8OnFiles).toContain('domHelper.ts');
     expect(result.coverageEnabledOff).toBe(false);
     expect(result.v8OffHasCoverage).toBe(false);
+    expect(result.istanbulToV8).toEqual({
+      istanbulFiles: expect.arrayContaining(['domHelper.ts']),
+      v8Files: ['domHelper.ts'],
+      v8FnHits: { 0: 1 },
+    });
   });
+
+  it.runIf(shouldRunHeadedBrowserTests)(
+    'unmounts cancelled headed runner iframes immediately so timers stop before follow-up reruns',
+    async ({ onTestFinished }) => {
+      const { cli } = await runRstestCli({
+        command: 'node',
+        args: [
+          'run-watch-controls-browser-headed.mjs',
+          String(BROWSER_PORTS['programmatic-runner']),
+        ],
+        onTestFinished,
+        options: { nodeOptions: { cwd: fixturesDir } },
+      });
+
+      const execution = await cli.exec;
+      const result = parsePayload(cli.stdout);
+
+      expect(execution.exitCode).toBe(0);
+      expect(result.cancelled).toBe(true);
+      expect(result.pingsBeforeCancel).toBeGreaterThan(0);
+      expect(result.extraPingsAfterCancel).toBe(0);
+      expect(result.fastStatus).toBe('passed');
+      expect(result.fastRerunPaths).toEqual(['fast.test.ts']);
+    },
+  );
 
   it('runs unified and project-scoped reruns on mixed Node + Browser warm watch sessions', async ({
     onTestFinished,

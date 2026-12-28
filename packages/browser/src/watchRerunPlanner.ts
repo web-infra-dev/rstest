@@ -274,6 +274,20 @@ export const commitWatchFileSetUpdate = (
   if (!update) {
     return;
   }
+  if (watchState.pendingDeletedTestFiles.length > 0) {
+    const currentKeys = new Set(
+      update.currentTestFiles.map(
+        (file) => `${file.projectName}:${getTestPathKey(file.testPath)}`,
+      ),
+    );
+    watchState.pendingDeletedTestFiles =
+      watchState.pendingDeletedTestFiles.filter(
+        (file) =>
+          !currentKeys.has(
+            `${file.projectName}:${getTestPathKey(file.testPath)}`,
+          ),
+      );
+  }
   watchState.pendingDeletedTestFiles.push(...update.deletedTestFiles);
   watchState.lastTestFiles = update.currentTestFiles;
 };

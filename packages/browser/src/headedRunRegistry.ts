@@ -161,6 +161,16 @@ export const createHeadedRunRegistry = () => {
       return runsById.get(runId)?.phase === 'open';
     },
 
+    getOpenTestPaths(): string[] {
+      const paths = new Set<string>();
+      for (const record of runsById.values()) {
+        if (record.phase === 'open') {
+          paths.add(record.testPath);
+        }
+      }
+      return [...paths];
+    },
+
     /**
      * A run whose fixture cleanup never finishes will never send its
      * terminal message — a way to go silent that no other deadline covers,

@@ -1139,6 +1139,7 @@ async function executeTests(
       } else {
         await browserExecutor.prepareWatch?.({
           env: browserWatchEnv,
+          onTraceEvents: forwardBrowserTraceEvents,
         });
         watchDriver.markSettled([browserExecutor]);
       }

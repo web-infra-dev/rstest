@@ -1020,4 +1020,62 @@ describe('programmatic watch cycle controls', () => {
       'end:passed',
     ]);
   });
+
+  it('filters cancelled cycle rerunTestPaths to files that actually started or completed', async () => {
+    const context = createContext();
+    const capturedRerunPaths: string[][] = [];
+    context.reporters.push(
+      createResultReporter(context, {
+        onResult(result) {
+          capturedRerunPaths.push(result.rerunTestPaths);
+        },
+      }).reporter,
+    );
+    const driver = createDriver(context);
+    const sink = createRunnerEventSink(
+      context,
+      context.projects[0]!.normalizedConfig,
+    );
+
+    let releaseFirstCycleStart!: () => void;
+    const firstCycleStarted = new Promise<void>((resolve) => {
+      releaseFirstCycleStart = resolve;
+    });
+
+    const executor: TestExecutor = {
+      name: 'node',
+      projects: [],
+      init: async () => {},
+      close: async () => {},
+      runCycle: async (options) => {
+        await options.onSelected?.([
+          { testPath: '/started.test.ts', project: 'node-a' },
+          { testPath: '/queued.test.ts', project: 'node-a' },
+        ]);
+        await sink.onTestFileStart({
+          testId: 'file:/started.test.ts',
+          testPath: '/started.test.ts',
+          project: 'node-a',
+          tests: [],
+        });
+        releaseFirstCycleStart();
+        await new Promise<void>((resolve) => {
+          options.signal?.addEventListener('abort', () => resolve(), {
+            once: true,
+          });
+        });
+        return {
+          ...emptyOutcome(),
+          testPaths: ['/started.test.ts', '/queued.test.ts'],
+        };
+      },
+    };
+
+    const pending = driver.runExecutorsCycle([executor], { mode: 'all' });
+    await firstCycleStarted;
+    await driver.cancelActiveRuns();
+    await pending;
+
+    expect(capturedRerunPaths).toEqual([['/started.test.ts']]);
+  });
 });

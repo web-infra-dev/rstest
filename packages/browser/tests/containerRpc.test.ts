@@ -51,6 +51,7 @@ const connectClient = async (
       reloadTestFile: async () => {},
       onHostConfigUpdate: async () => {},
       onTestFilesSkipped: async () => {},
+      onTestFilesCancelled: async () => {},
       ...containerMethods,
     },
     {

@@ -136,6 +136,8 @@ describe('createHeadedScheduler', () => {
     onReload,
     onFatal,
     notifySkipped,
+    notifyCancelled,
+    onUpdateHostConfig,
   }: {
     bail?: number;
     files: string[];
@@ -146,6 +148,8 @@ describe('createHeadedScheduler', () => {
     onReload?: (testPath: string, runId: string) => void;
     onFatal?: (payload: FatalPayload) => Promise<void>;
     notifySkipped?: () => Promise<void>;
+    notifyCancelled?: (testFiles: string[]) => Promise<void>;
+    onUpdateHostConfig?: () => Promise<void>;
   }) => {
     let failedCount = 0;
     let contextIndex = 0;
@@ -153,6 +157,7 @@ describe('createHeadedScheduler', () => {
     const hostReady = Promise.withResolvers<HostRpcMethods>();
     const reloaded: string[] = [];
     const skipped: string[][] = [];
+    const cancelled: string[][] = [];
     const completed: RawTestFileResult[] = [];
     const abortHandlers: Array<() => void> = [];
     const fatalErrorRef: { current: Error | null } = { current: null };
@@ -222,7 +227,13 @@ describe('createHeadedScheduler', () => {
                   skipped.push(testFiles);
                   await notifySkipped?.();
                 },
-                updateHostConfig: async () => {},
+                notifyTestFilesCancelled: async (testFiles: string[]) => {
+                  cancelled.push(testFiles);
+                  await notifyCancelled?.(testFiles);
+                },
+                updateHostConfig: async () => {
+                  await onUpdateHostConfig?.();
+                },
               };
             },
           },
@@ -297,6 +308,7 @@ describe('createHeadedScheduler', () => {
       hostReady: hostReady.promise,
       reloaded,
       skipped,
+      cancelled,
       completed,
       fatalErrorRef,
       abort: () => abortHandlers.forEach((fn) => fn()),
@@ -305,7 +317,11 @@ describe('createHeadedScheduler', () => {
       },
       reset: () => {
         failedCount = 0;
-        reloaded.length = completed.length = skipped.length = 0;
+        reloaded.length =
+          completed.length =
+          skipped.length =
+          cancelled.length =
+            0;
       },
     };
   };
@@ -573,6 +589,97 @@ describe('createHeadedScheduler', () => {
       expect(recovered.page.goto).toHaveBeenCalledTimes(1);
     },
   );
+
+  it('aborts runScope without reloading files if cancelActiveRun fires during refreshHostConfig', async () => {
+    const configUpdateStarted = Promise.withResolvers<void>();
+    const releaseConfigUpdate = Promise.withResolvers<void>();
+    const h = createSchedulerHarness({
+      files: ['/a.test.ts'],
+      completeAs: () => 'passed',
+      onUpdateHostConfig: async () => {
+        configUpdateStarted.resolve();
+        await releaseConfigUpdate.promise;
+      },
+    });
+
+    const lane = await h.start();
+    h.reset();
+
+    const rerunPromise = lane.runScope(['/a.test.ts'], 'none');
+    await configUpdateStarted.promise;
+    await lane.cancelActiveRun();
+    releaseConfigUpdate.resolve();
+
+    await expect(rerunPromise).resolves.toEqual([]);
+    expect(h.reloaded).toEqual([]);
+  });
+
+  it('notifies the container to unmount only active open runs on cancelActiveRun and bounds hung RPCs', async () => {
+    let completeAll = true;
+    const cancelTargetStarted = Promise.withResolvers<void>();
+    const direct = createSchedulerHarness({
+      files: ['/a.test.ts', '/b.test.ts'],
+      onReload: (testPath, runId) => {
+        if (completeAll || testPath === '/a.test.ts') {
+          void direct.dispatch('file-complete', runId, {
+            testId: `file:${testPath}`,
+            status: 'passed',
+            name: '',
+            testPath,
+            project: 'browser',
+            results: [],
+          } satisfies RawTestFileResult);
+        } else {
+          cancelTargetStarted.resolve();
+        }
+      },
+      notifyCancelled: async () => {},
+    });
+    const directLane = await direct.start();
+    direct.reset();
+    completeAll = false;
+    const activeRerun = directLane.runScope(
+      ['/a.test.ts', '/b.test.ts'],
+      'none',
+    );
+    await cancelTargetStarted.promise;
+    await directLane.cancelActiveRun();
+    await activeRerun;
+    // `/a.test.ts` already finished; only the in-flight `/b.test.ts` is unmounted.
+    expect(direct.cancelled).toEqual([['/b.test.ts']]);
+    expect(direct.fatalErrorRef.current).toBeNull();
+
+    // A hung or rejecting `notifyTestFilesCancelled` RPC must still resolve cleanly.
+    let completeHung = true;
+    const hungStarted = Promise.withResolvers<void>();
+    const hung = createSchedulerHarness({
+      files: ['/a.test.ts'],
+      onReload: (testPath, runId) => {
+        if (completeHung) {
+          void hung.dispatch('file-complete', runId, {
+            testId: `file:${testPath}`,
+            status: 'passed',
+            name: '',
+            testPath,
+            project: 'browser',
+            results: [],
+          } satisfies RawTestFileResult);
+        } else {
+          hungStarted.resolve();
+        }
+      },
+      notifyCancelled: () => new Promise<void>(() => {}),
+    });
+    const hungLane = await hung.start();
+    hung.reset();
+    completeHung = false;
+    const hungRerun = hungLane.runScope(['/a.test.ts'], 'none');
+    await hungStarted.promise;
+    await hungLane.cancelActiveRun();
+    await hungRerun;
+    expect(hung.cancelled).toEqual([['/a.test.ts']]);
+    expect(hung.fatalErrorRef.current).toBeNull();
+  });
 });
 
 describe('closeSecondaryPages', () => {

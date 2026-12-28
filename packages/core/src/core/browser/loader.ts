@@ -62,6 +62,7 @@ export type BrowserTestExecutor = TestExecutor &
     /** Boot the warm watch runtime without running initial tests. */
     prepareWatch?(options?: {
       env?: Record<string, string | undefined>;
+      onTraceEvents?: BrowserTestRunOptions['onTraceEvents'];
     }): Promise<void>;
     /** Toggle automatic file-change reruns while keeping compilers warm. */
     setAutoRun?(enabled: boolean): void;

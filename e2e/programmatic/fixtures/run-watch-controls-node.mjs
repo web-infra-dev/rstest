@@ -116,6 +116,7 @@ try {
     cwd: root,
     config: {
       include: ['*.test.ts'],
+      pool: { type: 'forks', maxWorkers: 1 },
       reporters: [],
     },
   });
@@ -247,10 +248,11 @@ it('snapshot case', () => {
   // Disable autoRun before cancel & coverage checks to avoid spurious file triggers.
   watcher.setAutoRun(false);
 
-  // 3. Session-preserving cancel() on a slow/hanging test + immediate recovery
+  // 3. Session-preserving cancel() on a slow/hanging test (with queued beta
+  // under maxWorkers: 1) + immediate recovery + paused deletion cleanup.
   await rm(slowMarker, { force: true });
   const cancelStartMs = Date.now();
-  const slowRerunPromise = watcher.rerun({ filters: ['slow'] });
+  const slowRerunPromise = watcher.rerun({ filters: ['slow', 'beta'] });
   await waitForCondition(
     () => fileExists(slowMarker),
     'slow test start marker',
@@ -261,6 +263,13 @@ it('snapshot case', () => {
 
   // Immediate follow-up rerun on the same warm session must succeed cleanly.
   const afterCancelRerun = await watcher.rerun({ filters: ['beta'] });
+
+  // Delete the failing snap.test.ts while autoRun is paused; once the
+  // incremental compile syncs the baseline, a manual rerun of beta.test.ts must
+  // drop snap.test.ts's stale failure from results/summary/status.
+  await rm(snapTest, { force: true });
+  await sleep(600);
+  const afterPausedDeleteRerun = await watcher.rerun({ filters: ['beta'] });
 
   // 4. Dynamic V8 coverage toggling + one-shot coverage + Istanbul rejection
   await watcher.setCoverage({
@@ -485,6 +494,58 @@ it('istanbul gamma', () => {
   await virtualSetupWatcher.close();
   openWatchers.delete(virtualSetupWatcher);
 
+  // 7. Closing a watch session booted with `initialRun: false` while the first
+  // manual `rerun()` is mid-async `globalSetup` must still run its teardown.
+  const globalSetupRoot = join(root, 'global-setup-close');
+  const setupStartedMarker = join(globalSetupRoot, 'setup-started.marker');
+  const teardownRanMarker = join(globalSetupRoot, 'teardown-ran.marker');
+  await mkdir(globalSetupRoot, { recursive: true });
+  await writeFile(
+    join(globalSetupRoot, 'globalSetup.ts'),
+    `import { writeFileSync } from 'node:fs';
+
+export default async function setup() {
+  writeFileSync(${JSON.stringify(setupStartedMarker)}, 'started');
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  return async () => {
+    writeFileSync(${JSON.stringify(teardownRanMarker)}, 'teardown');
+  };
+}
+`,
+  );
+  await writeFile(
+    join(globalSetupRoot, 'basic.test.ts'),
+    `import { expect, it } from '@rstest/core';
+
+it('basic', () => {
+  expect(1 + 1).toBe(2);
+});
+`,
+  );
+  const gsRstest = await createRstest({
+    cwd: globalSetupRoot,
+    config: {
+      include: ['*.test.ts'],
+      globalSetup: ['./globalSetup.ts'],
+      reporters: [],
+    },
+  });
+  const gsWatcher = await gsRstest.watch({
+    initialRun: false,
+    autoRun: false,
+  });
+  openWatchers.add(gsWatcher);
+  const gsRerunPromise = gsWatcher.rerun().catch(() => null);
+  await waitForCondition(
+    () => fileExists(setupStartedMarker),
+    'globalSetup start marker',
+  );
+  await gsWatcher.close();
+  openWatchers.delete(gsWatcher);
+  await gsRerunPromise;
+  const globalSetupTeardownRanOnMidSetupClose =
+    await fileExists(teardownRanMarker);
+
   const payload = {
     oneShotStatus: oneShotResult.status,
     runReporterEvents,
@@ -499,12 +560,18 @@ it('istanbul gamma', () => {
     snapMismatchAutoCycle,
     cancelledFlag: cancelledResult.cancelled,
     cancelledStatus: cancelledResult.status,
+    cancelledRerunPaths: cancelledResult.rerunTestPaths.map(basenameOf),
     cancelElapsedMs,
     afterCancelStatus: afterCancelRerun.status,
     afterCancelBetaStatus: afterCancelRerun.results.find(
       (r) => basenameOf(r.testPath) === 'beta.test.ts',
     )?.status,
     afterCancelRerunPaths: afterCancelRerun.rerunTestPaths.map(basenameOf),
+    afterPausedDeleteStatus: afterPausedDeleteRerun.status,
+    afterPausedDeleteHasSnap: afterPausedDeleteRerun.results.some(
+      (r) => basenameOf(r.testPath) === 'snap.test.ts',
+    ),
+    globalSetupTeardownRanOnMidSetupClose,
     reporterPairsBalanced: runStartCount === runEndCount && runStartCount > 0,
     coverageEnabledAfterOn,
     v8OnFiles,
