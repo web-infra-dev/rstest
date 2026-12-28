@@ -11,9 +11,11 @@ export function runInSharedWorker(): Promise<void> | void {
     void pending.then(() => {
       setTimeout(() => {
         finish();
-        throw new Error('LATE_EXCEPTION');
+        throw new Error('LATE_EXCEPTION', {
+          cause: new TypeError('LATE_CAUSE', { cause: () => {} }),
+        });
       }, 0).unref();
-      throw new Error('LATE_REJECTION');
+      throw new Error('LATE_REJECTION', { cause: () => {} });
     });
     return;
   }

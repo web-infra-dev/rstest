@@ -6,6 +6,7 @@ import {
   FIXTURE_CLEANUP_TIMEOUT_MS,
   WORKER_CLEANUP_TIMEOUT_MS,
 } from '../utils/constants';
+import { fromSerializedError } from '../utils/error';
 import type { PoolWorker } from './poolWorker';
 import {
   type CollectTaskResult,
@@ -518,7 +519,7 @@ export class PoolRunner {
         this.onTestEnvironmentFallback?.(response.fallback);
         return;
       case 'unhandledError':
-        this.onUnhandledError?.(deserializeError(response.error));
+        this.onUnhandledError?.(fromSerializedError(response.error));
         return;
       case 'fatal_error': {
         const error = deserializeError(response.error);

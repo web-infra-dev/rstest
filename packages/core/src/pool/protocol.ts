@@ -2,6 +2,7 @@ import type {
   ListCommandResult,
   RawTestFileResult,
   RunWorkerOptions,
+  SerializedError,
 } from '../types';
 import { isError } from '../utils/isError';
 
@@ -81,7 +82,7 @@ export type WorkerRssSample = NodeJS.MemoryUsage & {
 export type WorkerResponse =
   | { type: 'started'; pid: number; threadId?: number }
   | { type: 'memory'; sample: WorkerRssSample }
-  | { type: 'unhandledError'; error: TransportSerializedError }
+  | { type: 'unhandledError'; error: SerializedError }
   | { type: 'cleanupFinished'; error?: TransportSerializedError }
   | {
       type: 'workerCleanupStarted';

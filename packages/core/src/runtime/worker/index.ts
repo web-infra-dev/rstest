@@ -11,6 +11,7 @@ import {
 } from '../../pool/protocol';
 import { LOST_IPC_MESSAGE_HINT } from '../../utils/constants';
 import { ENV } from '../../utils/env';
+import { toSerializedError } from '../../utils/error';
 import { channel } from './channels';
 import { initWorkerCompileCache } from './compileCache';
 import { runInPool } from './runInPool';
@@ -118,7 +119,8 @@ const handleProcessError = (
 ): void => {
   if (dyingFromFatal) return;
   if (isFromCompletedFile()) {
-    const error = serializeError(err);
+    // A user-provided cause can contain values that IPC cannot clone.
+    const error = toSerializedError(err);
     if (!error.name || error.name === 'Error') error.name = type;
     send({ type: 'unhandledError', error });
     return;

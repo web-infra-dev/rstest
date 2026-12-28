@@ -139,6 +139,10 @@ describe('test worker behavior', () => {
           expect.objectContaining({
             name: 'uncaughtException',
             message: 'LATE_EXCEPTION',
+            cause: expect.objectContaining({
+              name: 'TypeError',
+              message: 'LATE_CAUSE',
+            }),
           }),
         ]),
       );
