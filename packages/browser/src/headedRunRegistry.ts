@@ -16,7 +16,7 @@ const RUN_BOOT_DEADLINE_MS = 45_000;
 /**
  * The single owner of every headed run's identity and settlement.
  *
- * Ownership model (see packages/browser/AGENTS.md): the host MINTS a run's
+ * Ownership model: the host MINTS a run's
  * identity here, synchronously, before the reload RPC leaves the process — so
  * there is no window in which a run exists on the wire but not in this table.
  * The container confers that identity on whatever document boots into the

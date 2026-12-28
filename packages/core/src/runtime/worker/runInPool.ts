@@ -201,9 +201,8 @@ let isTeardown = false;
  *
  * The scheduler restricts non-VM reuse to tasks whose `environmentKey` matches
  * (`Pool.wakeWaiters`). VM workers create a new environment per file. No
- * teardown runs at worker exit — the host owns termination (see
- * `pool/AGENTS.md`) and process death reclaims the environment, same as the
- * kept module cache.
+ * teardown runs at worker exit — the host owns termination and process death
+ * reclaims the environment, same as the kept module cache.
  */
 let activeEnvironmentKey: string | undefined;
 /**

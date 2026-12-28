@@ -6,12 +6,10 @@
   "dependencies": {
     "@rsdoctor/core": "^2.0.5",
     "@rstest/core": "workspace:*",
-    "marked": "^18.4.2",
     "path-serializer": "0.8.1",
     "rsbuild-plugin-arethetypeswrong": "^0.4.0",
     "rsbuild-plugin-publint": "^1.0.0",
     "rstack": "catalog:",
-    "shell-quote": "^1.12.0",
     "webpack-license-plugin": "^4.5.1"
   }
 }

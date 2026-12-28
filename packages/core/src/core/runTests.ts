@@ -517,6 +517,7 @@ async function executeTests(
     // The host resolves the rerun scope before signalling (its file-set diff is
     // consumed once), so the hint's filters are the scope this trigger asked
     // for — the cycle's own is that, plus whatever any signal folded into it.
+    // Keep non-async so folded cycles return the exact Promise identity expected by browserWatchCoordinator.
     executor.onInvalidate(({ fileFilters, updateSnapshot }) =>
       watchDriver.runCycle(executor, {
         mode: 'on-demand',
