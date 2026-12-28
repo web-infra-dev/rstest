@@ -70,6 +70,51 @@ describe('node pool e2e', () => {
     },
   );
 
+  // VM pools reuse workers even with `isolate: true`.
+  it.for([
+    { pool: 'forks', isolate: false },
+    { pool: 'threads', isolate: false },
+    { pool: 'vmForks', isolate: true },
+    { pool: 'vmThreads', isolate: true },
+  ])(
+    'does not add an async storage for each file a worker runs: %j',
+    async ({ pool, isolate }, { onTestFinished }) => {
+      // AsyncContextFrame never copies storages, so opt out of it where it is
+      // the default (Node 24 and later).
+      const flag = '--no-async-context-frame';
+      const { cli, expectExecSuccess } = await runRstestCli({
+        command: 'rstest',
+        args: [
+          'run',
+          '--pool',
+          pool,
+          '--pool.maxWorkers',
+          '1',
+          '--isolate',
+          String(isolate),
+        ],
+        onTestFinished,
+        options: {
+          nodeOptions: {
+            cwd: join(__dirname, './fixtures/async-storage'),
+            env: {
+              NODE_OPTIONS: process.allowedNodeEnvironmentFlags.has(flag)
+                ? flag
+                : undefined,
+            },
+          },
+        },
+      });
+
+      await expectExecSuccess();
+      const files = [
+        ...cli.stdout.matchAll(/worker (\d+:\d+) storages (\d+)/g),
+      ];
+      expect(new Set(files.map(([, worker]) => worker)).size).toBe(1);
+      expect(files.map(([, , storages]) => storages)).toEqual(['1', '1']);
+    },
+  );
+
   it.for(['vmForks', 'vmThreads'])(
     'preserves a spied builtin namespace with CJS output in %s',
     async (pool, { onTestFinished }) => {
