@@ -270,7 +270,7 @@ export default defineConfig({
 | `true`                                                  | 开启失败截图，重跑测试文件前清理该文件之前的截图。 |
 | `{ clean: false }` <ApiMeta sup addedVersion="1.0.0" /> | 开启失败截图，在多次运行间保留该文件的截图。       |
 
-开启截图后，每次测试失败时，Rstest 都会在项目根目录的 `.rstest/screenshots/` 下保存一张 PNG 截图。即使重试通过或跳过，仍可查看之前失败时的截图。仅由 `toMatchScreenshot()` 对比或基准不匹配导致的失败不会重复生成失败截图（不稳定截图超时与其他失败仍会正常截图）。
+开启截图后，每次测试尝试失败时，Rstest 都会在项目根目录的 `.rstest/screenshots/` 下保存一张 PNG 截图；仅由 `toMatchScreenshot()` 对比不匹配或缺少基准导致的失败除外。即使重试通过或跳过，之前失败尝试已保存的截图仍可查看。
 
 每个测试文件都有自己的截图子目录。同一文件在不同项目或浏览器下运行时，截图也会分开保存。文件名由用例名和 UTC 时间（`YYYYMMDD-HHmmss`）组成，例如 `login-failed-20261127-100245.png`。如果文件名已存在，Rstest 会在 `.png` 前依次加上 `-2`、`-3` 等后缀。保存的截图会挂载到测试结果的 `TestResult.attachments` 中，随终端输出展示，并写入 `md` 和 `json` 报告。
 

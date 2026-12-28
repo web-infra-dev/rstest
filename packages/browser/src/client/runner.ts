@@ -920,30 +920,34 @@ const run = async () => {
           syncCurrentTask();
           dispatchRunnerLifecycle('case-start', test);
         },
-        onTestCaseFailure: async (test) => {
+        onTestCaseFailure: (test) => {
+          if (!projectRuntime.screenshotFailures) {
+            return Promise.resolve();
+          }
           if (
-            !projectRuntime.screenshotFailures ||
-            (test.errors?.length &&
-              test.errors.every(
-                (error) => error.name === SCREENSHOT_MISMATCH_ERROR_NAME,
-              ))
+            test.errors?.length &&
+            test.errors.every(
+              (error) => error.name === SCREENSHOT_MISMATCH_ERROR_NAME,
+            )
           ) {
-            return;
+            return false;
           }
-          try {
-            await callBrowserRpc<string>({
-              kind: 'screenshot',
-              locator: { steps: [] },
-              method: 'captureFailure',
-              screenshotTarget: 'page',
-              args:
-                test.retryCount === undefined
-                  ? [test.name, test.testId]
-                  : [test.name, test.testId, test.retryCount],
-            });
-          } catch (error) {
-            console.warn('Failed to capture browser test screenshot:', error);
-          }
+          return (async () => {
+            try {
+              await callBrowserRpc<string>({
+                kind: 'screenshot',
+                locator: { steps: [] },
+                method: 'captureFailure',
+                screenshotTarget: 'page',
+                args:
+                  test.retryCount === undefined
+                    ? [test.name, test.testId]
+                    : [test.name, test.testId, test.retryCount],
+              });
+            } catch (error) {
+              console.warn('Failed to capture browser test screenshot:', error);
+            }
+          })();
         },
         onTestCaseResult: async (result) => {
           removeTaskFromStack(result.testId);

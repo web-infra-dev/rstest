@@ -728,7 +728,7 @@ test('fails in both projects', () => {
     }
   });
 
-  it('skips duplicate failure screenshots for toMatchScreenshot mismatches while capturing unstable and combined failures', async () => {
+  it('skips duplicate failure screenshots for toMatchScreenshot mismatches while capturing non-mismatch and combined failures', async () => {
     const testPath = path.join(fixtureDir, 'tests/mismatch-failure.test.ts');
     const writeTest = (color: string) => {
       fs.writeFileSync(
@@ -750,31 +750,25 @@ it('missing reference', async () => {
   await expect(page.locator('#box')).toMatchScreenshot('missing-box');
 });
 
-it('unstable screenshot', async () => {
+it('invalid screenshot option', async () => {
   renderBox('${color}');
-  const box = document.getElementById('box')!;
-  let frame = 0;
-  let running = true;
-  const tick = () => {
-    if (!running) return;
-    frame++;
-    box.style.background = frame % 2 === 0 ? 'rgb(255, 0, 0)' : 'rgb(0, 255, 0)';
-    requestAnimationFrame(tick);
-  };
-  requestAnimationFrame(tick);
-  try {
-    await expect(page.locator('#box')).toMatchScreenshot('mismatch-box', {
-      stabilityTimeout: 150,
-    });
-  } finally {
-    running = false;
-  }
+  await expect(page.locator('#box')).toMatchScreenshot('mismatch-box', {
+    stabilityTimeout: 50,
+  });
 });
 
 it('soft mismatch plus assertion', async () => {
   renderBox('${color}');
   await expect.soft(page.locator('#box')).toMatchScreenshot('mismatch-box');
   expect(1).toBe(2);
+});
+
+it('mismatch plus teardown failure', async ({ onTestFinished }) => {
+  renderBox('${color}');
+  onTestFinished(() => {
+    throw new Error('teardown failed');
+  });
+  await expect(page.locator('#box')).toMatchScreenshot('mismatch-box');
 });
 `,
       );
@@ -824,34 +818,37 @@ it('soft mismatch plus assertion', async () => {
     );
     expect(byName.get('missing reference')?.attachments).toBeUndefined();
 
-    const unstable = byName.get('unstable screenshot');
-    expect(unstable?.errors?.[0]?.message).toContain(
-      'Screenshot did not become stable',
+    const expectFailureScreenshot = (
+      entry: (typeof report.tests)[number] | undefined,
+    ) => {
+      expect(entry?.attachments).toEqual([
+        {
+          name: 'screenshot',
+          path: expect.stringMatching(/^\.rstest\/screenshots\/.+\.png$/),
+          contentType: 'image/png',
+        },
+      ]);
+      expect(
+        fs.existsSync(path.join(fixtureDir, entry!.attachments![0]!.path)),
+      ).toBe(true);
+    };
+
+    const invalidOption = byName.get('invalid screenshot option');
+    expect(invalidOption?.errors?.[0]?.message).toContain(
+      'stabilityTimeout must be 0 or at least 100ms',
     );
-    expect(unstable?.attachments).toEqual([
-      {
-        name: 'screenshot',
-        path: expect.stringMatching(/^\.rstest\/screenshots\/.+\.png$/),
-        contentType: 'image/png',
-      },
-    ]);
-    expect(
-      fs.existsSync(path.join(fixtureDir, unstable!.attachments![0]!.path)),
-    ).toBe(true);
+    expectFailureScreenshot(invalidOption);
 
     const combined = byName.get('soft mismatch plus assertion');
     expect(combined?.errors).toHaveLength(2);
     expect(combined?.errors?.[0]?.name).toBe('ScreenshotMismatchError');
-    expect(combined?.attachments).toEqual([
-      {
-        name: 'screenshot',
-        path: expect.stringMatching(/^\.rstest\/screenshots\/.+\.png$/),
-        contentType: 'image/png',
-      },
-    ]);
-    expect(
-      fs.existsSync(path.join(fixtureDir, combined!.attachments![0]!.path)),
-    ).toBe(true);
+    expectFailureScreenshot(combined);
+
+    const teardownFailure = byName.get('mismatch plus teardown failure');
+    expect(teardownFailure?.errors).toHaveLength(2);
+    expect(teardownFailure?.errors?.[0]?.name).toBe('ScreenshotMismatchError');
+    expect(teardownFailure?.errors?.[1]?.message).toContain('teardown failed');
+    expectFailureScreenshot(teardownFailure);
 
     const failureScreenshotFiles = fs
       .readdirSync(path.join(fixtureDir, '.rstest', 'screenshots'), {
@@ -859,7 +856,7 @@ it('soft mismatch plus assertion', async () => {
       })
       .map((entry) => entry.toString())
       .filter((entry) => entry.endsWith('.png'));
-    expect(failureScreenshotFiles).toHaveLength(2);
+    expect(failureScreenshotFiles).toHaveLength(3);
   });
 
   it.each([

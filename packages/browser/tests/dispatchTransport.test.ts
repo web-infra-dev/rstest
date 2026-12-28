@@ -6,6 +6,7 @@ import {
   DISPATCH_RESPONSE_TYPE,
   DISPATCH_RPC_REQUEST_TYPE,
   NO_RPC_TIMEOUT,
+  SCREENSHOT_MISMATCH_ERROR_NAME,
 } from '../src/protocol';
 
 const loadModule = () => import('../src/client/dispatchTransport');
@@ -361,6 +362,106 @@ describe('dispatch transport', () => {
             staleMessage: 'stale',
           }),
         ).rejects.toBeInstanceOf(Error);
+      } finally {
+        disposeDispatchTransport();
+      }
+    },
+  );
+
+  it.each([
+    {
+      name: 'top-level',
+      setup: (respond: (requestId: string) => Record<string, unknown>) => {
+        const win: any = {
+          __rstest_dispatch_rpc__: rstest.fn(
+            async (req: { requestId: string }) => respond(req.requestId),
+          ),
+        };
+        win.parent = win;
+        rstest.stubGlobal('window', win);
+      },
+    },
+    {
+      name: 'iframe',
+      setup: (respond: (requestId: string) => Record<string, unknown>) => {
+        const listeners = new Map<string, (event: MessageEvent) => void>();
+        rstest.stubGlobal('window', {
+          addEventListener: (
+            type: string,
+            handler: (event: MessageEvent) => void,
+          ) => {
+            listeners.set(type, handler);
+          },
+          removeEventListener: (type: string) => {
+            listeners.delete(type);
+          },
+          parent: {
+            postMessage: rstest.fn((envelope: any) => {
+              const requestId = envelope.payload.message.payload.requestId;
+              queueMicrotask(() => {
+                listeners.get('message')?.({
+                  data: {
+                    type: DISPATCH_RESPONSE_TYPE,
+                    payload: respond(requestId),
+                  },
+                } as MessageEvent);
+              });
+            }),
+          },
+        });
+      },
+    },
+  ])(
+    'preserves errorName and screenshotComparisonId on $name transport error responses',
+    async ({ name, setup }) => {
+      setup((requestId) =>
+        requestId.startsWith('mismatch-')
+          ? {
+              requestId,
+              error: 'pixel mismatch',
+              errorName: SCREENSHOT_MISMATCH_ERROR_NAME,
+              screenshotComparisonId: 'cmp-1',
+            }
+          : {
+              requestId,
+              error: 'generic failure',
+            },
+      );
+      const { dispatchRpc, disposeDispatchTransport } = await loadModule();
+      const sendErrorRequest = (requestId: string) =>
+        dispatchRpc({
+          requestId,
+          request: {
+            requestId,
+            namespace: DISPATCH_NAMESPACE_RUNNER,
+            method: 'file-ready',
+            args: undefined,
+          },
+          timeoutMs: 1_000,
+          timeoutMessage: 'timeout',
+          staleMessage: 'stale',
+        });
+
+      try {
+        const mismatchError = await sendErrorRequest(`mismatch-${name}`).catch(
+          (error: unknown) => error,
+        );
+        expect(mismatchError).toBeInstanceOf(Error);
+        expect(mismatchError).toMatchObject({
+          name: SCREENSHOT_MISMATCH_ERROR_NAME,
+          message: 'pixel mismatch',
+          screenshotComparisonId: 'cmp-1',
+        });
+
+        const genericError = await sendErrorRequest(`generic-${name}`).catch(
+          (error: unknown) => error,
+        );
+        expect(genericError).toBeInstanceOf(Error);
+        expect(genericError).toMatchObject({
+          name: 'Error',
+          message: 'generic failure',
+        });
+        expect(genericError).not.toHaveProperty('screenshotComparisonId');
       } finally {
         disposeDispatchTransport();
       }

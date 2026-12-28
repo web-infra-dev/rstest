@@ -3,9 +3,9 @@ import { createRunner } from '../../../src/runtime/runner';
 import { runtimeAPI } from '../../../src/runtime/runner/runtime';
 import type { TaskContext } from '../../../src/runtime/worker/taskContext';
 import type {
-  RawTestCaseFailureInfo,
   RawTestResult,
   Rstest,
+  RunnerHooks,
   RuntimeConfig,
   WorkerState,
 } from '../../../src/types';
@@ -71,8 +71,9 @@ it('does not hold a case slot while its result hook is pending', async () => {
 
 const runAttachmentFixture = async (
   register: () => void,
-  hooks?: {
-    onTestCaseFailure?: (info: RawTestCaseFailureInfo) => Promise<void>;
+  options?: {
+    onTestCaseFailure?: RunnerHooks['onTestCaseFailure'];
+    hooksSequence?: RuntimeConfig['sequence']['hooks'];
   },
 ): Promise<RawTestResult[]> => {
   const snapshotClient = {
@@ -92,7 +93,7 @@ const runAttachmentFixture = async (
       hookTimeout: 5000,
       retry: 0,
       repeats: 0,
-      sequence: { hooks: 'stack' },
+      sequence: { hooks: options?.hooksSequence ?? 'stack' },
     } as RuntimeConfig,
     taskId: 0,
     buildId: 0,
@@ -117,7 +118,7 @@ const runAttachmentFixture = async (
   await runner.runTests(
     __filename,
     {
-      onTestCaseFailure: hooks?.onTestCaseFailure,
+      onTestCaseFailure: options?.onTestCaseFailure,
       onTestCaseResult: async (result) => {
         results.push(result);
       },
@@ -237,4 +238,163 @@ it('passes formatted attempt errors to onTestCaseFailure', async () => {
   expect(failedErrors).toEqual([
     [{ name: 'ScreenshotMismatchError', message: 'mismatch' }],
   ]);
+});
+
+const createMismatchError = () => {
+  const error = new Error('mismatch');
+  error.name = 'ScreenshotMismatchError';
+  return error;
+};
+
+it.each([
+  {
+    phase: 'afterEach',
+    register: () => {
+      runtimeAPI.describe('afterEach suite', () => {
+        runtimeAPI.afterEach(() => {
+          throw new Error('afterEach boom');
+        });
+        runtimeAPI.it('fails after mismatch', ({ onTestFinished }) => {
+          onTestFinished(() => {
+            throw new Error('later teardown should not re-capture');
+          });
+          throw createMismatchError();
+        });
+      });
+    },
+    expectedTeardownMessage: 'afterEach boom',
+  },
+  {
+    phase: 'fixture teardown',
+    register: () => {
+      const withFixture = runtimeAPI.test.extend<{ resource: string }>({
+        resource: async (_ctx, use) => {
+          await use('ready');
+          throw new Error('fixture boom');
+        },
+      });
+      withFixture('fails after mismatch', ({ resource, onTestFinished }) => {
+        expect(resource).toBe('ready');
+        onTestFinished(() => {
+          throw new Error('later teardown should not re-capture');
+        });
+        throw createMismatchError();
+      });
+    },
+    expectedTeardownMessage: 'fixture boom',
+  },
+  {
+    phase: 'onTestFinished',
+    register: () => {
+      runtimeAPI.it(
+        'fails after mismatch',
+        ({ onTestFinished, onTestFailed }) => {
+          onTestFinished(() => {
+            throw new Error('onTestFinished boom');
+          });
+          onTestFailed(() => {
+            throw new Error('later onTestFailed should not re-capture');
+          });
+          throw createMismatchError();
+        },
+      );
+    },
+    expectedTeardownMessage: 'onTestFinished boom',
+  },
+  {
+    phase: 'onTestFailed',
+    register: () => {
+      runtimeAPI.it('fails after mismatch', ({ onTestFailed }) => {
+        onTestFailed(() => {
+          throw new Error('second onTestFailed should not re-capture');
+        });
+        onTestFailed(() => {
+          throw new Error('onTestFailed boom');
+        });
+        throw createMismatchError();
+      });
+    },
+    expectedTeardownMessage: 'onTestFailed boom',
+  },
+])(
+  're-invokes onTestCaseFailure once on $phase error after synchronous false defer',
+  async ({ register, expectedTeardownMessage }) => {
+    const calls: Array<{
+      captured: boolean;
+      errors: Array<{ name?: string; message: string }>;
+    }> = [];
+    await runAttachmentFixture(register, {
+      onTestCaseFailure: (info) => {
+        const errors = (info.errors ?? []).map(({ name, message }) => ({
+          name,
+          message,
+        }));
+        const mismatchOnly =
+          errors.length > 0 &&
+          errors.every((error) => error.name === 'ScreenshotMismatchError');
+        calls.push({ captured: !mismatchOnly, errors });
+        return mismatchOnly ? false : Promise.resolve();
+      },
+    });
+
+    expect(calls).toEqual([
+      {
+        captured: false,
+        errors: [{ name: 'ScreenshotMismatchError', message: 'mismatch' }],
+      },
+      {
+        captured: true,
+        errors: [
+          { name: 'ScreenshotMismatchError', message: 'mismatch' },
+          { name: 'Error', message: expectedTeardownMessage },
+        ],
+      },
+    ]);
+  },
+);
+
+it('latches onTestCaseFailure before await when parallel afterEach hooks fail together', async () => {
+  let afterEachRan = 0;
+  let captureCalls = 0;
+  let releaseCapture!: () => void;
+  const capturePending = new Promise<void>((resolve) => {
+    releaseCapture = resolve;
+  });
+
+  const run = runAttachmentFixture(
+    () => {
+      runtimeAPI.describe('parallel afterEach suite', () => {
+        runtimeAPI.afterEach(async () => {
+          afterEachRan++;
+          throw new Error('first parallel afterEach');
+        });
+        runtimeAPI.afterEach(async () => {
+          afterEachRan++;
+          throw new Error('second parallel afterEach');
+        });
+        runtimeAPI.it('fails after mismatch', () => {
+          throw createMismatchError();
+        });
+      });
+    },
+    {
+      hooksSequence: 'parallel',
+      onTestCaseFailure: (info) => {
+        if (
+          info.errors?.length &&
+          info.errors.every((error) => error.name === 'ScreenshotMismatchError')
+        ) {
+          return false;
+        }
+        captureCalls++;
+        return capturePending;
+      },
+    },
+  );
+
+  await expect.poll(() => afterEachRan, { timeout: 500 }).toBe(2);
+  await expect.poll(() => captureCalls, { timeout: 500 }).toBe(1);
+  releaseCapture();
+  await run;
+  expect(captureCalls).toBe(1);
 });
