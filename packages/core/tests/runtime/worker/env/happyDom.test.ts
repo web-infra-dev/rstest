@@ -1,6 +1,9 @@
 import { runInContext } from 'node:vm';
 import { expect, test } from '@rstest/core';
-import { setupVM } from '../../../../src/runtime/worker/env/happyDom';
+import {
+  setupEnvironment,
+  setupVM,
+} from '../../../../src/runtime/worker/env/happyDom';
 
 test('keeps Happy DOM VM contexts on their own intrinsic constructors', async () => {
   const first = await setupVM({}, { scope: 'file' });
@@ -30,5 +33,43 @@ test('keeps Happy DOM VM contexts on their own intrinsic constructors', async ()
     ).toBeUndefined();
   } finally {
     await second.teardown();
+  }
+});
+
+test('passes Node Headers to Happy DOM without replacing the global', async () => {
+  const testGlobal = { Headers } as typeof globalThis;
+  const { teardown } = await setupEnvironment(
+    testGlobal,
+    {},
+    { scope: 'file' },
+  );
+
+  try {
+    expect(testGlobal.Headers).toBe(Headers);
+
+    const headers = new Headers({ 'x-rstest': 'value' });
+    const response = new testGlobal.Response(null, { headers });
+
+    expect(response.headers.get('x-rstest')).toBe('value');
+  } finally {
+    await teardown(testGlobal);
+  }
+});
+
+test('falls back to Happy DOM Headers when Node does not provide them', async () => {
+  const testGlobal = {} as typeof globalThis;
+  const { teardown } = await setupEnvironment(
+    testGlobal,
+    {},
+    { scope: 'file' },
+  );
+
+  try {
+    const headers = new testGlobal.Headers({ 'x-rstest': 'value' });
+    const response = new testGlobal.Response(null, { headers });
+
+    expect(response.headers.get('x-rstest')).toBe('value');
+  } finally {
+    await teardown(testGlobal);
   }
 });
