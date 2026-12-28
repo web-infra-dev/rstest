@@ -728,6 +728,137 @@ test('fails in both projects', () => {
     }
   });
 
+  it('skips duplicate failure screenshots for toMatchScreenshot mismatches while capturing non-mismatch and combined failures', async () => {
+    const testPath = path.join(fixtureDir, 'tests/mismatch-failure.test.ts');
+    const writeTest = (color: string) => {
+      fs.writeFileSync(
+        testPath,
+        `import { page } from '@rstest/browser';
+import { expect, it } from '@rstest/core';
+
+const renderBox = (bg: string) => {
+  document.body.innerHTML = \`<div id="box" style="width:80px;height:80px;background:\${bg}"></div>\`;
+};
+
+it('pixel mismatch', async () => {
+  renderBox('${color}');
+  await expect(page.locator('#box')).toMatchScreenshot('mismatch-box');
+});
+
+it('missing reference', async () => {
+  renderBox('${color}');
+  await expect(page.locator('#box')).toMatchScreenshot('missing-box');
+});
+
+it('invalid screenshot option', async () => {
+  renderBox('${color}');
+  await expect(page.locator('#box')).toMatchScreenshot('mismatch-box', {
+    stabilityTimeout: 50,
+  });
+});
+
+it('soft mismatch plus assertion', async () => {
+  renderBox('${color}');
+  await expect.soft(page.locator('#box')).toMatchScreenshot('mismatch-box');
+  expect(1).toBe(2);
+});
+
+it('mismatch plus teardown failure', async ({ onTestFinished }) => {
+  renderBox('${color}');
+  onTestFinished(() => {
+    throw new Error('teardown failed');
+  });
+  await expect(page.locator('#box')).toMatchScreenshot('mismatch-box');
+});
+`,
+      );
+    };
+
+    writeTest('rgb(20, 80, 180)');
+    const baselineRun = await runScreenshot([
+      '--project=project-a',
+      'tests/mismatch-failure.test.ts',
+      '--testNamePattern=^pixel mismatch$',
+    ]);
+    await baselineRun.expectExecSuccess();
+
+    writeTest('rgb(180, 40, 20)');
+    const mismatchRun = await runScreenshot(
+      [
+        '--project=project-a',
+        '--reporters=json',
+        'tests/mismatch-failure.test.ts',
+      ],
+      { CI: 'true' },
+    );
+    await mismatchRun.cli.exec;
+    expect(mismatchRun.cli.exec.exitCode).toBe(1);
+
+    const report = parseJsonReport(mismatchRun.cli.stdout) as {
+      tests: Array<{
+        name: string;
+        status: string;
+        errors?: Array<{ name?: string; message: string }>;
+        attachments?: Array<{
+          name: string;
+          path: string;
+          contentType?: string;
+        }>;
+      }>;
+    };
+    const byName = new Map(report.tests.map((test) => [test.name, test]));
+
+    expect(byName.get('pixel mismatch')?.errors?.[0]?.name).toBe(
+      'ScreenshotMismatchError',
+    );
+    expect(byName.get('pixel mismatch')?.attachments).toBeUndefined();
+
+    expect(byName.get('missing reference')?.errors?.[0]?.name).toBe(
+      'ScreenshotMismatchError',
+    );
+    expect(byName.get('missing reference')?.attachments).toBeUndefined();
+
+    const expectFailureScreenshot = (
+      entry: (typeof report.tests)[number] | undefined,
+    ) => {
+      expect(entry?.attachments).toEqual([
+        {
+          name: 'screenshot',
+          path: expect.stringMatching(/^\.rstest\/screenshots\/.+\.png$/),
+          contentType: 'image/png',
+        },
+      ]);
+      expect(
+        fs.existsSync(path.join(fixtureDir, entry!.attachments![0]!.path)),
+      ).toBe(true);
+    };
+
+    const invalidOption = byName.get('invalid screenshot option');
+    expect(invalidOption?.errors?.[0]?.message).toContain(
+      'stabilityTimeout must be 0 or at least 100ms',
+    );
+    expectFailureScreenshot(invalidOption);
+
+    const combined = byName.get('soft mismatch plus assertion');
+    expect(combined?.errors).toHaveLength(2);
+    expect(combined?.errors?.[0]?.name).toBe('ScreenshotMismatchError');
+    expectFailureScreenshot(combined);
+
+    const teardownFailure = byName.get('mismatch plus teardown failure');
+    expect(teardownFailure?.errors).toHaveLength(2);
+    expect(teardownFailure?.errors?.[0]?.name).toBe('ScreenshotMismatchError');
+    expect(teardownFailure?.errors?.[1]?.message).toContain('teardown failed');
+    expectFailureScreenshot(teardownFailure);
+
+    const failureScreenshotFiles = fs
+      .readdirSync(path.join(fixtureDir, '.rstest', 'screenshots'), {
+        recursive: true,
+      })
+      .map((entry) => entry.toString())
+      .filter((entry) => entry.endsWith('.png'));
+    expect(failureScreenshotFiles).toHaveLength(3);
+  });
+
   it.each([
     {
       policy: 'removes',
@@ -1244,19 +1375,63 @@ test('captures a screenshot', async () => {
   );
 
   it.runIf(shouldRunHeadedBrowserTests)(
-    'attaches headed failure screenshots without retries',
+    'attaches headed failure screenshots without retries and skips toMatchScreenshot mismatches',
     async () => {
+      const mismatchTestPath = path.join(
+        fixtureDir,
+        'tests/headed-mismatch.test.ts',
+      );
+      const writeMismatchTest = (color: string) => {
+        fs.writeFileSync(
+          mismatchTestPath,
+          `import { page } from '@rstest/browser';
+import { expect, it } from '@rstest/core';
+
+it('headed screenshot mismatch', async () => {
+  document.body.innerHTML = '<div id="box" style="width:80px;height:80px;background:${color}"></div>';
+  await expect(page.locator('#box')).toMatchScreenshot('headed-mismatch-box');
+});
+`,
+        );
+      };
+
+      writeMismatchTest('rgb(20, 80, 180)');
+      const baselineRun = await runScreenshot([
+        '--project=project-a',
+        'tests/headed-mismatch.test.ts',
+      ]);
+      await baselineRun.expectExecSuccess();
+
+      writeMismatchTest('rgb(180, 40, 20)');
       const headedRun = await runScreenshot([
         '--config=rstest.headed.config.mts',
         '--project=project-a',
         '--browser.screenshotFailures',
         '--reporters=json',
         'tests/failure.test.ts',
+        'tests/headed-mismatch.test.ts',
       ]);
       await headedRun.cli.exec;
       expect(headedRun.cli.exec.exitCode).toBe(1);
-      const report = parseJsonReport(headedRun.cli.stdout);
-      expect(report.tests[0].attachments).toEqual([
+      const report = parseJsonReport(headedRun.cli.stdout) as {
+        tests: Array<{
+          name: string;
+          errors?: Array<{
+            name?: string;
+            message: string;
+            screenshotComparisonId?: string;
+          }>;
+          attachments?: Array<{
+            name: string;
+            path: string;
+            contentType?: string;
+          }>;
+        }>;
+      };
+      const byName = new Map(report.tests.map((test) => [test.name, test]));
+
+      const nonMismatch = byName.get('captures the failed page state');
+      expect(nonMismatch?.attachments).toEqual([
         {
           name: 'screenshot',
           path: expect.stringMatching(
@@ -1267,9 +1442,22 @@ test('captures a screenshot', async () => {
       ]);
       expect(
         fs.existsSync(
-          path.join(fixtureDir, report.tests[0].attachments[0].path),
+          path.join(fixtureDir, nonMismatch!.attachments![0]!.path),
         ),
       ).toBe(true);
+
+      const mismatch = byName.get('headed screenshot mismatch');
+      expect(mismatch?.errors?.[0]?.name).toBe('ScreenshotMismatchError');
+      expect(mismatch?.errors?.[0]?.screenshotComparisonId).toMatch(/\S+/);
+      expect(mismatch?.attachments).toBeUndefined();
+
+      const failureScreenshotFiles = fs
+        .readdirSync(path.join(fixtureDir, '.rstest', 'screenshots'), {
+          recursive: true,
+        })
+        .map((entry) => entry.toString())
+        .filter((entry) => entry.endsWith('.png'));
+      expect(failureScreenshotFiles).toHaveLength(1);
     },
   );
 });

@@ -1316,7 +1316,7 @@ export const runBrowserController = async (
         };
         counts.unmatched += 1;
         screenshotCountsByFile.set(key, counts);
-        if (error.comparison) throw error;
+        throw error;
       }
       // birpc serializes thrown Errors as `{}` over JSON; throw a string instead.
       if (error instanceof Error) {

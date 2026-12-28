@@ -53,6 +53,7 @@ export const DISPATCH_NAMESPACE_COMMANDS = 'commands';
 export const DISPATCH_NAMESPACE_FILE_CLEANUP = 'file-cleanup';
 export const DISPATCH_NAMESPACE_SNAPSHOT = 'snapshot';
 export const DISPATCH_METHOD_RPC = 'rpc';
+export const SCREENSHOT_MISMATCH_ERROR_NAME = 'ScreenshotMismatchError';
 
 /**
  * Property names disallowed as custom command names because they collide with
@@ -438,6 +439,7 @@ export type BrowserDispatchResponse = {
   runToken?: number;
   result?: unknown;
   error?: string;
+  errorName?: string;
   screenshotComparison?: ScreenshotComparison;
   screenshotComparisonId?: string;
   stale?: boolean;

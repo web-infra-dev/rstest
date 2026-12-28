@@ -50,6 +50,7 @@ import {
   getFileTaskId,
   RSTEST_BROWSER_CACHE_CLEANERS_KEY,
   RSTEST_CONFIG_MESSAGE_TYPE,
+  SCREENSHOT_MISMATCH_ERROR_NAME,
 } from '../protocol';
 import {
   captureNativeRandomUUID,
@@ -919,23 +920,37 @@ const run = async () => {
           syncCurrentTask();
           dispatchRunnerLifecycle('case-start', test);
         },
-        onTestCaseFailure: async (test) => {
-          if (!projectRuntime.screenshotFailures) return;
-          try {
-            await callBrowserRpc<string>({
-              kind: 'screenshot',
-              locator: { steps: [] },
-              method: 'captureFailure',
-              screenshotTarget: 'page',
-              args:
-                test.retryCount === undefined
-                  ? [test.name, test.testId]
-                  : [test.name, test.testId, test.retryCount],
-            });
-          } catch (error) {
-            console.warn('Failed to capture browser test screenshot:', error);
-          }
-        },
+        onTestCaseFailure: projectRuntime.screenshotFailures
+          ? (test) => {
+              if (
+                test.errors?.length &&
+                test.errors.every(
+                  (error) => error.name === SCREENSHOT_MISMATCH_ERROR_NAME,
+                )
+              ) {
+                return false;
+              }
+              return (async () => {
+                try {
+                  await callBrowserRpc<string>({
+                    kind: 'screenshot',
+                    locator: { steps: [] },
+                    method: 'captureFailure',
+                    screenshotTarget: 'page',
+                    args:
+                      test.retryCount === undefined
+                        ? [test.name, test.testId]
+                        : [test.name, test.testId, test.retryCount],
+                  });
+                } catch (error) {
+                  console.warn(
+                    'Failed to capture browser test screenshot:',
+                    error,
+                  );
+                }
+              })();
+            }
+          : undefined,
         onTestCaseResult: async (result) => {
           removeTaskFromStack(result.testId);
           if (result.status === 'failed') {

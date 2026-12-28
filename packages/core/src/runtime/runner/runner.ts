@@ -557,8 +557,7 @@ export class TestRunner {
       let failureScreenshotCaptured = false;
       const captureFailedAttempt = async () => {
         if (failureScreenshotCaptured) return;
-        failureScreenshotCaptured = true;
-        await hooks.onTestCaseFailure?.({
+        const pending = hooks.onTestCaseFailure?.({
           testId: test.testId,
           testPath,
           name: test.name,
@@ -568,7 +567,12 @@ export class TestRunner {
           runMode: test.runMode,
           meta: test.meta,
           ...(hasRetry && { retryCount }),
+          ...(result?.errors && { errors: [...result.errors] }),
         });
+        if (pending === false) return;
+        // Latch before awaiting so parallel teardown errors only invoke the hook once.
+        failureScreenshotCaptured = true;
+        await pending;
       };
       if (result?.status === 'failed') {
         await captureFailedAttempt();
@@ -664,6 +668,9 @@ export class TestRunner {
           } catch (error) {
             result.errors ??= [];
             result.errors.push(...(await formatTestError(error)));
+            if (!failureScreenshotCaptured) {
+              await captureFailedAttempt();
+            }
           }
         }
         // should not be updated for snapshots that have not been run when the test run fails
