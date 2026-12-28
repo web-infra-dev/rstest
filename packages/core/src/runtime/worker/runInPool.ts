@@ -644,7 +644,9 @@ const preparePool = async (
 
     const rstestContext = {
       global: runtimeGlobal,
-      console: runtimeGlobal.console,
+      // A reused CJS factory captures both the wrapper arguments and the
+      // require closure. Resolve console from the worker global on each call.
+      ...(isVmPool || isolate ? { console: runtimeGlobal.console } : {}),
       Error: runtimeError,
     };
 
