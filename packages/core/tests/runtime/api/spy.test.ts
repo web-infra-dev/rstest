@@ -1252,3 +1252,27 @@ describe('initSpy spyOn on objects that report no property descriptor', () => {
     }
   });
 });
+
+describe('initSpy spyOn and inherited getters', () => {
+  it('does not read an inherited getter again before installing the spy', () => {
+    const { spyOn } = initSpy();
+    let reads = 0;
+    const implementations = [() => 'first', () => 'second', () => 'third'];
+    const proto = {
+      get method() {
+        return implementations[reads++];
+      },
+    };
+    const instance = Object.create(proto) as { method: () => string };
+
+    const spy = spyOn(instance, 'method');
+    // tinyspy reads the getter once to find the implementation and once more
+    // to install the spy, matching the behavior before this change.
+    expect(reads).toBe(2);
+    expect(instance.method()).toBe('third');
+    expect(spy).toHaveBeenCalledTimes(1);
+
+    spy.mockRestore();
+    expect(Object.hasOwn(instance, 'method')).toBe(false);
+  });
+});

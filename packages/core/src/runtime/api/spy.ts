@@ -309,9 +309,6 @@ const createSpyState = (
       typeof methodName !== 'object' &&
       Object.getOwnPropertyDescriptor(obj, propertyName) === undefined &&
       propertyName in Object(obj);
-    const hiddenDescriptorOriginal = reportsNoDescriptor
-      ? Reflect.get(obj!, propertyName)
-      : undefined;
 
     const standalone = !obj && mockFn === undefined;
     const runtimeGlobal = obj
@@ -421,8 +418,9 @@ const createSpyState = (
       restore = () => {
         tinyspyRestore();
         if (!Reflect.has(obj!, propertyName)) {
+          // tinyspy already read the original while installing the spy.
           Object.defineProperty(obj!, propertyName, {
-            value: hiddenDescriptorOriginal,
+            value: spyState.getOriginal(),
             writable: true,
             enumerable: true,
             configurable: true,
