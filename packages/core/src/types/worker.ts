@@ -181,6 +181,8 @@ export type RunWorkerOptions = {
     skipFileReady?: boolean;
     updateSnapshot: SnapshotUpdateState;
     skipSuiteEvents?: boolean;
+    /** Another file is queued for this reusable Node environment. */
+    deferTimers?: boolean;
     type: 'run' | 'collect';
     /**
      * Bytes supplied eagerly by the host. Otherwise workers load the assets.

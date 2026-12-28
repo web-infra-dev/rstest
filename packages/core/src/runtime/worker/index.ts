@@ -14,6 +14,7 @@ import { ENV } from '../../utils/env';
 import { channel } from './channels';
 import { initWorkerCompileCache } from './compileCache';
 import { runInPool } from './runInPool';
+import { isFromCompletedFile } from './taskContext.node';
 import { cleanupWorkerFixtures } from '../runner/fixtures';
 import { getRealNow, getRealTimers, setRealTimers } from '../realTimers';
 import {
@@ -63,7 +64,7 @@ const scheduleMemorySample = () => {
 let taskHandlesErrors = false;
 /**
  * Set when a task handler has reported `fatal_error` and is on its way to
- * exit. Suppresses the bottom-of-the-stack `fatalExit` from racing in with a
+ * exit. Suppresses `handleProcessError` from racing in with a
  * second fatal_error during the same death sequence.
  */
 let dyingFromFatal = false;
@@ -83,7 +84,7 @@ const sendFatalError = (err: unknown): void => {
  * stack to stderr (forks pool: piped to the host's stderr; threads pool:
  * surfaced via `worker.on('error')`).
  *
- * Why clear *all* listeners, not just `fatalExit`: `runInPool` installs its
+ * Clearing all listeners is necessary because `runInPool` installs its
  * own per-task uncaughtException handler that absorbs errors into
  * `unhandledErrors`. Non-VM pools retain that handler until the next
  * `preparePool`, while VM pools remove it during teardown. If left attached, the
@@ -111,8 +112,17 @@ const handOffToNodeDefault = (err: unknown): void => {
  * handlers take over whenever the runtime cannot include further errors in
  * its result, including bootstrap, teardown and idle worker time.
  */
-const fatalExit = (err: unknown): void => {
+const handleProcessError = (
+  err: unknown,
+  type: 'uncaughtException' | 'unhandledRejection',
+): void => {
   if (dyingFromFatal) return;
+  if (isFromCompletedFile()) {
+    const error = serializeError(err);
+    if (!error.name || error.name === 'Error') error.name = type;
+    send({ type: 'unhandledError', error });
+    return;
+  }
   if (taskHandlesErrors) {
     // Delegate only while the runtime can still include errors in its result.
     return;
@@ -121,8 +131,12 @@ const fatalExit = (err: unknown): void => {
   sendFatalError(err);
   handOffToNodeDefault(err);
 };
-process.on('uncaughtException', fatalExit);
-process.on('unhandledRejection', fatalExit);
+process.on('uncaughtException', (error) =>
+  handleProcessError(error, 'uncaughtException'),
+);
+process.on('unhandledRejection', (error) =>
+  handleProcessError(error, 'unhandledRejection'),
+);
 
 // No `fatal_error` here: IPC is exactly what failed. Node's default handler
 // prints the error with its cause to stderr, which the host attaches.

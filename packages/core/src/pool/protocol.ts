@@ -81,6 +81,7 @@ export type WorkerRssSample = NodeJS.MemoryUsage & {
 export type WorkerResponse =
   | { type: 'started'; pid: number; threadId?: number }
   | { type: 'memory'; sample: WorkerRssSample }
+  | { type: 'unhandledError'; error: TransportSerializedError }
   | { type: 'cleanupFinished'; error?: TransportSerializedError }
   | {
       type: 'workerCleanupStarted';
