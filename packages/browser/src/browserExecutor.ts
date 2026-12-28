@@ -132,6 +132,7 @@ export async function createBrowserExecutor(
         onSelected: opts.onSelected,
         env: opts.env,
         updateSnapshot: opts.updateSnapshot,
+        // Keep non-async so folded cycles preserve exact Promise identity for browserWatchCoordinator.
         onInvalidate: isWatchMode
           ? (hint) => invalidationCallback?.(hint)
           : undefined,

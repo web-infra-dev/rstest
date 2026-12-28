@@ -44,6 +44,7 @@ import { takeFileCleanups } from '../runner/fileCleanup';
 import { runSetupFiles } from '../runner/setup';
 import { createAsyncLeakDetector } from './asyncLeaks';
 import { applyRuntimeColors } from './color';
+import { beginSetupExpect } from './setupExpect';
 import { createCustomConsole } from './console';
 import { createFederationConsole } from './federationConsole';
 import { environmentLoaders } from './env/registry';
@@ -201,9 +202,8 @@ let isTeardown = false;
  *
  * The scheduler restricts non-VM reuse to tasks whose `environmentKey` matches
  * (`Pool.wakeWaiters`). VM workers create a new environment per file. No
- * teardown runs at worker exit — the host owns termination (see
- * `pool/AGENTS.md`) and process death reclaims the environment, same as the
- * kept module cache.
+ * teardown runs at worker exit — the host owns termination and process death
+ * reclaims the environment, same as the kept module cache.
  */
 let activeEnvironmentKey: string | undefined;
 /**
@@ -762,6 +762,10 @@ const loadFiles = async ({
       cacheCompilation: vmContext !== undefined,
     });
   }
+  const finishSetup =
+    reusesChunks && setupEntries.length > 0
+      ? beginSetupExpect(setupEntries)
+      : undefined;
   await runSetupFiles(
     setupEntries,
     async ({ distPath: setupDistPath, testPath: setupTestPath }) => {
@@ -783,7 +787,7 @@ const loadFiles = async ({
       });
     },
     sequence.setupFiles,
-  );
+  ).finally(finishSetup);
 
   tracker?.transition('collect');
   setRunningTestPath(reusesChunks ? testPath : undefined);

@@ -18,4 +18,4 @@ After you upload the images there, they will be automatically deployed under the
 
 ## Release images
 
-`scripts/release-image/` generates each release's banner and Open Graph image (the latter used by the `og:image` / `twitter:image` meta tags on the release blog post). See [AGENTS.md](./AGENTS.md#release-image-generation) for the template architecture and release workflow.
+`scripts/release-image/` generates each release's banner and Open Graph image (the latter used by the `og:image` / `twitter:image` meta tags on the release blog post). See [scripts/release-image/README.md](./scripts/release-image/README.md) for the template architecture and release workflow.

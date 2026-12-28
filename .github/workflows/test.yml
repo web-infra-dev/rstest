@@ -89,7 +89,7 @@ jobs:
   # ======== lint ========
   lint:
     # Always runs (never skipped as a whole job) so required-check rulesets
-    # enforce formatting, spell check, harness docs, syntax lint, and
+    # enforce formatting, spell check, package metadata, syntax lint, and
     # dependency/version checks even on docs-only PRs. Heavy steps
     # that require built package output (package build + publish checks,
     # type-aware lint, and knip) are gated on `changed == 'true'`.

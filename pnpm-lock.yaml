@@ -1740,9 +1740,6 @@ importers:
       '@rstest/core':
         specifier: workspace:*
         version: link:../packages/core
-      marked:
-        specifier: ^18.4.2
-        version: 18.4.2
       path-serializer:
         specifier: 0.8.1
         version: 0.8.1
@@ -1755,9 +1752,6 @@ importers:
       rstack:
         specifier: 'catalog:'
         version: 0.10.3(@microsoft/api-extractor@7.61.2(@types/node@22.18.6))(@module-federation/runtime-tools@2.9.7)(@rspress/core@2.2.0(@module-federation/runtime-tools@2.9.7)(@rspack/core@2.3.7(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.24))(micromark-util-types@2.0.2)(micromark@4.0.2(supports-color@8.1.1))(supports-color@8.1.1))(happy-dom@21.0.4)(jiti@2.7.0)(jsdom@31.3.0)(typescript@6.0.3)
-      shell-quote:
-        specifier: ^1.12.0
-        version: 1.12.0
       webpack-license-plugin:
         specifier: ^4.5.1
         version: 4.5.1(patch_hash=81ef529661db8cd15383f446caaeb02a0e8e8909c386ebe9b91ec16cf3a7b0d6)
@@ -6615,11 +6609,6 @@ packages:
 
   markdown-table@3.0.4:
     resolution: {integrity: sha512-wiYz4+JrLyb/DqW2hkFJxP7Vd7JuTDm77fvbM8VfEQdmSMqcImWeeRbHwZjBjIFki/VaMK2BhFi7oUUZeM5bqw==}
-
-  marked@18.4.2:
-    resolution: {integrity: sha512-EHujIgGWudiac7qfNcbxZNaxyQej0dGsZhcxGzbnO4HeqaAntrvOnVE5RGrDRMMLjnmooblSINei/xD05Ma0wQ==}
-    engines: {node: '>= 20'}
-    hasBin: true
 
   math-intrinsics@1.1.0:
     resolution: {integrity: sha512-/IXtbwEk5HTPyEwyKX6hGkYXxM9nbj64B+ilVJnC/R6B0pH5G4V3b0pVbL7DBj4tkhBAppbQUlf6F6Xl9LHu1g==}
@@ -13777,8 +13766,6 @@ snapshots:
   markdown-extensions@2.0.0: {}
 
   markdown-table@3.0.4: {}
-
-  marked@18.4.2: {}
 
   math-intrinsics@1.1.0: {}
 

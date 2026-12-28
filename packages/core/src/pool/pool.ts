@@ -525,8 +525,8 @@ export class Pool {
   }
 
   async close(): Promise<void> {
-    // Memoize the stop work (not error throwing) so concurrent or repeated
-    // callers share one teardown and only the first caller consumes stop errors.
+    // Memoize teardown so only the first caller drains pending worker stop and
+    // completed-file late errors once at run level, never failing another file.
     if (!this.closePromise) {
       this.closePromise = (async () => {
         this.options.rss?.record('pool:close:start');

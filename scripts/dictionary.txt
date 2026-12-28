@@ -148,6 +148,7 @@ pngquant
 pnpx
 postcssrc
 preact
+prebuild
 prebundle
 prebundled
 prebundling
@@ -210,6 +211,7 @@ tinyglobby
 tinyrainbow
 tinyspy
 Trae
+translationese
 transpiling
 travzhang
 treegrid
