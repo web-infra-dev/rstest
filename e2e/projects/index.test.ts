@@ -29,8 +29,10 @@ describe('test projects', () => {
       },
     });
     await expectExecFailed();
+    // The two projects are named in resolution order, which is the order
+    // their configs finish loading in.
     expectStderrLog(
-      'Project names "web app" and "web.app" are both used as "web_app"',
+      /Project names ("web app" and "web\.app"|"web\.app" and "web app") are both used as "web_app"/,
     );
   });
 
