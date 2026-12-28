@@ -230,6 +230,7 @@ export function mergeWithCLIOptions(
         config.coverage.include = castArray(options.coverage.include);
         shouldEnableCoverage = true;
       }
+      // CLI --coverage.exclude appends while --coverage.include replaces; keep this intentional asymmetry (pinned by tests/cli/init.test.ts).
       if (options.coverage.exclude !== undefined) {
         config.coverage.exclude = [
           ...(config.coverage.exclude || []),

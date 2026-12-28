@@ -172,10 +172,10 @@ export type RunWorkerOptions = {
     color: boolean;
     /**
      * Identity of this task's test environment, derived host-side by
-     * `getEnvironmentKey`. The pool reuses a worker only for matching keys
-     * (see `pool/AGENTS.md`), and the worker compares it to detect a violation
-     * of that guarantee — neither side re-derives it. Node-pool only: it sits
-     * outside `context` because it is dispatch metadata, not worker state.
+     * `getEnvironmentKey`. The pool reuses a worker only for matching keys, and
+     * the worker compares it to detect a violation of that guarantee — neither
+     * side re-derives it. Node-pool only: it sits outside `context` because it
+     * is dispatch metadata, not worker state.
      */
     environmentKey: string;
     skipFileReady?: boolean;
