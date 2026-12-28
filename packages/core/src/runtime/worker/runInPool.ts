@@ -1189,6 +1189,7 @@ async function runFile(
         // Coverage providers execute in the worker realm, while instrumented
         // code executes in this file's VM realm.
         global: rstestContext.global as typeof globalThis,
+        reuseModules: !isolate && !isVmPool,
       });
     }
 

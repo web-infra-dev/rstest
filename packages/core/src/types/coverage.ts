@@ -173,6 +173,8 @@ export type CoverageCollectOptions = {
  */
 export type CoverageInitOptions = {
   global: typeof globalThis;
+  /** Instrumented module instances can outlive this test file. */
+  reuseModules?: boolean;
 };
 
 /**
