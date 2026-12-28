@@ -397,6 +397,58 @@ describe('toRstestConfig', () => {
     expect(result.module?.rules).toEqual([loaderRule]);
   });
 
+  it('defaults imported SWC rules for Node without changing the compiler target', () => {
+    const loader = 'builtin:swc-loader';
+    const jsc = { parser: { syntax: 'typescript' } };
+    const env = { bugfixes: true };
+    const rule = { loader, options: { jsc, env } };
+    const rules = [
+      rule,
+      { use: { loader } },
+      { oneOf: [{ rules: [{ use: ['other-loader', { loader }] }] }] },
+      { use: loader },
+    ];
+    const config = toRstestConfig({
+      rspackConfig: { target: ['web', 'es2024'], module: { rules } },
+    });
+
+    const result = applyRspackTool(config, {
+      target: 'node',
+      module: { rules: [{ loader }] },
+    });
+    const targets = ['node >= 20'];
+    const swc = { loader, options: { env: { targets } } };
+    expect(result.target).toBe('node');
+    expect(result.module?.rules).toEqual([
+      { loader },
+      { loader, options: { jsc, env: { bugfixes: true, targets } } },
+      { use: swc },
+      { oneOf: [{ rules: [{ use: ['other-loader', swc] }] }] },
+      { use: swc },
+    ]);
+    expect(rule.options.env).toEqual({ bugfixes: true });
+    expect(applyRspackTool(config, { target: 'web' }).module?.rules).toEqual(
+      rules,
+    );
+    expect(applyRspackTool(config, { target: 'node22' }).module?.rules).toEqual(
+      rules,
+    );
+  });
+
+  it('preserves explicit SWC targets and dynamic loaders', () => {
+    const loader = 'builtin:swc-loader';
+    const rules = [
+      { loader, options: { jsc: { target: 'es2019' } } },
+      { use: [{ loader, options: { env: { targets: ['node >= 22'] } } }] },
+      { loader, options: '{}' },
+      { use: () => loader },
+    ];
+    const config = toRstestConfig({ rspackConfig: { module: { rules } } });
+    expect(applyRspackTool(config, { target: 'node' }).module?.rules).toEqual(
+      rules,
+    );
+  });
+
   it('should filter HtmlRspackPlugin', () => {
     class HtmlRspackPlugin {
       apply() {}

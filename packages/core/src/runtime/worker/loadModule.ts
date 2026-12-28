@@ -157,7 +157,7 @@ const defineRstestDynamicImport =
   ) => {
     if (runtimeDistPath && (origin || returnModule)) {
       const mocked = importRegisteredMock(
-        getModuleCache(vmContext).get(runtimeDistPath),
+        moduleCaches.get(vmContext).get(runtimeDistPath),
         specifier,
         returnModule,
         importAttributes,
@@ -346,7 +346,13 @@ export const loadModule = ({
     });
   }
   if (cacheCompilation && fn.cachedDataProduced && fn.cachedData) {
-    compilationCache.set(distPath, { code, params, cachedData: fn.cachedData });
+    // The backing ArrayBuffer can belong to the parsing context. Copy the
+    // bytes so the worker cache does not keep that VM alive.
+    compilationCache.set(distPath, {
+      code,
+      params,
+      cachedData: Buffer.from(fn.cachedData),
+    });
   }
   fn(...Object.values(context)).call(localModule.exports);
   localModule.loaded = true;
@@ -356,8 +362,6 @@ export const loadModule = ({
 };
 
 const moduleCaches = createVmContextCache<any>();
-const moduleCache = moduleCaches.defaultCache;
-const getModuleCache = moduleCaches.get;
 
 // V8 cached data is safe to instantiate in multiple realms; module exports are
 // deliberately not stored here, so setup dependencies keep file isolation.
@@ -395,7 +399,7 @@ const cacheableLoadModule = ({
   vmContext?: vm.Context;
   cacheCompilation?: boolean;
 }): any => {
-  const cache = getModuleCache(vmContext);
+  const cache = moduleCaches.get(vmContext);
   if (cache.has(testPath)) {
     return cache.get(testPath);
   }
@@ -429,7 +433,7 @@ export const clearModuleCache = (
   evictAssetPaths?: readonly string[],
 ): void => {
   clearLoaderCache({
-    cache: moduleCache,
+    caches: moduleCaches,
     keptRuntimeChunks,
     accumulatedAssetFiles,
     keep,

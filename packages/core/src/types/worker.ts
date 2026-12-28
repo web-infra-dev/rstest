@@ -150,7 +150,7 @@ export type WorkerContext = {
    * its kept module cache before loading (#1373).
    */
   buildId: number;
-  /** Byte budget for immutable assets and compilation data kept by VM pools. */
+  /** Byte budget for immutable assets and compilation data kept by reused workers. */
   workerCacheLimit?: number;
   outputModule: boolean;
   testEnvironmentModule?: TestEnvironmentModuleReference;
@@ -181,6 +181,8 @@ export type RunWorkerOptions = {
     skipFileReady?: boolean;
     updateSnapshot: SnapshotUpdateState;
     skipSuiteEvents?: boolean;
+    /** Another file is queued for this reusable Node environment. */
+    deferTimers?: boolean;
     type: 'run' | 'collect';
     /**
      * Bytes supplied eagerly by the host. Otherwise workers load the assets.

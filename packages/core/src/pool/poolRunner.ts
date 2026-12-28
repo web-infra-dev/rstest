@@ -6,6 +6,7 @@ import {
   FIXTURE_CLEANUP_TIMEOUT_MS,
   WORKER_CLEANUP_TIMEOUT_MS,
 } from '../utils/constants';
+import { fromSerializedError } from '../utils/error';
 import type { PoolWorker } from './poolWorker';
 import {
   type CollectTaskResult,
@@ -60,6 +61,7 @@ type PoolRunnerOptions = {
   memoryLimit?: number;
   memoryMetric?: keyof WorkerMemoryReport;
   onOomKill?: () => void;
+  onUnhandledError?: (error: Error) => void;
   onTestEnvironmentFallback?: (fallback: TestEnvironmentModuleFallback) => void;
 };
 
@@ -110,6 +112,7 @@ export class PoolRunner {
   private crashed = false;
   private stopRequested = false;
   private readonly onOomKill?: () => void;
+  private readonly onUnhandledError?: (error: Error) => void;
   private readonly onTestEnvironmentFallback?: (
     fallback: TestEnvironmentModuleFallback,
   ) => void;
@@ -128,6 +131,7 @@ export class PoolRunner {
       };
     }
     this.onOomKill = options.onOomKill;
+    this.onUnhandledError = options.onUnhandledError;
     this.onTestEnvironmentFallback = options.onTestEnvironmentFallback;
     this.worker = worker;
 
@@ -513,6 +517,9 @@ export class PoolRunner {
         return;
       case 'testEnvironmentFallback':
         this.onTestEnvironmentFallback?.(response.fallback);
+        return;
+      case 'unhandledError':
+        this.onUnhandledError?.(fromSerializedError(response.error));
         return;
       case 'fatal_error': {
         const error = deserializeError(response.error);

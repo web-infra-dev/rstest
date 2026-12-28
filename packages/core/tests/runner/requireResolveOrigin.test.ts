@@ -213,6 +213,7 @@ describe('require.resolve origin runtime helper', () => {
 
     const [, , options] = compileFunctionSpy.mock.lastCall!;
     expect(options?.cachedData).toBeInstanceOf(Buffer);
+    expect(options?.cachedData?.buffer).toBeInstanceOf(ArrayBuffer);
   });
 
   it('should not reuse CommonJS module instances across VM contexts', () => {
@@ -237,6 +238,25 @@ describe('require.resolve origin runtime helper', () => {
     expect(first).not.toBe(second);
     expect(first).toBe(vm.runInContext('globalThis', firstContext));
     expect(second).toBe(vm.runInContext('globalThis', secondContext));
+  });
+
+  it('drops required VM modules on a full cache clear', () => {
+    const dir = path.join(os.tmpdir(), 'rstest-cjs-vm-clear');
+    const options = {
+      codeContent: "module.exports = require('./shared.js');",
+      distPath: path.join(dir, 'entry.js'),
+      testPath: path.join(dir, 'entry.test.ts'),
+      rstestContext: {},
+      assetFiles: { [path.join(dir, 'shared.js')]: 'module.exports = {};' },
+      interopDefault: false,
+      vmContext: vm.createContext(),
+    };
+    const first = loadModule(options);
+    expect(loadModule(options)).toBe(first);
+
+    clearCjsModuleCache();
+
+    expect(loadModule(options)).not.toBe(first);
   });
 
   it('reuses ESM setup compilation data across VM contexts', async () => {

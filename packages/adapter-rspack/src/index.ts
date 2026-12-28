@@ -6,6 +6,10 @@ import type {
   Configuration,
   MultiRspackOptions,
   RspackOptions,
+  RuleSetLoaderWithOptions,
+  RuleSetRule,
+  RuleSetUseItem,
+  SwcLoaderOptions,
 } from '@rspack/core';
 import type { ExtendConfig, ExtendConfigFn } from '@rstest/core';
 import {
@@ -28,6 +32,7 @@ type CacheOutput = {
   cacheLocation?: string;
 };
 
+const SWC_LOADER = 'builtin:swc-loader';
 const DEFAULT_CONFIG_BASENAME = 'rspack.config';
 const DEFAULT_EXTENSIONS = ['.js', '.ts', '.mjs', '.mts', '.cjs', '.cts'];
 const [rspackMajor = 0, rspackMinor = 0, rspackPatch = 0] = rspackVersion
@@ -178,6 +183,52 @@ const updateCacheConfig = ({
   };
 };
 
+// A bare Node target gives SWC no version to infer from. Keep the compiler
+// target intact for plugins and supply the default only on imported rules.
+const withNodeSwcTarget = (
+  item: RuleSetLoaderWithOptions,
+): RuleSetLoaderWithOptions => {
+  if (item.loader !== SWC_LOADER || typeof item.options === 'string') {
+    return item;
+  }
+  const options: SwcLoaderOptions = item.options ?? {};
+  if (options.jsc?.target !== undefined || options.env?.targets !== undefined) {
+    return item;
+  }
+  return {
+    ...item,
+    options: {
+      ...options,
+      env: { ...options.env, targets: ['node >= 20'] },
+    },
+  };
+};
+
+const mapNodeUse = (item: RuleSetUseItem): RuleSetUseItem => {
+  if (item === SWC_LOADER) {
+    return withNodeSwcTarget({ loader: item });
+  }
+  return item && typeof item === 'object' ? withNodeSwcTarget(item) : item;
+};
+
+const mapNodeRule = (rule: RuleSetRule): RuleSetRule => {
+  const next = { ...rule };
+  for (const key of ['oneOf', 'rules'] as const) {
+    if (next[key]) {
+      next[key] = next[key].map((child) => child && mapNodeRule(child));
+    }
+  }
+  if (next.loader) {
+    return withNodeSwcTarget(next);
+  }
+  if (next.use && typeof next.use !== 'function') {
+    next.use = Array.isArray(next.use)
+      ? next.use.map(mapNodeUse)
+      : mapNodeUse(next.use);
+  }
+  return next;
+};
+
 type RspackConfigMerger = (
   firstConfiguration: Configuration | Configuration[],
   ...configurations: Configuration[]
@@ -243,7 +294,13 @@ const buildRspackToolConfig = (
       const baseModule = config.module || {};
       const merged = { ...baseModule, ...module };
       if (baseModule.rules || module.rules) {
-        merged.rules = [...(baseModule.rules || []), ...(module.rules || [])];
+        let rules = module.rules ?? [];
+        if (config.target === 'node' || config.target === 'async-node') {
+          rules = rules.map((rule) =>
+            rule && rule !== '...' ? mapNodeRule(rule) : rule,
+          );
+        }
+        merged.rules = [...(baseModule.rules ?? []), ...rules];
       }
       nextConfig.module = merged;
     }
