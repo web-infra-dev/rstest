@@ -207,6 +207,8 @@ export default defineConfig({
 | `externalsPresets` | 合并兼容的 presets，随后由 Rstest 固定 `node: false` 以便按请求分配 external 类型                                                                                                                                                                                                  |
 | `cache`            | 直接应用 `false` 或 `{ type: 'memory' }`；对于 `{ type: 'persistent' }`，Rstest 会重新生成持久化缓存配置并保留解析后的 `storage.location`                                                                                                                                          |
 
+当测试编译器的目标为 `node` 或 `async-node` 时，如果导入的 `builtin:swc-loader` 规则没有设置 `jsc.target` 和 `env.targets`，适配器会将 `env.targets` 设为 `['node >= 20']`。这样，序列化函数时可以保留数组展开等语法。浏览器模式、函数形式的 `use` 和字符串形式的 loader 选项不受影响。
+
 :::warning
 由于适配器移除了 Rsbuild 内置的 CSS 插件（`rsbuild:css`、`rsbuild:less`、`rsbuild:sass`），使用此适配器时 `output.cssModules` 等 Rsbuild 专属 CSS 选项不可用，请在 Rspack 配置中处理 CSS 规则和 loader。
 :::
