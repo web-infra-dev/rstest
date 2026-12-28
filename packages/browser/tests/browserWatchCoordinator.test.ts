@@ -403,4 +403,37 @@ describe('browser watch coordinator concurrency invariants', () => {
       patterns: { 'web (chromium)': 'post cancel pattern' },
     });
   });
+
+  it('filters programmatic reruns by reported browser instance name', async () => {
+    const harness = createCoordinatorHarness();
+    const selectedByCycle: Array<Array<{ project: string; testPath: string }>> =
+      [];
+
+    harness.releaseInitialCycle();
+    await harness.session.runCycle({
+      testPaths: [harness.fileA.testPath],
+      updateSnapshot: 'none',
+      fromInvalidation: false,
+      projectFilter: ['web (firefox)'],
+      onSelected: async (files) => {
+        selectedByCycle.push(files);
+        return undefined;
+      },
+    });
+    await harness.session.runCycle({
+      testPaths: [harness.fileA.testPath],
+      updateSnapshot: 'none',
+      fromInvalidation: false,
+      projectFilter: ['web (chromium)'],
+      onSelected: async (files) => {
+        selectedByCycle.push(files);
+        return undefined;
+      },
+    });
+
+    expect(selectedByCycle).toEqual([
+      [{ project: 'web (firefox)', testPath: harness.fileA.testPath }],
+      [{ project: 'web (chromium)', testPath: harness.fileA.testPath }],
+    ]);
+  });
 });

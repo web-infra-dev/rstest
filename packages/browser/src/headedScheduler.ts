@@ -69,7 +69,6 @@ type HeadedSchedulerDeps = {
   fileLimiter?: ConcurrencyLimiter;
   allTestFiles: TestFileInfo[];
   hostOptions: BrowserHostConfig;
-  v8Coverage?: BrowserV8CoverageRuntime;
   getV8Coverage?: () => BrowserV8CoverageRuntime | undefined;
   skipInitialRun?: boolean;
   projectRoots: Map<string, string>;
@@ -143,7 +142,6 @@ export const createHeadedScheduler = async ({
   fileLimiter,
   allTestFiles,
   hostOptions,
-  v8Coverage,
   getV8Coverage,
   skipInitialRun = false,
   projectRoots,
@@ -367,10 +365,8 @@ export const createHeadedScheduler = async ({
   let coverageProject: string | undefined;
   let activeV8Coverage: BrowserV8CoverageRuntime | undefined;
   let coverageStarted = false;
-  const resolveV8Coverage = (): BrowserV8CoverageRuntime | undefined =>
-    getV8Coverage ? getV8Coverage() : v8Coverage;
   const startCoverage = async (projectName?: string): Promise<void> => {
-    const coverageRuntime = resolveV8Coverage();
+    const coverageRuntime = getV8Coverage?.();
     if (!coverageRuntime) {
       return;
     }

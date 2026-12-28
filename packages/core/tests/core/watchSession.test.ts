@@ -933,7 +933,9 @@ describe('programmatic watch cycle controls', () => {
           reporterEvents.push('start');
         },
         onTestRunEnd(payload) {
-          reporterEvents.push(`end:${payload.status}`);
+          reporterEvents.push(
+            `end:${payload.status}${payload.cancelled ? ':cancelled' : ''}`,
+          );
         },
       },
     ];
@@ -1000,7 +1002,7 @@ describe('programmatic watch cycle controls', () => {
 
     expect(abortCalls).toBe(1);
     expect(afterRunCalls).toBe(1);
-    expect(reporterEvents).toEqual(['start', 'end:cancelled']);
+    expect(reporterEvents).toEqual(['start', 'end:passed:cancelled']);
     expect(settledInfos).toEqual([
       { reportersStarted: true, cancelled: true, closed: false },
       { reportersStarted: false, cancelled: true, closed: false },
@@ -1013,7 +1015,7 @@ describe('programmatic watch cycle controls', () => {
     });
     expect(reporterEvents).toEqual([
       'start',
-      'end:cancelled',
+      'end:passed:cancelled',
       'start',
       'end:passed',
     ]);

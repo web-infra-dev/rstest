@@ -822,7 +822,8 @@ describe('programmatic createRstest', () => {
       rerunTestPaths: ['snap.test.ts'],
       hasCoverage: false,
     });
-    expect(result.cancelledStatus).toBe('cancelled');
+    expect(result.cancelledFlag).toBe(true);
+    expect(result.cancelledStatus).toBe('failed');
     expect(result.cancelElapsedMs).toBeLessThan(15_000);
     expect(result.afterCancelStatus).toBe('failed');
     expect(result.afterCancelBetaStatus).toBe('passed');
@@ -843,10 +844,22 @@ describe('programmatic createRstest', () => {
     expect(result.emptyIdleRerunPaths).toEqual([]);
     expect(result.istanbulToggle).toEqual({
       initialEnabled: true,
-      firstFiles: expect.arrayContaining(['math.ts']),
+      firstFiles: ['math.ts'],
       offHasCoverage: false,
-      reenabledFiles: expect.arrayContaining(['math.ts']),
+      reenabledFiles: ['other.ts'],
+      reusedAfterOffHits: {
+        'extra.ts': { s: { 0: 1, 1: 1 }, f: { 0: 1 } },
+        'math.ts': { s: { 0: 1, 1: 2 }, f: { 0: 2 } },
+      },
+      excludeSetError: expect.stringContaining(
+        "Cannot change 'coverage.exclude'",
+      ),
+      excludeRerunError: expect.stringContaining(
+        "Cannot change 'coverage.exclude'",
+      ),
     });
+    expect(result.virtualSetupCoverage.files).toContain('math.ts');
+    expect(result.virtualSetupCoverage.hasVirtualSetup).toBe(false);
   });
 
   it('supports programmatic warm watch controls in Browser Mode (lazy boot, autoRun, scoped rerun, cancel, dynamic V8 coverage, custom reporter)', async ({
@@ -894,7 +907,8 @@ describe('programmatic createRstest', () => {
       rerunTestPaths: ['dom-b.test.ts'],
       hasCoverage: false,
     });
-    expect(result.cancelledStatus).toBe('cancelled');
+    expect(result.cancelledFlag).toBe(true);
+    expect(result.cancelledStatus).toBe('passed');
     expect(result.cancelElapsedMs).toBeLessThan(15_000);
     expect(result.afterCancelStatus).toBe('passed');
     expect(result.afterCancelPaths).toEqual(['dom-b.test.ts']);

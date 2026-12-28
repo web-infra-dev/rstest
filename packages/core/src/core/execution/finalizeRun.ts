@@ -152,18 +152,14 @@ export const resolveRunStatus = ({
   exitCode,
   summary,
   unhandledErrors,
-  cancelled,
 }: Pick<TestRunEndPayload, 'summary' | 'unhandledErrors'> & {
   exitCode: number;
-  cancelled?: boolean;
 }): TestRunEndPayload['status'] =>
-  cancelled
-    ? 'cancelled'
-    : unhandledErrors.length
-      ? 'error'
-      : exitCode !== 0 || summary.files.failed > 0
-        ? 'failed'
-        : 'passed';
+  unhandledErrors.length
+    ? 'error'
+    : exitCode !== 0 || summary.files.failed > 0
+      ? 'failed'
+      : 'passed';
 
 export const notifyReportersOnTestRunEnd = async ({
   context,
@@ -469,6 +465,7 @@ export async function finalizeRunCycle(
         context,
         payload: {
           ...(interruptedBy && { interruptedBy }),
+          ...(cancelled && { cancelled: true }),
           results: reporterResults,
           testResults: context.reporterResults.testResults,
           summary,
@@ -476,7 +473,6 @@ export async function finalizeRunCycle(
             exitCode: context.exitCode.current,
             summary,
             unhandledErrors,
-            cancelled,
           }),
           coverage: collectedCoverage,
           duration,

@@ -76,19 +76,18 @@ export type RstestTestState = {
 
 export type WatchCoverageUpdate =
   | boolean
-  | {
-      enabled?: boolean;
-      provider?: 'istanbul' | 'v8';
-      include?: string[];
-      exclude?: string[];
-      reporters?:
-        | NonNullable<CoverageOptions['reporters']>[number]
-        | NonNullable<CoverageOptions['reporters']>;
-      reportsDirectory?: string;
-      reportOnFailure?: boolean;
-      allowExternal?: boolean;
-      clean?: boolean;
-    };
+  | Pick<
+      CoverageOptions,
+      | 'enabled'
+      | 'provider'
+      | 'include'
+      | 'exclude'
+      | 'reporters'
+      | 'reportsDirectory'
+      | 'reportOnFailure'
+      | 'allowExternal'
+      | 'clean'
+    >;
 
 export type WatchRerunRequest = {
   filters?: string[];

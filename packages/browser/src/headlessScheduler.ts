@@ -67,7 +67,6 @@ type HeadlessSchedulerDeps = {
   /** Leases each row's browser by launch key (see `BrowserRuntime.launchPool`). */
   launchPool: LaunchPool;
   projectServers: BrowserRuntime['projectServers'];
-  v8Coverage?: BrowserV8CoverageRuntime;
   getV8Coverage?: () => BrowserV8CoverageRuntime | undefined;
   skipInitialRun?: boolean;
   allTestFiles: TestFileInfo[];
@@ -100,7 +99,6 @@ export const createHeadlessScheduler = async ({
   context,
   launchPool,
   projectServers,
-  v8Coverage,
   getV8Coverage,
   skipInitialRun = false,
   allTestFiles,
@@ -121,8 +119,6 @@ export const createHeadlessScheduler = async ({
   };
 
   const rowsByProject = groupRowsByProject(projectRuntimeConfigs);
-  const resolveV8Coverage = (): BrowserV8CoverageRuntime | undefined =>
-    getV8Coverage ? getV8Coverage() : v8Coverage;
 
   const runLifecycle = new RunSessionLifecycle<ActiveHeadlessRun>();
   const sessionRegistry = new RunnerSessionRegistry();
@@ -307,7 +303,7 @@ export const createHeadlessScheduler = async ({
     }
     run.contexts.add(browserContext);
 
-    const activeV8Coverage = resolveV8Coverage();
+    const activeV8Coverage = getV8Coverage?.();
 
     let page: BrowserProviderPage | null = null;
     let sessionId: string | null = null;

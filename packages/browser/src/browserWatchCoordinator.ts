@@ -202,7 +202,7 @@ export const createBrowserWatchCoordinator = ({
     const { targets, testNamePatterns, projectFilter } = options ?? {};
     const headlessRowFilter = projectFilter
       ? (row: BrowserProjectRuntime) =>
-          matchesProjectFilter([row.name, row.instanceName], projectFilter)
+          matchesProjectFilter([row.name, row.reportedName], projectFilter)
       : undefined;
     const activeHeadlessRowsByProject = headlessRowFilter
       ? groupRowsByProject(headlessRows.filter(headlessRowFilter))
@@ -262,7 +262,7 @@ export const createBrowserWatchCoordinator = ({
         if (
           projectFilter &&
           !matchesProjectFilter(
-            [lane.row.name, lane.row.instanceName],
+            [lane.row.name, lane.row.reportedName],
             projectFilter,
           )
         ) {

@@ -94,11 +94,12 @@ Called when a run cycle finishes with that cycle's results, summary, duration, a
 - **Type:**
 
 ```ts
-type TestRunStatus = 'passed' | 'failed' | 'error' | 'cancelled';
+type TestRunStatus = 'passed' | 'failed' | 'error';
 
 interface TestRunEndPayload {
   status: TestRunStatus;
   interruptedBy?: NodeJS.Signals;
+  cancelled?: boolean;
   results: TestFileResult[]; // File results; in watch mode, accumulated over the session.
   testResults: TestResult[]; // All test case results, not grouped by file.
   summary: {
@@ -130,6 +131,8 @@ interface TestRunEndPayload {
 ```
 
 `interruptedBy` <ApiMeta sup addedVersion="1.0.0" /> identifies the signal that interrupted a CLI run. The summary counts completed files and reported cases, including cases from a file that was still running.
+
+`cancelled` <ApiMeta sup addedVersion="1.1.0" /> is `true` when a programmatic watch cycle was cancelled via `watcher.cancel()`.
 
 In watch mode, `results`, `testResults`, and `summary` accumulate over the session: each file keeps its latest result and deleted files are removed. `rerunTestPaths` lists the files executed in the current cycle and is absent for one-shot runs. Every entry in `unhandledErrors` is a plain JSON-serializable object.
 

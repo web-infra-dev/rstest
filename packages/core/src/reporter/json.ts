@@ -30,6 +30,7 @@ type JsonReport = {
   version: string;
   status: TestRunEndPayload['status'];
   interruptedBy?: TestRunEndPayload['interruptedBy'];
+  cancelled?: TestRunEndPayload['cancelled'];
   summary: ReportCounts;
   durationMs: ReturnType<typeof toReportDuration>;
   snapshot: SnapshotSummary;
@@ -87,6 +88,7 @@ export class JsonReporter implements Reporter {
     summary,
     status,
     interruptedBy,
+    cancelled,
   }: TestRunEndPayload): JsonReport {
     const logs = this.logs.get();
     const normalizedTests = new Map<TestResult, JsonTestResult>();
@@ -95,6 +97,7 @@ export class JsonReporter implements Reporter {
       version: RSTEST_VERSION,
       status,
       ...(interruptedBy && { interruptedBy }),
+      ...(cancelled && { cancelled }),
       summary: toReportCounts(summary),
       durationMs: toReportDuration(duration),
       snapshot: snapshotSummary,

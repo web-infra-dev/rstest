@@ -225,10 +225,12 @@ interface RstestInstance {
 - **类型：**
 
 ```ts
-type TestRunStatus = 'passed' | 'failed' | 'error' | 'cancelled';
+type TestRunStatus = 'passed' | 'failed' | 'error';
 
 interface TestRunResult {
   status: TestRunStatus; // 本次运行的整体状态。
+  interruptedBy?: NodeJS.Signals; // 中断 CLI 运行的信号。
+  cancelled?: boolean; // 当 watch 轮次通过 `watcher.cancel()` 被取消时为 `true`。
   trace?: { tracePath: string; summaryPath: string }; // 仅在传入 `trace` 时存在。
   // 其余字段与 `onTestRunEnd` 的 payload 相同，去掉 `getSourcemap`。
 }
@@ -236,7 +238,9 @@ interface TestRunResult {
 
 其余字段（`results`、`testResults`、`summary`、`duration`、`snapshotSummary`、`unhandledErrors`、`coverage`、`rerunTestPaths`）对应 Reporter API 中 [`onTestRunEnd`](/api/javascript-api/reporter#ontestrunend) 的 payload。
 
-当进行中的 watch 轮次通过 `watcher.cancel()` 被取消时，`status` 为 `'cancelled'`。当 `unhandledErrors` 非空时，`status` 为 `'error'`。存在失败的测试或测试文件、覆盖率未达标，或未开启 `passWithNoTests` 且未找到测试时，`status` 为 `'failed'`。在 watch 模式下，只要会话中仍保留失败的测试文件，即使当前轮次全部通过，`status` 仍为 `'failed'`。其余情况为 `'passed'`。后续 global teardown 阶段发生的错误不会改变 `onTestRunEnd` 收到的 payload，但 `run()` 仍会返回 `'failed'`。
+当 `unhandledErrors` 非空时，`status` 为 `'error'`。存在失败的测试或测试文件、覆盖率未达标，或未开启 `passWithNoTests` 且未找到测试时，`status` 为 `'failed'`。在 watch 模式下，只要会话中仍保留失败的测试文件，即使当前轮次全部通过，`status` 仍为 `'failed'`。其余情况为 `'passed'`。后续 global teardown 阶段发生的错误不会改变 `onTestRunEnd` 收到的 payload，但 `run()` 仍会返回 `'failed'`。
+
+`cancelled` <ApiMeta sup addedVersion="1.1.0" /> 在进行中的 watch 轮次通过 `watcher.cancel()` 被取消时为 `true`，此时 `status` 仍保持会话的累计状态（`'passed' | 'failed' | 'error'`）。
 
 `unhandledErrors` 中的每一项都是可 JSON 序列化的普通对象，而非 `Error` 实例。
 
@@ -265,13 +269,13 @@ const watcher = await rstest.watch({
   },
 });
 
-// 在常驻热会话上定向重跑子集，过滤条件不会泄漏到后续 watch 轮次。
+// 在常驻 watch 会话上定向重跑子集，过滤条件不会泄漏到后续 watch 轮次。
 const result = await watcher.rerun({
   filters: ['src/math.test.ts'],
   testNamePattern: /add/,
 });
 
-// 运行时无重启切换覆盖率与自动重跑开关。
+// 运行时无需重启即可切换覆盖率与自动重跑开关。
 await watcher.setCoverage({ provider: 'v8' });
 watcher.setAutoRun(true);
 
@@ -280,13 +284,13 @@ await watcher.close();
 
 每轮结束后都会调用 `onResult`（当 `initialRun` 为 `true` 时包括第一轮）。`results`、`summary` 和 `status` 反映整个 watch 会话的累计状态，`rerunTestPaths` 列出当前轮次执行的文件。
 
-编程式 watch 控制能力 <ApiMeta sup addedVersion="1.0.0-beta.2" />：
+编程式 watch 控制能力 <ApiMeta sup addedVersion="1.1.0" />：
 
-- **`initialRun`**（默认 `true`）：设为 `false` 时，启动编译器与文件监听并进入空闲热态，不立即执行全量测试。在无头 Browser Mode 下，首轮测试真正触发前不会启动 Playwright 浏览器进程。
-- **`autoRun` / `watcher.setAutoRun(enabled)`**（默认 `true`）：关闭时，文件保存仍保持增量编译与模块图热态，但不自动执行测试；重新开启 `setAutoRun(true)` 后仅对后续编辑恢复自动重跑，不会回放暂停期间的旧变更。
-- **`watcher.rerun(options)`**：在已保活的会话上执行全量或定向重跑，并 resolve 该轮次的 `TestRunResult & { rerunTestPaths: string[] }`。单次传入的临时参数（`filters`、`project`、`testNamePattern`、`update`、`coverage`）仅作用于该轮次，严禁泄漏到后续 watch 轮次。
-- **`watcher.cancel()`**：优雅取消当前运行中的轮次（并丢弃此前排队的轮次），不销毁编译器、dev server、worker pool 或浏览器会话。被取消的轮次以 `status: 'cancelled'` 结束，会话可立即承接下一次重跑。
-- **`watcher.setCoverage(coverage)`**：在活跃会话上动态开启、关闭或更新覆盖率配置。`'v8'` provider 在 Node 与 Chromium Browser Mode 下均支持零重启热切换；`'istanbul'` provider 依赖启动时的编译期插桩——启动时已开启 Istanbul 的会话可自由关闭并重新开启，而未插桩启动的会话尝试动态开启 Istanbul 时会明确 reject 报错。
+- **`initialRun`**（默认 `true`）：设为 `false` 时，仅启动编译器与文件监听并进入空闲待命状态，不立即执行全量测试。在 headless Browser Mode 下，首轮测试真正触发前不会启动 Playwright 浏览器进程。
+- **`autoRun` / `watcher.setAutoRun(enabled)`**（默认 `true`）：关闭时，文件保存仍会触发增量编译以保持模块图最新，但不自动执行测试；重新开启 `setAutoRun(true)` 后仅对后续编辑恢复自动重跑，不会回放暂停期间的旧变更。
+- **`watcher.rerun(options)`**：在当前 watch 会话上执行全量或定向重跑，并 resolve 该轮次的 `TestRunResult & { rerunTestPaths: string[] }`。单次传入的临时参数（`filters`、`project`、`testNamePattern`、`update`、`coverage`）仅作用于当前轮次，不会泄漏到后续 watch 轮次。
+- **`watcher.cancel()`**：取消当前运行中的轮次（并丢弃此前排队的轮次），不销毁编译器、dev server、worker pool 或浏览器会话。被取消的轮次以 `cancelled: true` 结束，会话可立即承接下一次重跑。
+- **`watcher.setCoverage(coverage)`**：在活跃会话上动态开启、关闭或更新覆盖率配置。`'v8'` provider 在 Node 与 Chromium Browser Mode 下均支持不重启切换。`'istanbul'` provider 依赖启动时的编译期插桩：启动时已开启 Istanbul 的会话可自由关闭并重新开启，未插桩启动的会话尝试动态开启 Istanbul 或修改 Istanbul 的 `coverage.exclude` 时会明确报错 reject。
 
 失败分为三类：
 
@@ -308,9 +312,7 @@ interface WatchCoverageOptions {
   provider?: 'istanbul' | 'v8';
   include?: string[];
   exclude?: string[];
-  reporters?:
-    | NonNullable<CoverageOptions['reporters']>[number]
-    | NonNullable<CoverageOptions['reporters']>;
+  reporters?: CoverageOptions['reporters'];
   reportsDirectory?: string;
   reportOnFailure?: boolean;
   allowExternal?: boolean;

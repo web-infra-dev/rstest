@@ -19,7 +19,6 @@ import type {
   WatchSessionController,
 } from '../types';
 import {
-  castArray,
   color,
   createTraceController,
   formatRootStr,
@@ -666,25 +665,50 @@ async function executeTests(
     watchTeardown.addCleanup(closeCliShortcuts);
   }
 
-  const collectVirtualSetupExcludes = (): string[] =>
-    Array.from(
-      new Set([
-        ...getVirtualSetupCoverageExcludes(context.normalizedConfig.coverage),
-        ...context.projects.flatMap((project) =>
-          getVirtualSetupCoverageExcludes(project.normalizedConfig.coverage),
-        ),
-        ...planner
-          .getPlan()
-          .projects.flatMap((project) =>
-            getVirtualSetupCoverageExcludes(project.normalizedConfig.coverage),
-          ),
-      ]),
-    );
+  const getAllWatchProjects = (): InternalProjectContext[] => {
+    const seen = new Set(context.projects);
+    return [
+      ...context.projects,
+      ...planner.getPlan().projects.filter((project) => !seen.has(project)),
+    ];
+  };
+
+  const trackedVirtualSetupExcludes = new Set<string>();
+  const collectVirtualSetupExcludes = (): string[] => {
+    for (const cov of [
+      context.normalizedConfig.coverage,
+      ...getAllWatchProjects().map(
+        (project) => project.normalizedConfig.coverage,
+      ),
+    ]) {
+      for (const setupPath of getVirtualSetupCoverageExcludes(cov)) {
+        trackedVirtualSetupExcludes.add(setupPath);
+      }
+    }
+    return Array.from(trackedVirtualSetupExcludes);
+  };
+  const getUserCoverageExcludes = (
+    excludes: readonly string[],
+    virtualExcludes: ReadonlySet<string>,
+  ): string[] =>
+    Array.from(new Set(excludes.filter((item) => !virtualExcludes.has(item))));
+  const sameStringArray = (
+    a: readonly string[],
+    b: readonly string[],
+  ): boolean =>
+    a.length === b.length && a.every((value, index) => value === b[index]);
+  // Snapshot the boot-time exclude patterns baked into Istanbul's SWC plugin.
+  // Virtual setup paths are stripped dynamically on comparison so setups
+  // materialized after boot (e.g. lazy browser startup) do not look like user edits.
+  const bootIstanbulRawExcludes = istanbulInstrumentedAtBoot
+    ? [...context.normalizedConfig.coverage.exclude]
+    : undefined;
 
   const buildNextCoverageOptions = (
     update: WatchCoverageUpdate,
     current: NormalizedCoverageOptions,
   ): NormalizedCoverageOptions => {
+    const virtualExcludes = collectVirtualSetupExcludes();
     if (typeof update === 'boolean') {
       return { ...current, enabled: update };
     }
@@ -700,13 +724,11 @@ async function executeTests(
     }
     if (update.exclude !== undefined) {
       next.exclude = Array.from(
-        new Set([...update.exclude, ...collectVirtualSetupExcludes()]),
+        new Set([...update.exclude, ...virtualExcludes]),
       );
     }
     if (update.reporters !== undefined) {
-      next.reporters = castArray(
-        update.reporters,
-      ) as NormalizedCoverageOptions['reporters'];
+      next.reporters = [...update.reporters];
     }
     if (update.reportsDirectory !== undefined) {
       const formattedDir = formatRootStr(update.reportsDirectory, rootPath);
@@ -741,10 +763,26 @@ async function executeTests(
     if (!nextCoverage.enabled) {
       return { coverage: nextCoverage, provider: null };
     }
-    if (nextCoverage.provider === 'istanbul' && !istanbulInstrumentedAtBoot) {
-      throw new Error(
-        "Cannot enable 'istanbul' coverage dynamically in a watch session that started without Istanbul instrumentation. Start watch() with `coverage: { enabled: true, provider: 'istanbul' }`, or switch to `provider: 'v8'` for zero-restart coverage toggling.",
+    if (nextCoverage.provider === 'istanbul') {
+      if (!istanbulInstrumentedAtBoot) {
+        throw new Error(
+          "Cannot enable 'istanbul' coverage dynamically in a watch session that started without Istanbul instrumentation. Start watch() with `coverage: { enabled: true, provider: 'istanbul' }`, or switch to `provider: 'v8'` for zero-restart coverage toggling.",
+        );
+      }
+      const virtualExcludes = new Set(collectVirtualSetupExcludes());
+      const bootUserExcludes = getUserCoverageExcludes(
+        bootIstanbulRawExcludes ?? [],
+        virtualExcludes,
       );
+      const nextUserExcludes = getUserCoverageExcludes(
+        nextCoverage.exclude,
+        virtualExcludes,
+      );
+      if (!sameStringArray(nextUserExcludes, bootUserExcludes)) {
+        throw new Error(
+          "Cannot change 'coverage.exclude' dynamically when using the 'istanbul' provider because Istanbul exclusions are baked into compile-time instrumentation at watch startup. Restart watch() with the updated `coverage.exclude`, or switch to `provider: 'v8'`.",
+        );
+      }
     }
     await ensureCoverageProviderInstalled(nextCoverage, rootPath, {
       confirm: context.packageInstallerConfirm,
@@ -764,11 +802,11 @@ async function executeTests(
     nextCoverage: NormalizedCoverageOptions,
     nextProvider: CoverageProvider | null,
   ): void => {
+    // Capture virtual setup paths from the outgoing coverage objects before
+    // replacing them so later `exclude` updates never lose automatic exclusions.
+    collectVirtualSetupExcludes();
     context.normalizedConfig.coverage = nextCoverage;
-    for (const project of context.projects) {
-      project.normalizedConfig.coverage = nextCoverage;
-    }
-    for (const project of planner.getPlan().projects) {
+    for (const project of getAllWatchProjects()) {
       project.normalizedConfig.coverage = nextCoverage;
     }
     activeCoverageProvider = nextProvider;
@@ -883,11 +921,7 @@ async function executeTests(
           }
           if (options?.testNamePattern !== undefined) {
             prevRootTestNamePattern = context.normalizedConfig.testNamePattern;
-            const seen = new Set(context.projects);
-            const allProjects = [
-              ...context.projects,
-              ...planner.getPlan().projects.filter((p) => !seen.has(p)),
-            ];
+            const allProjects = getAllWatchProjects();
             prevProjectTestNamePatterns = allProjects.map((project) => [
               project,
               project.normalizedConfig.testNamePattern,

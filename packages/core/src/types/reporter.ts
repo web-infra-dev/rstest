@@ -29,7 +29,7 @@ export type Duration = {
 
 export type { SnapshotSummary };
 
-export type TestRunStatus = 'passed' | 'failed' | 'error' | 'cancelled';
+export type TestRunStatus = 'passed' | 'failed' | 'error';
 
 export interface TestRunStartPayload {
   /** Files selected for this run, or this watch cycle, before execution. */
@@ -46,6 +46,8 @@ export interface TestRunEndPayload {
   status: TestRunStatus;
   /** Signal that interrupted a CLI run before its results were finalized. */
   interruptedBy?: NodeJS.Signals;
+  /** Whether a programmatic watch cycle was cancelled via `watcher.cancel()`. */
+  cancelled?: boolean;
   results: TestFileResult[];
   testResults: TestResult[];
   summary: TestRunSummary;

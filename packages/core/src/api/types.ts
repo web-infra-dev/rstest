@@ -165,19 +165,18 @@ export interface RunOptions {
       >;
 }
 
-export interface WatchCoverageOptions
-  extends Pick<
-    ConfigCoverage,
-    | 'enabled'
-    | 'provider'
-    | 'include'
-    | 'exclude'
-    | 'reporters'
-    | 'reportsDirectory'
-    | 'reportOnFailure'
-    | 'allowExternal'
-    | 'clean'
-  > {}
+export type WatchCoverageOptions = Pick<
+  ConfigCoverage,
+  | 'enabled'
+  | 'provider'
+  | 'include'
+  | 'exclude'
+  | 'reporters'
+  | 'reportsDirectory'
+  | 'reportOnFailure'
+  | 'allowExternal'
+  | 'clean'
+>;
 
 export interface WatchOptions {
   onResult?: (result: TestRunResult & { rerunTestPaths: string[] }) => void;

@@ -225,10 +225,12 @@ interface RstestInstance {
 - **Type:**
 
 ```ts
-type TestRunStatus = 'passed' | 'failed' | 'error' | 'cancelled';
+type TestRunStatus = 'passed' | 'failed' | 'error';
 
 interface TestRunResult {
   status: TestRunStatus; // Overall status of the run.
+  interruptedBy?: NodeJS.Signals; // Signal that interrupted a CLI run before its results were finalized.
+  cancelled?: boolean; // True when a programmatic watch cycle was cancelled via `watcher.cancel()`.
   trace?: { tracePath: string; summaryPath: string }; // Present only when the run was started with `trace`.
   // Every other field matches the `onTestRunEnd` payload, minus `getSourcemap`.
 }
@@ -236,7 +238,9 @@ interface TestRunResult {
 
 The remaining fields (`results`, `testResults`, `summary`, `duration`, `snapshotSummary`, `unhandledErrors`, `coverage`, `rerunTestPaths`) match the [`onTestRunEnd`](/api/javascript-api/reporter#ontestrunend) payload in the Reporter API.
 
-`status` is `'cancelled'` when an in-flight watch cycle is cancelled via `watcher.cancel()`. It is `'error'` when `unhandledErrors` is non-empty. It is `'failed'` when the run has failing tests or test files, a coverage threshold violation, or no tests found without `passWithNoTests`. In watch mode, it stays `'failed'` while the session still holds a failing test file, even if the current cycle passed. Otherwise, it is `'passed'`. A later global teardown error does not change the `onTestRunEnd` payload, but `run()` still resolves with `'failed'`.
+`status` is `'error'` when `unhandledErrors` is non-empty. It is `'failed'` when the run has failing tests or test files, a coverage threshold violation, or no tests found without `passWithNoTests`. In watch mode, it stays `'failed'` while the session still holds a failing test file, even if the current cycle passed. Otherwise, it is `'passed'`. A later global teardown error does not change the `onTestRunEnd` payload, but `run()` still resolves with `'failed'`.
+
+`cancelled` <ApiMeta sup addedVersion="1.1.0" /> is `true` when an in-flight watch cycle is cancelled via `watcher.cancel()`, while `status` continues to reflect the accumulated session state (`'passed' | 'failed' | 'error'`).
 
 Every entry in `unhandledErrors` is a plain JSON-serializable object, not an `Error` instance.
 
@@ -280,13 +284,13 @@ await watcher.close();
 
 `onResult` runs after every completed cycle (including the first cycle when `initialRun` is `true`). `results`, `summary`, and `status` reflect the accumulated watch session; `rerunTestPaths` lists the files executed in the current cycle.
 
-Programmatic watch controls <ApiMeta sup addedVersion="1.0.0-beta.2" />:
+Programmatic watch controls <ApiMeta sup addedVersion="1.1.0" />:
 
 - **`initialRun`** (default `true`): Set to `false` to boot the compilers and watchers into a warm, idle state without executing tests immediately. In headless Browser Mode, Playwright browsers are not launched until the first test cycle runs.
 - **`autoRun` / `watcher.setAutoRun(enabled)`** (default `true`): When `false`, file edits still trigger incremental compilation to keep the module graph warm, without automatically running tests. Re-enabling `setAutoRun(true)` resumes automatic reruns for subsequent edits without replaying edits made while paused.
 - **`watcher.rerun(options)`**: Executes a full or scoped cycle on the warm session and resolves with that cycle's `TestRunResult & { rerunTestPaths: string[] }`. All per-rerun overrides (`filters`, `project`, `testNamePattern`, `update`, `coverage`) are isolated to that single cycle and never leak into later watch cycles.
-- **`watcher.cancel()`**: Gracefully cancels the currently running cycle (and drops earlier-queued cycles) without tearing down compilers, dev servers, worker pools, or browser sessions. Cancelled cycles settle with `status: 'cancelled'`, and the session stays ready for immediate follow-up reruns.
-- **`watcher.setCoverage(coverage)`**: Dynamically enables, disables, or updates coverage options on the active session. The `'v8'` provider supports zero-restart hot toggling in both Node and Chromium Browser Mode. The `'istanbul'` provider requires compile-time instrumentation from session startup: sessions started with Istanbul enabled can toggle off and back on, while enabling Istanbul on an uninstrumented session rejects with an explicit error.
+- **`watcher.cancel()`**: Gracefully cancels the currently running cycle (and drops earlier-queued cycles) without tearing down compilers, dev servers, worker pools, or browser sessions. Cancelled cycles settle with `cancelled: true`, and the session stays ready for immediate follow-up reruns.
+- **`watcher.setCoverage(coverage)`**: Dynamically enables, disables, or updates coverage options on the active session. The `'v8'` provider supports zero-restart hot toggling in both Node and Chromium Browser Mode. The `'istanbul'` provider requires compile-time instrumentation from session startup: sessions started with Istanbul enabled can toggle off and back on, while enabling Istanbul on an uninstrumented session or changing `coverage.exclude` for Istanbul rejects with an explicit error.
 
 Failures fall into three categories:
 
@@ -308,9 +312,7 @@ interface WatchCoverageOptions {
   provider?: 'istanbul' | 'v8';
   include?: string[];
   exclude?: string[];
-  reporters?:
-    | NonNullable<CoverageOptions['reporters']>[number]
-    | NonNullable<CoverageOptions['reporters']>;
+  reporters?: CoverageOptions['reporters'];
   reportsDirectory?: string;
   reportOnFailure?: boolean;
   allowExternal?: boolean;

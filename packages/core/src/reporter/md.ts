@@ -864,6 +864,7 @@ export class MdReporter implements Reporter {
     summary,
     status,
     interruptedBy,
+    cancelled,
   }: TestRunEndPayload): Promise<void> {
     const rootPath = this.rootPath || process.cwd();
     // Watch drops deleted files from the result snapshot; interrupted runs are
@@ -887,6 +888,7 @@ export class MdReporter implements Reporter {
     const summaryPayload: Record<string, unknown> = {
       status,
       ...(interruptedBy && { interruptedBy }),
+      ...(cancelled && { cancelled }),
       counts: toReportCounts(summary),
       durationMs: toReportDuration(duration),
     };
@@ -919,6 +921,7 @@ export class MdReporter implements Reporter {
       lines.push('No test failures reported.');
       if (
         status === 'passed' &&
+        !cancelled &&
         !focusedRun &&
         this.options.testLists !== 'always'
       ) {

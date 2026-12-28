@@ -994,6 +994,9 @@ export const runBrowserController = async (
   }
 
   const browserName = defaultLaunch.browserName;
+  const v8CoverageLaunch =
+    launchSpecs.find((spec) => spec.browserName === 'chromium') ??
+    defaultLaunch;
   let cachedV8Coverage: BrowserV8CoverageRuntime | undefined;
   const getV8Coverage = (): BrowserV8CoverageRuntime | undefined => {
     const liveCoverage = context.normalizedConfig.coverage;
@@ -1003,8 +1006,10 @@ export const runBrowserController = async (
     if (!cachedV8Coverage) {
       const collector: BrowserV8CoverageCollector | null =
         implementationByProvider
-          .get(defaultLaunch.provider)
-          ?.createV8CoverageCollector?.({ browserName }) ?? null;
+          .get(v8CoverageLaunch.provider)
+          ?.createV8CoverageCollector?.({
+            browserName: v8CoverageLaunch.browserName,
+          }) ?? null;
       if (!collector) {
         return undefined;
       }

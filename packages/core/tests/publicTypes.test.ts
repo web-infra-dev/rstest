@@ -547,7 +547,8 @@ describe('public types and built-in reporter options', () => {
           await watcher.cancel();
           return result;
         };
-        export const cancelledStatus: TestRunStatus = 'cancelled';
+        // @ts-expect-error 'cancelled' is not part of TestRunStatus; check result.cancelled instead
+        export const invalidCancelledStatus: TestRunStatus = 'cancelled';
         export const customReporterRunOptions = (): RunOptions => ({
           reporters: [{ onTestCaseResult() {} }, 'default'],
           coverage: {
@@ -567,6 +568,8 @@ describe('public types and built-in reporter options', () => {
 
         export const getRunResultFields = (result: TestRunResult) => ({
           status: result.status,
+          interruptedBy: result.interruptedBy,
+          cancelled: result.cancelled,
           results: result.results,
           testResults: result.testResults,
           summary: result.summary,
@@ -671,6 +674,15 @@ describe('public types and built-in reporter options', () => {
             ExactSame<
               Exclude<NonNullable<RunOptions['coverage']>, boolean>,
               Omit<NonNullable<RstestConfig['coverage']>, 'thresholds'>
+            >
+          >,
+          Assert<
+            ExactSame<
+              WatchCoverageOptions,
+              Omit<
+                NonNullable<RstestConfig['coverage']>,
+                'thresholds' | 'changed'
+              >
             >
           >,
           Assert<

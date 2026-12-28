@@ -268,7 +268,7 @@ describe('createHeadedScheduler', () => {
           projects: [],
           snapshot: { updateSnapshot: 'none' },
         },
-        v8Coverage,
+        getV8Coverage: v8Coverage ? () => v8Coverage : undefined,
         projectRoots: new Map([['browser', '/project']]),
         isWatchMode: true,
         createDispatchRouter: () => {

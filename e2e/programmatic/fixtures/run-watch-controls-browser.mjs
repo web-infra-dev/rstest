@@ -264,6 +264,7 @@ it('case b1 edited', () => {
     countBeforeAutoRunEnable,
     countAfterAutoRunEnableWithoutEdit,
     domBAutoCycle,
+    cancelledFlag: cancelledResult.cancelled,
     cancelledStatus: cancelledResult.status,
     cancelElapsedMs,
     afterCancelStatus: afterCancelResult.status,

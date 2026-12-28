@@ -337,7 +337,9 @@ it('snapshot case', () => {
   await emptyIdleWatcher.close();
   openWatchers.delete(emptyIdleWatcher);
 
-  // 5. Istanbul session booted with instrumentation can toggle OFF -> ON cleanly.
+  // 5. Istanbul session booted with instrumentation (`isolate: false`, reused
+  // worker): toggle OFF -> ON without leaking uncovered hits, and reject
+  // dynamic `exclude` changes that diverge from boot-time instrumentation.
   const istanbulRoot = join(root, 'istanbul-session');
   await mkdir(join(istanbulRoot, 'src'), { recursive: true });
   await mkdir(join(istanbulRoot, 'node_modules', '@rstest'), {
@@ -353,24 +355,58 @@ it('snapshot case', () => {
     `export const add = (a: number, b: number) => a + b;\n`,
   );
   await writeFile(
+    join(istanbulRoot, 'src', 'other.ts'),
+    `export const mul = (a: number, b: number) => a * b;\n`,
+  );
+  await writeFile(
+    join(istanbulRoot, 'src', 'extra.ts'),
+    `export const sub = (a: number, b: number) => a - b;\n`,
+  );
+  await writeFile(
     join(istanbulRoot, 'alpha.test.ts'),
     `import { expect, it } from '@rstest/core';
 import { add } from './src/math';
 
 it('istanbul alpha', () => {
+  globalThis.__seenAlphaInWorker = true;
   expect(add(2, 3)).toBe(5);
+});
+`,
+  );
+  await writeFile(
+    join(istanbulRoot, 'beta.test.ts'),
+    `import { expect, it } from '@rstest/core';
+import { mul } from './src/other';
+
+it('istanbul beta', () => {
+  expect(globalThis.__seenAlphaInWorker).toBe(true);
+  expect(mul(2, 3)).toBe(6);
+});
+`,
+  );
+  await writeFile(
+    join(istanbulRoot, 'gamma.test.ts'),
+    `import { expect, it } from '@rstest/core';
+import { add } from './src/math';
+import { sub } from './src/extra';
+
+it('istanbul gamma', () => {
+  expect(globalThis.__seenAlphaInWorker).toBe(true);
+  expect(add(4, 5)).toBe(9);
+  expect(sub(9, 4)).toBe(5);
 });
 `,
   );
   const istanbulRstest = await createRstest({
     cwd: istanbulRoot,
     config: {
-      include: ['alpha.test.ts'],
+      include: ['*.test.ts'],
+      isolate: false,
+      pool: { type: 'forks', maxWorkers: 1 },
       reporters: [],
       coverage: {
         enabled: true,
         provider: 'istanbul',
-        include: ['src/**/*.ts'],
         reporters: ['json'],
       },
     },
@@ -381,13 +417,73 @@ it('istanbul alpha', () => {
   });
   openWatchers.add(istanbulWatcher);
   const istanbulInitialOn = istanbulWatcher.coverageEnabled;
-  const istanbulFirst = await istanbulWatcher.rerun();
+  const istanbulFirst = await istanbulWatcher.rerun({ filters: ['alpha'] });
   await istanbulWatcher.setCoverage(false);
-  const istanbulOff = await istanbulWatcher.rerun();
+  const istanbulOff = await istanbulWatcher.rerun({ filters: ['gamma'] });
   await istanbulWatcher.setCoverage(true);
-  const istanbulReenabled = await istanbulWatcher.rerun();
+  const istanbulReenabled = await istanbulWatcher.rerun({ filters: ['beta'] });
+  // Run alpha and gamma together in one covered cycle on the same reused worker
+  // to verify both shared-module hit counts (math.ts evaluated once, called
+  // twice) and zero leakage from the disabled cycle.
+  const istanbulReusedAfterOff = await istanbulWatcher.rerun({
+    filters: ['alpha', 'gamma'],
+  });
+  const istanbulReusedHits = Object.fromEntries(
+    Object.entries(istanbulReusedAfterOff.coverage ?? {})
+      .map(([file, data]) => [basenameOf(file), { s: data.s, f: data.f }])
+      .sort(([a], [b]) => a.localeCompare(b)),
+  );
+
+  let istanbulExcludeSetError = null;
+  try {
+    await istanbulWatcher.setCoverage({ exclude: [] });
+  } catch (error) {
+    istanbulExcludeSetError =
+      error instanceof Error ? error.message : String(error);
+  }
+  let istanbulExcludeRerunError = null;
+  try {
+    await istanbulWatcher.rerun({
+      filters: ['alpha'],
+      coverage: { exclude: ['**/extra.ts'] },
+    });
+  } catch (error) {
+    istanbulExcludeRerunError =
+      error instanceof Error ? error.message : String(error);
+  }
+
   await istanbulWatcher.close();
   openWatchers.delete(istanbulWatcher);
+
+  // 6. Data-URL virtual setup files stay excluded across sequential setCoverage updates.
+  const virtualSetupCode = Buffer.from(
+    'globalThis.__rstestVirtualSetupRan = true;\n',
+    'utf-8',
+  ).toString('base64');
+  const virtualSetupRstest = await createRstest({
+    cwd: root,
+    config: {
+      include: ['alpha.test.ts'],
+      setupFiles: [`data:text/javascript;base64,${virtualSetupCode}`],
+      reporters: [],
+    },
+  });
+  const virtualSetupWatcher = await virtualSetupRstest.watch({
+    initialRun: false,
+    autoRun: false,
+  });
+  openWatchers.add(virtualSetupWatcher);
+  await virtualSetupWatcher.setCoverage({
+    provider: 'v8',
+    reporters: ['json'],
+  });
+  await virtualSetupWatcher.setCoverage({ exclude: [] });
+  const virtualSetupCovResult = await virtualSetupWatcher.rerun({
+    filters: ['alpha'],
+  });
+  const virtualSetupCovKeys = Object.keys(virtualSetupCovResult.coverage ?? {});
+  await virtualSetupWatcher.close();
+  openWatchers.delete(virtualSetupWatcher);
 
   const payload = {
     oneShotStatus: oneShotResult.status,
@@ -401,6 +497,7 @@ it('istanbul alpha', () => {
     countAfterAutoRunEnableWithoutEdit,
     betaAutoCycle,
     snapMismatchAutoCycle,
+    cancelledFlag: cancelledResult.cancelled,
     cancelledStatus: cancelledResult.status,
     cancelElapsedMs,
     afterCancelStatus: afterCancelRerun.status,
@@ -426,6 +523,15 @@ it('istanbul alpha', () => {
       offHasCoverage: Boolean(istanbulOff.coverage),
       reenabledFiles: Object.keys(istanbulReenabled.coverage ?? {}).map(
         basenameOf,
+      ),
+      reusedAfterOffHits: istanbulReusedHits,
+      excludeSetError: istanbulExcludeSetError,
+      excludeRerunError: istanbulExcludeRerunError,
+    },
+    virtualSetupCoverage: {
+      files: virtualSetupCovKeys.map(basenameOf),
+      hasVirtualSetup: virtualSetupCovKeys.some((key) =>
+        key.includes('.rstest-virtual'),
       ),
     },
   };

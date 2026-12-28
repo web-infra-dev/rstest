@@ -947,6 +947,11 @@ async function runFile(
     }
     const { flushAllLoaderCaches } = await import('./interop');
     await flushAllLoaderCaches();
+    // Clear any stale Istanbul counters left on globalThis by late callbacks
+    // between watch cycles before loading the new cycle's module graph.
+    if ('__coverage__' in globalThis) {
+      delete (globalThis as { __coverage__?: unknown }).__coverage__;
+    }
   }
   lastBuildId = buildId;
 
@@ -1138,6 +1143,7 @@ async function runFile(
   };
   let loadDuration: number | undefined;
   let asyncLeakDetector: ReturnType<typeof createAsyncLeakDetector> | undefined;
+  let coverageGlobal: Record<string, unknown> | undefined;
 
   try {
     tracker.transition('prepare');
@@ -1158,6 +1164,7 @@ async function runFile(
       lifecycleHooks.onTestEnvironmentFallback,
       lifecycleHooks.onTaskErrorHandlingChange,
     );
+    coverageGlobal = rstestContext.global;
     processErrorConstructor = rstestContext.Error;
     cleanups.push(cleanup);
     if (detectAsyncLeaks) {
@@ -1464,6 +1471,13 @@ async function runFile(
     }
     try {
       coverageProvider?.cleanup();
+      // In reused non-VM workers (`isolate: false`), Istanbul-instrumented
+      // bundles still record hits onto `globalThis.__coverage__` during cycles
+      // where coverage is disabled or switched to V8. Clear it so uncovered
+      // cycles cannot leak into a subsequent re-enabled Istanbul cycle.
+      if (coverageGlobal && '__coverage__' in coverageGlobal) {
+        delete coverageGlobal.__coverage__;
+      }
     } catch (error) {
       teardownErrors.push(error);
     }

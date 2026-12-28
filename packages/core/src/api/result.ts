@@ -1,3 +1,4 @@
+import { resolveRunStatus } from '../core/execution/finalizeRun';
 import {
   computeSummary,
   markInternalReporter,
@@ -94,12 +95,18 @@ export function createResultReporter(
     createCancelledResult: () => {
       const results = [...context.reporterResults.results];
       const testResults = [...context.reporterResults.testResults];
+      const summary = computeSummary(results);
       const trace = context.getTraceOutput?.();
       return {
-        status: 'cancelled',
+        status: resolveRunStatus({
+          exitCode: context.exitCode.current,
+          summary,
+          unhandledErrors: [],
+        }),
+        cancelled: true,
         results,
         testResults,
-        summary: computeSummary(results),
+        summary,
         duration: { totalTime: 0, buildTime: 0, testTime: 0 },
         snapshotSummary: context.snapshotManager.summary,
         unhandledErrors: [],

@@ -28,14 +28,16 @@ import type { BrowserProviderContext, BrowserProviderPage } from './providers';
  * no work never signals, so a scope matching none of this host's files produces
  * no cycle and no cycle output.
  */
-export type BrowserWatchRunCycleOptions = {
+export type BrowserWatchRunCycleOptions = Pick<
+  ExecutorRunCycleOptions,
+  | 'updateSnapshot'
+  | 'onSelected'
+  | 'fromInvalidation'
+  | 'rawFileFilters'
+  | 'projectFilter'
+  | 'signal'
+> & {
   testPaths?: string[];
-  updateSnapshot: SnapshotUpdateState;
-  onSelected?: ExecutorRunCycleOptions['onSelected'];
-  fromInvalidation?: boolean;
-  rawFileFilters?: boolean;
-  projectFilter?: string[];
-  signal?: AbortSignal;
 };
 
 export type BrowserWatchSession = {
