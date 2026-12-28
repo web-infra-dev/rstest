@@ -115,6 +115,34 @@ describe('node pool e2e', () => {
     },
   );
 
+  it.for(['vmForks', 'vmThreads'] as const)(
+    'reuses CommonJS bytecode backed by worker memory in %s',
+    async (pool, { onTestFinished }) => {
+      const probe = pathToFileURL(
+        join(__dirname, 'fixtures/checkCachedData.mjs'),
+      );
+      const { expectExecSuccess, expectLog } = await runRstestCli({
+        command: 'rstest',
+        args: [
+          'run',
+          'test/isolate',
+          'test/stack',
+          '--testEnvironment',
+          'node',
+          '--pool',
+          pool,
+          '--output.module',
+          'false',
+          `--pool.execArgv=--import=${probe.href}`,
+        ],
+        onTestFinished,
+        options: { nodeOptions: { cwd: join(__dirname, 'fixtures') } },
+      });
+      await expectExecSuccess();
+      expectLog('REUSED_WORKER_BYTECODE');
+    },
+  );
+
   it.for(['vmForks', 'vmThreads'])(
     'preserves a spied builtin namespace with CJS output in %s',
     async (pool, { onTestFinished }) => {

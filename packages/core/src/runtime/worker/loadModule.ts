@@ -346,7 +346,13 @@ export const loadModule = ({
     });
   }
   if (cacheCompilation && fn.cachedDataProduced && fn.cachedData) {
-    compilationCache.set(distPath, { code, params, cachedData: fn.cachedData });
+    // The backing ArrayBuffer can belong to the parsing context. Copy the
+    // bytes so the worker cache does not keep that VM alive.
+    compilationCache.set(distPath, {
+      code,
+      params,
+      cachedData: Buffer.from(fn.cachedData),
+    });
   }
   fn(...Object.values(context)).call(localModule.exports);
   localModule.loaded = true;

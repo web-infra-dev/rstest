@@ -213,6 +213,7 @@ describe('require.resolve origin runtime helper', () => {
 
     const [, , options] = compileFunctionSpy.mock.lastCall!;
     expect(options?.cachedData).toBeInstanceOf(Buffer);
+    expect(options?.cachedData?.buffer).toBeInstanceOf(ArrayBuffer);
   });
 
   it('should not reuse CommonJS module instances across VM contexts', () => {
