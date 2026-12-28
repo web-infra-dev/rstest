@@ -202,9 +202,9 @@ expect(0.1 + 0.2).toEqual(0.3);
 
 添加自定义的快照序列化插件（`pretty-format` 插件）。对当前测试文件及其 Hook 生效，后添加的优先匹配。如需对项目内所有文件生效，请在 `setupFiles` 中注册。
 
-在 `vmThreads` 和 `vmForks` pool 中，每个文件结束或失败后都会还原序列化器列表（即使 `isolate` 为 `false`）。使用 `forks` 或 `threads` 且设置 `isolate: false` 时，同一 worker 内的文件（包括不同项目）会共享序列化器。
+在 `vmThreads` 和 `vmForks` pool 中，每个文件结束或失败后都会还原序列化器列表（即使 `isolate` 为 `false`）。
 
-共享的 worker 重新执行 `setupFiles` 时，在同一位置调用 `expect.addEqualityTesters` 或 `expect.addSnapshotSerializer` 会替换上一次 setup 在该位置注册的内容。单次 setup 中的多次注册都会生效。由缓存模块一次性注册的扩展仍然可用。
+在 `forks` 或 `threads` 中设置 `isolate: false` 时，同一 worker 内的测试文件会共享序列化器，即使它们来自不同项目。每次执行 `setupFiles` 时，在同一位置调用 `expect.addEqualityTesters` 或 `expect.addSnapshotSerializer` 会替换上一次 setup 在该位置注册的内容。单次 setup 中的多次注册都会生效。由缓存模块一次性注册的扩展仍然可用。
 
 ```ts
 expect.addSnapshotSerializer({
