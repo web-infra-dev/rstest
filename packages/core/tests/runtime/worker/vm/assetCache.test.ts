@@ -191,3 +191,38 @@ it('reads bundled assets and their source maps from disk without requesting byte
     sourceMaps: { [external]: externalMap, [inline]: inlineMap },
   });
 });
+
+it('requests only the assets that a reused worker does not have', async () => {
+  const getAssetsByEntry = rs.fn(
+    async (names: string[] = [], _mapNames?: string[]) => ({
+      assetFiles: Object.fromEntries(
+        names.map((name) => [name, `code ${name}`]),
+      ),
+      sourceMaps: Object.fromEntries(
+        names.map((name) => [name, `map ${name}`]),
+      ),
+    }),
+  );
+  const load = (assetNames: string[]) =>
+    loadTaskAssets(
+      { assetNames, context: { pool: 'forks', workerCacheLimit: 4096 } },
+      undefined,
+      { getAssetsByEntry },
+    );
+
+  await load(['vendor.js', 'first.js']);
+  const second = await load(['vendor.js', 'second.js']);
+
+  expect(getAssetsByEntry).toHaveBeenNthCalledWith(
+    2,
+    ['second.js'],
+    ['second.js'],
+  );
+  expect(second).toEqual({
+    assetFiles: {
+      'vendor.js': 'code vendor.js',
+      'second.js': 'code second.js',
+    },
+    sourceMaps: { 'vendor.js': 'map vendor.js', 'second.js': 'map second.js' },
+  });
+});

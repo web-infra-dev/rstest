@@ -57,7 +57,7 @@ it('runTests rejects asset loader failures without reporting a worker crash', as
       projects: [],
       initializeReporters: false,
     },
-    { pool: { maxWorkers: 1 }, isolate: false },
+    { pool: { maxWorkers: 1 }, isolate: true },
   );
   const onTestFileResult = rs.fn();
   context.reporters.push({ onTestFileResult });
@@ -142,7 +142,7 @@ it.each([
       projects: [],
       initializeReporters: false,
     },
-    { pool: { type: 'forks', maxWorkers: 1 }, isolate: false },
+    { pool: { type: 'forks', maxWorkers: 1 }, isolate: true },
   );
 
   if (isBun) {
@@ -193,3 +193,58 @@ it.each([
     }
   }
 });
+
+it.each([
+  { isolate: true, isEager: true },
+  { isolate: false, isEager: false },
+])(
+  'sends assets with the task only when isolate is $isolate',
+  async ({ isolate, isEager }) => {
+    const worker = new ControlledWorker(true);
+    rs.mocked(createPoolWorker).mockReturnValueOnce(worker);
+    const context = new Rstest(
+      {
+        cwd: __dirname,
+        command: 'run',
+        projects: [],
+        initializeReporters: false,
+      },
+      { pool: { type: 'forks', maxWorkers: 1 }, isolate },
+    );
+    const getAssetFiles = rs.fn(async () => ({
+      '/first.js': Buffer.from('export {};'),
+    }));
+    const pool = await createPool({ context });
+    try {
+      await pool.runTests({
+        entries: [
+          {
+            testPath: '/first.test.ts',
+            distPath: '/first.js',
+            chunks: [],
+            files: ['/first.js'],
+          },
+        ],
+        assetNames: ['/first.js'],
+        getAssetFiles,
+        getSourceMaps: async () => ({}),
+        setupEntries: [],
+        updateSnapshot: 'none',
+        project: context.projects[0]!,
+        traceSpan: noopTraceSpan,
+      });
+
+      const runRequest = worker.send.mock.calls
+        .map(([request]) => request)
+        .find((request) => request.type === 'run');
+      expect(runRequest).toBeDefined();
+      expect(runRequest?.options.assets !== undefined).toBe(isEager);
+      expect(runRequest?.options.context.workerCacheLimit === undefined).toBe(
+        isEager,
+      );
+      expect(getAssetFiles).toHaveBeenCalledTimes(isEager ? 1 : 0);
+    } finally {
+      await pool.close();
+    }
+  },
+);

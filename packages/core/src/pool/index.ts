@@ -85,14 +85,12 @@ const getWorkerConfig = (
   };
 };
 
-const VM_WORKER_CACHE_MAX_BYTES = 64 * 1024 * 1024;
+const WORKER_CACHE_MAX_BYTES = 64 * 1024 * 1024;
 
-const getVmWorkerCacheLimit = (
-  memoryLimit: number | undefined,
-): number | undefined =>
+const getWorkerCacheLimit = (memoryLimit: number | undefined): number =>
   memoryLimit === undefined
-    ? undefined
-    : Math.min(VM_WORKER_CACHE_MAX_BYTES, Math.floor(memoryLimit / 4));
+    ? WORKER_CACHE_MAX_BYTES
+    : Math.min(WORKER_CACHE_MAX_BYTES, Math.floor(memoryLimit / 4));
 
 const getAssetNames = (
   entryInfo: EntryInfo,
@@ -265,10 +263,10 @@ const buildTask = async ({
       type,
       reuseKey: isVmPoolType(workerKind) ? colorEnvKey : environmentKey,
       getKnownCoverageStructures,
-      // Bundle coverage bypasses the VM cache to capture every task's assets.
+      // Bundle coverage bypasses the worker cache to capture every task's assets.
       loadAssets:
         !diskSourceMapPaths &&
-        (!isVmPoolType(workerKind) || captureBundleCoverage) &&
+        (workerCacheLimit === undefined || captureBundleCoverage) &&
         !project.normalizedConfig.federation
           ? () =>
               traceSpan('host:get-assets-by-entry', 'host', getAssets, {
@@ -308,7 +306,7 @@ const buildTask = async ({
       },
       rpcMethods: {
         ...rpcMethods,
-        // VM pools use this path for their per-worker asset cache; federation
+        // Reused workers use this path for their asset cache; federation
         // also requires lazy delivery.
         getAssetsByEntry: (requestedAssetNames, requestedSourceMapNames) =>
           traceSpan(
@@ -467,9 +465,11 @@ export const createPool = async ({
         poolOptions.memoryLimit !== undefined
       ? parseMemoryLimit(poolOptions.memoryLimit)
       : undefined;
-  const workerCacheLimit = isVmPoolType(workerKind)
-    ? getVmWorkerCacheLimit(memoryLimit)
-    : undefined;
+  // Only a worker that runs more than one file can reuse its assets.
+  const workerCacheLimit =
+    isVmPoolType(workerKind) || isolate === false
+      ? getWorkerCacheLimit(memoryLimit)
+      : undefined;
 
   const { coverage } = context.normalizedConfig;
   // Deserialized bytecode can lose the precise source positions V8 coverage needs.

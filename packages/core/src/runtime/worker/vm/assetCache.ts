@@ -157,9 +157,9 @@ export const loadTaskAssets = async (
   rpc: Pick<RuntimeRPC, 'getAssetsByEntry'>,
 ): Promise<NonNullable<RunWorkerOptions['options']['assets']>> => {
   const { assetNames, context, diskSourceMapPaths } = options;
-  const usesVmPool = isVmPoolType(context.pool);
-  if (usesVmPool) {
-    workerCache.configure(context.workerCacheLimit ?? 0);
+  const { workerCacheLimit } = context;
+  if (workerCacheLimit !== undefined || isVmPoolType(context.pool)) {
+    workerCache.configure(workerCacheLimit ?? 0);
   }
   if (assets) {
     return assets;
@@ -171,7 +171,7 @@ export const loadTaskAssets = async (
       ? (files, mapNames = files) =>
           loadDiskAssets(files, mapNames, diskSourceMapPaths)
       : rpc.getAssetsByEntry;
-  if (!usesVmPool || context.workerCacheLimit === undefined) {
+  if (workerCacheLimit === undefined) {
     return loadAssets(assetNames);
   }
 

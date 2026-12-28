@@ -150,7 +150,7 @@ export type WorkerContext = {
    * its kept module cache before loading (#1373).
    */
   buildId: number;
-  /** Byte budget for immutable assets and compilation data kept by VM pools. */
+  /** Byte budget for immutable assets and compilation data kept by reused workers. */
   workerCacheLimit?: number;
   outputModule: boolean;
   testEnvironmentModule?: TestEnvironmentModuleReference;
