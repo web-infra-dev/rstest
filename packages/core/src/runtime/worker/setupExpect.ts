@@ -19,22 +19,39 @@ function trackRegistrations<T, A>(
   return function registerExtension(this: unknown, arg) {
     if (!setupRun) return register.call(this, arg);
 
-    let site: string | undefined;
+    // A cached import and a rerun setup can call the same helper. Include its
+    // callers up to the module boundary, before the project-specific runtime.
+    const frames: string[] = [];
     if (util.getCallSites) {
-      const caller = util.getCallSites(2)[1];
-      if (caller) {
+      const { entries: setupEntries } = setupRun;
+      for (const { scriptName, lineNumber, columnNumber } of util
+        .getCallSites()
+        .slice(1)) {
+        if (
+          setupEntries.some((entry) => entry.runtimeDistPath === scriptName)
+        ) {
+          break;
+        }
         // The same setup file can be emitted under several project paths.
-        const entry = setupRun.entries.find(
-          ({ distPath }) => distPath === caller.scriptName,
+        const entry = setupEntries.find(
+          (entry) => entry.distPath === scriptName,
         );
-        site = `${entry?.testPath ?? caller.scriptName}:${caller.lineNumber}:${caller.columnNumber}`;
+        frames.push(
+          `${entry?.testPath ?? scriptName}:${lineNumber}:${columnNumber}`,
+        );
       }
     } else {
-      // Node 20 lacks getCallSites. Skip tracking if the stack is unavailable.
+      // Node 20's formatted stack maps the runtime path to rspack/bootstrap.
       const error = new Error();
       Error.captureStackTrace(error, registerExtension);
-      if (typeof error.stack === 'string') site = error.stack.split('\n', 2)[1];
+      if (typeof error.stack === 'string') {
+        for (const frame of error.stack.split('\n').slice(1)) {
+          if (frame.includes('__rspack_require')) break;
+          frames.push(frame);
+        }
+      }
     }
+    const site = frames.join('\n');
     if (!site) return register.call(this, arg);
 
     let group = groups.get(site);

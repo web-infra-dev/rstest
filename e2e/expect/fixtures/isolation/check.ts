@@ -1,4 +1,5 @@
 import { afterAll, expect, it } from '@rstest/core';
+import { registerProbe } from './registerProbe';
 
 declare module '@rstest/core' {
   interface Assertion {
@@ -7,6 +8,9 @@ declare module '@rstest/core' {
     toSetupValue(): void;
   }
 }
+
+// This module is cached while setup.ts runs again for each test file.
+registerProbe('cached');
 
 export function registerExtensions() {
   expect.addEqualityTesters([

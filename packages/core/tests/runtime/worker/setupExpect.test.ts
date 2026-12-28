@@ -22,13 +22,15 @@ it('refreshes repeated setup registrations and preserves one-time extensions', (
   Reflect.set(globalThis, GLOBAL_EXPECT, api);
   try {
     const once = () => undefined;
+    const register = (tester: () => undefined) =>
+      api.addEqualityTesters([tester]);
     const shared = { test: () => false, serialize: () => '' };
     const outside = () => undefined;
     for (let run = 0; run < 3; run++) {
       const finish = beginSetupExpect([]);
-      if (run === 0) api.addEqualityTesters([once]);
+      if (run === 0) register(once);
       const fresh = [() => undefined, () => undefined];
-      for (const tester of fresh) api.addEqualityTesters([tester]);
+      for (const tester of fresh) register(tester);
       api.addSnapshotSerializer(shared);
       finish();
       if (run === 0) api.addEqualityTesters([outside]);

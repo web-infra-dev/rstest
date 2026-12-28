@@ -3,6 +3,7 @@ import { runInNewContext } from 'node:vm';
 import { threadId } from 'node:worker_threads';
 import { beforeAll, expect, it } from '@rstest/core';
 import { registerExtensions } from './check';
+import { registerProbe } from './registerProbe';
 
 // The native process survives VM files; this also makes the checks independent
 // of file and project scheduling order.
@@ -29,9 +30,14 @@ const serializer = {
 };
 expect.addEqualityTesters([tester]);
 expect.addSnapshotSerializer(serializer);
+registerProbe('repeated');
 
 const shared = process.env.EXPECT_EXTENSION_SHARED === 'true' && fileCount > 1;
 beforeAll(() => {
+  expect('cached').toEqual('matched');
+  expect('cached').toMatchInlineSnapshot('cached');
+  expect('repeated').toEqual('matched');
+  expect('repeated').toMatchInlineSnapshot('repeated');
   expect('setup probe').toEqual('setup probe');
   expect('setup probe').toMatchInlineSnapshot('"setup probe"');
   const first = { equalGroup: true, value: 1 };
