@@ -44,29 +44,36 @@ describe.for(['forks', 'threads', 'vmForks', 'vmThreads'] as const)(
       },
     );
 
-    it.skipIf(!vm)(
-      'releases setup matchers between files',
-      async ({ onTestFinished }) => {
-        const { expectExecSuccess, expectLog } = await runRstestCli({
-          command: process.execPath,
-          args: [
-            '--expose-gc',
-            fileURLToPath(
-              new URL('../../packages/core/bin/rstest.js', import.meta.url),
-            ),
-            'run',
-            '--pool',
-            pool,
-          ],
-          onTestFinished,
-          options: {
-            nodeOptions: { cwd, env: { EXPECT_EXTENSION_GC: 'true' } },
+    it('releases setup extensions between files', async ({
+      onTestFinished,
+    }) => {
+      const { expectExecSuccess, expectLog } = await runRstestCli({
+        command: process.execPath,
+        args: [
+          '--expose-gc',
+          fileURLToPath(
+            new URL('../../packages/core/bin/rstest.js', import.meta.url),
+          ),
+          'run',
+          '--isolate',
+          'false',
+          '--pool',
+          pool,
+        ],
+        onTestFinished,
+        options: {
+          nodeOptions: {
+            cwd,
+            env: {
+              EXPECT_EXTENSION_GC: 'true',
+              EXPECT_EXTENSION_SHARED: String(!vm),
+            },
           },
-        });
-        await expectExecSuccess();
-        expectLog('Tests 3 passed');
-      },
-    );
+        },
+      });
+      await expectExecSuccess();
+      expectLog('Tests 3 passed');
+    });
 
     it.skipIf(!vm).for(['setup', 'test', 'teardown'])(
       'restores expect extensions after a %s failure',

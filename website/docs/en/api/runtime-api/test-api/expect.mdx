@@ -202,7 +202,9 @@ expect(0.1 + 0.2).toEqual(0.3);
 
 Adds a custom serializer plugin (from `pretty-format`) for snapshot testing. Applies to the current test file and its hooks, with later serializers tried first. To register a serializer across all files in a project, add it in `setupFiles`.
 
-In `vmThreads` and `vmForks` pools, the serializer list is restored after each file completes or fails (even when `isolate` is `false`). With `forks` or `threads` and `isolate: false`, serializers remain shared by files in the same worker, including across projects.
+In `vmThreads` and `vmForks` pools, the serializer list is restored after each file completes or fails (even when `isolate` is `false`).
+
+With `isolate: false` in `forks` or `threads`, test files in the same worker share serializers, even across projects. Each time `setupFiles` runs, calls to `expect.addEqualityTesters` or `expect.addSnapshotSerializer` replace the previous run's registrations at the same location. Multiple registrations in one run still apply. Extensions registered once by a cached import remain available.
 
 ```ts
 expect.addSnapshotSerializer({

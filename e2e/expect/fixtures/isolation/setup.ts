@@ -3,6 +3,7 @@ import { runInNewContext } from 'node:vm';
 import { threadId } from 'node:worker_threads';
 import { beforeAll, expect, it } from '@rstest/core';
 import { registerExtensions } from './check';
+import { registerProbe } from './registerProbe';
 
 // The native process survives VM files; this also makes the checks independent
 // of file and project scheduling order.
@@ -11,8 +12,34 @@ const fileCount = (Reflect.get(process, key) ?? 0) + 1;
 Reflect.set(process, key, fileCount);
 console.log(`EXPECT_EXTENSION_WORKER:${process.pid}:${threadId}`);
 
+const checkSetup = (value: unknown) => {
+  if (value === 'setup probe' && fileCount !== Reflect.get(process, key)) {
+    throw new Error('A previous setup registration is still active');
+  }
+};
+const tester = (value: unknown) => {
+  checkSetup(value);
+  return undefined;
+};
+const serializer = {
+  test(value: unknown) {
+    checkSetup(value);
+    return false;
+  },
+  serialize: () => '',
+};
+expect.addEqualityTesters([tester]);
+expect.addSnapshotSerializer(serializer);
+registerProbe('repeated');
+
 const shared = process.env.EXPECT_EXTENSION_SHARED === 'true' && fileCount > 1;
 beforeAll(() => {
+  expect('cached').toEqual('matched');
+  expect('cached').toMatchInlineSnapshot('cached');
+  expect('repeated').toEqual('matched');
+  expect('repeated').toMatchInlineSnapshot('repeated');
+  expect('setup probe').toEqual('setup probe');
+  expect('setup probe').toMatchInlineSnapshot('"setup probe"');
   const first = { equalGroup: true, value: 1 };
   const second = { equalGroup: true, value: 2 };
   if (shared) {
@@ -41,19 +68,23 @@ expect.extend({ toSetupValue });
 if (process.env.EXPECT_EXTENSION_GC === 'true') {
   const matcherKey = Symbol.for('rstest.e2e.expectExtension.matcher');
   if (fileCount === 1) {
-    Reflect.set(process, matcherKey, new WeakRef(toSetupValue));
+    const refs: WeakRef<object>[] = [
+      new WeakRef(tester),
+      new WeakRef(serializer),
+    ];
+    if (process.env.EXPECT_EXTENSION_SHARED !== 'true') {
+      refs.push(new WeakRef(toSetupValue));
+    }
+    Reflect.set(process, matcherKey, refs);
   } else {
-    const previous: WeakRef<typeof toSetupValue> = Reflect.get(
-      process,
-      matcherKey,
-    );
-    it('collects the previous setup matcher', async () => {
+    const previous: WeakRef<object>[] = Reflect.get(process, matcherKey);
+    it('collects the previous setup extensions', async () => {
       const gc: () => void = runInNewContext('gc');
       for (let i = 0; i < 3; i++) {
         await setImmediate();
         gc();
       }
-      expect(previous.deref()).toBeUndefined();
+      for (const ref of previous) expect(ref.deref()).toBeUndefined();
     });
   }
 }
