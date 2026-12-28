@@ -270,7 +270,7 @@ Pass `--no-browser.headless` (or `--browser.headless=false`), or set `headless: 
 | `true`                                                  | Capture failures and clear the test file’s previous screenshots before rerunning it. |
 | `{ clean: false }` <ApiMeta sup addedVersion="1.0.0" /> | Capture failures and keep the test file’s screenshots across runs.                   |
 
-When capture is enabled, Rstest saves a PNG under `.rstest/screenshots/` in the project root for each failed attempt, except when an attempt fails solely due to a `toMatchScreenshot()` mismatch or missing reference. If a retry passes or skips, any failure screenshots captured on earlier attempts remain available.
+When capture is enabled, Rstest saves a PNG for each failed attempt under `.rstest/screenshots/` in the project root. If a retry passes or skips, you can still inspect the earlier screenshots.
 
 Each test file has its own screenshot subdirectory. Running the same file in another project or browser also uses a separate subdirectory. Filenames use the test name and UTC time (`YYYYMMDD-HHmmss`), for example `login-failed-20261127-100245.png`. If that name already exists, Rstest appends `-2`, `-3`, and so on before `.png`. Saved screenshots are attached to the test result (`TestResult.attachments`), shown in terminal output, and included in `md` and `json` reports.
 
