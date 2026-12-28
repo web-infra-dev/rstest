@@ -14,6 +14,7 @@ export const MAX_OOM_ATTEMPTS = 3;
 
 type SlotWaiter = {
   task: PoolTask;
+  retry: boolean;
   exclusive: boolean;
   resolve: (runner: PoolRunner) => void;
   reject: (error: Error) => void;
@@ -209,11 +210,12 @@ export class Pool {
     return new Promise((resolve, reject) => {
       const waiter = {
         task,
+        retry: attempt > 1,
         exclusive: attempt === MAX_OOM_ATTEMPTS,
         resolve,
         reject,
       };
-      if (attempt > 1) this.slotWaiters.unshift(waiter);
+      if (waiter.retry) this.slotWaiters.unshift(waiter);
       else this.slotWaiters.push(waiter);
       this.wakeWaiters();
     });
@@ -273,18 +275,16 @@ export class Pool {
    */
   private nextWaiter(): SlotWaiter {
     const head = this.slotWaiters[0]!;
-    if (head.exclusive || this.idleRunners.length === 0) {
+    if (head.retry || this.idleRunners.length === 0) {
       return head;
     }
     return (
-      this.slotWaiters.find(
-        ({ task, exclusive }) =>
-          !exclusive &&
-          this.idleRunners.some(
-            (idle) =>
-              idle.lastEnvironmentKey === task.options.environmentKey ||
-              idle.reuseKey === task.reuseKey,
-          ),
+      this.slotWaiters.find(({ task }) =>
+        this.idleRunners.some(
+          (idle) =>
+            idle.lastEnvironmentKey === task.options.environmentKey ||
+            idle.reuseKey === task.reuseKey,
+        ),
       ) ?? head
     );
   }

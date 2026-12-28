@@ -14,7 +14,7 @@
 
 - Host cancellation must raise `closing` through `interrupt()`, not only through `close()`, before deferred worker task rejections reach the dispatch loop's crash-result synthesis.
 - A caller's pool slot is claimed synchronously inside `acquireRunner`; the sequential dispatch gate in `runTests` relies on this to preserve perf-sorted enqueue order. Do not add an `await` before the waiter is queued.
-- Waiters leave the queue in order, except that one that fits an idle worker goes before a head that does not. Projects can enqueue at the same time, so their environments alternate in the queue. An exclusive attempt stays at the head.
+- Only reorder first attempts to match idle workers when projects enqueue different environments together. All OOM retries take priority, including the first non-exclusive retry.
 - Fork claims, including idle reuse, respect the AIMD ceiling in addition to physical slot capacity. Excess idle runners stay idle.
 - An OOM-kill candidate is a non-Windows fork exit with `SIGKILL`, without host stop/cancellation, transport failure, cleanup timeout, or prior `fatal_error`. Set the host stop latch synchronously before queued lifecycle work; SIGTERM escalation must never become an OOM retry. SIGABRT/V8 heap exhaustion stays a normal crash. Windows signals cannot reliably identify kernel OOM kills, so Windows never backs off.
 - `crashed` is set before rejecting a task so `isUsable()` stops `releaseRunner` from recycling a poisoned runner under `isolate: false`. Symmetrically, a worker that hits an internal fatal error must exit (it sends `fatal_error`, then re-throws through Node's default handler) — otherwise `isolate: false` would reuse a poisoned process.
