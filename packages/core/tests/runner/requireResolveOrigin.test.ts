@@ -239,6 +239,25 @@ describe('require.resolve origin runtime helper', () => {
     expect(second).toBe(vm.runInContext('globalThis', secondContext));
   });
 
+  it('drops required VM modules on a full cache clear', () => {
+    const dir = path.join(os.tmpdir(), 'rstest-cjs-vm-clear');
+    const options = {
+      codeContent: "module.exports = require('./shared.js');",
+      distPath: path.join(dir, 'entry.js'),
+      testPath: path.join(dir, 'entry.test.ts'),
+      rstestContext: {},
+      assetFiles: { [path.join(dir, 'shared.js')]: 'module.exports = {};' },
+      interopDefault: false,
+      vmContext: vm.createContext(),
+    };
+    const first = loadModule(options);
+    expect(loadModule(options)).toBe(first);
+
+    clearCjsModuleCache();
+
+    expect(loadModule(options)).not.toBe(first);
+  });
+
   it('reuses ESM setup compilation data across VM contexts', async () => {
     workerCache.configure(1024 * 1024);
     // @types/node does not declare SourceTextModule.createCachedData yet.

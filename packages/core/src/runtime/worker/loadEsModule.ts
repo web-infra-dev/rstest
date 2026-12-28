@@ -129,7 +129,7 @@ const defineRstestDynamicImport =
     // Origin-less calls from generated external factories and static VM links must load the original.
     if (runtimeDistPath && (nativeDynamicImport || (origin && !returnModule))) {
       const mocked = importRegisteredMock(
-        getEsmCache(vmContext).get(runtimeDistPath),
+        esmCaches.get(vmContext).get(runtimeDistPath),
         specifier,
         returnModule === true,
         importAttributes,
@@ -199,8 +199,6 @@ const defineRstestDynamicImport =
   };
 
 const esmCaches = createVmContextCache<SourceTextModule>();
-const esmCache = esmCaches.defaultCache;
-const getEsmCache = esmCaches.get;
 
 // Cache only V8's parse/compile metadata; SourceTextModule instances remain
 // tied to the VM context that evaluated them.
@@ -293,7 +291,7 @@ export const loadModule = async ({
   const code = shouldInjectSourceURL()
     ? appendSourceURL(codeContent, distPath)
     : codeContent;
-  const cache = getEsmCache(vmContext);
+  const cache = esmCaches.get(vmContext);
   let esm = cache.get(distPath);
   if (!esm) {
     const cached = cacheCompilation
@@ -442,7 +440,7 @@ export const clearModuleCache = (
   entryPaths?: readonly string[],
 ): void => {
   clearLoaderCache({
-    cache: esmCache,
+    caches: esmCaches,
     keptRuntimeChunks,
     accumulatedAssetFiles,
     keep,

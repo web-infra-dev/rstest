@@ -70,6 +70,39 @@ describe('node pool e2e', () => {
     },
   );
 
+  it.for(['vmForks', 'vmThreads'] as const)(
+    'releases ESM contexts between files in %s',
+    async (pool, { onTestFinished }) => {
+      const { expectExecSuccess, expectLog } = await runRstestCli({
+        command: process.execPath,
+        args: [
+          '--expose-gc',
+          join(__dirname, '../../packages/core/bin/rstest.js'),
+          'run',
+          'test/isolate',
+          'test/stack',
+          '--reporter',
+          'verbose',
+          '--testEnvironment',
+          'node',
+          '--pool',
+          pool,
+          '--output.module',
+          'true',
+        ],
+        onTestFinished,
+        options: {
+          nodeOptions: {
+            cwd: join(__dirname, 'fixtures'),
+            env: { RSTEST_VM_MODULE_GC: '1' },
+          },
+        },
+      });
+      await expectExecSuccess();
+      expectLog('collects the previous VM global');
+    },
+  );
+
   // VM pools reuse workers even with `isolate: true`.
   it.for([
     { pool: 'forks', isolate: false },
