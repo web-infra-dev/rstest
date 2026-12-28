@@ -44,6 +44,7 @@ import { takeFileCleanups } from '../runner/fileCleanup';
 import { runSetupFiles } from '../runner/setup';
 import { createAsyncLeakDetector } from './asyncLeaks';
 import { applyRuntimeColors } from './color';
+import { beginSetupExpect } from './setupExpect';
 import { createCustomConsole } from './console';
 import { createFederationConsole } from './federationConsole';
 import { environmentLoaders } from './env/registry';
@@ -754,6 +755,10 @@ const loadFiles = async ({
       cacheCompilation: vmContext !== undefined,
     });
   }
+  const finishSetup =
+    reusesChunks && setupEntries.length > 0
+      ? beginSetupExpect(setupEntries)
+      : undefined;
   await runSetupFiles(
     setupEntries,
     async ({ distPath: setupDistPath, testPath: setupTestPath }) => {
@@ -775,7 +780,7 @@ const loadFiles = async ({
       });
     },
     sequence.setupFiles,
-  );
+  ).finally(finishSetup);
 
   tracker?.transition('collect');
   setRunningTestPath(reusesChunks ? testPath : undefined);

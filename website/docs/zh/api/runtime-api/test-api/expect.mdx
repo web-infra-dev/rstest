@@ -204,6 +204,8 @@ expect(0.1 + 0.2).toEqual(0.3);
 
 在 `vmThreads` 和 `vmForks` pool 中，每个文件结束或失败后都会还原序列化器列表（即使 `isolate` 为 `false`）。使用 `forks` 或 `threads` 且设置 `isolate: false` 时，同一 worker 内的文件（包括不同项目）会共享序列化器。
 
+共享的 worker 重新执行 `setupFiles` 时，在同一位置调用 `expect.addEqualityTesters` 或 `expect.addSnapshotSerializer` 会替换上一次 setup 在该位置注册的内容。单次 setup 中的多次注册都会生效。由缓存模块一次性注册的扩展仍然可用。
+
 ```ts
 expect.addSnapshotSerializer({
   test: (val) => typeof val === 'string' && val.startsWith('secret:'),

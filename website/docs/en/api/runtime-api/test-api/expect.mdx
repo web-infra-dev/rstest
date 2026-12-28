@@ -204,6 +204,8 @@ Adds a custom serializer plugin (from `pretty-format`) for snapshot testing. App
 
 In `vmThreads` and `vmForks` pools, the serializer list is restored after each file completes or fails (even when `isolate` is `false`). With `forks` or `threads` and `isolate: false`, serializers remain shared by files in the same worker, including across projects.
 
+When a shared worker reruns `setupFiles`, calls to `expect.addEqualityTesters` and `expect.addSnapshotSerializer` at the same location replace the registrations from the previous setup run. Multiple registrations in one run still apply. Extensions registered once by a cached import remain available.
+
 ```ts
 expect.addSnapshotSerializer({
   test: (val) => typeof val === 'string' && val.startsWith('secret:'),
