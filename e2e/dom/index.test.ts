@@ -40,6 +40,20 @@ it.for(['vmForks', 'vmThreads'] as const)(
   },
 );
 
+it.for(['forks', 'threads', 'vmForks', 'vmThreads'] as const)(
+  'keeps Headers instances passed to happy-dom Request and Response under %s',
+  async (pool) => {
+    const { expectExecSuccess } = await runCli(
+      'test/fetchHeaders',
+      'happy-dom',
+      {
+        args: ['--pool', pool, '--pool.maxWorkers', '1'],
+      },
+    );
+    await expectExecSuccess();
+  },
+);
+
 it.for(['vmForks', 'vmThreads'] as const)(
   'cancels pending DOM immediate callbacks under %s',
   async (pool) => {
