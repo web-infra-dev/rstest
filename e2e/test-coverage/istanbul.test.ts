@@ -88,6 +88,40 @@ provider.cleanup();`,
     expect(Object.values(reports[0]!)[0]!.f).toEqual({ 0: 5 });
   });
 
+  it.for(['forks', 'threads'])(
+    'counts shared-module calls once per invocation with isolate: false in %s',
+    async (pool, { onTestFinished }) => {
+      const reportsDirectory = `test-temp-istanbul-reused-${pool}`;
+      const reportPath = join(fixturePath, reportsDirectory);
+      onTestFinished(() => fs.removeSync(reportPath));
+
+      const { expectExecSuccess } = await runRstestCli({
+        command: 'rstest',
+        args: [
+          'run',
+          '-c',
+          'rstest.shared.config.ts',
+          '--isolate',
+          'false',
+          '--pool.type',
+          pool,
+          '--pool.maxWorkers',
+          '1',
+          '--coverage.reportsDirectory',
+          reportsDirectory,
+        ],
+        options: { nodeOptions: { cwd: fixturePath } },
+      });
+      await expectExecSuccess();
+
+      const report = fs.readJsonSync(join(reportPath, 'coverage-final.json'));
+      // One module evaluation, four setup calls and one test call.
+      expect(Object.values(report)).toEqual([
+        expect.objectContaining({ s: { 0: 1, 1: 5 }, f: { 0: 5 } }),
+      ]);
+    },
+  );
+
   it('collects instrumented VM globals under vmThreads', async ({
     onTestFinished,
   }) => {
