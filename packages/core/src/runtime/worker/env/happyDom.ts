@@ -72,8 +72,9 @@ const acceptNodeHeaders = (
 const closeHappyDOMWindow = async (
   win: InstanceType<HappyDOMModule['Window']>,
 ): Promise<void> => {
-  await win.happyDOM.abort();
-  win.close();
+  // Window.close() only closes popups. The detached window owns a browser
+  // page that must be closed to release its frames and document.
+  await win.happyDOM.close();
 };
 
 export const setupEnvironment = async (

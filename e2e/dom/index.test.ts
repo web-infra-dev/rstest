@@ -55,6 +55,35 @@ it.for(['forks', 'threads', 'vmForks', 'vmThreads'] as const)(
 );
 
 it.for(['vmForks', 'vmThreads'] as const)(
+  'closes the previous happy-dom window before reusing %s',
+  async (pool, { onTestFinished }) => {
+    const { expectExecSuccess, expectLog } = await runRstestCli({
+      command: 'rstest',
+      args: [
+        'run',
+        'test/timers',
+        'test/vmTimerCleanup',
+        '--testEnvironment',
+        'happy-dom',
+        '--pool',
+        pool,
+        '--pool.maxWorkers',
+        '1',
+      ],
+      onTestFinished,
+      options: {
+        nodeOptions: {
+          cwd: fileURLToPath(new URL('./fixtures', import.meta.url)),
+          env: { RSTEST_CHECK_WINDOW_CLEANUP: '1' },
+        },
+      },
+    });
+    await expectExecSuccess();
+    expectLog('PREVIOUS_WINDOW_CLOSED');
+  },
+);
+
+it.for(['vmForks', 'vmThreads'] as const)(
   'cancels pending DOM immediate callbacks under %s',
   async (pool) => {
     for (const environment of ['jsdom', 'happy-dom']) {
