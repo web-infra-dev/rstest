@@ -34,7 +34,7 @@ export class Pool {
    */
   private readonly stoppingRunners = new Set<PoolRunner>();
   private readonly stoppingPromises = new Set<Promise<void>>();
-  private readonly workerStopErrors: Error[] = [];
+  private readonly workerErrors: Error[] = [];
   private readonly slotWaiters: Array<{
     task: PoolTask;
     exclusive: boolean;
@@ -141,7 +141,7 @@ export class Pool {
 
   async drainWorkerStopErrors(): Promise<Error[]> {
     await Promise.all([...this.stoppingPromises]);
-    return this.workerStopErrors.splice(0);
+    return this.workerErrors.splice(0);
   }
 
   async collectTests(task: PoolTask): Promise<CollectTaskResult> {
@@ -168,7 +168,15 @@ export class Pool {
         const pendingResult = runner[op === 'run' ? 'runTest' : 'collectTests'](
           {
             ...task,
-            options: { ...task.options, assets: assets ?? task.options.assets },
+            options: {
+              ...task.options,
+              assets: assets ?? task.options.assets,
+              deferTimers:
+                op === 'run' &&
+                !this.options.isolate &&
+                (task.worker === 'forks' || task.worker === 'threads') &&
+                this.slotWaiters[0]?.task.reuseKey === task.reuseKey,
+            },
           },
         );
         // IPC has taken ownership; the pending attempt must not retain bytes.
@@ -243,6 +251,7 @@ export class Pool {
       memoryLimit: this.options.memoryLimit,
       memoryMetric: workerKind === 'forks' ? 'rss' : 'heapUsed',
       onTestEnvironmentFallback: this.handleTestEnvironmentFallback,
+      onUnhandledError: (error) => this.workerErrors.push(error),
       onOomKill:
         workerKind === 'forks' || workerKind === 'vmForks'
           ? () => {
@@ -438,7 +447,7 @@ export class Pool {
     const stopPromise: Promise<void> = runner
       .stop(options)
       .catch((error: unknown) => {
-        this.workerStopErrors.push(toError(error));
+        this.workerErrors.push(toError(error));
       })
       .finally(() => {
         this.stoppingRunners.delete(runner);
@@ -500,7 +509,7 @@ export class Pool {
         await Promise.all(
           runners.map((runner) =>
             runner.stop().catch((error: unknown) => {
-              this.workerStopErrors.push(toError(error));
+              this.workerErrors.push(toError(error));
             }),
           ),
         );
@@ -520,7 +529,7 @@ export class Pool {
       })();
     }
     await this.closePromise;
-    const errors = this.workerStopErrors.splice(0);
+    const errors = this.workerErrors.splice(0);
     if (errors.length === 1) throw errors[0];
     if (errors.length > 1) {
       throw new AggregateError(errors, 'Failed to stop test workers.');

@@ -72,7 +72,12 @@ import {
 import { setFederationDynamicImportOrigin } from './runtimeHooks';
 import { createSilentConsoleController } from './silentConsole';
 import { RstestSnapshotEnvironment } from './snapshot';
-import { createNodeTaskContext } from './taskContext.node';
+import {
+  createNodeTaskContext,
+  isFromCompletedFile,
+  markFileCompleted,
+  runWithFileTaskContext,
+} from './taskContext.node';
 import type { TaskContext } from './taskContext';
 import { loadVmExternalModules } from './vm/externalModulesLoader';
 import { workerCache } from './vm/cache';
@@ -283,6 +288,7 @@ const preparePool = async (
     color: colorEnabled,
     environmentKey,
   }: RunWorkerOptions['options'],
+  taskContext: TaskContext,
   tracker?: PhaseTracker,
   onTestEnvironmentFallback?: (fallback: TestEnvironmentModuleFallback) => void,
   onTaskErrorHandlingChange?: (active: boolean) => void,
@@ -298,7 +304,6 @@ const preparePool = async (
   // Reset globalCleanups only when preparePool is called again (running without isolation)
   runGlobalCleanups();
 
-  const taskContext = createNodeTaskContext();
   const writeOriginalLog = createOriginalLogWriter();
   setRealTimers();
 
@@ -544,6 +549,8 @@ const preparePool = async (
     const unhandledErrors: Error[] = [];
 
     const handleError = (e: Error | string, type: string) => {
+      // The worker-wide listener forwards these without charging this file.
+      if (isFromCompletedFile()) return;
       const rawError: Error = typeof e === 'string' ? new Error(e) : e;
       const error =
         !rawError.name || rawError.name === 'Error'
@@ -662,7 +669,6 @@ const preparePool = async (
       rpc,
       silentConsoleController,
       api,
-      taskContext,
       vmContext,
       unhandledErrors,
       cleanup: cleanupPreparedPool,
@@ -818,6 +824,20 @@ export async function runInPool(
   options: RunWorkerOptions['options'],
   lifecycleHooks: RunInPoolLifecycleHooks = {},
 ): Promise<CollectTaskResult | RawTestFileResult> {
+  const taskContext = createNodeTaskContext();
+  const run = () => runFile(options, lifecycleHooks, taskContext);
+  return options.type === 'run' &&
+    !options.context.runtimeConfig.isolate &&
+    !isVmPoolType(options.context.pool)
+    ? runWithFileTaskContext(taskContext, run)
+    : run();
+}
+
+async function runFile(
+  options: RunWorkerOptions['options'],
+  lifecycleHooks: RunInPoolLifecycleHooks,
+  taskContext: TaskContext,
+): Promise<CollectTaskResult | RawTestFileResult> {
   isTeardown = false;
   const {
     entryInfo: { distPath, runtimeDistPath, testPath },
@@ -836,6 +856,19 @@ export async function runInPool(
   let needsTeardownWait = true;
   const waitForFileRejections = async () => {
     if (hasActiveTimers()) {
+      await waitForPendingRejections();
+      return;
+    }
+
+    // A reused environment can report late errors at run level. Keep the
+    // timers turn before disposal, for leak detection and for the final file.
+    const { setImmediate: scheduleImmediate } = getRealTimers();
+    if (options.deferTimers && !detectAsyncLeaks && scheduleImmediate) {
+      await new Promise<void>((resolve) => scheduleImmediate(resolve));
+      if (!hasActiveTimers()) {
+        needsTeardownWait = false;
+        return;
+      }
       await waitForPendingRejections();
       return;
     }
@@ -1017,6 +1050,7 @@ export async function runInPool(
         vmContext,
       } = await preparePool(
         options,
+        taskContext,
         undefined,
         lifecycleHooks.onTestEnvironmentFallback,
         lifecycleHooks.onTaskErrorHandlingChange,
@@ -1078,7 +1112,6 @@ export async function runInPool(
     return collectResult!;
   }
 
-  let taskContext: TaskContext | undefined;
   const tracker = new PhaseTracker(
     options.context.trace
       ? {
@@ -1114,14 +1147,13 @@ export async function runInPool(
       unhandledErrors,
       interopDefault,
       vmContext,
-      taskContext: preparedTaskContext,
     } = await preparePool(
       options,
+      taskContext,
       tracker,
       lifecycleHooks.onTestEnvironmentFallback,
       lifecycleHooks.onTaskErrorHandlingChange,
     );
-    taskContext = preparedTaskContext;
     processErrorConstructor = rstestContext.Error;
     cleanups.push(cleanup);
     if (detectAsyncLeaks) {
@@ -1370,6 +1402,9 @@ export async function runInPool(
     }
 
     await waitForFileRejections();
+    // Deferred timers can fire during teardown, after the result is sealed
+    // but before the next worker task starts.
+    if (options.deferTimers) markFileCompleted(taskContext);
     lifecycleHooks.onTaskErrorHandlingChange?.(false);
     if (unhandledErrors.length > 0) {
       results.status = 'failed';
@@ -1405,7 +1440,7 @@ export async function runInPool(
     }
     lifecycleHooks.onTaskErrorHandlingChange?.(false);
     tracker.transition('teardown');
-    taskContext?.setFallback(undefined);
+    taskContext.setFallback(undefined);
     asyncLeakDetector?.disable();
     const teardownErrors: unknown[] = [];
     try {
