@@ -568,6 +568,7 @@ export class TestRunner {
           runMode: test.runMode,
           meta: test.meta,
           ...(hasRetry && { retryCount }),
+          ...(result?.errors && { errors: result.errors }),
         });
       };
       if (result?.status === 'failed') {

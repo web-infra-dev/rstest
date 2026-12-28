@@ -70,6 +70,7 @@ export type RawTestCaseInfo = {
 
 export type RawTestCaseFailureInfo = RawTestCaseInfo & {
   retryCount?: number;
+  errors?: SerializedError[];
 };
 
 export type TestCaseInfo = RawTestCaseInfo & {

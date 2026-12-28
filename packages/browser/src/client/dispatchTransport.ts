@@ -185,6 +185,21 @@ const rejectPendingRequest = (requestId: string, error: Error): void => {
   takePendingRequest(requestId)?.reject(error);
 };
 
+const createDispatchResponseError = (
+  response: BrowserDispatchResponse,
+): Error => {
+  const error = new Error(response.error);
+  if (response.errorName) {
+    error.name = response.errorName;
+  }
+  if (response.screenshotComparisonId) {
+    Object.assign(error, {
+      screenshotComparisonId: response.screenshotComparisonId,
+    });
+  }
+  return error;
+};
+
 const settlePendingRequest = (response: BrowserDispatchResponse): void => {
   const pending = takePendingRequest(response.requestId);
   if (!pending) {
@@ -196,13 +211,7 @@ const settlePendingRequest = (response: BrowserDispatchResponse): void => {
     return;
   }
   if (response.error !== undefined) {
-    const error = new Error(response.error);
-    if (response.screenshotComparisonId) {
-      Object.assign(error, {
-        screenshotComparisonId: response.screenshotComparisonId,
-      });
-    }
-    pending.reject(error);
+    pending.reject(createDispatchResponseError(response));
     return;
   }
   pending.resolve(response.result);
@@ -254,7 +263,7 @@ const unwrapDispatchBridgeResult = <T>(
     throw new Error(staleMessage);
   }
   if (result.error !== undefined) {
-    throw new Error(result.error);
+    throw createDispatchResponseError(result);
   }
   return result.result as T;
 };

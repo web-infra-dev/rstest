@@ -50,6 +50,7 @@ import {
   getFileTaskId,
   RSTEST_BROWSER_CACHE_CLEANERS_KEY,
   RSTEST_CONFIG_MESSAGE_TYPE,
+  SCREENSHOT_MISMATCH_ERROR_NAME,
 } from '../protocol';
 import {
   captureNativeRandomUUID,
@@ -920,7 +921,15 @@ const run = async () => {
           dispatchRunnerLifecycle('case-start', test);
         },
         onTestCaseFailure: async (test) => {
-          if (!projectRuntime.screenshotFailures) return;
+          if (
+            !projectRuntime.screenshotFailures ||
+            (test.errors?.length &&
+              test.errors.every(
+                (error) => error.name === SCREENSHOT_MISMATCH_ERROR_NAME,
+              ))
+          ) {
+            return;
+          }
           try {
             await callBrowserRpc<string>({
               kind: 'screenshot',

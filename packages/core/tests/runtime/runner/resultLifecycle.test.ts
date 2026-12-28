@@ -3,6 +3,7 @@ import { createRunner } from '../../../src/runtime/runner';
 import { runtimeAPI } from '../../../src/runtime/runner/runtime';
 import type { TaskContext } from '../../../src/runtime/worker/taskContext';
 import type {
+  RawTestCaseFailureInfo,
   RawTestResult,
   Rstest,
   RuntimeConfig,
@@ -70,6 +71,9 @@ it('does not hold a case slot while its result hook is pending', async () => {
 
 const runAttachmentFixture = async (
   register: () => void,
+  hooks?: {
+    onTestCaseFailure?: (info: RawTestCaseFailureInfo) => Promise<void>;
+  },
 ): Promise<RawTestResult[]> => {
   const snapshotClient = {
     setup: async () => {},
@@ -113,6 +117,7 @@ const runAttachmentFixture = async (
   await runner.runTests(
     __filename,
     {
+      onTestCaseFailure: hooks?.onTestCaseFailure,
       onTestCaseResult: async (result) => {
         results.push(result);
       },
@@ -208,4 +213,28 @@ it('preserves task.result.attachments without retryCount when retry is disabled'
     },
   ]);
   expect(results[1]).not.toHaveProperty('attachments');
+});
+
+it('passes formatted attempt errors to onTestCaseFailure', async () => {
+  const failedErrors: Array<Array<{ name?: string; message: string }>> = [];
+  await runAttachmentFixture(
+    () => {
+      runtimeAPI.it('throws named error', () => {
+        const error = new Error('mismatch');
+        error.name = 'ScreenshotMismatchError';
+        throw error;
+      });
+    },
+    {
+      onTestCaseFailure: async (info) => {
+        failedErrors.push(
+          (info.errors ?? []).map(({ name, message }) => ({ name, message })),
+        );
+      },
+    },
+  );
+
+  expect(failedErrors).toEqual([
+    [{ name: 'ScreenshotMismatchError', message: 'mismatch' }],
+  ]);
 });

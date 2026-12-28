@@ -728,6 +728,140 @@ test('fails in both projects', () => {
     }
   });
 
+  it('skips duplicate failure screenshots for toMatchScreenshot mismatches while capturing unstable and combined failures', async () => {
+    const testPath = path.join(fixtureDir, 'tests/mismatch-failure.test.ts');
+    const writeTest = (color: string) => {
+      fs.writeFileSync(
+        testPath,
+        `import { page } from '@rstest/browser';
+import { expect, it } from '@rstest/core';
+
+const renderBox = (bg: string) => {
+  document.body.innerHTML = \`<div id="box" style="width:80px;height:80px;background:\${bg}"></div>\`;
+};
+
+it('pixel mismatch', async () => {
+  renderBox('${color}');
+  await expect(page.locator('#box')).toMatchScreenshot('mismatch-box');
+});
+
+it('missing reference', async () => {
+  renderBox('${color}');
+  await expect(page.locator('#box')).toMatchScreenshot('missing-box');
+});
+
+it('unstable screenshot', async () => {
+  renderBox('${color}');
+  const box = document.getElementById('box')!;
+  let frame = 0;
+  let running = true;
+  const tick = () => {
+    if (!running) return;
+    frame++;
+    box.style.background = frame % 2 === 0 ? 'rgb(255, 0, 0)' : 'rgb(0, 255, 0)';
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+  try {
+    await expect(page.locator('#box')).toMatchScreenshot('mismatch-box', {
+      stabilityTimeout: 150,
+    });
+  } finally {
+    running = false;
+  }
+});
+
+it('soft mismatch plus assertion', async () => {
+  renderBox('${color}');
+  await expect.soft(page.locator('#box')).toMatchScreenshot('mismatch-box');
+  expect(1).toBe(2);
+});
+`,
+      );
+    };
+
+    writeTest('rgb(20, 80, 180)');
+    const baselineRun = await runScreenshot([
+      '--project=project-a',
+      'tests/mismatch-failure.test.ts',
+      '--testNamePattern=^pixel mismatch$',
+    ]);
+    await baselineRun.expectExecSuccess();
+
+    writeTest('rgb(180, 40, 20)');
+    const mismatchRun = await runScreenshot(
+      [
+        '--project=project-a',
+        '--reporters=json',
+        'tests/mismatch-failure.test.ts',
+      ],
+      { CI: 'true' },
+    );
+    await mismatchRun.cli.exec;
+    expect(mismatchRun.cli.exec.exitCode).toBe(1);
+
+    const report = parseJsonReport(mismatchRun.cli.stdout) as {
+      tests: Array<{
+        name: string;
+        status: string;
+        errors?: Array<{ name?: string; message: string }>;
+        attachments?: Array<{
+          name: string;
+          path: string;
+          contentType?: string;
+        }>;
+      }>;
+    };
+    const byName = new Map(report.tests.map((test) => [test.name, test]));
+
+    expect(byName.get('pixel mismatch')?.errors?.[0]?.name).toBe(
+      'ScreenshotMismatchError',
+    );
+    expect(byName.get('pixel mismatch')?.attachments).toBeUndefined();
+
+    expect(byName.get('missing reference')?.errors?.[0]?.name).toBe(
+      'ScreenshotMismatchError',
+    );
+    expect(byName.get('missing reference')?.attachments).toBeUndefined();
+
+    const unstable = byName.get('unstable screenshot');
+    expect(unstable?.errors?.[0]?.message).toContain(
+      'Screenshot did not become stable',
+    );
+    expect(unstable?.attachments).toEqual([
+      {
+        name: 'screenshot',
+        path: expect.stringMatching(/^\.rstest\/screenshots\/.+\.png$/),
+        contentType: 'image/png',
+      },
+    ]);
+    expect(
+      fs.existsSync(path.join(fixtureDir, unstable!.attachments![0]!.path)),
+    ).toBe(true);
+
+    const combined = byName.get('soft mismatch plus assertion');
+    expect(combined?.errors).toHaveLength(2);
+    expect(combined?.errors?.[0]?.name).toBe('ScreenshotMismatchError');
+    expect(combined?.attachments).toEqual([
+      {
+        name: 'screenshot',
+        path: expect.stringMatching(/^\.rstest\/screenshots\/.+\.png$/),
+        contentType: 'image/png',
+      },
+    ]);
+    expect(
+      fs.existsSync(path.join(fixtureDir, combined!.attachments![0]!.path)),
+    ).toBe(true);
+
+    const failureScreenshotFiles = fs
+      .readdirSync(path.join(fixtureDir, '.rstest', 'screenshots'), {
+        recursive: true,
+      })
+      .map((entry) => entry.toString())
+      .filter((entry) => entry.endsWith('.png'));
+    expect(failureScreenshotFiles).toHaveLength(2);
+  });
+
   it.each([
     {
       policy: 'removes',
