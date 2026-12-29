@@ -233,7 +233,7 @@ export default {
     const getCompilerCacheDirs = () =>
       fs
         .readdirSync(cacheDir)
-        .filter((entry) => entry !== 'loader')
+        .filter((entry) => entry !== 'loader' && entry !== '_locks')
         .sort();
 
     const runAB = await runMulti([]);
