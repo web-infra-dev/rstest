@@ -1338,4 +1338,61 @@ describe('createFixtureResolver', () => {
     await createResolver(fixtures, {}).resolveTestFixtures(sharedFn, 1);
     expect(parseCalls).toBe(2);
   });
+
+  it('supports legacy @rstest/playwright@1.0.0 test.for wrappers without misclassifying 1-arg user callbacks', async () => {
+    const createFixtures = () =>
+      normalizeFixtures({
+        id: async (_c: any, use: any) => {
+          await use('fixture-id');
+          throw new Error('row property should not trigger fixture setup');
+        },
+        page: 'playwright-page',
+      } as any);
+
+    const legacyWrapper = Object.defineProperty(
+      (_param: unknown, _context: unknown) => {},
+      'toString',
+      {
+        configurable: true,
+        value: () => '({ page }) => {}',
+      },
+    );
+    const legacyCtx: Record<string, any> = {};
+    await createResolver(createFixtures(), legacyCtx).resolveTestFixtures(
+      legacyWrapper,
+      1,
+    );
+    expect(legacyCtx).toEqual({ page: 'playwright-page' });
+
+    const legacyNamedWrapper = Object.defineProperty(
+      (_param: unknown, _context: unknown) => {},
+      'toString',
+      {
+        configurable: true,
+        value: () => '(_) => {}',
+      },
+    );
+    const legacyNamedCtx: Record<string, any> = {};
+    await createResolver(createFixtures(), legacyNamedCtx).resolveTestFixtures(
+      legacyNamedWrapper,
+      1,
+    );
+    expect(legacyNamedCtx).toEqual({});
+
+    const userCtx: Record<string, any> = {};
+    await createResolver(createFixtures(), userCtx).resolveTestFixtures(
+      ({ id }: { id: number }) => {
+        void id;
+      },
+      1,
+    );
+    expect(userCtx).toEqual({});
+
+    const emptyBodyUserCtx: Record<string, any> = {};
+    await createResolver(
+      createFixtures(),
+      emptyBodyUserCtx,
+    ).resolveTestFixtures(({ id: _id }: { id: number }) => {}, 1);
+    expect(emptyBodyUserCtx).toEqual({});
+  });
 });

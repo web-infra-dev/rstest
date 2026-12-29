@@ -967,7 +967,21 @@ function parseFixtureUsedProps(
     return [];
   }
 
-  const targetParam = splitByComma(trimmedParams)[paramIndex];
+  const params = splitByComma(trimmedParams);
+  let targetParam = params[paramIndex];
+  if (
+    targetParam === undefined &&
+    paramIndex === 1 &&
+    params.length === 1 &&
+    params[0]!.startsWith('{') &&
+    fn.length === 2 &&
+    Object.hasOwn(fn, 'toString') &&
+    /^\([\s\S]*\)\s*=>\s*\{\}$/.test(text)
+  ) {
+    // Preserve compatibility with published @rstest/playwright@1.0.0
+    // preserveForFixtureSource (`({ ... }) => {}` on a 2-arg wrapper); remove in 2.0.
+    targetParam = params[0];
+  }
   if (targetParam === undefined) {
     return [];
   }
