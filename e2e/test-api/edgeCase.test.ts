@@ -1,6 +1,14 @@
-import { dirname } from 'node:path';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from '@rstest/core';
+import { afterEach, describe, expect, it } from '@rstest/core';
 import { runRstestCli } from '../scripts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -363,5 +371,182 @@ describe('Test Edge Cases', () => {
     );
     expectStderrLog(/at connect \(.*errorMessageLocation\.test\.ts:4:9\)/);
     expect(cli.stderr).not.toContain('at Error: connect');
+  });
+
+  describe('external CJS source maps and inline snapshot stack parity', () => {
+    const tempDirs: string[] = [];
+
+    afterEach(() => {
+      for (const dir of tempDirs.splice(0)) {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it('maps external CJS sidecar and base64 inline source maps in both external-only and mixed stacks', async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'rstest-e2e-ext-sm-'));
+      tempDirs.push(dir);
+      const pkgDir = join(dir, 'node_modules', 'ext-sm-fixture', 'dist');
+      mkdirSync(pkgDir, { recursive: true });
+      writeFileSync(
+        join(dir, 'node_modules', 'ext-sm-fixture', 'package.json'),
+        JSON.stringify({ name: 'ext-sm-fixture', version: '1.0.0' }),
+      );
+
+      // Line 1: `exports.boom = function() { return new Error("..."); };`
+      // V8 reports 1-based column 36 (0-based 35) for `new Error(...)`.
+      // Map adjacent 0-based columns to distinct targets so an off-by-one column
+      // conversion fails: col 35 -> line 42 col 6 (1-based 42:7), col 36 -> line 99 col 0 (1-based 99:1).
+      const sidecarMap = {
+        version: 3,
+        sources: ['../src/sidecarOrigin.ts'],
+        names: [],
+        mappings: 'mCAyCM,CAyDN',
+      };
+      const inlineMap = {
+        version: 3,
+        sources: ['../src/inlineOrigin.ts'],
+        names: [],
+        mappings: 'mCAyCM,CAyDN',
+      };
+      writeFileSync(
+        join(pkgDir, 'sidecar.cjs.map'),
+        JSON.stringify(sidecarMap),
+      );
+      writeFileSync(
+        join(pkgDir, 'sidecar.cjs'),
+        'exports.boom = function() { return new Error("sidecar-err"); };\n//# sourceMappingURL=sidecar.cjs.map\n',
+      );
+      const b64 = Buffer.from(JSON.stringify(inlineMap)).toString('base64');
+      writeFileSync(
+        join(pkgDir, 'inline.cjs'),
+        `exports.boom = function() { return new Error("inline-err"); };\n//# sourceMappingURL=data:application/json;base64,${b64}\n`,
+      );
+
+      writeFileSync(
+        join(dir, 'ext-sm.test.ts'),
+        [
+          'import { createRequire } from "node:module";',
+          'import { expect, it } from "@rstest/core";',
+          'const req = createRequire(import.meta.url);',
+          'const sidecar = req("ext-sm-fixture/dist/sidecar.cjs");',
+          'const inlineMod = req("ext-sm-fixture/dist/inline.cjs");',
+          '',
+          'it("maps external-only and mixed stacks for sidecar and base64 inline maps", () => {',
+          '  const prev = Error.stackTraceLimit;',
+          '  try {',
+          '    // External-only stack (limit = 1 excludes bundled caller)',
+          '    Error.stackTraceLimit = 1;',
+          '    const sOnly = sidecar.boom().stack!;',
+          '    const iOnly = inlineMod.boom().stack!;',
+          '    expect(sOnly).toContain("sidecarOrigin.ts:42:7");',
+          '    expect(iOnly).toContain("inlineOrigin.ts:42:7");',
+          '    // Mixed external + bundled caller stack',
+          '    Error.stackTraceLimit = 10;',
+          '    const sMixed = sidecar.boom().stack!;',
+          '    const iMixed = inlineMod.boom().stack!;',
+          '    expect(sMixed).toContain("sidecarOrigin.ts:42:7");',
+          '    expect(sMixed).toContain("ext-sm.test.ts:18:");',
+          '    expect(iMixed).toContain("inlineOrigin.ts:42:7");',
+          '    expect(iMixed).toContain("ext-sm.test.ts:19:");',
+          '  } finally {',
+          '    Error.stackTraceLimit = prev;',
+          '  }',
+          '});',
+        ].join('\n'),
+      );
+
+      const { expectExecSuccess } = await runRstestCli({
+        command: 'rstest',
+        args: ['run', 'ext-sm.test.ts'],
+        options: { nodeOptions: { cwd: dir } },
+      });
+      await expectExecSuccess();
+    });
+
+    it('updates exact call sites for two inline snapshots in one TS file', async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'rstest-e2e-inline-snap-'));
+      tempDirs.push(dir);
+      const testFile = resolve(dir, 'inline-snap.test.ts');
+      writeFileSync(
+        testFile,
+        [
+          'import { expect, it } from "@rstest/core";',
+          'it("updates both inline snapshots accurately", () => {',
+          '  expect({ a: 1 }).toMatchInlineSnapshot();',
+          '  expect({ b: 2 }).toMatchInlineSnapshot();',
+          '});',
+        ].join('\n'),
+      );
+
+      const { expectExecSuccess } = await runRstestCli({
+        command: 'rstest',
+        args: ['run', 'inline-snap.test.ts', '-u'],
+        options: { nodeOptions: { cwd: dir } },
+      });
+      await expectExecSuccess();
+
+      const updated = readFileSync(testFile, 'utf-8');
+      expect(updated).toContain('expect({ a: 1 }).toMatchInlineSnapshot(`');
+      expect(updated).toContain('expect({ b: 2 }).toMatchInlineSnapshot(`');
+      expect(updated).toContain('"a": 1');
+      expect(updated).toContain('"b": 2');
+
+      // Re-run without -u to prove the generated inline snapshots match cleanly.
+      const verifyRun = await runRstestCli({
+        command: 'rstest',
+        args: ['run', 'inline-snap.test.ts'],
+        options: { nodeOptions: { cwd: dir } },
+      });
+      await verifyRun.expectExecSuccess();
+    });
+
+    it('keeps source maps for cross-file callbacks in reused isolate: false workers', async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'rstest-e2e-reuse-sm-'));
+      tempDirs.push(dir);
+
+      const createPeerTest = (fileName: string) =>
+        [
+          'import { expect, it } from "@rstest/core";',
+          'type SharedHolder = { fileName: string; captureStack: () => string };',
+          'const key = "__rstest_cross_file_sm_holder__";',
+          `it("maps shared callback stack from ${fileName}", () => {`,
+          '  const holder = (globalThis as Record<string, SharedHolder | undefined>)[key];',
+          '  if (!holder) {',
+          '    const captureStack = () => {',
+          '      return new Error("cross-file-sm").stack!;',
+          '    };',
+          `    const entry: SharedHolder = { fileName: ${JSON.stringify(fileName)}, captureStack };`,
+          '    (globalThis as Record<string, SharedHolder | undefined>)[key] = entry;',
+          '    expect(captureStack()).toMatch(new RegExp(`${entry.fileName.replaceAll(".", "\\\\.")}:8:`));',
+          '  } else {',
+          '    expect(holder.captureStack()).toMatch(new RegExp(`${holder.fileName.replaceAll(".", "\\\\.")}:8:`));',
+          '  }',
+          '});',
+        ].join('\n');
+
+      writeFileSync(
+        join(dir, 'peerA.test.ts'),
+        createPeerTest('peerA.test.ts'),
+      );
+      writeFileSync(
+        join(dir, 'peerB.test.ts'),
+        createPeerTest('peerB.test.ts'),
+      );
+
+      const { expectExecSuccess } = await runRstestCli({
+        command: 'rstest',
+        args: [
+          'run',
+          '--isolate',
+          'false',
+          '--pool.maxWorkers',
+          '1',
+          'peerA.test.ts',
+          'peerB.test.ts',
+        ],
+        options: { nodeOptions: { cwd: dir } },
+      });
+      await expectExecSuccess();
+    });
   });
 });

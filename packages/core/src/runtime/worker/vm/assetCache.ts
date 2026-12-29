@@ -49,6 +49,13 @@ export const createWorkerAssetCache = (
 
 const workerAssetCache: WorkerAssetCache = createWorkerAssetCache(workerCache);
 
+export const getCachedWorkerSourceMap = (
+  key: string,
+): SourceMapContent | undefined => {
+  const content = workerAssetCache.sourceMaps.get(key);
+  return isNonEmptySourceMap(content) ? content : undefined;
+};
+
 type LoadAssets = (
   names: string[],
   sourceMapNames?: string[],

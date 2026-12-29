@@ -52,6 +52,12 @@ import { loadTestEnvironmentModule } from './env/testEnvironmentModule';
 import { installGlobalApis, installGlobalProperty } from './globalProperty';
 import { createLazyPrepareStackTrace } from './lazyPrepareStackTrace';
 import {
+  type CachedSourceMapReader,
+  type EnvironmentBundleInfo,
+  extractEvalOriginLeafSource,
+  isProvablyUnmappedSource,
+} from './sourceMapLookup';
+import {
   clearCompilationCache as clearEsModuleCompilationCache,
   clearModuleCache as clearEsModuleCache,
   setRunningTestPath,
@@ -60,7 +66,7 @@ import {
   wrapperLength as esModuleWrapperLength,
 } from './loadEsModule';
 import { PhaseTracker } from './phaseTracker';
-import { loadTaskAssets } from './vm/assetCache';
+import { getCachedWorkerSourceMap, loadTaskAssets } from './vm/assetCache';
 import { disableVmCompilationCache } from './vm/compilationCache';
 import { stripVmContext } from './vm/context';
 import type { VmRuntimeGlobal } from './vm/nodeGlobals';
@@ -92,7 +98,10 @@ const esmLoader = {
 };
 
 let sourceMaps: WorkerSourceMaps = {};
-let currentEnvironmentBundle: { path: string; url: string } | undefined;
+let currentEnvironmentBundle: EnvironmentBundleInfo | undefined;
+// Active only for reused non-VM workers (`isolate: false`), rotated on rebuild
+// so cross-file callbacks keep mapping to earlier files in the same build.
+let buildSourceMapCache: CachedSourceMapReader | undefined;
 
 // Threads-pool workers all share `process.pid` with the host, and each
 // worker_thread has its own JS context, so PhaseTracker's `nextThreadId`
@@ -102,36 +111,101 @@ let currentEnvironmentBundle: { path: string; url: string } | undefined;
 // child_process and keep the real `process.pid`.
 const tracePid = isMainThread ? undefined : process.pid * 1_000_000 + threadId;
 
-// Source map support is installed on the first formatted stack trace, so a
-// run that never formats one does not load `worker-source-map-support.cjs`.
-// Running outside the worker build (e.g. `src/` unit tests) resolves the
-// package itself instead.
+// Source map support is installed lazily on the first formatted stack trace
+// that contains a frame that may have a bundled or external source map.
+// Stacks composed solely of native, `node:*` internal, or known environment
+// bundle frames bypass loading `worker-source-map-support.cjs` completely.
 const workerRequire = createRequire(import.meta.url);
+
+type WorkerSourceMapSupport = Pick<
+  typeof import('./sourceMapSupport'),
+  'install'
+>;
+
+const mayHaveSourceMapFrame = (stack: NodeJS.CallSite[]): boolean => {
+  for (let i = 0; i < stack.length; i += 1) {
+    const frame = stack[i]!;
+    if (frame.isNative()) {
+      continue;
+    }
+    const source = frame.getFileName() || frame.getScriptNameOrSourceURL?.();
+    if (source) {
+      if (!isProvablyUnmappedSource(source, currentEnvironmentBundle)) {
+        return true;
+      }
+      continue;
+    }
+    if (frame.isEval()) {
+      const origin = frame.getEvalOrigin();
+      if (!origin) continue;
+      const leafSource = extractEvalOriginLeafSource(origin);
+      if (
+        !leafSource ||
+        !isProvablyUnmappedSource(leafSource, currentEnvironmentBundle)
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+};
+
+const installWorkerSourceMap = (support: WorkerSourceMapSupport) => {
+  support.install({
+    getSourceMaps: () => sourceMaps,
+    getEnvironmentBundle: () => currentEnvironmentBundle,
+    getCachedSourceMaps: () => buildSourceMapCache,
+  });
+  return Error.prepareStackTrace;
+};
+
 const installSourceMapSupport = () => {
-  const { install } = (
-    typeof __RSTEST_WORKER_BUILD__ !== 'undefined' && __RSTEST_WORKER_BUILD__
-      ? workerRequire('./worker-source-map-support.cjs')
-      : workerRequire('source-map-support')
-  ) as Pick<typeof import('source-map-support'), 'install'>;
+  // Keep this guard inline so Rspack DCEs the source-mode fallback in `dist/worker.js`.
+  if (
+    typeof __RSTEST_WORKER_BUILD__ !== 'undefined' &&
+    __RSTEST_WORKER_BUILD__
+  ) {
+    return installWorkerSourceMap(
+      workerRequire(
+        './worker-source-map-support.cjs',
+      ) as WorkerSourceMapSupport,
+    );
+  }
+
+  // Dev/source-mode unit tests run outside `dist/`; prefer the compiled worker
+  // bundle when present so dev and built workers execute identical mapping logic.
+  let builtSupport: WorkerSourceMapSupport | undefined;
+  try {
+    builtSupport = workerRequire(
+      '../../../dist/worker-source-map-support.cjs',
+    ) as WorkerSourceMapSupport;
+  } catch {
+    builtSupport = undefined;
+  }
+  if (builtSupport) {
+    return installWorkerSourceMap(builtSupport);
+  }
+
+  const { install } = workerRequire('source-map-support') as Pick<
+    typeof import('source-map-support'),
+    'install'
+  >;
   install({
     environment: 'node',
     handleUncaughtExceptions: false,
     retrieveSourceMap: (source) => {
-      const rawSourceMap = sourceMaps[source];
+      const rawSourceMap =
+        sourceMaps[source] ?? buildSourceMapCache?.get(source);
       if (rawSourceMap?.length) {
         return {
           url: source,
           map: JSON.parse(decompressSourceMap(rawSourceMap)),
         };
       }
-      // Stack frames may identify the same ESM file as either a filesystem path
-      // or a file URL, and source-map-support passes that value through unchanged.
       if (
         source === currentEnvironmentBundle?.path ||
         source === currentEnvironmentBundle?.url
       ) {
-        // Environment bundles are built without sourcemaps. Returning null would
-        // let source-map-support read and scan the entire bundle on first use.
         return {
           url: source,
           map: { version: 3, sources: [], names: [], mappings: '' },
@@ -143,7 +217,10 @@ const installSourceMapSupport = () => {
   return Error.prepareStackTrace;
 };
 
-Error.prepareStackTrace = createLazyPrepareStackTrace(installSourceMapSupport);
+Error.prepareStackTrace = createLazyPrepareStackTrace(
+  installSourceMapSupport,
+  mayHaveSourceMapFrame,
+);
 
 /**
  * Restores task-scoped global mutations at the next task boundary for regular
@@ -929,6 +1006,7 @@ async function runFile(
   const buildChanged = lastBuildId !== undefined && lastBuildId !== buildId;
   if (buildChanged) {
     workerCache.clear();
+    buildSourceMapCache = undefined;
     const cjsLoader = await import('./loadModule');
     clearEsModuleCompilationCache();
     cjsLoader.clearCompilationCache();
@@ -949,6 +1027,10 @@ async function runFile(
     await flushAllLoaderCaches();
   }
   lastBuildId = buildId;
+  buildSourceMapCache =
+    !isVmPool && !isolate
+      ? (buildSourceMapCache ?? { get: getCachedWorkerSourceMap })
+      : undefined;
 
   const cleanups: (() => MaybePromise<void>)[] = [];
   const pendingRunnerHooks = new Set<Promise<void>>();
