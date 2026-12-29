@@ -52,6 +52,7 @@ import {
   getWrappedTimeout,
   inheritTimeout,
   limitConcurrency,
+  makeError,
   markAllTestAsSkipped,
   sanitizeAttemptCount,
   wrapTimeout,
@@ -107,14 +108,7 @@ const createAllowOnlyError = (test: Test): Error => {
     test.type === 'suite'
       ? `Unexpected .only modifier in suite "${getTaskNameWithPrefix(test)}". Remove it or pass --allowOnly to bypass this error.`
       : 'Unexpected .only modifier. Remove it or pass --allowOnly to bypass this error.';
-  const error = new Error(message);
-  if (test.stackTraceError?.stack) {
-    error.stack = test.stackTraceError.stack.replace(
-      test.stackTraceError.message,
-      error.message,
-    );
-  }
-  return error;
+  return makeError(message, test.stackTraceError);
 };
 
 const hasAllowedRunnableTasks = (suite: TestSuite): boolean =>

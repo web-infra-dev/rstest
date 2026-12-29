@@ -175,6 +175,73 @@ describe('Test Edge Cases', () => {
     await expectExecSuccess();
   });
 
+  it('should handle structured and throwing Error.prepareStackTrace with includeTaskLocation', async () => {
+    const runResult = await runRstestCli({
+      command: 'rstest',
+      args: [
+        'run',
+        'fixtures/structuredStackLocation.test.ts',
+        '--includeTaskLocation',
+      ],
+      options: {
+        nodeOptions: {
+          cwd: __dirname,
+        },
+      },
+    });
+    await runResult.expectExecSuccess();
+    expect(runResult.cli.stdout).toContain('Tests 3 passed');
+
+    const listResult = await runRstestCli({
+      command: 'rstest',
+      args: [
+        'list',
+        '--json',
+        '--printLocation',
+        'fixtures/structuredStackLocation.test.ts',
+      ],
+      options: {
+        nodeOptions: {
+          cwd: __dirname,
+        },
+      },
+    });
+    await listResult.expectExecSuccess();
+    const listed = JSON.parse(listResult.cli.stdout) as Array<{
+      name: string;
+      location?: { line: number; column: number };
+    }>;
+    const byName = new Map(listed.map((item) => [item.name, item]));
+    expect(byName.has('collects and passes with raw V8 CallSite array')).toBe(
+      true,
+    );
+    expect(
+      byName.get('extracts location from structured CallSite frames')?.location,
+    ).toEqual({ line: 24, column: 3 });
+    expect(
+      byName.get('degrades gracefully when Error.prepareStackTrace throws')
+        ?.location,
+    ).toBeUndefined();
+  });
+
+  it('should report normal timeout errors under structured and throwing Error.prepareStackTrace', async () => {
+    const { cli, expectExecFailed } = await runRstestCli({
+      command: 'rstest',
+      args: ['run', 'fixtures/structuredStackTimeout.test.ts'],
+      options: {
+        nodeOptions: {
+          cwd: __dirname,
+        },
+      },
+    });
+    await expectExecFailed();
+
+    expect(cli.stdout).toContain('Tests 2 failed');
+    expect(cli.stderr.match(/Error: test timed out in 30ms/g)).toHaveLength(2);
+    expect(cli.stderr).not.toContain('replace is not a function');
+    expect(cli.stderr).not.toContain('prepareStackTrace failed');
+  });
+
   it('should print the cause of an error', async () => {
     const { cli, expectExecFailed, expectStderrLog } = await runRstestCli({
       command: 'rstest',
