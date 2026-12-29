@@ -925,6 +925,19 @@ async function runFile(
     return cleanupError;
   };
 
+  const cleanupWorkerFixturesIntoResult = async (
+    result: RawTestFileResult,
+  ): Promise<void> => {
+    const workerCleanupError = await cleanupWorkerFixtureScope();
+    if (workerCleanupError) {
+      result.status = 'failed';
+      result.errors = [
+        ...(result.errors ?? []),
+        ...(await formatTestError(workerCleanupError)),
+      ];
+    }
+  };
+
   const importLoader = () =>
     options.context.outputModule
       ? Promise.resolve(esmLoader)
@@ -1393,6 +1406,12 @@ async function runFile(
           await lifecycleHooks.onFileCleanupEnd?.();
         }
         if (fileCleanupResult) {
+          if (isVmPool) {
+            // VM pools isolate each file in its own realm, so worker-scoped
+            // fixtures belong to this file and must tear down before coverage
+            // collection to attribute their teardown hits to this file.
+            await cleanupWorkerFixturesIntoResult(fileCleanupResult);
+          }
           await collectCoverage(fileCleanupResult);
         }
       },
@@ -1461,14 +1480,7 @@ async function runFile(
     const teardownErrors: unknown[] = [];
     try {
       if (isolate || isVmPool) {
-        const workerCleanupError = await cleanupWorkerFixtureScope();
-        if (workerCleanupError) {
-          runResult.status = 'failed';
-          runResult.errors = [
-            ...(runResult.errors ?? []),
-            ...(await formatTestError(workerCleanupError)),
-          ];
-        }
+        await cleanupWorkerFixturesIntoResult(runResult);
       }
     } catch (error) {
       teardownErrors.push(error);

@@ -14,6 +14,7 @@ type FileCoverage = {
 };
 
 const fixturePath = join(__dirname, 'fixtures');
+const sessionFixturePath = join(__dirname, 'fixtures-v8/worker-session');
 const enableConfig = 'rstest.enable.v8.config.ts';
 
 describe('coverage v8-specific behavior', () => {
@@ -379,7 +380,6 @@ describe('coverage v8-specific behavior', () => {
   ])(
     'counts every test file of a worker with isolate: $isolate, disableProfiler: $disableProfiler',
     async ({ isolate, disableProfiler }, { onTestFinished }) => {
-      const sessionFixturePath = join(__dirname, 'fixtures-v8/worker-session');
       const reportsDirectory = `test-temp-isolate-${isolate}-disable-${disableProfiler}`;
       const reportPath = join(sessionFixturePath, reportsDirectory);
       // Without cached durations, files run by bundle size, so the largest,
@@ -429,6 +429,156 @@ describe('coverage v8-specific behavior', () => {
       expect(Object.values(classify?.f ?? {})).toEqual([5]);
       expect(Object.values(classify?.s ?? {})).toEqual([5, 3, 2]);
       expect(Object.values(classify?.b ?? {})).toEqual([[3, 2]]);
+    },
+  );
+
+  it.for([
+    { pool: 'forks', isolate: false },
+    { pool: 'vmForks', isolate: true },
+  ] as const)(
+    'does not leak post-collect gap counts into the next file ($pool, isolate: $isolate)',
+    async ({ pool, isolate }, { onTestFinished }) => {
+      const reportsDirectory = `test-temp-gap-leak-${pool}`;
+      const reportPath = join(sessionFixturePath, reportsDirectory);
+      fs.removeSync(join(sessionFixturePath, 'node_modules/.cache'));
+      onTestFinished(() => fs.removeSync(reportPath));
+
+      const { expectExecSuccess, cli } = await runRstestCli({
+        command: 'rstest',
+        args: [
+          'run',
+          '--include',
+          'gap-leak/**/*.test.ts',
+          '--pool',
+          pool,
+          '--isolate',
+          String(isolate),
+          '--reporter',
+          'default',
+          '--coverage.reportsDirectory',
+          reportsDirectory,
+        ],
+        options: {
+          nodeOptions: {
+            cwd: sessionFixturePath,
+          },
+        },
+      });
+
+      await expectExecSuccess();
+
+      const fileOrder = cli.stdout
+        .split('\n')
+        .map((line) => line.match(/gap-leak\/(\w+)\.test\.ts/)?.[1])
+        .filter(Boolean);
+      expect(fileOrder).toEqual(['first', 'second']);
+
+      const coverage = fs.readJsonSync(
+        join(reportPath, 'coverage-final.json'),
+      ) as Record<string, FileCoverage>;
+      const classify = Object.entries(coverage).find(([file]) =>
+        normalize(file).endsWith('/src/classify.ts'),
+      )?.[1];
+      // first.test.ts calls classify(1, 2) and leaks classify(10) in
+      // post-collect file cleanup; second.test.ts calls classify(1).
+      expect(Object.values(classify?.f ?? {})).toEqual([3]);
+      expect(Object.values(classify?.s ?? {})).toEqual([3, 0, 3]);
+      expect(Object.values(classify?.b ?? {})).toEqual([[0, 3]]);
+    },
+  );
+
+  it.for([
+    { pool: 'forks', isolate: false },
+    { pool: 'vmForks', isolate: true },
+  ] as const)(
+    'recovers precise block coverage after an external profiler disable in the gap ($pool, isolate: $isolate)',
+    async ({ pool, isolate }, { onTestFinished }) => {
+      const reportsDirectory = `test-temp-gap-disable-${pool}`;
+      const reportPath = join(sessionFixturePath, reportsDirectory);
+      fs.removeSync(join(sessionFixturePath, 'node_modules/.cache'));
+      onTestFinished(() => fs.removeSync(reportPath));
+
+      const { expectExecSuccess, cli } = await runRstestCli({
+        command: 'rstest',
+        args: [
+          'run',
+          '--include',
+          'gap-disable/**/*.test.ts',
+          '--pool',
+          pool,
+          '--isolate',
+          String(isolate),
+          '--reporter',
+          'default',
+          '--coverage.reportsDirectory',
+          reportsDirectory,
+        ],
+        options: {
+          nodeOptions: {
+            cwd: sessionFixturePath,
+          },
+        },
+      });
+
+      await expectExecSuccess();
+
+      const fileOrder = cli.stdout
+        .split('\n')
+        .map((line) => line.match(/gap-disable\/(\w+)\.test\.ts/)?.[1])
+        .filter(Boolean);
+      expect(fileOrder).toEqual(['first', 'second']);
+
+      const coverage = fs.readJsonSync(
+        join(reportPath, 'coverage-final.json'),
+      ) as Record<string, FileCoverage>;
+      const classifySecond = Object.entries(coverage).find(([file]) =>
+        normalize(file).endsWith('/src/secondClassify.ts'),
+      )?.[1];
+      // second.test.ts calls classifySecond with 1, 2, 3, 4, 5 after
+      // first.test.ts disabled the profiler in post-collect file cleanup.
+      expect(Object.values(classifySecond?.f ?? {})).toEqual([5]);
+      expect(Object.values(classifySecond?.s ?? {})).toEqual([5, 3, 2]);
+      expect(Object.values(classifySecond?.b ?? {})).toEqual([[3, 2]]);
+    },
+  );
+
+  it.for(['vmForks', 'vmThreads'] as const)(
+    'attributes VM worker-scoped fixture teardown to the file before coverage collection (%s)',
+    async (pool, { onTestFinished }) => {
+      const reportsDirectory = `test-temp-vm-fixture-${pool}`;
+      const reportPath = join(sessionFixturePath, reportsDirectory);
+      onTestFinished(() => fs.removeSync(reportPath));
+
+      const { expectExecSuccess } = await runRstestCli({
+        command: 'rstest',
+        args: [
+          'run',
+          '--include',
+          'vm-fixture/**/*.test.ts',
+          '--pool',
+          pool,
+          ...(pool === 'vmThreads' ? ['--pool.memoryLimit', '256MB'] : []),
+          '--coverage.reportsDirectory',
+          reportsDirectory,
+        ],
+        options: {
+          nodeOptions: {
+            cwd: sessionFixturePath,
+          },
+        },
+      });
+
+      await expectExecSuccess();
+
+      const coverage = fs.readJsonSync(
+        join(reportPath, 'coverage-final.json'),
+      ) as Record<string, FileCoverage>;
+      const resource = Object.entries(coverage).find(([file]) =>
+        normalize(file).endsWith('/src/resource.ts'),
+      )?.[1];
+      expect(Object.values(resource?.f ?? {})).toEqual([1, 1]);
+      expect(Object.values(resource?.s ?? {})).toEqual([1, 1, 1, 0]);
+      expect(Object.values(resource?.b ?? {})).toEqual([[1, 0]]);
     },
   );
 });

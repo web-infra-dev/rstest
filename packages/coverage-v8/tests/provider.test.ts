@@ -144,17 +144,28 @@ function parseModule(code: string) {
 }
 
 describe('coverage-v8 provider', () => {
-  it('uses the file-end sample to decide whether to restart precise coverage', async () => {
+  it('drains gap counts and verifies precise mode on reused workers', async () => {
     const blocks = { isBlockCoverage: true, ranges: [{ count: 2 }] };
     const singleHit = { isBlockCoverage: true, ranges: [{ count: 1 }] };
     const functionOnly = { isBlockCoverage: false, ranges: [{ count: 2 }] };
-    const runFile = async (functions?: (typeof blocks)[]) => {
+    const runFile = async ({
+      drain,
+      collect,
+    }: {
+      drain?: (typeof blocks)[];
+      collect?: (typeof blocks)[];
+    } = {}) => {
       inspectorPost.mockClear();
       const provider = new CoverageProvider(createOptions());
-      await provider.init();
-      if (functions) {
+      if (drain) {
         inspectorPost.mockResolvedValueOnce({
-          result: [{ url: 'node:internal/test', functions }],
+          result: [{ url: 'node:internal/drain', functions: drain }],
+        });
+      }
+      await provider.init();
+      if (collect) {
+        inspectorPost.mockResolvedValueOnce({
+          result: [{ url: 'node:internal/test', functions: collect }],
         });
         await provider.collectRaw();
       }
@@ -164,18 +175,51 @@ describe('coverage-v8 provider', () => {
     const start = 'Profiler.startPreciseCoverage';
     const take = 'Profiler.takePreciseCoverage';
     inspectorPost.mockResolvedValue({ result: [] });
-    expect(await runFile([singleHit, blocks])).toEqual([
+
+    // First file enables and starts precise coverage.
+    expect(await runFile({ collect: [singleHit, blocks] })).toEqual([
       'Profiler.enable',
       start,
       take,
     ]);
-    expect(await runFile([functionOnly, singleHit])).toEqual([take]);
-    expect(await runFile([])).toEqual([start, take]);
-    expect(await runFile([blocks])).toEqual([start, take]);
+
+    // Reused worker: drain confirms precise block counts, so skip restart.
+    expect(
+      await runFile({ drain: [blocks], collect: [singleHit, blocks] }),
+    ).toEqual([take, take]);
+
+    // External session downgraded coverage in the gap (binary counts only).
+    expect(await runFile({ drain: [singleHit], collect: [blocks] })).toEqual([
+      take,
+      start,
+      take,
+    ]);
+
+    // External session downgraded coverage in the gap (function counts only).
+    expect(await runFile({ drain: [functionOnly], collect: [blocks] })).toEqual(
+      [take, start, take],
+    );
+
+    // External session disabled the profiler in the gap (empty drain).
+    expect(
+      await runFile({ drain: [], collect: [functionOnly, singleHit] }),
+    ).toEqual([take, start, take]);
+
+    // Previous file ended without precise block counts: restart even if drain
+    // reports block counts.
+    expect(await runFile({ drain: [blocks], collect: [blocks] })).toEqual([
+      take,
+      start,
+      take,
+    ]);
 
     // A file that aborts before collection leaves its counters in the worker.
-    expect(await runFile()).toEqual([]);
-    expect(await runFile([blocks])).toEqual([take, start, take]);
+    expect(await runFile({ drain: [blocks] })).toEqual([take]);
+    expect(await runFile({ drain: [blocks], collect: [blocks] })).toEqual([
+      take,
+      start,
+      take,
+    ]);
   });
 
   it.for(['inline', 'external'])(

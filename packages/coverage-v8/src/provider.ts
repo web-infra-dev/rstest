@@ -84,9 +84,33 @@ type CoverageEntryGroup = {
  * session lives as long as the worker.
  */
 let workerSession: inspector.Session | undefined;
-// Each file gets a new provider. Only carry the result of the mode check
-// across files, never the worker's full coverage sample.
+// Each file gets a new provider (or reuses one in non-isolated workers).
+// Carry only the result of the mode check across files, never the worker's
+// full coverage sample.
 let lastFileHadPreciseBlockCounts: boolean | undefined;
+
+// Lazily compiled on the first reused-worker init while precise block
+// coverage is active. Calling both branches right before the init drain
+// guarantees a block-coverage entry with count > 1 on a quiet gap unless
+// another inspector session changed V8's coverage mode.
+let coverageModeProbeCount = 0;
+function probeCoverageMode(flag: boolean): number {
+  if (flag) {
+    coverageModeProbeCount += 1;
+  } else {
+    coverageModeProbeCount -= 1;
+  }
+  return coverageModeProbeCount;
+}
+
+const hasPreciseBlockCounts = (
+  result: inspector.Profiler.ScriptCoverage[],
+): boolean =>
+  result.some(({ functions }) =>
+    functions.some(
+      (fn) => fn.isBlockCoverage && (fn.ranges[0]?.count ?? 0) > 1,
+    ),
+  );
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object';
@@ -749,21 +773,30 @@ export class CoverageProvider implements RstestCoverageProvider {
   async init(
     _options?: Parameters<RstestCoverageProvider['init']>[0],
   ): Promise<void> {
+    let reusePreciseCoverage = false;
     if (!workerSession) {
       workerSession = new inspector.Session();
       workerSession.connect();
       await workerSession.post('Profiler.enable');
-    } else if (lastFileHadPreciseBlockCounts === undefined) {
-      // A file that failed before collection never drained its counters.
-      await workerSession.post('Profiler.takePreciseCoverage');
+    } else {
+      if (lastFileHadPreciseBlockCounts) {
+        probeCoverageMode(true);
+        probeCoverageMode(false);
+      }
+      // Drain counters left by post-collect code (late callbacks, teardown, or
+      // an aborted file) and verify that V8 is still in precise block-count mode.
+      const drain = await workerSession.post('Profiler.takePreciseCoverage');
+      reusePreciseCoverage =
+        lastFileHadPreciseBlockCounts === true &&
+        hasPreciseBlockCounts(drain.result);
     }
-    if (!lastFileHadPreciseBlockCounts) {
+    lastFileHadPreciseBlockCounts = undefined;
+    if (!reusePreciseCoverage) {
       await workerSession.post('Profiler.startPreciseCoverage', {
         callCount: true,
         detailed: true,
       });
     }
-    lastFileHadPreciseBlockCounts = undefined;
     this.session = workerSession;
   }
 
@@ -875,9 +908,7 @@ export class CoverageProvider implements RstestCoverageProvider {
     const coverage = await this.session.post('Profiler.takePreciseCoverage');
     // Another inspector session can disable the profiler. Reuse the mode
     // only when this sample shows block coverage with a non-binary count.
-    lastFileHadPreciseBlockCounts = coverage.result.some(({ functions }) =>
-      functions.some((fn) => fn.isBlockCoverage && fn.ranges[0]!.count > 1),
-    );
+    lastFileHadPreciseBlockCounts = hasPreciseBlockCounts(coverage.result);
     const entries: CoverageEntry[] = [];
 
     for (const entry of coverage.result) {
