@@ -276,13 +276,16 @@ export function registerTestSuiteListener(
   suite[listenersKey].push(fn);
 }
 
-function makeError(message: string, stackTraceError?: Error): Error {
+export function makeError(message: string, stackTraceError?: Error): Error {
   const error = new Error(message);
-  if (stackTraceError?.stack) {
-    error.stack = stackTraceError.stack.replace(
-      error.message,
-      stackTraceError.message,
-    );
+  if (!stackTraceError) return error;
+  try {
+    const stack: unknown = stackTraceError.stack;
+    if (typeof stack === 'string' && stackTraceError.message) {
+      error.stack = stack.replace(stackTraceError.message, () => error.message);
+    }
+  } catch {
+    // Copying the registration stack is best-effort; keep the fresh error.
   }
   return error;
 }
