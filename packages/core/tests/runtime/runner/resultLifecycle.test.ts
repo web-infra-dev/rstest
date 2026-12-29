@@ -1,5 +1,5 @@
 import type { SnapshotClient } from '@vitest/snapshot';
-import { createRunner } from '../../../src/runtime/runner';
+import { createRunner, runnerAPI } from '../../../src/runtime/runner';
 import { runtimeAPI } from '../../../src/runtime/runner/runtime';
 import type { TaskContext } from '../../../src/runtime/worker/taskContext';
 import type {
@@ -7,6 +7,7 @@ import type {
   Rstest,
   RunnerHooks,
   RuntimeConfig,
+  TestContext,
   WorkerState,
 } from '../../../src/types';
 
@@ -73,6 +74,7 @@ const runAttachmentFixture = async (
   register: () => void,
   options?: {
     onTestCaseFailure?: RunnerHooks['onTestCaseFailure'];
+    onTaskCleanup?: () => Promise<void> | void;
     hooksSequence?: RuntimeConfig['sequence']['hooks'];
   },
 ): Promise<RawTestResult[]> => {
@@ -119,6 +121,7 @@ const runAttachmentFixture = async (
     __filename,
     {
       onTestCaseFailure: options?.onTestCaseFailure,
+      onTaskCleanup: options?.onTaskCleanup,
       onTestCaseResult: async (result) => {
         results.push(result);
       },
@@ -398,4 +401,209 @@ it('latches onTestCaseFailure before await when parallel afterEach hooks fail to
     await run;
   }
   expect(captureCalls).toBe(1);
+});
+
+it('ignores stale TestContext hook registrations after a timed-out attempt', async () => {
+  let attempt = 0;
+  let staleFinishedRuns = 0;
+  let staleFailedRuns = 0;
+  let releaseAttempt0!: () => void;
+  let markRegistered!: () => void;
+  const registered = new Promise<void>((resolve) => {
+    markRegistered = resolve;
+  });
+
+  const results = await runAttachmentFixture(() => {
+    runtimeAPI.it(
+      'isolates timed-out attempt context across retry',
+      { timeout: 25, retry: 1 },
+      async (ctx) => {
+        if (attempt++ === 0) {
+          await new Promise<void>((resolve) => {
+            releaseAttempt0 = resolve;
+          });
+          ctx.onTestFinished(() => {
+            staleFinishedRuns++;
+            throw new Error('stale onTestFinished should be ignored');
+          });
+          ctx.onTestFailed(() => {
+            staleFailedRuns++;
+            throw new Error('stale onTestFailed should be ignored');
+          });
+          markRegistered();
+          return;
+        }
+
+        releaseAttempt0();
+        await registered;
+      },
+    );
+  });
+
+  expect(results[0]?.status).toBe('passed');
+  expect(results[0]?.retryCount).toBe(1);
+  expect(staleFinishedRuns).toBe(0);
+  expect(staleFailedRuns).toBe(0);
+});
+
+it('ignores stale ctx.onTestFinished registered between attempts across retries and async task cleanup', async () => {
+  let attempt = 0;
+  let attempt0Context: TestContext | undefined;
+  let cleanupCalls = 0;
+  const staleRuns: number[] = [];
+
+  const results = await runAttachmentFixture(
+    () => {
+      runtimeAPI.it(
+        'microtask and cleanup boundary isolation',
+        { retry: 2 },
+        (ctx) => {
+          const current = attempt++;
+          if (current === 0) {
+            attempt0Context = ctx;
+            ctx.onTestFinished(() => {
+              queueMicrotask(() => {
+                queueMicrotask(() => {
+                  ctx.onTestFinished(({ task }) => {
+                    staleRuns.push(task.retryCount);
+                  });
+                });
+              });
+            }, 0);
+            throw new Error('fail attempt 0');
+          }
+          if (current === 1) {
+            throw new Error('fail attempt 1');
+          }
+        },
+      );
+    },
+    {
+      onTaskCleanup: async () => {
+        if (cleanupCalls++ === 0) {
+          // Both the closed context and active module forwarder must ignore
+          // late registrations while task cleanup is still pending.
+          attempt0Context?.onTestFinished(({ task }) => {
+            staleRuns.push(task.retryCount);
+          });
+          runnerAPI.onTestFinished(({ task }) => {
+            staleRuns.push(task.retryCount);
+          });
+          await Promise.resolve();
+        }
+      },
+    },
+  );
+
+  expect(results[0]?.status).toBe('passed');
+  expect(results[0]?.retryCount).toBe(2);
+  expect(staleRuns).toEqual([]);
+});
+
+it('ignores stale TestContext hook registrations across repeats', async () => {
+  let repeat = 0;
+  let staleContext: TestContext | undefined;
+  let staleRuns = 0;
+
+  const results = await runAttachmentFixture(() => {
+    runtimeAPI.it(
+      'isolates context hooks across repeats',
+      { repeats: 1 },
+      (ctx) => {
+        if (repeat++ === 0) {
+          staleContext = ctx;
+          return;
+        }
+        staleContext?.onTestFinished(() => {
+          staleRuns++;
+          throw new Error('stale repeat hook should be ignored');
+        });
+      },
+    );
+  });
+
+  expect(results[0]?.status).toBe('passed');
+  expect(repeat).toBe(2);
+  expect(staleRuns).toBe(0);
+});
+
+it('preserves beforeEach, afterEach, and fixture teardown hook ordering per retry attempt', async () => {
+  const events: string[] = [];
+  let attempt = 0;
+
+  const results = await runAttachmentFixture(() => {
+    const withResource = runtimeAPI.test.extend<{ resource: string }>({
+      resource: async ({ onTestFinished }, use) => {
+        onTestFinished(({ task }) => {
+          events.push(`attempt-${task.retryCount}:fixture-setup`);
+        });
+        await use('ready');
+        onTestFinished(({ task }) => {
+          events.push(`attempt-${task.retryCount}:fixture-teardown`);
+        });
+      },
+    });
+
+    runtimeAPI.describe('hook order per attempt', () => {
+      runtimeAPI.beforeEach(({ onTestFinished }) => {
+        onTestFinished(({ task }) => {
+          events.push(`attempt-${task.retryCount}:beforeEach-ctx`);
+        });
+        runnerAPI.onTestFinished(({ task }) => {
+          events.push(`attempt-${task.retryCount}:beforeEach-module`);
+        });
+      });
+
+      runtimeAPI.afterEach(({ onTestFinished }) => {
+        onTestFinished(({ task }) => {
+          events.push(`attempt-${task.retryCount}:afterEach`);
+        });
+      });
+
+      withResource(
+        'runs attempt hooks in expected order',
+        { retry: 1 },
+        ({ resource, onTestFinished, onTestFailed }) => {
+          expect(resource).toBe('ready');
+          const current = attempt++;
+          onTestFinished(({ task }) => {
+            events.push(`attempt-${task.retryCount}:test-first`);
+          });
+          runnerAPI.onTestFinished(({ task }) => {
+            events.push(`attempt-${task.retryCount}:test-second`);
+          });
+          onTestFailed(({ task }) => {
+            events.push(`attempt-${task.retryCount}:failed-first`);
+          });
+          runnerAPI.onTestFailed(({ task }) => {
+            events.push(`attempt-${task.retryCount}:failed-second`);
+          });
+          if (current === 0) {
+            throw new Error('trigger retry');
+          }
+        },
+      );
+    });
+  });
+
+  expect(results[0]?.status).toBe('passed');
+  expect(results[0]?.retryCount).toBe(1);
+  expect(events).toEqual([
+    'attempt-0:afterEach',
+    'attempt-0:test-second',
+    'attempt-0:test-first',
+    'attempt-0:beforeEach-module',
+    'attempt-0:beforeEach-ctx',
+    'attempt-0:fixture-setup',
+    'attempt-0:fixture-teardown',
+    'attempt-0:failed-second',
+    'attempt-0:failed-first',
+    'attempt-1:afterEach',
+    'attempt-1:test-second',
+    'attempt-1:test-first',
+    'attempt-1:beforeEach-module',
+    'attempt-1:beforeEach-ctx',
+    'attempt-1:fixture-setup',
+    'attempt-1:fixture-teardown',
+  ]);
 });
