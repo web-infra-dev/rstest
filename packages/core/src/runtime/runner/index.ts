@@ -28,13 +28,11 @@ export type FileCleanupHooks = {
 };
 
 const onTestFinished: RunnerAPI['onTestFinished'] = (...args) => {
-  const runner = currentRunner();
-  runner.onTestFinished(runner.getCurrentTest(), ...args);
+  currentRunner().onTestFinished(...args);
 };
 
 const onTestFailed: RunnerAPI['onTestFailed'] = (...args) => {
-  const runner = currentRunner();
-  runner.onTestFailed(runner.getCurrentTest(), ...args);
+  currentRunner().onTestFailed(...args);
 };
 
 /**

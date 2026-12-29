@@ -561,7 +561,6 @@ export class RunnerRuntime {
       each,
       fails,
       onFinished: [],
-      onFailed: [],
       location,
       testPath: this.testPath,
       context: undefined!,
