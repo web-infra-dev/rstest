@@ -9,13 +9,14 @@ import {
   type ShardCounts,
 } from '../../utils';
 import {
-  formatEnvironmentName,
-  formatGroupName,
+  allocateDerivedGroupName,
+  createReservedGroupNames,
   getEnvironmentKey,
   getSourceEnvironmentName,
   getSourceProjectName,
   groupProjectEntriesByEnvironment,
   hasEntries,
+  setEntriesCacheEntry,
 } from './environmentGroups';
 import { isBrowserProject } from './isBrowserProject';
 
@@ -38,54 +39,6 @@ type RefreshEnvironmentPartitionEntry = {
 
 const getSourceProjectKey = (project: InternalProjectContext): string =>
   `${isBrowserProject(project) ? 'browser' : 'node'}:${getSourceEnvironmentName(project)}`;
-
-const getSyntheticEnvironmentName = (
-  sourceEnvironmentName: string,
-  index: number,
-): string =>
-  formatEnvironmentName(formatGroupName(sourceEnvironmentName, index));
-
-const getSyntheticProjectName = formatGroupName;
-
-const getUniqueEnvironmentName = (
-  environmentName: string,
-  sourceEnvironmentName: string,
-  usedEnvironmentNames: Set<string>,
-): string => {
-  if (!usedEnvironmentNames.has(environmentName)) {
-    return environmentName;
-  }
-
-  let index = 1;
-  let nextEnvironmentName = getSyntheticEnvironmentName(
-    sourceEnvironmentName,
-    index,
-  );
-  while (usedEnvironmentNames.has(nextEnvironmentName)) {
-    nextEnvironmentName = getSyntheticEnvironmentName(
-      sourceEnvironmentName,
-      (index += 1),
-    );
-  }
-  return nextEnvironmentName;
-};
-
-const getUniqueProjectName = (
-  projectName: string,
-  sourceProjectName: string,
-  usedProjectNames: Set<string>,
-): string => {
-  if (!usedProjectNames.has(projectName)) {
-    return projectName;
-  }
-
-  let index = 1;
-  let nextProjectName = getSyntheticProjectName(sourceProjectName, index);
-  while (usedProjectNames.has(nextProjectName)) {
-    nextProjectName = getSyntheticProjectName(sourceProjectName, (index += 1));
-  }
-  return nextProjectName;
-};
 
 const pushProjectEntries = (
   target: RefreshEnvironmentPartitionEntry[],
@@ -185,16 +138,16 @@ const reassignGlobalSetupOwner = ({
 const createEmptyEntriesCache = (
   projects: InternalProjectContext[],
   fileFilters: string[] | undefined,
-): Map<string, ProjectEntries> =>
-  new Map(
-    projects.map((project) => [
-      project.environmentName,
-      {
-        entries: {},
-        fileFilters,
-      },
-    ]),
-  );
+): Map<string, ProjectEntries> => {
+  const entriesCache = new Map<string, ProjectEntries>();
+  for (const project of projects) {
+    setEntriesCacheEntry(entriesCache, project.environmentName, {
+      entries: {},
+      fileFilters,
+    });
+  }
+  return entriesCache;
+};
 
 const groupProjectsBySource = (
   projects: InternalProjectContext[],
@@ -219,6 +172,13 @@ export const refreshEnvironmentPartitionEntries = async ({
   getProjectEntries: GetProjectEntries;
 }): Promise<RefreshEnvironmentPartitionResult> => {
   const sourceProjects = groupProjectsBySource(projects);
+  // Reserve active and source names across all projects (Node and Browser) so
+  // new watch partitions never collide with sibling projects or their base names.
+  const reservedNames = createReservedGroupNames(projects);
+  const occupiedProjectNames = new Set(projects.map((project) => project.name));
+  const occupiedEnvironmentNames = new Set(
+    projects.map((project) => project.environmentName),
+  );
   const refreshedEntries: RefreshEnvironmentPartitionEntry[] = [];
   const refreshedProjects: InternalProjectContext[] = [];
 
@@ -291,14 +251,7 @@ export const refreshEnvironmentPartitionEntries = async ({
       projects: [groupingProject],
     });
 
-    const reservedEnvironmentNames = new Set(
-      sourceGroup.map((project) => project.environmentName),
-    );
-    const reservedProjectNames = new Set(
-      sourceGroup.map((project) => project.name),
-    );
     const usedEnvironmentNames = new Set<string>();
-    const usedProjectNames = new Set<string>();
 
     for (const regroupedProject of regrouped.projects) {
       const regroupedEnvironmentName = regroupedProject.environmentName;
@@ -314,17 +267,23 @@ export const refreshEnvironmentPartitionEntries = async ({
       const project = matchedProject ?? regroupedProject;
 
       if (!matchedProject) {
-        project.name = getUniqueProjectName(
-          project.name,
-          sourceProjectName,
-          new Set([...reservedProjectNames, ...usedProjectNames]),
-        );
-        project.normalizedConfig.name = project.name;
-        project.environmentName = getUniqueEnvironmentName(
-          project.environmentName,
-          sourceEnvironmentName,
-          new Set([...reservedEnvironmentNames, ...usedEnvironmentNames]),
-        );
+        const canReclaimBaseName =
+          project.name === sourceProjectName &&
+          project.environmentName === sourceEnvironmentName &&
+          !occupiedProjectNames.has(sourceProjectName) &&
+          !occupiedEnvironmentNames.has(sourceEnvironmentName);
+
+        if (!canReclaimBaseName) {
+          const allocated = allocateDerivedGroupName(
+            sourceProjectName,
+            reservedNames,
+          );
+          project.name = allocated.name;
+          project.normalizedConfig.name = allocated.name;
+          project.environmentName = allocated.environmentName;
+        }
+        occupiedProjectNames.add(project.name);
+        occupiedEnvironmentNames.add(project.environmentName);
       }
 
       const group = regroupedProject._environmentGroup;
@@ -336,7 +295,6 @@ export const refreshEnvironmentPartitionEntries = async ({
       project.normalizedConfig.testEnvironment = expectedEnvironment;
       refreshedProjects.push(project);
       usedEnvironmentNames.add(project.environmentName);
-      usedProjectNames.add(project.name);
       const entries = regrouped.entriesCache.get(
         regroupedEnvironmentName,
       )?.entries;

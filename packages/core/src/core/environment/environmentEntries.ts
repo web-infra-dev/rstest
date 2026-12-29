@@ -2,6 +2,7 @@ import type { InternalProjectContext, ProjectEntries } from '../../types';
 import {
   groupProjectEntriesByEnvironment,
   hasEntries,
+  setEntriesCacheEntry,
 } from './environmentGroups';
 import { isBrowserProject } from './isBrowserProject';
 
@@ -51,19 +52,31 @@ export const resolveRunnableProjectsByEntries = async ({
   const grouped = await groupProjectEntriesByEnvironment({
     entriesCache,
     projects: projects.filter((project) => !isBrowserProject(project)),
+    reservedProjects: projects,
     ignoreInvalidEnvironmentComments,
   });
 
-  const resolvedEntriesCache = grouped.changed
-    ? new Map([
-        ...Array.from(entriesCache.entries()).filter(([environmentName]) =>
-          browserProjects.some(
-            (project) => project.environmentName === environmentName,
-          ),
-        ),
-        ...grouped.entriesCache,
-      ])
-    : entriesCache;
+  let resolvedEntriesCache = entriesCache;
+  if (grouped.changed) {
+    resolvedEntriesCache = new Map();
+    for (const project of browserProjects) {
+      const browserEntries = entriesCache.get(project.environmentName);
+      if (browserEntries) {
+        setEntriesCacheEntry(
+          resolvedEntriesCache,
+          project.environmentName,
+          browserEntries,
+        );
+      }
+    }
+    for (const [environmentName, groupedEntries] of grouped.entriesCache) {
+      setEntriesCacheEntry(
+        resolvedEntriesCache,
+        environmentName,
+        groupedEntries,
+      );
+    }
+  }
   const resolvedProjects = grouped.changed
     ? [...browserProjects, ...grouped.projects]
     : projects;
