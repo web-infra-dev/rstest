@@ -33,6 +33,7 @@ import {
   type TestEntryPathState,
 } from '../plugins/moduleCacheControl';
 import {
+  buildRsbuildEnvironments,
   getRsbuildEnvironmentConfig,
   initModifyRstestConfigHooks,
 } from '../config/modifyRstestConfig';
@@ -215,11 +216,9 @@ export const prepareRsbuild = async ({
         liveReload: false,
         writeToDisk,
       },
-      environments: Object.fromEntries(
-        projects.map((project) => [
-          project.environmentName,
-          getRsbuildEnvironmentConfig(project),
-        ]),
+      environments: buildRsbuildEnvironments(
+        projects,
+        getRsbuildEnvironmentConfig,
       ),
       plugins: [
         pluginBasic(context),

@@ -1,4 +1,9 @@
-import { getEnvironmentKey } from '../../src/core/environment/environmentGroups';
+import {
+  getEnvironmentKey,
+  setEntriesCacheEntry,
+} from '../../src/core/environment/environmentGroups';
+import { buildRsbuildEnvironments } from '../../src/core/config/modifyRstestConfig';
+import type { InternalProjectContext } from '../../src/types';
 
 describe('getEnvironmentKey', () => {
   it('should ignore property order', () => {
@@ -44,5 +49,27 @@ describe('getEnvironmentKey', () => {
         bundlePath: '/tmp/project-a/environment.mjs',
       }),
     );
+  });
+});
+
+describe('environment name collision guards', () => {
+  it('rejects overwriting an existing entriesCache environment', () => {
+    const cache = new Map();
+    setEntriesCacheEntry(cache, 'web', { entries: { a: '/a.test.ts' } });
+
+    expect(() =>
+      setEntriesCacheEntry(cache, 'web', { entries: { b: '/b.test.ts' } }),
+    ).toThrow('Duplicate environment name "web"');
+  });
+
+  it('rejects duplicate Rsbuild environment names', () => {
+    const projects = [
+      { name: 'a.b', environmentName: 'a_b' },
+      { name: 'a_b', environmentName: 'a_b' },
+    ] as unknown as InternalProjectContext[];
+
+    expect(() =>
+      buildRsbuildEnvironments(projects, (project) => project.name),
+    ).toThrow('Duplicate Rsbuild environment name "a_b"');
   });
 });

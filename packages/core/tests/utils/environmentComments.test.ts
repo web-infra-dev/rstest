@@ -4,7 +4,11 @@ import path from 'node:path';
 import { normalize } from 'pathe';
 import { groupProjectEntriesByEnvironment } from '../../src/core/environment/environmentGroups';
 import { createProjectPlanState } from '../../src/core/execution/projectPlan';
-import type { InternalContext, InternalProjectContext } from '../../src/types';
+import type {
+  InternalContext,
+  InternalProjectContext,
+  ProjectEntries,
+} from '../../src/types';
 import {
   applyEnvironmentComment,
   parseEnvironmentComment,
@@ -1410,6 +1414,409 @@ const jsdom = '// @rstest-environment jsdom';
       await expect(planState.validateEnvironmentComments()).rejects.toThrow(
         'Unsupported test environment "custom"',
       );
+    });
+  });
+
+  it('skips explicit sibling project names when deriving environment groups', async () => {
+    await withTempDir('rstest-env-comment-', async (root) => {
+      const nodeFile = path.join(root, 'node.test.ts');
+      const jsdomFile = path.join(root, 'jsdom.test.ts');
+      const explicitFile = path.join(root, 'explicit.test.ts');
+      writeFileSync(nodeFile, '// node test\n');
+      writeFileSync(jsdomFile, '// @rstest-environment jsdom\n');
+      writeFileSync(explicitFile, '// explicit project test\n');
+
+      const makeProject = (name: string): InternalProjectContext => ({
+        ...createProject(),
+        name,
+        environmentName: name,
+        normalizedConfig: {
+          ...createProject().normalizedConfig,
+          name,
+        },
+      });
+
+      const webProject = makeProject('web');
+      const explicitProject = makeProject('web-environment-1');
+
+      const grouped = await groupProjectEntriesByEnvironment({
+        entriesCache: new Map<string, ProjectEntries>([
+          [
+            'web',
+            {
+              entries: {
+                node: nodeFile,
+                jsdom: jsdomFile,
+              },
+            },
+          ],
+          [
+            'web-environment-1',
+            {
+              entries: {
+                explicit: explicitFile,
+              },
+            },
+          ],
+        ]),
+        projects: [webProject, explicitProject],
+      });
+
+      expect(grouped.changed).toBe(true);
+      expect(
+        grouped.projects.map((item) => ({
+          name: item.name,
+          normalizedName: item.normalizedConfig.name,
+          environmentName: item.environmentName,
+        })),
+      ).toEqual([
+        { name: 'web', normalizedName: 'web', environmentName: 'web' },
+        {
+          name: 'web-environment-2',
+          normalizedName: 'web-environment-2',
+          environmentName: 'web-environment-2',
+        },
+        {
+          name: 'web-environment-1',
+          normalizedName: 'web-environment-1',
+          environmentName: 'web-environment-1',
+        },
+      ]);
+      expect(grouped.entriesCache.get('web')?.entries).toEqual({
+        node: nodeFile,
+      });
+      expect(grouped.entriesCache.get('web-environment-2')?.entries).toEqual({
+        jsdom: jsdomFile,
+      });
+      expect(grouped.entriesCache.get('web-environment-1')?.entries).toEqual({
+        explicit: explicitFile,
+      });
+    });
+  });
+
+  it('skips derived names whose sanitized environmentName collides with another project', async () => {
+    await withTempDir('rstest-env-comment-', async (root) => {
+      const nodeFile = path.join(root, 'node.test.ts');
+      const jsdomFile = path.join(root, 'jsdom.test.ts');
+      const explicitFile = path.join(root, 'explicit.test.ts');
+      writeFileSync(nodeFile, '// node test\n');
+      writeFileSync(jsdomFile, '// @rstest-environment jsdom\n');
+      writeFileSync(explicitFile, '// explicit project test\n');
+
+      const makeProject = (
+        name: string,
+        environmentName: string,
+      ): InternalProjectContext => ({
+        ...createProject(),
+        name,
+        environmentName,
+        normalizedConfig: {
+          ...createProject().normalizedConfig,
+          name,
+        },
+      });
+
+      const dottedProject = makeProject('a.b', 'a_b');
+      const sanitizedSibling = makeProject(
+        'a_b-environment-1',
+        'a_b-environment-1',
+      );
+      const underscoredProject = makeProject('c_d', 'c_d');
+      const dottedSibling = makeProject(
+        'c.d-environment-1',
+        'c_d-environment-1',
+      );
+
+      const grouped = await groupProjectEntriesByEnvironment({
+        entriesCache: new Map<string, ProjectEntries>([
+          ['a_b', { entries: { node: nodeFile, jsdom: jsdomFile } }],
+          ['a_b-environment-1', { entries: { explicit: explicitFile } }],
+          ['c_d', { entries: { jsdom: jsdomFile } }],
+          ['c_d-environment-1', { entries: { explicit: explicitFile } }],
+        ]),
+        projects: [
+          dottedProject,
+          sanitizedSibling,
+          underscoredProject,
+          dottedSibling,
+        ],
+      });
+
+      expect(
+        grouped.projects.map((item) => ({
+          name: item.name,
+          normalizedName: item.normalizedConfig.name,
+          environmentName: item.environmentName,
+        })),
+      ).toEqual([
+        { name: 'a.b', normalizedName: 'a.b', environmentName: 'a_b' },
+        {
+          name: 'a.b-environment-2',
+          normalizedName: 'a.b-environment-2',
+          environmentName: 'a_b-environment-2',
+        },
+        {
+          name: 'a_b-environment-1',
+          normalizedName: 'a_b-environment-1',
+          environmentName: 'a_b-environment-1',
+        },
+        {
+          name: 'c_d-environment-2',
+          normalizedName: 'c_d-environment-2',
+          environmentName: 'c_d-environment-2',
+        },
+        {
+          name: 'c.d-environment-1',
+          normalizedName: 'c.d-environment-1',
+          environmentName: 'c_d-environment-1',
+        },
+      ]);
+      expect(grouped.entriesCache.get('a_b-environment-2')?.entries).toEqual({
+        jsdom: jsdomFile,
+      });
+      expect(grouped.entriesCache.get('a_b-environment-1')?.entries).toEqual({
+        explicit: explicitFile,
+      });
+      expect(grouped.entriesCache.get('c_d-environment-2')?.entries).toEqual({
+        jsdom: jsdomFile,
+      });
+      expect(grouped.entriesCache.get('c_d-environment-1')?.entries).toEqual({
+        explicit: explicitFile,
+      });
+    });
+  });
+
+  it('reserves browser project names when grouping node environment comments', async () => {
+    await withTempDir('rstest-env-comment-', async (root) => {
+      const nodeFile = path.join(root, 'node.test.ts');
+      const jsdomFile = path.join(root, 'jsdom.test.ts');
+      const browserFile = path.join(root, 'browser.test.ts');
+      writeFileSync(nodeFile, '// node test\n');
+      writeFileSync(jsdomFile, '// @rstest-environment jsdom\n');
+      writeFileSync(browserFile, '// browser test\n');
+
+      const nodeProject: InternalProjectContext = {
+        ...createProject(),
+        name: 'web',
+        environmentName: 'web',
+        rootPath: root,
+        normalizedConfig: {
+          ...createProject().normalizedConfig,
+          name: 'web',
+          root,
+          include: ['node.test.ts', 'jsdom.test.ts'],
+          exclude: { patterns: [], override: false },
+          includeSource: [],
+        },
+      };
+      const browserProject: InternalProjectContext = {
+        ...createProject(),
+        name: 'web-environment-1',
+        environmentName: 'web-environment-1',
+        rootPath: root,
+        normalizedConfig: {
+          ...createProject().normalizedConfig,
+          name: 'web-environment-1',
+          root,
+          include: ['browser.test.ts'],
+          exclude: { patterns: [], override: false },
+          includeSource: [],
+          browser: {
+            ...createProject().normalizedConfig.browser,
+            enabled: true,
+          },
+        },
+      };
+      const context = {
+        rootPath: root,
+        projects: [browserProject, nodeProject],
+        normalizedConfig: {},
+        fileFilters: undefined,
+      } as unknown as InternalContext;
+
+      const planState = createProjectPlanState({ context, isWatchMode: false });
+      const plan = await planState.resolveRunnableProjects();
+
+      expect(
+        plan.browserProjectsToRun.map((item) => item.environmentName),
+      ).toEqual(['web-environment-1']);
+      expect(
+        plan.nodeProjectsToRun.map((item) => item.environmentName),
+      ).toEqual(['web-environment-2', 'web']);
+      expect(plan.entriesCache.get('web-environment-1')?.entries).toEqual({
+        'browser~test~ts': normalize(browserFile),
+      });
+      expect(plan.entriesCache.get('web')?.entries).toEqual({
+        'node~test~ts': normalize(nodeFile),
+      });
+      expect(plan.entriesCache.get('web-environment-2')?.entries).toEqual({
+        'jsdom~test~ts': normalize(jsdomFile),
+      });
+    });
+  });
+
+  it('respects global reserved names across projects during watch refresh', async () => {
+    await withTempDir('rstest-env-comment-', async (root) => {
+      const webNodeFile = path.join(root, 'web-node.test.ts');
+      const webJsdomFile = path.join(root, 'web-jsdom.test.ts');
+      const webHappyFile = path.join(root, 'web-happy.test.ts');
+      const siblingJsdomFile = path.join(root, 'sibling-jsdom.test.ts');
+      const siblingNodeFile = path.join(root, 'sibling-node.test.ts');
+      const browserFile = path.join(root, 'browser.test.ts');
+      const dottedNodeFile = path.join(root, 'dotted-node.test.ts');
+      const dottedJsdomFile = path.join(root, 'dotted-jsdom.test.ts');
+      const sanitizedSiblingFile = path.join(root, 'sanitized-sibling.test.ts');
+
+      writeFileSync(webNodeFile, '// web node\n');
+      writeFileSync(webJsdomFile, '// @rstest-environment jsdom\n');
+      // Only a jsdom override initially so `web-environment-1` has a dormant
+      // source base name that sibling partitions must still reserve.
+      writeFileSync(siblingJsdomFile, '// @rstest-environment jsdom\n');
+      writeFileSync(browserFile, '// browser\n');
+      writeFileSync(dottedNodeFile, '// dotted node\n');
+      writeFileSync(sanitizedSiblingFile, '// sanitized sibling\n');
+
+      const makeNodeProject = (
+        name: string,
+        environmentName: string,
+        include: string[],
+      ): InternalProjectContext => ({
+        ...createProject(),
+        name,
+        environmentName,
+        rootPath: root,
+        normalizedConfig: {
+          ...createProject().normalizedConfig,
+          name,
+          root,
+          include,
+          exclude: { patterns: [], override: false },
+          includeSource: [],
+        },
+      });
+
+      const webProject = makeNodeProject('web', 'web', ['web-*.test.ts']);
+      const siblingProject = makeNodeProject(
+        'web-environment-1',
+        'web-environment-1',
+        ['sibling-*.test.ts'],
+      );
+      const browserBase = makeNodeProject(
+        'web-environment-2',
+        'web-environment-2',
+        ['browser.test.ts'],
+      );
+      const browserProject: InternalProjectContext = {
+        ...browserBase,
+        normalizedConfig: {
+          ...browserBase.normalizedConfig,
+          browser: {
+            ...browserBase.normalizedConfig.browser,
+            enabled: true,
+          },
+        },
+      };
+      const dottedProject = makeNodeProject('a.b', 'a_b', ['dotted-*.test.ts']);
+      const sanitizedSibling = makeNodeProject(
+        'a_b-environment-1',
+        'a_b-environment-1',
+        ['sanitized-sibling.test.ts'],
+      );
+
+      const context = {
+        rootPath: root,
+        projects: [
+          browserProject,
+          webProject,
+          siblingProject,
+          dottedProject,
+          sanitizedSibling,
+        ],
+        normalizedConfig: {},
+        fileFilters: undefined,
+      } as unknown as InternalContext;
+      const planState = createProjectPlanState({ context, isWatchMode: true });
+
+      const initialPlan = await planState.resolveRunnableProjects();
+      expect(
+        initialPlan.nodeProjectsToRun.map((item) => item.environmentName),
+      ).toEqual([
+        'web-environment-3',
+        'web',
+        'web-environment-1-environment-1',
+        'a_b',
+        'a_b-environment-1',
+      ]);
+
+      // Add a new partition to `web`, reclaim the dormant base partition on
+      // `web-environment-1`, and introduce a sanitized collision on `a.b`.
+      writeFileSync(webHappyFile, '// @rstest-environment happy-dom\n');
+      writeFileSync(siblingNodeFile, '// sibling node\n');
+      writeFileSync(dottedJsdomFile, '// @rstest-environment jsdom\n');
+
+      await planState.globTestSourceEntries('web');
+      const refreshed = planState.getPlan();
+
+      expect(
+        refreshed.projects.map((item) => ({
+          name: item.name,
+          normalizedName: item.normalizedConfig.name,
+          environmentName: item.environmentName,
+        })),
+      ).toEqual([
+        {
+          name: 'web-environment-2',
+          normalizedName: 'web-environment-2',
+          environmentName: 'web-environment-2',
+        },
+        {
+          name: 'web-environment-4',
+          normalizedName: 'web-environment-4',
+          environmentName: 'web-environment-4',
+        },
+        {
+          name: 'web-environment-3',
+          normalizedName: 'web-environment-3',
+          environmentName: 'web-environment-3',
+        },
+        { name: 'web', normalizedName: 'web', environmentName: 'web' },
+        {
+          name: 'web-environment-1-environment-1',
+          normalizedName: 'web-environment-1-environment-1',
+          environmentName: 'web-environment-1-environment-1',
+        },
+        {
+          name: 'web-environment-1',
+          normalizedName: 'web-environment-1',
+          environmentName: 'web-environment-1',
+        },
+        {
+          name: 'a.b-environment-2',
+          normalizedName: 'a.b-environment-2',
+          environmentName: 'a_b-environment-2',
+        },
+        { name: 'a.b', normalizedName: 'a.b', environmentName: 'a_b' },
+        {
+          name: 'a_b-environment-1',
+          normalizedName: 'a_b-environment-1',
+          environmentName: 'a_b-environment-1',
+        },
+      ]);
+      expect(refreshed.entriesCache.get('web-environment-2')?.entries).toEqual({
+        'browser~test~ts': normalize(browserFile),
+      });
+      expect(refreshed.entriesCache.get('web-environment-4')?.entries).toEqual({
+        'web-happy~test~ts': normalize(webHappyFile),
+      });
+      expect(refreshed.entriesCache.get('web-environment-1')?.entries).toEqual({
+        'sibling-node~test~ts': normalize(siblingNodeFile),
+      });
+      expect(refreshed.entriesCache.get('a_b-environment-2')?.entries).toEqual({
+        'dotted-jsdom~test~ts': normalize(dottedJsdomFile),
+      });
+      expect(refreshed.entriesCache.get('a_b-environment-1')?.entries).toEqual({
+        'sanitized-sibling~test~ts': normalize(sanitizedSiblingFile),
+      });
     });
   });
 });

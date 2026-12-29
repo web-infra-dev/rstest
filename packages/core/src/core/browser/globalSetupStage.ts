@@ -9,6 +9,7 @@ import { isDebug, resolveShardedEntries } from '../../utils';
 import { fromSerializedError } from '../../utils/error';
 import { shouldRunGlobalSetup, runGlobalSetup } from '../execution/globalSetup';
 import {
+  buildRsbuildEnvironments,
   getRsbuildEnvironmentConfig,
   initModifyRstestConfigHooks,
 } from '../config/modifyRstestConfig';
@@ -161,11 +162,9 @@ async function compileAndRunGlobalSetup(
         liveReload: false,
         writeToDisk: dev.writeToDisk || isDebug,
       },
-      environments: Object.fromEntries(
-        candidateProjects.map((project) => [
-          project.environmentName,
-          getRsbuildEnvironmentConfig(project),
-        ]),
+      environments: buildRsbuildEnvironments(
+        candidateProjects,
+        getRsbuildEnvironmentConfig,
       ),
       plugins: [
         pluginBasic(context),
