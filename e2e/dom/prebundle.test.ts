@@ -248,6 +248,40 @@ it('falls back to native jsdom when the prebundle fails its compatibility probe'
   expect(cli.stdout).toContain('Tests 1 passed');
 });
 
+it('dispatches a pure-Node project while a sibling DOM prebundle is still building', async ({
+  onTestFinished,
+}) => {
+  const tempDir = fs.mkdtempSync(
+    path.join(os.tmpdir(), 'rstest-prebundle-ready-for-'),
+  );
+  const marker = path.join(tempDir, 'node-project-started');
+  const observedMarker = path.join(tempDir, 'prebundle-observed-node');
+  onTestFinished(() => {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  const { cli, expectExecSuccess } = await runRstestCli({
+    command: 'rstest',
+    args: ['run', '--config', 'rstest.mixed.config.mts'],
+    options: {
+      nodeOptions: {
+        cwd,
+        env: {
+          PREBUNDLE_WAIT_MARKER: marker,
+          PREBUNDLE_OBSERVED_MARKER: observedMarker,
+          NODE_OPTIONS: `--require=${JSON.stringify(preload)}`,
+        },
+      },
+    },
+    onTestFinished,
+  });
+  await expectExecSuccess();
+  expect(fs.existsSync(marker)).toBe(true);
+  expect(fs.existsSync(observedMarker)).toBe(true);
+  expect(cli.log).not.toContain('falling back to its native entry');
+  expect(cli.stdout).toContain('Tests 2 passed');
+});
+
 describe('jsdom 31 compatibility', () => {
   const [major = 0, minor = 0, patch = 0] = process.versions.node
     .split('.')
