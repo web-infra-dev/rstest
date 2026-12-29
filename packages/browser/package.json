@@ -1,6 +1,6 @@
 {
   "name": "@rstest/browser",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Browser mode support for Rstest testing framework.",
   "keywords": [
     "rstest",
