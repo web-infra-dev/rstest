@@ -2513,6 +2513,37 @@ export default class CustomCoverageReporter {
     }
   });
 
+  it('refreshes disk source map checks when a worker reuses the provider', async ({
+    onTestFinished,
+  }) => {
+    const root = mkdtempSync(join(tmpdir(), 'rstest-v8-reuse-'));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+    const file = join(root, 'bundle.js');
+    const provider = new CoverageProvider(
+      createOptions({ include: ['src/**/*.ts'] }),
+      root,
+    );
+    const collectFile = async () => {
+      await provider.init();
+      inspectorPost.mockResolvedValueOnce({
+        result: [
+          { url: pathToFileURL(file).href, scriptId: '1', functions: [] },
+        ],
+      });
+      const raw = await provider.collectRaw();
+      provider.cleanup();
+      return raw?.entries;
+    };
+
+    writeFileSync(file, 'value();');
+    expect(await collectFile()).toHaveLength(0);
+    writeFileSync(
+      file,
+      'value();\n//# sourceMappingURL=data:application/json,%7B%7D',
+    );
+    expect(await collectFile()).toHaveLength(1);
+  });
+
   it('keeps excluded disk files with inline source maps for remapping', async () => {
     const root = join(tmpdir(), 'rstest-coverage-v8-inline-disk-map');
     const file = join(root, 'dist', 'bundle.js');
