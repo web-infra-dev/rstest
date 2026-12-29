@@ -10,6 +10,7 @@ import {
 import type { InternalContext } from '../../types';
 import { getTempRstestOutputDir, resolveProjectBuildCache } from '../../utils';
 import { getNumCpus, isVmPoolType } from '../../utils/workers';
+import { stabilizePersistentBuildCacheNames } from '../build/buildCache';
 import { runtimeChunkNameForEnvironment } from '../build/runtimeChunk';
 import { isBrowserProject } from '../environment/isBrowserProject';
 import { createRequireBanner } from './esmRequireBanner';
@@ -31,6 +32,10 @@ export const pluginBasic: (context: InternalContext) => RsbuildPlugin = (
         const configs: Rspack.MultiRspackOptions = bundlerConfigs;
         configs.parallelism ??= Math.min(configs.length, getNumCpus());
       }
+      stabilizePersistentBuildCacheNames({
+        bundlerConfigs,
+        context,
+      });
     });
 
     api.modifyBundlerChain((chain, { CHAIN_ID }) => {
