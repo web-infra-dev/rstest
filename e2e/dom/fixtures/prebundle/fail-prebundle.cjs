@@ -39,6 +39,27 @@ fs.writeFile = function (path, data, ...args) {
     String(path).endsWith('entry.mjs')
   ) {
     // The generated entry is only written inside the prebundle child.
+    if (process.env.PREBUNDLE_WAIT_MARKER) {
+      const marker = process.env.PREBUNDLE_WAIT_MARKER;
+      const observedMarker = process.env.PREBUNDLE_OBSERVED_MARKER;
+      const syncFs = require('node:fs');
+      const deadline = Date.now() + 10_000;
+      const waitForMarker = async () => {
+        while (!syncFs.existsSync(marker)) {
+          if (Date.now() > deadline) {
+            throw new Error(
+              `Timed out waiting for sibling project marker: ${marker}`,
+            );
+          }
+          await new Promise((resolve) => setTimeout(resolve, 25));
+        }
+        if (observedMarker) {
+          syncFs.writeFileSync(observedMarker, 'observed');
+        }
+        return originalWriteFile.call(this, path, data, ...args);
+      };
+      return waitForMarker();
+    }
     if (process.env.PREBUNDLE_FAILURE === 'interrupt') {
       process.stdout.write('building jsdom prebundle\n');
     } else if (process.env.PREBUNDLE_FAILURE === 'crash') {

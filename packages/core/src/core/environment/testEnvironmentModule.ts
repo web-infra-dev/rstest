@@ -34,6 +34,10 @@ import {
 
 type PreparedTestEnvironmentModules = {
   modules: ReadonlyMap<string, TestEnvironmentModuleReference>;
+  readyFor: (
+    environmentName: string,
+  ) => Promise<TestEnvironmentModuleReference | undefined>;
+  readyAll: () => Promise<void>;
   update: (projects: InternalProjectContext[]) => Promise<void>;
   cleanup: () => Promise<void>;
 };
@@ -419,8 +423,13 @@ export type PrebundleWorkerMessage = { bundlePath: string } | { error: string };
 const buildTestEnvironmentModuleInChild = (
   options: BuildTestEnvironmentModuleOptions,
   signal: AbortSignal,
-): Promise<string> =>
-  new Promise((resolve, reject) => {
+): Promise<string> => {
+  if (signal.aborted) {
+    return Promise.reject(
+      signal.reason ?? new Error('The prebundle process was aborted.'),
+    );
+  }
+  return new Promise((resolve, reject) => {
     const child = fork(
       join(dirname(fileURLToPath(import.meta.url)), 'prebundleWorker.js'),
       [JSON.stringify(options)],
@@ -454,17 +463,22 @@ const buildTestEnvironmentModuleInChild = (
       }
     });
   });
+};
 
 export const prepareTestEnvironmentModules = async ({
   projects,
   rootPath,
   compileCacheDir,
+  awaitReady = true,
+  signal,
   buildModule = buildTestEnvironmentModuleInChild,
   onPrebundle,
 }: {
   projects: InternalProjectContext[];
   rootPath: string;
   compileCacheDir?: string;
+  awaitReady?: boolean;
+  signal?: AbortSignal;
   onPrebundle?: (name: string, elapsed: number) => void;
   buildModule?: (
     options: BuildTestEnvironmentModuleOptions,
@@ -473,22 +487,58 @@ export const prepareTestEnvironmentModules = async ({
 }): Promise<PreparedTestEnvironmentModules> => {
   const modules = new Map<string, TestEnvironmentModuleReference>();
   const bundlePaths = new Map<string, Promise<string | undefined>>();
+  const pendingByEnvironment = new Map<string, Promise<void>>();
   const abortController = new AbortController();
+  const onExternalAbort = () => abortController.abort(signal?.reason);
+  if (signal) {
+    if (signal.aborted) {
+      abortController.abort(signal.reason);
+    } else {
+      signal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+  }
   let tempRoot: string | undefined;
+  // Serialize builder child processes so multi-DOM repos keep peak memory bounded.
+  let buildQueue: Promise<unknown> = Promise.resolve();
+
+  const enqueueBuild = <T>(fn: () => Promise<T>): Promise<T> => {
+    const next = buildQueue.then(fn, fn);
+    buildQueue = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
+  };
+
   const cleanup = async (): Promise<void> => {
+    signal?.removeEventListener('abort', onExternalAbort);
     abortController.abort();
     // A killed child must be gone before its output directory is removed.
-    await Promise.all(bundlePaths.values());
+    await Promise.allSettled([
+      ...bundlePaths.values(),
+      ...pendingByEnvironment.values(),
+    ]);
     if (tempRoot) {
       await rm(tempRoot, { recursive: true, force: true });
     }
   };
 
-  const update = async (
+  type PlannedPrebundle = {
+    environmentName: string;
+    projectRoot: string;
+    reference: TestEnvironmentModuleReference;
+  };
+
+  const preparePlan = async (
     nextProjects: InternalProjectContext[],
+    waitForAll: boolean,
   ): Promise<void> => {
     const nextModules = new Map<string, TestEnvironmentModuleReference>();
+    const plannedBuilds: PlannedPrebundle[] = [];
 
+    // Resolve and validate every environment package before launching any
+    // prebundle child, so missing dependencies fail fast without spawning work
+    // or mutating live watch state.
     for (const project of nextProjects) {
       const name = project.normalizedConfig.testEnvironment.name;
       if (name === 'node') {
@@ -539,22 +589,49 @@ export const prepareTestEnvironmentModules = async ({
         reference.probeJsdom = true;
       }
 
+      plannedBuilds.push({
+        environmentName: project.environmentName,
+        projectRoot: project.rootPath,
+        reference,
+      });
+    }
+
+    const nextPending = new Map<string, Promise<void>>();
+    for (const { environmentName, projectRoot, reference } of plannedBuilds) {
+      const { packageName, resolvedPath } = reference;
       const bundleKey = resolvedPath;
       let bundlePathPromise = bundlePaths.get(bundleKey);
       if (!bundlePathPromise) {
-        tempRoot ??= await mkdtemp(join(tmpdir(), 'rstest-test-environments-'));
-        const start = performance.now();
-        bundlePathPromise = buildModule(
-          {
-            bundleId: bundlePaths.size,
-            compileCacheDir: reference.probeJsdom ? compileCacheDir : undefined,
-            projectRoot: project.rootPath,
-            reference,
-            tempRoot,
-          },
-          abortController.signal,
-        )
-          .catch((error: unknown) => {
+        if (abortController.signal.aborted) {
+          continue;
+        }
+        const bundleId = bundlePaths.size;
+        bundlePathPromise = enqueueBuild(async () => {
+          if (abortController.signal.aborted) {
+            return undefined;
+          }
+          let start: number | undefined;
+          try {
+            tempRoot ??= await mkdtemp(
+              join(tmpdir(), 'rstest-test-environments-'),
+            );
+            if (abortController.signal.aborted) {
+              return undefined;
+            }
+            start = performance.now();
+            return await buildModule(
+              {
+                bundleId,
+                compileCacheDir: reference.probeJsdom
+                  ? compileCacheDir
+                  : undefined,
+                projectRoot,
+                reference,
+                tempRoot,
+              },
+              abortController.signal,
+            );
+          } catch (error: unknown) {
             if (!abortController.signal.aborted) {
               logger.warn(
                 formatTestEnvironmentPrebundleFallbackWarning(
@@ -564,34 +641,64 @@ export const prepareTestEnvironmentModules = async ({
               );
             }
             return undefined;
-          })
-          .finally(() =>
-            onPrebundle?.(packageName, Math.round(performance.now() - start)),
-          );
+          } finally {
+            if (start !== undefined) {
+              onPrebundle?.(packageName, Math.round(performance.now() - start));
+            }
+          }
+        });
         bundlePaths.set(bundleKey, bundlePathPromise);
       }
 
-      reference.bundlePath = await bundlePathPromise;
-      if (isDebug && reference.bundlePath) {
-        const size = await stat(reference.bundlePath)
-          .then((stats) => stats.size)
-          .catch(() => undefined);
-        logger.debug(
-          `bundled test environment ${packageName} from ${resolvedPath}${size === undefined ? '' : ` (${(size / 1024 / 1024).toFixed(2)} MB)`}`,
-        );
-      }
+      const attachBundle = bundlePathPromise.then(async (bundlePath) => {
+        reference.bundlePath = bundlePath;
+        if (isDebug && reference.bundlePath) {
+          const size = await stat(reference.bundlePath)
+            .then((stats) => stats.size)
+            .catch(() => undefined);
+          logger.debug(
+            `bundled test environment ${packageName} from ${resolvedPath}${size === undefined ? '' : ` (${(size / 1024 / 1024).toFixed(2)} MB)`}`,
+          );
+        }
+      });
+      nextPending.set(environmentName, attachBundle);
     }
 
-    // Replace the map contents only after every reference is ready so a
-    // failed watch-plan refresh leaves the previous runnable plan intact.
+    if (waitForAll) {
+      await Promise.all(nextPending.values());
+    }
+
+    // Replace the map contents only after validation (and await when
+    // waitForAll is true) succeeds so a failed watch refresh keeps the prior plan.
     modules.clear();
     for (const [environmentName, reference] of nextModules) {
       modules.set(environmentName, reference);
     }
+    pendingByEnvironment.clear();
+    for (const [environmentName, pending] of nextPending) {
+      pendingByEnvironment.set(environmentName, pending);
+    }
+  };
+
+  const update = (nextProjects: InternalProjectContext[]): Promise<void> =>
+    preparePlan(nextProjects, true);
+
+  const readyFor = async (
+    environmentName: string,
+  ): Promise<TestEnvironmentModuleReference | undefined> => {
+    const pending = pendingByEnvironment.get(environmentName);
+    if (pending) {
+      await pending;
+    }
+    return modules.get(environmentName);
+  };
+
+  const readyAll = async (): Promise<void> => {
+    await Promise.all(pendingByEnvironment.values());
   };
 
   try {
-    await update(projects);
+    await preparePlan(projects, awaitReady);
   } catch (error) {
     await cleanup();
     throw error;
@@ -599,6 +706,8 @@ export const prepareTestEnvironmentModules = async ({
 
   return {
     modules,
+    readyFor,
+    readyAll,
     update,
     cleanup,
   };
