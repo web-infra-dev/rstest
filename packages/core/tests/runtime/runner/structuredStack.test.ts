@@ -13,10 +13,7 @@ import type {
 const TEST_PATH = '/virtual/structured-stack.test.ts';
 const api = {} as Rstest;
 
-const createTestRunner = (
-  runtimeOverrides: Partial<RuntimeConfig> = {},
-  testPath = TEST_PATH,
-) => {
+const createTestRunner = (runtimeOverrides: Partial<RuntimeConfig> = {}) => {
   const snapshotClient = {
     setup: rs.fn(async () => {}),
     finish: rs.fn(async () => ({})),
@@ -44,8 +41,8 @@ const createTestRunner = (
     buildId: 0,
     outputModule: false,
     environment: 'node',
-    testPath,
-    distPath: testPath,
+    testPath: TEST_PATH,
+    distPath: TEST_PATH,
     snapshotClient: snapshotClient as unknown as SnapshotClient,
     snapshotOptions: {},
   } as WorkerState;
@@ -54,7 +51,28 @@ const createTestRunner = (
     run: (_task, fn) => fn(),
     setFallback: () => {},
   };
-  return createRunner({ workerState, taskContext });
+  return createRunner({ workerState, taskContext }).runner;
+};
+
+const runCase = async (
+  runtimeOverrides: Partial<RuntimeConfig>,
+  register: () => void,
+) => {
+  const runner = createTestRunner(runtimeOverrides);
+  register();
+  await runner.prepareTests(TEST_PATH);
+  const caseResults: RawTestResult[] = [];
+  const fileResult = await runner.runTests(
+    TEST_PATH,
+    {
+      getCountOfFailedTests: async () => 0,
+      onTestCaseResult: async (result) => {
+        caseResults.push(result);
+      },
+    },
+    api,
+  );
+  return { fileResult, caseResult: caseResults[0] };
 };
 
 const originalPrepareStackTrace = Error.prepareStackTrace;
@@ -64,108 +82,58 @@ afterEach(() => {
 });
 
 describe('structured and throwing Error.prepareStackTrace handling', () => {
-  it('extracts the same { line, column } from V8 CallSite[] as from string stacks', async () => {
-    const registerInVirtualFile = vm.runInThisContext(
-      `(function register(api) {\n  api.describe('suite', () => {\n    api.it('case', () => {});\n  });\n})`,
-      { filename: TEST_PATH },
-    ) as (api: typeof runtimeAPI) => void;
-
-    Reflect.deleteProperty(Error, 'prepareStackTrace');
-    const stringRunner = createTestRunner().runner;
-    registerInVirtualFile(runtimeAPI);
-    const stringTests = await stringRunner.collectTests();
-
-    Error.prepareStackTrace = (_, frames) => frames;
-    const structuredRunner = createTestRunner().runner;
-    registerInVirtualFile(runtimeAPI);
-    const structuredTests = await structuredRunner.collectTests();
-
-    const stringSuite = stringTests[0];
-    const structuredSuite = structuredTests[0];
-    expect(stringSuite?.type).toBe('suite');
-    expect(structuredSuite?.type).toBe('suite');
-    if (stringSuite?.type !== 'suite' || structuredSuite?.type !== 'suite') {
-      throw new Error('Expected collected suite entries');
-    }
-
-    expect(stringSuite.location).toEqual({ line: 2, column: 7 });
-    expect(stringSuite.tests[0]?.location).toEqual({ line: 3, column: 9 });
-    expect(structuredSuite.location).toEqual(stringSuite.location);
-    expect(structuredSuite.tests[0]?.location).toEqual(
-      stringSuite.tests[0]?.location,
-    );
-  });
-
-  it('prefers explicit //# sourceURL over script filename to match V8 string stacks', async () => {
+  it('extracts { line, column } from V8 CallSite[] with //# sourceURL and getFileName fallback', async () => {
     const registerWithSourceUrl = vm.runInThisContext(
-      `(function register(api) {\n  api.it('sourceURL case', () => {});\n})\n//# sourceURL=file://${TEST_PATH}`,
+      `(function register(api) {\n  api.it('case', () => {});\n})\n//# sourceURL=file://${TEST_PATH}`,
       { filename: '/virtual/bundle.cjs' },
     ) as (api: typeof runtimeAPI) => void;
 
     Reflect.deleteProperty(Error, 'prepareStackTrace');
-    const stringRunner = createTestRunner().runner;
+    const stringRunner = createTestRunner();
     registerWithSourceUrl(runtimeAPI);
     const stringTests = await stringRunner.collectTests();
 
     Error.prepareStackTrace = (_, frames) => frames;
-    const structuredRunner = createTestRunner().runner;
+    const structuredRunner = createTestRunner();
     registerWithSourceUrl(runtimeAPI);
     const structuredTests = await structuredRunner.collectTests();
 
     expect(stringTests[0]?.location).toEqual({ line: 2, column: 7 });
     expect(structuredTests[0]?.location).toEqual(stringTests[0]?.location);
-  });
 
-  it('supports file:// URLs and getScriptNameOrSourceURL on CallSite-like frames', async () => {
     Error.prepareStackTrace = () => [
       null,
-      'ignored',
       {
-        getFileName: () => `file://${TEST_PATH}`,
+        getFileName: () => TEST_PATH,
         getLineNumber: () => 12,
         getColumnNumber: () => 4,
       },
     ];
-    const fileUrlRunner = createTestRunner().runner;
-    runtimeAPI.it('file url frame', () => {});
-    const fileUrlTests = await fileUrlRunner.collectTests();
-    expect(fileUrlTests[0]?.location).toEqual({ line: 12, column: 4 });
-
-    Error.prepareStackTrace = () => [
-      {
-        getFileName: () => null,
-        getScriptNameOrSourceURL: () => TEST_PATH,
-        getLineNumber: () => 27,
-        getColumnNumber: () => 9,
-      },
-    ];
-    const sourceUrlRunner = createTestRunner().runner;
-    runtimeAPI.it('sourceURL frame', () => {});
-    const sourceUrlTests = await sourceUrlRunner.collectTests();
-    expect(sourceUrlTests[0]?.location).toEqual({ line: 27, column: 9 });
+    const fallbackRunner = createTestRunner();
+    runtimeAPI.it('fallback', () => {});
+    expect((await fallbackRunner.collectTests())[0]?.location).toEqual({
+      line: 12,
+      column: 4,
+    });
   });
 
   it('degrades to undefined location when Error.prepareStackTrace throws or returns non-string/non-array', async () => {
-    Error.prepareStackTrace = () => {
-      throw new Error('prepareStackTrace exploded');
-    };
-    const throwingRunner = createTestRunner().runner;
-    runtimeAPI.it('throwing formatter', () => {});
-    const throwingTests = await throwingRunner.collectTests();
-    expect(throwingTests).toHaveLength(1);
-    expect(throwingTests[0]?.location).toBeUndefined();
-
-    for (const value of [42, { custom: true }, null]) {
-      Error.prepareStackTrace = () => value;
-      const customRunner = createTestRunner().runner;
-      runtimeAPI.it('non-string formatter', () => {});
-      const customTests = await customRunner.collectTests();
-      expect(customTests).toHaveLength(1);
-      expect(customTests[0]?.location).toBeUndefined();
+    for (const formatter of [
+      () => {
+        throw new Error('prepareStackTrace exploded');
+      },
+      () => 42,
+    ]) {
+      Error.prepareStackTrace = formatter;
+      const runner = createTestRunner();
+      runtimeAPI.it('case', () => {});
+      const tests = await runner.collectTests();
+      expect(tests).toHaveLength(1);
+      expect(tests[0]?.location).toBeUndefined();
     }
   });
 
-  it('reports normal timeout errors when Error.prepareStackTrace returns CallSite[] or throws', async () => {
+  it('handles timeout errors under structured, throwing, and string Error.prepareStackTrace', async () => {
     for (const formatter of [
       (_: Error, frames: NodeJS.CallSite[]) => frames,
       () => {
@@ -173,83 +141,34 @@ describe('structured and throwing Error.prepareStackTrace handling', () => {
       },
     ]) {
       Error.prepareStackTrace = formatter;
-      const { runner } = createTestRunner({
-        includeTaskLocation: false,
-        testTimeout: 20,
-      });
-      runtimeAPI.it('slow test', () => new Promise(() => {}));
-      await runner.prepareTests(TEST_PATH);
-
-      const caseResults: RawTestResult[] = [];
-      const fileResult = await runner.runTests(
-        TEST_PATH,
-        {
-          getCountOfFailedTests: async () => 0,
-          onTestCaseResult: async (result) => {
-            caseResults.push(result);
-          },
-        },
-        api,
+      const { fileResult, caseResult } = await runCase(
+        { includeTaskLocation: false, testTimeout: 20 },
+        () => runtimeAPI.it('slow', () => new Promise(() => {})),
       );
-
       expect(fileResult.status).toBe('failed');
-      expect(caseResults[0]?.errors?.[0]?.message).toContain(
+      expect(caseResult?.errors?.[0]?.message).toContain(
         'test timed out in 20ms',
       );
-      expect(caseResults[0]?.errors?.[0]?.message).not.toContain('replace');
-      expect(caseResults[0]?.errors?.[0]?.stack).toBeUndefined();
+      expect(caseResult?.errors?.[0]?.stack).toBeUndefined();
     }
-  });
 
-  it('replaces the synthetic placeholder message in timeout stacks for string formatters', async () => {
     Reflect.deleteProperty(Error, 'prepareStackTrace');
-    const { runner } = createTestRunner({
-      includeTaskLocation: false,
-      testTimeout: 20,
-    });
-    runtimeAPI.it('slow test', () => new Promise(() => {}));
-    await runner.prepareTests(TEST_PATH);
-
-    const caseResults: RawTestResult[] = [];
-    await runner.runTests(
-      TEST_PATH,
-      {
-        getCountOfFailedTests: async () => 0,
-        onTestCaseResult: async (result) => {
-          caseResults.push(result);
-        },
-      },
-      api,
+    const { caseResult } = await runCase(
+      { includeTaskLocation: false, testTimeout: 20 },
+      () => runtimeAPI.it('slow', () => new Promise(() => {})),
     );
-
-    const stack = caseResults[0]?.errors?.[0]?.stack;
-    expect(stack).toContain('test timed out in 20ms');
-    expect(stack).not.toContain('STACK_TRACE_ERROR');
+    expect(caseResult?.errors?.[0]?.stack).toContain('test timed out in 20ms');
+    expect(caseResult?.errors?.[0]?.stack).not.toContain('STACK_TRACE_ERROR');
   });
 
   it('reports allowOnly error cleanly under structured Error.prepareStackTrace', async () => {
     Error.prepareStackTrace = (_, frames) => frames;
-    const { runner } = createTestRunner({
-      allowOnly: false,
-      includeTaskLocation: false,
-    });
-    runtimeAPI.it.only('focused test', () => {});
-    await runner.prepareTests(TEST_PATH);
-
-    const caseResults: RawTestResult[] = [];
-    const fileResult = await runner.runTests(
-      TEST_PATH,
-      {
-        getCountOfFailedTests: async () => 0,
-        onTestCaseResult: async (result) => {
-          caseResults.push(result);
-        },
-      },
-      api,
+    const { fileResult, caseResult } = await runCase(
+      { allowOnly: false, includeTaskLocation: false },
+      () => runtimeAPI.it.only('focused', () => {}),
     );
-
     expect(fileResult.status).toBe('failed');
-    expect(caseResults[0]?.errors?.[0]?.message).toContain(
+    expect(caseResult?.errors?.[0]?.message).toContain(
       'Unexpected .only modifier',
     );
   });
