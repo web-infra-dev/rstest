@@ -59,5 +59,12 @@ export const createFrameLeaseTable = () => {
         }
       }
     },
+
+    /** Drop leases for cancelled paths so their iframes unmount to `about:blank`. */
+    release(paths: readonly string[]): void {
+      for (const testPath of paths) {
+        leases.delete(testPath);
+      }
+    },
   };
 };

@@ -105,3 +105,28 @@ export const upsertRunningCase = ({
     }),
   };
 };
+
+export const resetRunningCasesForFiles = (
+  prev: Record<string, Record<string, CaseInfo>>,
+  files: readonly string[],
+): Record<string, Record<string, CaseInfo>> => {
+  let next: Record<string, Record<string, CaseInfo>> | undefined;
+  for (const file of files) {
+    const fileCases = prev[file];
+    if (!fileCases) {
+      continue;
+    }
+    let updatedCases: Record<string, CaseInfo> | undefined;
+    for (const [id, info] of Object.entries(fileCases)) {
+      if (info.status === 'running') {
+        updatedCases ??= { ...fileCases };
+        updatedCases[id] = { ...info, status: 'idle' };
+      }
+    }
+    if (updatedCases) {
+      next ??= { ...prev };
+      next[file] = updatedCases;
+    }
+  }
+  return next ?? prev;
+};

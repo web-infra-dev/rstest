@@ -166,7 +166,7 @@ console.log(result.summary.tests);
 
 ### RunOptions
 
-`RunOptions` accepts run-cycle options and the CLI-overridable subset of config options (not full `RstestConfig`; for example, `testEnvironment` takes a string name and `coverage` omits `thresholds`). `reporters` accepts the same forms as [`reporters`](/config/test/reporters) (`RstestConfig['reporters']`), including custom `Reporter` instances and `[name, options]` tuples. Creation-time options (`config`, `configLoader`, and `root`) and the CLI-only `teardownTimeout` are not accepted. See [CLI options](/guide/basic/cli#cli-options) for corresponding CLI flags.
+`RunOptions` accepts run-cycle options and the CLI-overridable subset of config options (not full `RstestConfig`; for example, `testEnvironment` takes a string name and `coverage` omits `thresholds`). `reporters` accepts the same forms as [`reporters`](/config/test/reporters) (`RstestConfig['reporters']`), including custom `Reporter` instances and `[name, options]` tuples. Likewise, `coverage.reporters` accepts the same forms as [`coverage.reporters`](/config/test/coverage#reporters). Creation-time options (`config`, `configLoader`, and `root`) and the CLI-only `teardownTimeout` are not accepted. See [CLI options](/guide/basic/cli#cli-options) for corresponding CLI flags.
 
 For fields that override configuration options, precedence is: **value passed to `run()` > instance configuration > option default**. Omitted or `undefined` fields retain the instance configuration value. Nested objects and arrays follow the merge rules of the corresponding configuration option.
 
@@ -229,6 +229,8 @@ type TestRunStatus = 'passed' | 'failed' | 'error';
 
 interface TestRunResult {
   status: TestRunStatus; // Overall status of the run.
+  interruptedBy?: NodeJS.Signals; // Signal that interrupted a CLI run before its results were finalized.
+  cancelled?: boolean; // True when a programmatic watch cycle was cancelled via `watcher.cancel()`.
   trace?: { tracePath: string; summaryPath: string }; // Present only when the run was started with `trace`.
   // Every other field matches the `onTestRunEnd` payload, minus `getSourcemap`.
 }
@@ -238,13 +240,15 @@ The remaining fields (`results`, `testResults`, `summary`, `duration`, `snapshot
 
 `status` is `'error'` when `unhandledErrors` is non-empty. It is `'failed'` when the run has failing tests or test files, a coverage threshold violation, or no tests found without `passWithNoTests`. In watch mode, it stays `'failed'` while the session still holds a failing test file, even if the current cycle passed. Otherwise, it is `'passed'`. A later global teardown error does not change the `onTestRunEnd` payload, but `run()` still resolves with `'failed'`.
 
+`cancelled` <ApiMeta sup addedVersion="1.1.0" /> is `true` when an in-flight watch cycle is cancelled via `watcher.cancel()`, while `status` continues to reflect the accumulated session state (`'passed' | 'failed' | 'error'`).
+
 Every entry in `unhandledErrors` is a plain JSON-serializable object, not an `Error` instance.
 
 `trace` holds the absolute paths of the Perfetto trace JSON and its markdown summary when `trace` is enabled. In watch mode, it points to the latest cycle's files.
 
 ## rstest.watch
 
-`rstest.watch()` starts a watch session and returns a watcher handle to close it.
+`rstest.watch()` starts a persistent warm watch session and returns an `RstestWatcher` controller for driving reruns, toggling auto-run and coverage, cancelling in-flight runs, and closing the session.
 
 ### Example
 
@@ -258,19 +262,35 @@ const rstest = await createRstest({
 });
 
 const watcher = await rstest.watch({
+  initialRun: false,
+  autoRun: false,
   onResult(result) {
-    console.log(
-      result.status,
-      result.results.map((file) => file.testPath),
-      result.rerunTestPaths,
-    );
+    console.log(result.status, result.rerunTestPaths);
   },
 });
+
+// Run a targeted subset on the warm session without leaking filters to future watch cycles.
+const result = await watcher.rerun({
+  filters: ['src/math.test.ts'],
+  testNamePattern: /add/,
+});
+
+// Toggle coverage and automatic file-change reruns at runtime without restarting the session.
+await watcher.setCoverage({ provider: 'v8' });
+watcher.setAutoRun(true);
 
 await watcher.close();
 ```
 
-`onResult` runs after every completed cycle, including the first. `results`, `summary`, and `status` reflect the accumulated watch session; `rerunTestPaths` lists the files executed in the current cycle.
+`onResult` runs after every completed cycle (including the first cycle when `initialRun` is `true`). `results`, `summary`, and `status` reflect the accumulated watch session; `rerunTestPaths` lists the files executed in the current cycle.
+
+Programmatic watch controls <ApiMeta sup addedVersion="1.1.0" />:
+
+- **`initialRun`** (default `true`): Set to `false` to boot the compilers and watchers into a warm, idle state without executing tests immediately. In headless Browser Mode, Playwright browsers are not launched until the first test cycle runs.
+- **`autoRun` / `watcher.setAutoRun(enabled)`** (default `true`): When `false`, file edits still trigger incremental compilation to keep the module graph warm, without automatically running tests. Re-enabling `setAutoRun(true)` resumes automatic reruns for subsequent edits without replaying edits made while paused.
+- **`watcher.rerun(options)`**: Executes a full or scoped cycle on the warm session and resolves with that cycle's `TestRunResult & { rerunTestPaths: string[] }`. All per-rerun overrides (`filters`, `project`, `testNamePattern`, `update`, `coverage`) are isolated to that single cycle and never leak into later watch cycles.
+- **`watcher.cancel()`**: Gracefully cancels the currently running cycle (and drops earlier-queued cycles) without tearing down compilers, dev servers, worker pools, or browser sessions. Cancelled cycles settle with `cancelled: true`, and the session stays ready for immediate follow-up reruns.
+- **`watcher.setCoverage(coverage)`**: Dynamically enables, disables, or updates coverage options on the active session. The `'v8'` provider supports zero-restart hot toggling in both Node and Chromium Browser Mode. The `'istanbul'` provider requires compile-time instrumentation from session startup: sessions started with Istanbul enabled can toggle off and back on, while enabling Istanbul on an uninstrumented session or changing `coverage.exclude` for Istanbul rejects with an explicit error.
 
 Failures fall into three categories:
 
@@ -287,11 +307,41 @@ Errors thrown by `onResult` are isolated and do not stop the watch session. Call
 - **Type:**
 
 ```ts
+interface WatchCoverageOptions {
+  enabled?: boolean;
+  provider?: 'istanbul' | 'v8';
+  include?: string[];
+  exclude?: string[];
+  reporters?: CoverageOptions['reporters'];
+  reportsDirectory?: string;
+  reportOnFailure?: boolean;
+  allowExternal?: boolean;
+  clean?: boolean;
+}
+
 interface WatchOptions {
   onResult?: (result: TestRunResult & { rerunTestPaths: string[] }) => void;
+  initialRun?: boolean;
+  autoRun?: boolean;
+}
+
+interface WatchRerunOptions {
+  filters?: string[];
+  project?: string[];
+  testNamePattern?: RegExp | string;
+  update?: boolean;
+  coverage?: boolean | WatchCoverageOptions;
 }
 
 interface RstestWatcher {
+  readonly autoRun: boolean;
+  readonly coverageEnabled: boolean;
+  rerun(
+    options?: WatchRerunOptions,
+  ): Promise<TestRunResult & { rerunTestPaths: string[] }>;
+  cancel(): Promise<void>;
+  setAutoRun(enabled: boolean): void;
+  setCoverage(coverage: boolean | WatchCoverageOptions): Promise<void>;
   close(): Promise<void>;
 }
 

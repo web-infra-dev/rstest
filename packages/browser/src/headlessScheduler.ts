@@ -67,7 +67,8 @@ type HeadlessSchedulerDeps = {
   /** Leases each row's browser by launch key (see `BrowserRuntime.launchPool`). */
   launchPool: LaunchPool;
   projectServers: BrowserRuntime['projectServers'];
-  v8Coverage?: BrowserV8CoverageRuntime;
+  getV8Coverage?: () => BrowserV8CoverageRuntime | undefined;
+  skipInitialRun?: boolean;
   allTestFiles: TestFileInfo[];
   projectRuntimeConfigs: BrowserProjectRuntime[];
   /** Multi-lane runs only: the budget shared with headed lanes. */
@@ -98,7 +99,8 @@ export const createHeadlessScheduler = async ({
   context,
   launchPool,
   projectServers,
-  v8Coverage,
+  getV8Coverage,
+  skipInitialRun = false,
   allTestFiles,
   projectRuntimeConfigs,
   fileLimiter,
@@ -294,7 +296,14 @@ export const createHeadlessScheduler = async ({
       providerOptions: row.providerOptions,
       viewport: resolveViewport(row.viewport),
     });
+    if (run.cancelled || runLifecycle.isTokenStale(run.token)) {
+      await closeContextSafely(browserContext);
+      releaseSlotLease(slot);
+      return;
+    }
     run.contexts.add(browserContext);
+
+    const activeV8Coverage = getV8Coverage?.();
 
     let page: BrowserProviderPage | null = null;
     let sessionId: string | null = null;
@@ -376,7 +385,7 @@ export const createHeadlessScheduler = async ({
     // Validation guarantees a v8 run selects only chromium rows, so every
     // row collects CDP coverage whenever the v8 provider is present.
     const collectCoverage = async (restart = false): Promise<void> => {
-      if (!page || !v8Coverage) {
+      if (!page || !activeV8Coverage) {
         return;
       }
       if (!coverageCollection) {
@@ -385,7 +394,7 @@ export const createHeadlessScheduler = async ({
         }
         coverageStarted = false;
         coverageCollection = (async () => {
-          const coverage = await v8Coverage.take(
+          const coverage = await activeV8Coverage.take(
             page,
             file.row.projectRoot,
             file.projectName,
@@ -402,7 +411,7 @@ export const createHeadlessScheduler = async ({
             !run.cancelled &&
             runLifecycle.isTokenActive(run.token)
           ) {
-            await v8Coverage.start(page);
+            await activeV8Coverage.start(page);
             coverageStarted = true;
           }
         })().finally(() => {
@@ -421,8 +430,8 @@ export const createHeadlessScheduler = async ({
 
     try {
       page = await browserContext.newPage();
-      if (v8Coverage) {
-        await v8Coverage.start(page);
+      if (activeV8Coverage) {
+        await activeV8Coverage.start(page);
         coverageStarted = true;
       }
       run.coverageCollectors.add(collectFinalCoverage);
@@ -721,9 +730,18 @@ export const createHeadlessScheduler = async ({
   const runFilesWithPool = async (
     files: TestFileInfo[],
     updateSnapshot: SnapshotUpdateState = hostOptions.snapshot.updateSnapshot,
+    rowFilter?: (row: BrowserProjectRuntime) => boolean,
   ): Promise<unknown[]> => {
     const rawCoverage: unknown[] = [];
     if (files.length === 0) {
+      return rawCoverage;
+    }
+
+    const activeRowsByProject = rowFilter
+      ? groupRowsByProject(projectRuntimeConfigs.filter(rowFilter))
+      : rowsByProject;
+    const expanded = expandToRows(files, activeRowsByProject);
+    if (expanded.length === 0) {
       return rawCoverage;
     }
 
@@ -741,7 +759,6 @@ export const createHeadlessScheduler = async ({
     // Launch groups whose browser is already open go first, so a capped watch
     // pool reuses them before evicting them. `expandToRows` keeps each group
     // contiguous and the partition is stable.
-    const expanded = expandToRows(files, rowsByProject);
     const queue = [
       ...expanded.filter((file) => launchPool.isOpen(file.row.launchKey)),
       ...expanded.filter((file) => !launchPool.isOpen(file.row.launchKey)),
@@ -901,9 +918,13 @@ export const createHeadlessScheduler = async ({
     await runLifecycle.cancel(active, { waitForDone: false });
   }, 'headless');
 
-  const testStart = Date.now();
-  const rawCoverage = await runFilesWithPool(allTestFiles);
-  const testTime = Date.now() - testStart;
+  let testTime = 0;
+  let rawCoverage: unknown[] = [];
+  if (!skipInitialRun) {
+    const testStart = Date.now();
+    rawCoverage = await runFilesWithPool(allTestFiles);
+    testTime = Date.now() - testStart;
+  }
 
   // A queued scope can go stale before its cycle is dequeued — a later trigger
   // may have rebuilt the file set without one of these files — so a path that
@@ -912,6 +933,7 @@ export const createHeadlessScheduler = async ({
   const runScope = async (
     testPaths: string[],
     updateSnapshot: SnapshotUpdateState,
+    rowFilter?: (row: BrowserProjectRuntime) => boolean,
   ): Promise<unknown[]> => {
     const pathSet = new Set(
       testPaths.map((testPath) => getTestPathKey(testPath)),
@@ -923,7 +945,17 @@ export const createHeadlessScheduler = async ({
           pathSet.has(getTestPathKey(file.testPath)),
       ),
       updateSnapshot,
+      rowFilter,
     );
+  };
+
+  const cancelActiveRun = async (): Promise<void> => {
+    const active = runLifecycle.activeSession;
+    if (!active) {
+      return;
+    }
+    runLifecycle.invalidateActiveToken();
+    await cancelRun(active, true);
   };
 
   const closeHeadlessLane = !isWatchMode
@@ -936,6 +968,7 @@ export const createHeadlessScheduler = async ({
     testTime,
     rawCoverage,
     runScope,
+    cancelActiveRun,
     close: closeHeadlessLane,
   };
 };

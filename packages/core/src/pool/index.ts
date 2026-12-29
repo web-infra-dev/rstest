@@ -52,7 +52,7 @@ import {
   sinkToRuntimeRpc,
 } from '../core/execution/runnerEventSink';
 import { getWorkerReporterOptions, reporterFileKey } from '../reporter/utils';
-import { MAX_OOM_ATTEMPTS, Pool } from './pool';
+import { MAX_OOM_ATTEMPTS, Pool, PoolCycleCancelledError } from './pool';
 import { WorkerOomKillError } from './poolRunner';
 import type { PoolTask, PoolWorkerKind } from './types';
 
@@ -412,6 +412,8 @@ export const createPool = async ({
       traceSpan: TraceSpan;
       /** Fired once every entry in this batch has entered the pool queue. */
       onEnqueued?: () => void;
+      /** Per-cycle cancellation signal for session-preserving cancel. */
+      signal?: AbortSignal;
     },
   ) => Promise<{
     results: TestFileResult[];
@@ -435,6 +437,8 @@ export const createPool = async ({
   drainWorkerStopErrors: () => Promise<Error[]>;
   /** Drop the idle retention floor once no more tasks will be submitted. */
   drainIdle: () => void;
+  /** Wait for background-stopping runners (e.g. after cycle cancel) to release their slots. */
+  drainStoppingRunners: () => Promise<void>;
   interrupt: () => void;
   close: () => Promise<void>;
 }> => {
@@ -532,6 +536,7 @@ export const createPool = async ({
       onTraceEvents,
       traceSpan,
       onEnqueued,
+      signal,
     }) => {
       const projectName = project.name;
       const workerConfig = getWorkerConfig(context, project);
@@ -555,7 +560,7 @@ export const createPool = async ({
         });
 
         try {
-          if (pool.closing) return;
+          if (pool.closing || signal?.aborted) return;
           const traceArgs = {
             project: projectName,
             testPath: entryInfo.testPath,
@@ -591,6 +596,7 @@ export const createPool = async ({
             traceArgs,
           );
 
+          task.signal = signal;
           task.onRetry = (attempt, ceiling) => {
             rss?.record('worker:retry', {
               ...traceArgs,
@@ -604,7 +610,7 @@ export const createPool = async ({
             );
           };
           await gate;
-          if (pool.closing) return;
+          if (pool.closing || signal?.aborted) return;
           // `pool.runTest` claims a slot (or parks in `slotWaiters`)
           // synchronously before its first await, and `traceSpan` invokes
           // its callback synchronously, so releasing after this returns
@@ -619,9 +625,15 @@ export const createPool = async ({
 
           const result = await resultPromise.catch(async (err: unknown) => {
             if (err instanceof AssetLoadError) throw err.cause;
-            // Closing deliberately rejects queued and running tasks. They
-            // must not become worker-crash results during cancellation.
-            if (pool.closing) return;
+            // Closing or cycle cancel deliberately rejects queued and running
+            // tasks. They must not become worker-crash results during cancellation.
+            if (
+              pool.closing ||
+              signal?.aborted ||
+              err instanceof PoolCycleCancelledError
+            ) {
+              return;
+            }
             const { fileResult, crashedResults } = workerErrorToResult(
               err,
               entryInfo.testPath,
@@ -640,7 +652,7 @@ export const createPool = async ({
             return fileResult;
           });
 
-          if (!result || pool.closing) return;
+          if (!result || pool.closing || signal?.aborted) return;
 
           if (result.coverage) {
             onCoverageResult?.(result.coverage);
@@ -756,6 +768,7 @@ export const createPool = async ({
     cleanupWorkerFixtures: () => pool.cleanupWorkerFixtures(),
     drainWorkerStopErrors: () => pool.drainWorkerStopErrors(),
     drainIdle: () => pool.drainIdle(),
+    drainStoppingRunners: () => pool.drainStoppingRunners(),
     interrupt: () => pool.interrupt(),
     close: () => pool.close(),
   };

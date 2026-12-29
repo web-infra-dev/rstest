@@ -482,11 +482,15 @@ describe('public types and built-in reporter options', () => {
           type RstestConfig,
           type RstestContext,
           type RstestInstance,
+          type RstestWatcher,
           type RunCLIOptions,
           type RunOptions,
           type TestLocation,
           type TestRunResult,
+          type TestRunStatus,
+          type WatchCoverageOptions,
           type WatchOptions,
+          type WatchRerunOptions,
         } from '@rstest/core/api';
 
         export const create = (opts?: CreateRstestOptions) =>
@@ -530,6 +534,29 @@ describe('public types and built-in reporter options', () => {
           // @ts-expect-error shard is not supported by watch()
           void instance.watch({ shard: '1/2' });
         };
+        export const driveWatcher = async (
+          watcher: RstestWatcher,
+          rerunOptions?: WatchRerunOptions,
+          coverage?: boolean | WatchCoverageOptions,
+        ) => {
+          const autoRun: boolean = watcher.autoRun;
+          const coverageEnabled: boolean = watcher.coverageEnabled;
+          watcher.setAutoRun(!autoRun);
+          await watcher.setCoverage(coverage ?? !coverageEnabled);
+          const result = await watcher.rerun(rerunOptions);
+          await watcher.cancel();
+          return result;
+        };
+        // @ts-expect-error 'cancelled' is not part of TestRunStatus; check result.cancelled instead
+        export const invalidCancelledStatus: TestRunStatus = 'cancelled';
+        export const customReporterRunOptions = (): RunOptions => ({
+          reporters: [{ onTestCaseResult() {} }, 'default'],
+          coverage: {
+            enabled: true,
+            provider: 'v8',
+            reporters: ['json', ['text', { skipFull: true }]],
+          },
+        });
         export const listTests = (
           instance: RstestInstance,
           options?: ListOptions & RunOptions,
@@ -541,6 +568,8 @@ describe('public types and built-in reporter options', () => {
 
         export const getRunResultFields = (result: TestRunResult) => ({
           status: result.status,
+          interruptedBy: result.interruptedBy,
+          cancelled: result.cancelled,
           results: result.results,
           testResults: result.testResults,
           summary: result.summary,
@@ -648,6 +677,15 @@ describe('public types and built-in reporter options', () => {
             >
           >,
           Assert<
+            ExactSame<
+              WatchCoverageOptions,
+              Omit<
+                NonNullable<RstestConfig['coverage']>,
+                'thresholds' | 'changed'
+              >
+            >
+          >,
+          Assert<
             ExactSame<ListTestsError['files'][number]['project'], string>
           >,
           Assert<
@@ -734,7 +772,9 @@ describe('public types and built-in reporter options', () => {
           BrowserName as CoreBrowserName,
           BrowserViewport as CoreBrowserViewport,
           CoverageMapData as CoreCoverageMapData,
+          CoverageOptions as CoreCoverageOptions,
           NormalizedConfig as CoreNormalizedConfig,
+          Reporter as CoreReporter,
           RstestConfig as CoreRstestConfig,
           SerializedError as CoreSerializedError,
           SnapshotSummary as CoreSnapshotSummary,
@@ -752,8 +792,10 @@ describe('public types and built-in reporter options', () => {
           BrowserName as ApiBrowserName,
           BrowserViewport as ApiBrowserViewport,
           CoverageMapData as ApiCoverageMapData,
+          CoverageOptions as ApiCoverageOptions,
           ListTestsError,
           NormalizedConfig as ApiNormalizedConfig,
+          Reporter as ApiReporter,
           RstestConfig as ApiRstestConfig,
           RstestContext,
           RunOptions,
@@ -788,6 +830,8 @@ describe('public types and built-in reporter options', () => {
           AssertTrue<ExactSame<CoreBrowserName, ApiBrowserName>>,
           AssertTrue<ExactSame<CoreBrowserViewport, ApiBrowserViewport>>,
           AssertTrue<ExactSame<CoreCoverageMapData, ApiCoverageMapData>>,
+          AssertTrue<ExactSame<CoreCoverageOptions, ApiCoverageOptions>>,
+          AssertTrue<ExactSame<CoreReporter, ApiReporter>>,
           AssertTrue<ExactSame<CoreSnapshotSummary, ApiSnapshotSummary>>,
           AssertTrue<ExactSame<CoreTaskMeta, ApiTaskMeta>>,
           AssertTrue<ExactSame<CoreTestResultStatus, ApiTestResultStatus>>,

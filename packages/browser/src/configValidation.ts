@@ -2,10 +2,13 @@ import {
   BROWSER_PROVIDERS,
   browserIgnoredRuntimeConfigKeys,
   color,
+  type CoverageProvider,
   type InternalContext,
   isObject,
   getReportedProjects,
   logger,
+  matchesProjectFilter,
+  type NormalizedCoverageOptions,
   resolveBrowserInstances,
   type RuntimeConfig,
 } from '@rstest/core/internal/browser';
@@ -159,6 +162,7 @@ const validateCommands = (commands: unknown): void => {
 
 type BrowserConfigRow = {
   projectName: string;
+  reportedName: string;
   instanceName: string;
   browserName: BrowserName;
   headed: boolean;
@@ -175,6 +179,7 @@ const browserConfigRows = (context: InternalContext): BrowserConfigRow[] =>
     project.normalizedConfig.browser.enabled
       ? resolveBrowserInstances(project).map((entry) => ({
           projectName: project.name,
+          reportedName: entry.name,
           instanceName: entry.instanceName,
           browserName: entry.browserName,
           headed: entry.headless === false,
@@ -182,6 +187,60 @@ const browserConfigRows = (context: InternalContext): BrowserConfigRow[] =>
         }))
       : [],
   );
+
+export const validateBrowserCoverageConfig = (
+  context: InternalContext,
+  coverage: NormalizedCoverageOptions,
+  coverageProvider?: CoverageProvider | null,
+  projectFilter?: string[],
+  browserRows: BrowserConfigRow[] = browserConfigRows(context),
+): void => {
+  // `list` never collects coverage, so the v8 guard must not block listing.
+  if (
+    context.command === 'list' ||
+    !coverage.enabled ||
+    coverage.provider !== 'v8'
+  ) {
+    return;
+  }
+  const matchingRows = projectFilter?.length
+    ? browserRows.filter((row) =>
+        matchesProjectFilter(
+          [row.projectName, row.reportedName],
+          projectFilter,
+        ),
+      )
+    : browserRows;
+  const unsupported = matchingRows.find(
+    (row) => row.browserName !== 'chromium',
+  );
+  if (unsupported) {
+    const { projectName, instanceName, browserName } = unsupported;
+    const selected =
+      instanceName === browserName
+        ? JSON.stringify(browserName)
+        : `${JSON.stringify(instanceName)} (${browserName})`;
+    // Both screen modes are rejected uniformly (Vitest also hard-errors
+    // unless the selected browsers are all chromium): v8 cannot collect in
+    // non-V8 engines, and a partially-chromium run would silently lose the
+    // non-chromium projects' coverage.
+    throw new Error(
+      "Coverage provider 'v8' in browser mode requires Chromium. Project " +
+        `${JSON.stringify(projectName)} selects ${selected}. ` +
+        "Switch to coverage.provider: 'istanbul', or select Chromium only " +
+        '(e.g. CLI `--browser.instances chromium`).',
+    );
+  }
+  if (
+    coverageProvider !== undefined &&
+    coverageProvider?.supportsBrowserCoverage !== true
+  ) {
+    throw new Error(
+      'The installed @rstest/coverage-v8 provider does not support Chromium Browser Mode coverage. ' +
+        "Upgrade @rstest/coverage-v8 to the version matching @rstest/core, or use coverage.provider: 'istanbul'.",
+    );
+  }
+};
 
 /**
  * Warn (or hard-error) on node-only config that is silently ignored under
@@ -212,34 +271,13 @@ const reportUnsupportedBrowserOptions = (
   // project), read from the root normalized config.
   const globalConfig = context.normalizedConfig;
 
-  const { coverage } = globalConfig;
-  // `list` never collects coverage, so the v8 guard must not block listing.
-  if (
-    context.command !== 'list' &&
-    coverage.enabled &&
-    coverage.provider === 'v8'
-  ) {
-    const unsupported = browserRows.find(
-      (row) => row.browserName !== 'chromium',
-    );
-    if (unsupported) {
-      const { projectName, instanceName, browserName } = unsupported;
-      const selected =
-        instanceName === browserName
-          ? JSON.stringify(browserName)
-          : `${JSON.stringify(instanceName)} (${browserName})`;
-      // Both screen modes are rejected uniformly (Vitest also hard-errors
-      // unless the selected browsers are all chromium): v8 cannot collect in
-      // non-V8 engines, and a partially-chromium run would silently lose the
-      // non-chromium projects' coverage.
-      throw new Error(
-        "Coverage provider 'v8' in browser mode requires Chromium. Project " +
-          `${JSON.stringify(projectName)} selects ${selected}. ` +
-          "Switch to coverage.provider: 'istanbul', or select Chromium only " +
-          '(e.g. CLI `--browser.instances chromium`).',
-      );
-    }
-  }
+  validateBrowserCoverageConfig(
+    context,
+    globalConfig.coverage,
+    undefined,
+    undefined,
+    browserRows,
+  );
 
   // Node-only options silently ignored under browser.enabled. Collected into a
   // Set so each distinct warning is emitted once, not per project.

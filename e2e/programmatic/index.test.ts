@@ -3,7 +3,10 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from '@rstest/core';
 import { join as joinPosix } from 'pathe';
 import { BROWSER_PORTS } from '../browser-mode/fixtures/ports';
-import { shouldRunFirefoxBrowserTests } from '../browser-mode/utils';
+import {
+  shouldRunFirefoxBrowserTests,
+  shouldRunHeadedBrowserTests,
+} from '../browser-mode/utils';
 import { parseMarkerPayload, runRstestCli } from '../scripts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -770,4 +773,248 @@ describe('programmatic createRstest', () => {
       expect(result.fileResults).toHaveLength(2);
     },
   );
+
+  it('supports programmatic warm watch controls in Node mode (idle boot, autoRun, scoped rerun, cancel, dynamic coverage, custom reporter)', async ({
+    onTestFinished,
+  }) => {
+    const { cli } = await runRstestCli({
+      command: 'node',
+      args: ['run-watch-controls-node.mjs'],
+      onTestFinished,
+      options: { nodeOptions: { cwd: fixturesDir } },
+    });
+
+    const execution = await cli.exec;
+    const result = parsePayload(cli.stdout);
+
+    expect(execution.exitCode).toBe(0);
+    expect(result.oneShotStatus).toBe('passed');
+    expect(result.runReporterEvents).toEqual([
+      'start:1',
+      'fileStart:beta.test.ts',
+      'caseStart:beta one',
+      'caseResult:beta one:passed',
+      'fileResult:beta.test.ts:passed',
+      'end:passed',
+    ]);
+    expect(result.bootState).toEqual({
+      autoRun: false,
+      coverageEnabled: false,
+      onResultCount: 0,
+      reporterEvents: [],
+    });
+    expect(result.afterPausedEditCount).toBe(0);
+    expect(result.targetedSummary).toEqual({
+      status: 'passed',
+      rerunTestPaths: ['alpha.test.ts'],
+      executedCases: ['alpha one edited'],
+      hasCoverage: false,
+    });
+    expect(result.snapCreatedStatus).toBe('passed');
+    expect(result.autoRunAfterEnable).toBe(true);
+    expect(result.countAfterAutoRunEnableWithoutEdit).toBe(
+      result.countBeforeAutoRunEnable,
+    );
+    expect(result.betaAutoCycle).toEqual({
+      status: 'passed',
+      rerunTestPaths: ['beta.test.ts'],
+      hasCoverage: false,
+    });
+    expect(result.snapMismatchAutoCycle).toEqual({
+      status: 'failed',
+      rerunTestPaths: ['snap.test.ts'],
+      hasCoverage: false,
+    });
+    expect(result.cancelledFlag).toBe(true);
+    expect(result.cancelledStatus).toBe('failed');
+    expect(result.cancelledRerunPaths).toEqual(['slow.test.ts']);
+    expect(result.cancelElapsedMs).toBeLessThan(15_000);
+    expect(result.afterCancelStatus).toBe('failed');
+    expect(result.afterCancelBetaStatus).toBe('passed');
+    expect(result.afterCancelRerunPaths).toEqual(['beta.test.ts']);
+    expect(result.afterPausedDeleteStatus).toBe('passed');
+    expect(result.afterPausedDeleteHasSnap).toBe(false);
+    expect(result.globalSetupTeardownRanOnMidSetupClose).toBe(true);
+    expect(result.reporterPairsBalanced).toBe(true);
+    expect(result.coverageEnabledAfterOn).toBe(true);
+    expect(result.v8OnFiles).toContain('math.ts');
+    expect(result.coverageEnabledAfterOff).toBe(false);
+    expect(result.v8OffHasCoverage).toBe(false);
+    expect(result.oneShotCovFiles).toContain('math.ts');
+    expect(result.coverageEnabledAfterOneShot).toBe(false);
+    expect(result.afterOneShotHasCoverage).toBe(false);
+    expect(result.istanbulDynamicError).toContain(
+      "Cannot enable 'istanbul' coverage dynamically",
+    );
+    expect(result.emptyIdleBootCounts).toEqual({ starts: 0, results: 0 });
+    expect(result.emptyIdleRerunStatus).toBe('passed');
+    expect(result.emptyIdleRerunPaths).toEqual([]);
+    expect(result.istanbulToggle).toEqual({
+      initialEnabled: true,
+      firstFiles: ['math.ts'],
+      offHasCoverage: false,
+      reenabledFiles: ['other.ts'],
+      reusedAfterOffHits: {
+        'extra.ts': { s: { 0: 1, 1: 1 }, f: { 0: 1 } },
+        'math.ts': { s: { 0: 1, 1: 2 }, f: { 0: 2 } },
+      },
+      excludeSetError: expect.stringContaining(
+        "Cannot change 'coverage.exclude'",
+      ),
+      excludeRerunError: expect.stringContaining(
+        "Cannot change 'coverage.exclude'",
+      ),
+    });
+    expect(result.virtualSetupCoverage.files).toContain('math.ts');
+    expect(result.virtualSetupCoverage.hasVirtualSetup).toBe(false);
+  });
+
+  it('supports programmatic warm watch controls in Browser Mode (lazy boot, autoRun, scoped rerun, cancel, dynamic V8 coverage, custom reporter)', async ({
+    onTestFinished,
+  }) => {
+    const { cli } = await runRstestCli({
+      command: 'node',
+      args: [
+        'run-watch-controls-browser.mjs',
+        String(BROWSER_PORTS['programmatic-runner']),
+      ],
+      onTestFinished,
+      options: { nodeOptions: { cwd: fixturesDir } },
+    });
+
+    const execution = await cli.exec;
+    const result = parsePayload(cli.stdout);
+
+    expect(execution.exitCode).toBe(0);
+    expect(result.launchedBeforeRerun).toBe(false);
+    expect(result.launchedOnFirstRerun).toBe(true);
+    expect(result.lazyRerunStatus).toBe('error');
+    expect(result.bootState).toEqual({
+      autoRun: false,
+      coverageEnabled: false,
+      onResultCount: 0,
+      streamedCount: 0,
+    });
+    expect(result.afterPausedEditCount).toBe(0);
+    expect(result.targetedSummary).toEqual({
+      status: 'passed',
+      rerunTestPaths: ['dom-a.test.ts'],
+      passedCases: ['case a1 edited'],
+      hasCoverage: false,
+    });
+    expect(result.browserTraceHasCaseEvent).toBe(true);
+    expect(result.streamedEventsSample).toEqual([
+      'start:1',
+      'fileStart:dom-a.test.ts',
+      'case:case a1 edited:passed',
+      'case:case a2:skipped',
+    ]);
+    expect(result.countAfterAutoRunEnableWithoutEdit).toBe(
+      result.countBeforeAutoRunEnable,
+    );
+    expect(result.domBAutoCycle).toEqual({
+      status: 'passed',
+      rerunTestPaths: ['dom-b.test.ts'],
+      hasCoverage: false,
+    });
+    expect(result.manualSlowSummary).toEqual({
+      status: 'passed',
+      cancelled: false,
+      rerunTestPaths: ['manual-slow.test.ts'],
+      passedCases: ['manual slow case'],
+    });
+    expect(result.queuedAutoAfterManual).toEqual({
+      status: 'passed',
+      rerunTestPaths: ['dom-b.test.ts'],
+      hasCoverage: false,
+    });
+    expect(result.cancelledFlag).toBe(true);
+    expect(result.cancelledStatus).toBe('passed');
+    expect(result.cancelledRerunPaths).toEqual(['slow-browser.test.ts']);
+    expect(result.cancelElapsedMs).toBeLessThan(15_000);
+    expect(result.afterCancelStatus).toBe('passed');
+    expect(result.afterCancelPaths).toEqual(['dom-b.test.ts']);
+    expect(result.reporterPairsBalanced).toBe(true);
+    expect(result.coverageEnabledOn).toBe(true);
+    expect(result.v8OnFiles).toContain('domHelper.ts');
+    expect(result.coverageEnabledOff).toBe(false);
+    expect(result.v8OffHasCoverage).toBe(false);
+    expect(result.istanbulToV8).toEqual({
+      istanbulFiles: expect.arrayContaining(['domHelper.ts']),
+      abortedCancelled: true,
+      abortedHasCoverage: false,
+      domAHasRawCoverageAfterAbort: false,
+      v8Files: ['domHelper.ts'],
+      v8FnHits: { 0: 1 },
+    });
+    expect(result.pausedInitSync).toEqual({
+      totalCycles: 2,
+      afterEditCycle: {
+        status: 'passed',
+        rerunTestPaths: ['dom-b.test.ts'],
+      },
+    });
+  });
+
+  it.runIf(shouldRunHeadedBrowserTests)(
+    'unmounts cancelled headed runner iframes immediately so timers stop before follow-up reruns',
+    async ({ onTestFinished }) => {
+      const { cli } = await runRstestCli({
+        command: 'node',
+        args: [
+          'run-watch-controls-browser-headed.mjs',
+          String(BROWSER_PORTS['programmatic-runner']),
+        ],
+        onTestFinished,
+        options: { nodeOptions: { cwd: fixturesDir } },
+      });
+
+      const execution = await cli.exec;
+      const result = parsePayload(cli.stdout);
+
+      expect(execution.exitCode).toBe(0);
+      expect(result.cancelled).toBe(true);
+      expect(result.pingsBeforeCancel).toBeGreaterThan(0);
+      expect(result.extraPingsAfterCancel).toBe(0);
+      expect(result.fastStatus).toBe('passed');
+      expect(result.fastRerunPaths).toEqual(['fast.test.ts']);
+    },
+  );
+
+  it('runs unified and project-scoped reruns on mixed Node + Browser warm watch sessions', async ({
+    onTestFinished,
+  }) => {
+    const { cli } = await runRstestCli({
+      command: 'node',
+      args: [
+        'run-watch-controls-mixed.mjs',
+        String(BROWSER_PORTS['programmatic-runner']),
+      ],
+      onTestFinished,
+      options: { nodeOptions: { cwd: fixturesDir } },
+    });
+
+    const execution = await cli.exec;
+    const result = parsePayload(cli.stdout);
+
+    expect(execution.exitCode).toBe(0);
+    expect(result.fullStatus).toBe('passed');
+    expect(result.fullProjects).toEqual(['node-unit', 'web-browser']);
+    expect(result.fullRerunPaths).toEqual(['node.test.ts', 'web.test.ts']);
+    expect(result.afterFullCounts).toEqual({
+      runStartCount: 1,
+      runEndCount: 1,
+      onResultCount: 1,
+    });
+    expect(result.nodeOnlyPaths).toEqual(['node.test.ts']);
+    expect(result.browserOnlyPaths).toEqual(['web.test.ts']);
+    expect(result.unknownProjectError).toContain(
+      'No matching projects found in watch session',
+    );
+    expect(result.nodeOnlyV8Files).toContain('helper.ts');
+    expect(result.sessionV8FirefoxError).toContain(
+      "Coverage provider 'v8' in browser mode requires Chromium",
+    );
+    expect(result.reporterPairsBalanced).toBe(true);
+  });
 });

@@ -69,7 +69,8 @@ type HeadedSchedulerDeps = {
   fileLimiter?: ConcurrencyLimiter;
   allTestFiles: TestFileInfo[];
   hostOptions: BrowserHostConfig;
-  v8Coverage?: BrowserV8CoverageRuntime;
+  getV8Coverage?: () => BrowserV8CoverageRuntime | undefined;
+  skipInitialRun?: boolean;
   projectRoots: Map<string, string>;
   isWatchMode: boolean;
   createDispatchRouter: () => HostDispatchRouter;
@@ -141,7 +142,8 @@ export const createHeadedScheduler = async ({
   fileLimiter,
   allTestFiles,
   hostOptions,
-  v8Coverage,
+  getV8Coverage,
+  skipInitialRun = false,
   projectRoots,
   isWatchMode,
   createDispatchRouter,
@@ -191,7 +193,7 @@ export const createHeadedScheduler = async ({
   // config (config-wait) before the host declares its frames un-ready, i.e.
   // CONFIG_WAIT_TIMEOUT_MS <= RUNNER_FRAMES_READY_TIMEOUT_MS.
   const RUNNER_FRAMES_READY_TIMEOUT_MS = 30_000;
-  const SKIPPED_FILES_NOTIFY_TIMEOUT_MS = 1_000;
+  const UI_NOTIFY_TIMEOUT_MS = 1_000;
 
   let containerState = isWatchMode
     ? watchState.headedContainers.get(containerId)
@@ -236,6 +238,14 @@ export const createHeadedScheduler = async ({
         frameSetWaiters.delete(waiter);
         waiter.resolve();
       }
+    }
+  };
+
+  const releaseFrameSetWaiters = (): void => {
+    for (const waiter of frameSetWaiters) {
+      clearTimeout(waiter.timeoutId);
+      frameSetWaiters.delete(waiter);
+      waiter.resolve();
     }
   };
 
@@ -353,26 +363,31 @@ export const createHeadedScheduler = async ({
   // session exists, and it belongs to the run that started it — not to
   // whatever payload happens to be in hand when it is taken.
   let coverageProject: string | undefined;
+  let activeV8Coverage: BrowserV8CoverageRuntime | undefined;
   let coverageStarted = false;
   const startCoverage = async (projectName?: string): Promise<void> => {
-    if (!v8Coverage) {
+    const coverageRuntime = getV8Coverage?.();
+    if (!coverageRuntime) {
       return;
     }
-    await v8Coverage.start(containerPage);
+    await coverageRuntime.start(containerPage);
+    activeV8Coverage = coverageRuntime;
     coverageStarted = true;
     coverageProject = projectName;
   };
-  const collectCoverage = async (): Promise<void> => {
-    if (!coverageStarted || !v8Coverage) {
+  const collectCoverage = async (discard = false): Promise<void> => {
+    const coverageRuntime = activeV8Coverage;
+    if (!coverageStarted || !coverageRuntime) {
       return;
     }
     coverageStarted = false;
-    const coverage = await v8Coverage.take(
+    activeV8Coverage = undefined;
+    const coverage = await coverageRuntime.take(
       containerPage,
       projectRoots.get(coverageProject ?? '') ?? context.rootPath,
       coverageProject,
     );
-    if (coverage) {
+    if (coverage && !discard) {
       rawCoverage.push(coverage);
     }
   };
@@ -390,6 +405,52 @@ export const createHeadedScheduler = async ({
   let aborted = false;
   const abortDeferred = createDeferred<void>();
   let cycleGeneration = 0;
+  let cancelGeneration = 0;
+  const cancelRpcWaiters = new Set<() => void>();
+  const releaseCancelRpcWaiters = (): void => {
+    for (const release of cancelRpcWaiters) {
+      release();
+    }
+    cancelRpcWaiters.clear();
+  };
+  // Race host-to-container RPCs against cycle cancellation and shutdown so an
+  // unresponsive renderer with an open WebSocket cannot wedge `cancel()`.
+  // Normal RPC failures still propagate while the cycle is live; late
+  // rejections from abandoned calls are suppressed only after cancel/abort.
+  const raceWithCancel = async <T>(
+    call: Promise<T>,
+    generation?: number,
+  ): Promise<boolean> => {
+    const startCancelGeneration = cancelGeneration;
+    if (
+      aborted ||
+      (generation !== undefined && generation !== cycleGeneration)
+    ) {
+      void call.catch(() => {});
+      return false;
+    }
+    const stopped = Symbol('stopped');
+    let release!: () => void;
+    const cancelled = new Promise<typeof stopped>((resolve) => {
+      release = () => resolve(stopped);
+      cancelRpcWaiters.add(release);
+    });
+    try {
+      const result = await Promise.race([call, cancelled]);
+      if (
+        result === stopped ||
+        aborted ||
+        cancelGeneration !== startCancelGeneration ||
+        (generation !== undefined && generation !== cycleGeneration)
+      ) {
+        void call.catch(() => {});
+        return false;
+      }
+      return true;
+    } finally {
+      cancelRpcWaiters.delete(release);
+    }
+  };
   // Skipping queued files in a superseded cycle lets the replacement watch
   // cycle start right after the currently running iframe finishes instead of
   // draining stale files first. Scoped to `containerId` so a UI rerun in one
@@ -404,6 +465,7 @@ export const createHeadedScheduler = async ({
   watchSignals.addAbort(() => {
     aborted = true;
     abortDeferred.resolve();
+    releaseCancelRpcWaiters();
     runs.retainPaths([]);
     markFrameSetReady(containerState.fileSetVersion);
   });
@@ -479,11 +541,20 @@ export const createHeadedScheduler = async ({
   const reloadTestFileAndWait = async (
     file: TestFileInfo,
     testNamePattern?: string,
+    generation?: number,
   ): Promise<void> => {
     // The coverage session opens before the run exists: a start failure must
     // surface as a cycle error, and a minted run it could never serve would
     // only burn the boot deadline.
     await startCoverage(file.projectName);
+    if (isReloadStopped(generation) || !isCurrentTestFile(file.testPath)) {
+      await collectCoverage(true).catch((error) => {
+        if (isDebug) {
+          logger.debug(`[Headed] Failed to flush coverage: ${error}`);
+        }
+      });
+      return;
+    }
     // Snapshot pages before the run starts so tabs opened by the user while
     // idle in watch mode stay untouched on teardown.
     const activeContext = containerContext;
@@ -679,30 +750,29 @@ export const createHeadedScheduler = async ({
     );
   };
 
-  // UI-only notification: `ContainerRpcSession` configures birpc with
+  // UI-only notifications: `ContainerRpcSession` configures birpc with
   // `timeout: -1`, so an unresponsive container renderer would otherwise wedge
-  // a bailed cycle indefinitely. Bound the wait, release immediately on abort,
-  // and swallow transport errors so UI sync never blocks bail finalization.
-  const notifySkippedFiles = async (skippedPaths: string[]): Promise<void> => {
-    if (skippedPaths.length === 0 || aborted) {
+  // bail finalization or cycle cancellation indefinitely. Bound the wait,
+  // release immediately on abort, and swallow transport errors.
+  const notifyContainerUi = async (
+    label: string,
+    sendNotification: () => Promise<void>,
+  ): Promise<void> => {
+    if (aborted) {
       return;
     }
     let timeoutId: NodeJS.Timeout | undefined;
     try {
-      const notify = rpcSession
-        .notifyTestFilesSkipped(skippedPaths)
-        .catch((error) => {
-          logger.debug(
-            `[Headed] Failed to notify UI of skipped files: ${error}`,
-          );
-        });
+      const notify = sendNotification().catch((error) => {
+        logger.debug(`[Headed] Failed to notify UI of ${label}: ${error}`);
+      });
       const timeout = new Promise<void>((resolve) => {
         timeoutId = setTimeout(() => {
           logger.debug(
-            `[Headed] Timed out notifying UI of ${skippedPaths.length} skipped file(s) after ${SKIPPED_FILES_NOTIFY_TIMEOUT_MS}ms`,
+            `[Headed] Timed out notifying UI of ${label} after ${UI_NOTIFY_TIMEOUT_MS}ms`,
           );
           resolve();
-        }, SKIPPED_FILES_NOTIFY_TIMEOUT_MS);
+        }, UI_NOTIFY_TIMEOUT_MS);
         timeoutId.unref();
       });
       await Promise.race([notify, timeout, abortDeferred.promise]);
@@ -711,6 +781,26 @@ export const createHeadedScheduler = async ({
         clearTimeout(timeoutId);
       }
     }
+  };
+
+  const notifySkippedFiles = async (skippedPaths: string[]): Promise<void> => {
+    if (skippedPaths.length === 0) {
+      return;
+    }
+    await notifyContainerUi(`${skippedPaths.length} skipped file(s)`, () =>
+      rpcSession.notifyTestFilesSkipped(skippedPaths),
+    );
+  };
+
+  const notifyCancelledFiles = async (
+    cancelledPaths: string[],
+  ): Promise<void> => {
+    if (cancelledPaths.length === 0) {
+      return;
+    }
+    await notifyContainerUi(`${cancelledPaths.length} cancelled file(s)`, () =>
+      rpcSession.notifyTestFilesCancelled(cancelledPaths),
+    );
   };
 
   const emitSkippedFiles = async (
@@ -768,7 +858,7 @@ export const createHeadedScheduler = async ({
           await emitSkippedFiles([file], generation);
           return;
         }
-        await reloadTestFileAndWait(file, testNamePattern);
+        await reloadTestFileAndWait(file, testNamePattern, generation);
       } finally {
         release?.();
       }
@@ -796,25 +886,31 @@ export const createHeadedScheduler = async ({
   };
 
   let testTime = 0;
-  if (currentTestFiles.length > 0) {
+  if (!skipInitialRun && currentTestFiles.length > 0) {
     const testStart = Date.now();
     const initialGeneration = cycleGeneration;
     try {
       // A container connected before this scheduler existed (controller
       // re-entry on the persistent runtime) never re-pulls `getTestFiles`, so
       // push the set — the commit effect acks the version either way.
+      let ready = true;
       if (rpcSession.isConnected) {
-        await rpcSession.notifyTestFileUpdate(
-          currentTestFiles,
-          containerState.fileSetVersion,
+        ready =
+          (await raceWithCancel(
+            rpcSession.notifyTestFileUpdate(
+              currentTestFiles,
+              containerState.fileSetVersion,
+            ),
+            initialGeneration,
+          )) && !isReloadStopped(initialGeneration);
+      }
+      if (ready) {
+        await waitForFrameSet(containerState.fileSetVersion);
+        await runCycleFiles(
+          currentTestFiles.map((file) => ({ file })),
+          initialGeneration,
         );
       }
-      await waitForFrameSet(containerState.fileSetVersion);
-
-      await runCycleFiles(
-        currentTestFiles.map((file) => ({ file })),
-        initialGeneration,
-      );
     } catch (error) {
       // The fatal error rides the returned result into the cycle outcome, and
       // core's `finalizeRunCycle` raises the exit code from it.
@@ -852,9 +948,14 @@ export const createHeadedScheduler = async ({
     updateSnapshot: SnapshotUpdateState,
     testNamePatterns: Map<string, string> = new Map(),
   ): Promise<unknown[]> => {
-    await refreshHostConfig(updateSnapshot);
-    rawCoverage = [];
     const generation = cycleGeneration;
+    if (
+      !(await raceWithCancel(refreshHostConfig(updateSnapshot), generation)) ||
+      isReloadStopped(generation)
+    ) {
+      return [];
+    }
+    rawCoverage = [];
     // Claimed in this synchronous prefix, before reloading suspends, so
     // nothing this cycle does can change what it runs or which patterns it
     // takes.
@@ -863,8 +964,41 @@ export const createHeadedScheduler = async ({
       currentTestFiles,
       testNamePatterns,
     );
+    if (
+      cycleScope.length > 0 &&
+      ackedFrameSetVersion < containerState.fileSetVersion
+    ) {
+      if (rpcSession.isConnected) {
+        if (
+          !(await raceWithCancel(
+            rpcSession.notifyTestFileUpdate(
+              currentTestFiles,
+              containerState.fileSetVersion,
+            ),
+            generation,
+          )) ||
+          isReloadStopped(generation)
+        ) {
+          return [];
+        }
+      }
+      await waitForFrameSet(containerState.fileSetVersion);
+      if (isReloadStopped(generation)) {
+        return [];
+      }
+    }
     await runCycleFiles(cycleScope, generation);
     return rawCoverage;
+  };
+
+  const cancelActiveRun = async (): Promise<void> => {
+    cycleGeneration += 1;
+    cancelGeneration += 1;
+    releaseCancelRpcWaiters();
+    const cancelledPaths = runs.getOpenTestPaths();
+    runs.retainPaths([]);
+    releaseFrameSetWaiters();
+    await notifyCancelledFiles(cancelledPaths);
   };
 
   const syncFileSet = async (
@@ -880,7 +1014,13 @@ export const createHeadedScheduler = async ({
     // what unmounts the dropped iframes, and their runs must already be
     // settled (and out of the registry) when that happens.
     runs.retainPaths(currentTestFiles.map((file) => file.testPath));
-    await rpcSession.notifyTestFileUpdate(currentTestFiles, version);
+    if (
+      !(await raceWithCancel(
+        rpcSession.notifyTestFileUpdate(currentTestFiles, version),
+      ))
+    ) {
+      return;
+    }
     if (currentTestFiles.length > 0) {
       await waitForFrameSet(version);
     }
@@ -913,6 +1053,7 @@ export const createHeadedScheduler = async ({
     testTime,
     rawCoverage,
     runScope,
+    cancelActiveRun,
     syncFileSet,
     setUiRerunHandler,
     close: closeContainerLane,
