@@ -247,6 +247,7 @@ export class CoverageProvider implements RstestCoverageProvider {
   supportsBrowserCoverage = true;
   readonly supportsDeferredCoverageFinalization = true;
   readonly needsCollectAssets = true;
+  readonly supportsWorkerReuse = true;
   private session: inspector.Session | null = null;
   private isMatch: (filePath: string) => boolean;
   private isIncluded: (filePath: string) => boolean;
@@ -1446,6 +1447,7 @@ export class CoverageProvider implements RstestCoverageProvider {
     return reporterName;
   }
   cleanup(): void {
+    this.diskSourceMapCache.clear();
     this.session = null;
   }
 }

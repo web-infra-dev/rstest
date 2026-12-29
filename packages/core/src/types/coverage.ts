@@ -217,6 +217,12 @@ export declare class CoverageProvider {
    */
   readonly needsCollectAssets?: boolean;
   /**
+   * Whether the same instance can be initialized again after per-file cleanup
+   * in a worker that reuses modules.
+   * @internal
+   */
+  readonly supportsWorkerReuse?: boolean;
+  /**
    * Initialize coverage collection
    */
   init(options?: CoverageInitOptions): void | Promise<void>;

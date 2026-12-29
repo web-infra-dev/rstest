@@ -8,6 +8,7 @@ import { normalize } from 'pathe';
 import type {
   AssetFiles,
   CoverageCollectOptions,
+  CoverageProvider,
   MaybePromise,
   RunnerHooks,
   RuntimeConfig,
@@ -46,6 +47,7 @@ import { createAsyncLeakDetector } from './asyncLeaks';
 import { applyRuntimeColors } from './color';
 import { beginSetupExpect } from './setupExpect';
 import { createCustomConsole } from './console';
+import { getWorkerCoverageProvider } from './coverage';
 import { createFederationConsole } from './federationConsole';
 import { environmentLoaders } from './env/registry';
 import { loadTestEnvironmentModule } from './env/testEnvironmentModule';
@@ -1037,9 +1039,7 @@ async function runFile(
   };
 
   // Initialize coverage collector if coverage is enabled
-  let coverageProvider: Awaited<
-    ReturnType<typeof import('../../coverage').createCoverageProvider>
-  > | null = null;
+  let coverageProvider: CoverageProvider | null = null;
 
   if (type === 'collect') {
     let collectResult: CollectTaskResult | undefined;
@@ -1177,19 +1177,19 @@ async function runFile(
       return runResult;
     }
 
-    if (options.context.runtimeConfig.coverage?.enabled) {
-      const { createCoverageProvider } = await import('../../coverage');
-      coverageProvider = await createCoverageProvider(
-        options.context.runtimeConfig.coverage,
-        options.context.projectRoot,
+    const { coverage } = options.context.runtimeConfig;
+    if (coverage?.enabled) {
+      const reuseModules = !isolate && !isVmPool;
+      coverageProvider = await getWorkerCoverageProvider(
+        coverage,
+        options.context,
+        reuseModules,
       );
-    }
-    if (coverageProvider) {
-      await coverageProvider.init({
+      await coverageProvider?.init({
         // Coverage providers execute in the worker realm, while instrumented
         // code executes in this file's VM realm.
         global: rstestContext.global as typeof globalThis,
-        reuseModules: !isolate && !isVmPool,
+        reuseModules,
       });
     }
 
