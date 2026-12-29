@@ -96,6 +96,26 @@ describe('structured and throwing Error.prepareStackTrace handling', () => {
     );
   });
 
+  it('prefers explicit //# sourceURL over script filename to match V8 string stacks', async () => {
+    const registerWithSourceUrl = vm.runInThisContext(
+      `(function register(api) {\n  api.it('sourceURL case', () => {});\n})\n//# sourceURL=file://${TEST_PATH}`,
+      { filename: '/virtual/bundle.cjs' },
+    ) as (api: typeof runtimeAPI) => void;
+
+    Reflect.deleteProperty(Error, 'prepareStackTrace');
+    const stringRunner = createTestRunner().runner;
+    registerWithSourceUrl(runtimeAPI);
+    const stringTests = await stringRunner.collectTests();
+
+    Error.prepareStackTrace = (_, frames) => frames;
+    const structuredRunner = createTestRunner().runner;
+    registerWithSourceUrl(runtimeAPI);
+    const structuredTests = await structuredRunner.collectTests();
+
+    expect(stringTests[0]?.location).toEqual({ line: 2, column: 7 });
+    expect(structuredTests[0]?.location).toEqual(stringTests[0]?.location);
+  });
+
   it('supports file:// URLs and getScriptNameOrSourceURL on CallSite-like frames', async () => {
     Error.prepareStackTrace = () => [
       null,

@@ -172,8 +172,8 @@ export class RunnerRuntime {
         for (const frame of stack) {
           if (typeof frame !== 'object' || frame === null) continue;
           const file =
-            invokeFrameMethod(frame, 'getFileName') ||
-            invokeFrameMethod(frame, 'getScriptNameOrSourceURL');
+            invokeFrameMethod(frame, 'getScriptNameOrSourceURL') ||
+            invokeFrameMethod(frame, 'getFileName');
           if (
             typeof file !== 'string' ||
             !file ||
