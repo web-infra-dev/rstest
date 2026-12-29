@@ -9,6 +9,7 @@ import type {
   DescribeAPI,
   DescribeEachFn,
   DescribeForFn,
+  FixtureContextParamIndex,
   Fixtures,
   Location,
   MaybePromise,
@@ -510,6 +511,7 @@ export class RunnerRuntime {
     name,
     fn,
     originalFn = fn,
+    fixtureContextParamIndex,
     fixtures,
     // Left undefined when the caller omits it; `addTest` resolves the effective
     // timeout (explicit > enclosing suite > config.testTimeout).
@@ -528,6 +530,7 @@ export class RunnerRuntime {
     name: string;
     fixtures?: NormalizedFixtures;
     originalFn?: TestCallbackFn;
+    fixtureContextParamIndex?: FixtureContextParamIndex;
     fn?: TestCallbackFn;
     timeout?: number;
     retry?: number;
@@ -546,6 +549,7 @@ export class RunnerRuntime {
       project: this.project,
       name,
       originalFn,
+      fixtureContextParamIndex,
       fn,
       stackTraceError:
         stackTraceError ?? new Error(SYNTHETIC_STACK_ERROR_MESSAGE),
@@ -640,6 +644,7 @@ export class RunnerRuntime {
     ...options
   }: {
     cases: readonly unknown[];
+    fixtures?: NormalizedFixtures;
     runMode?: TestRunMode;
     fails?: boolean;
     concurrent?: boolean;
@@ -661,6 +666,7 @@ export class RunnerRuntime {
         this.it({
           name: formatName(name, param, i),
           originalFn: fn,
+          fixtureContextParamIndex: null,
           fn: (context) =>
             shouldPassContext ? fn?.(...params, context) : fn?.(...params),
           timeout,
@@ -681,6 +687,7 @@ export class RunnerRuntime {
     ...options
   }: {
     cases: readonly unknown[];
+    fixtures?: NormalizedFixtures;
     fails?: boolean;
     runMode?: TestRunMode;
     concurrent?: boolean;
@@ -697,6 +704,7 @@ export class RunnerRuntime {
         this.it({
           name: formatName(name, param, i),
           originalFn: fn,
+          fixtureContextParamIndex: 1,
           fn: (context) => fn?.(param, context),
           timeout,
           retry,

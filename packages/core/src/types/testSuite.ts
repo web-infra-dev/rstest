@@ -77,8 +77,12 @@ export type TestCaseInfo = RawTestCaseInfo & {
   relativeTestPath: string;
 };
 
+export type FixtureContextParamIndex = 0 | 1 | null;
+
 export type TestCase = RawTestCaseInfo & {
   originalFn?: (context: TestContext) => void | Promise<void>;
+  /** @internal Parameter index of the fixture context (`0` for `test`, `1` for `test.for`, `null` for `test.each`). */
+  fixtureContextParamIndex?: FixtureContextParamIndex;
   fn?: (context: TestContext) => void | Promise<void>;
   fails?: boolean;
   each?: boolean;
