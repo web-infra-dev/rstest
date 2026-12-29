@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import inspector from 'node:inspector/promises';
 import { dirname, isAbsolute, posix, resolve, win32 } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { compileFunction } from 'node:vm';
 import type {
   NormalizedCoverageOptions,
   CoverageProvider as RstestCoverageProvider,
@@ -89,19 +90,22 @@ let workerSession: inspector.Session | undefined;
 // full coverage sample.
 let lastFileHadPreciseBlockCounts: boolean | undefined;
 
-// Lazily compiled on the first reused-worker init while precise block
-// coverage is active. Calling both branches right before the init drain
-// guarantees a block-coverage entry with count > 1 on a quiet gap unless
-// another inspector session changed V8's coverage mode.
-let coverageModeProbeCount = 0;
-function probeCoverageMode(flag: boolean): number {
-  if (flag) {
-    coverageModeProbeCount += 1;
-  } else {
-    coverageModeProbeCount -= 1;
-  }
-  return coverageModeProbeCount;
-}
+// Compiled on demand on the first reused-worker init while precise block
+// coverage is active, and invalidated whenever precise coverage restarts so a
+// prior Profiler.disable cannot pin the probe to isBlockCoverage: false.
+let coverageModeProbe: ((flag: boolean) => number) | undefined;
+let coverageModeProbeId = 0;
+
+const createCoverageModeProbe = (): ((flag: boolean) => number) => {
+  coverageModeProbeId += 1;
+  // Distinct source per restart bypasses V8's isolate compilation cache so
+  // the new probe gets a fresh SharedFunctionInfo with block coverage.
+  // Node's compileFunction returns the untyped Function type.
+  return compileFunction(
+    `if (flag) { return ${coverageModeProbeId}; } return 0;`,
+    ['flag'],
+  ) as (flag: boolean) => number;
+};
 
 const hasPreciseBlockCounts = (
   result: inspector.Profiler.ScriptCoverage[],
@@ -780,8 +784,9 @@ export class CoverageProvider implements RstestCoverageProvider {
       await workerSession.post('Profiler.enable');
     } else {
       if (lastFileHadPreciseBlockCounts) {
-        probeCoverageMode(true);
-        probeCoverageMode(false);
+        coverageModeProbe ??= createCoverageModeProbe();
+        coverageModeProbe(true);
+        coverageModeProbe(false);
       }
       // Drain counters left by post-collect code (late callbacks, teardown, or
       // an aborted file) and verify that V8 is still in precise block-count mode.
@@ -796,6 +801,7 @@ export class CoverageProvider implements RstestCoverageProvider {
         callCount: true,
         detailed: true,
       });
+      coverageModeProbe = undefined;
     }
     this.session = workerSession;
   }
