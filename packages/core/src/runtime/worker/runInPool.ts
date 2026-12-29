@@ -434,16 +434,21 @@ const preparePool = async (
       // Keep serializers alive through file/environment cleanup, then release
       // their VM closures along with the other task-scoped global mutations.
       globalCleanups.push(isolateSnapshotSerializers());
-      const vmRealm = await prepareVmRuntimeRealm(
-        context,
-        cleanupFns,
-        onTestEnvironmentFallback,
-      );
-      vmContext = vmRealm.vmContext;
-      runtimeGlobal = vmRealm.runtimeGlobal;
-      runtimeError = vmRealm.runtimeError;
-      initialVmContextKeys = vmRealm.initialKeys;
-      setVirtualConsoleTarget = vmRealm.setVirtualConsoleTarget;
+      tracker?.transition('envSetup');
+      try {
+        const vmRealm = await prepareVmRuntimeRealm(
+          context,
+          cleanupFns,
+          onTestEnvironmentFallback,
+        );
+        vmContext = vmRealm.vmContext;
+        runtimeGlobal = vmRealm.runtimeGlobal;
+        runtimeError = vmRealm.runtimeError;
+        initialVmContextKeys = vmRealm.initialKeys;
+        setVirtualConsoleTarget = vmRealm.setVirtualConsoleTarget;
+      } finally {
+        tracker?.transition('prepare');
+      }
     }
 
     const federation = context.runtimeConfig.federation === true;
@@ -598,54 +603,60 @@ const preparePool = async (
       globalCleanups.push(isolateExpectExtensions());
     }
 
-    tracker?.transition('envSetup');
-    const hasPinnedEnvironment =
-      !isVmPool && activeEnvironmentKey !== undefined;
-    if (hasPinnedEnvironment && activeEnvironmentKey !== environmentKey) {
-      // Unreachable: the scheduler only reuses a worker for tasks matching its
-      // pinned environment (`Pool.wakeWaiters`). The throw guards against a
-      // future regression in that affinity — swapping environments here would
-      // leave persisted modules holding captures of the previous one.
-      throw new Error(
-        `Test environment changed on a reused worker: ${activeEnvironmentKey} -> ${environmentKey}`,
-      );
-    }
-    // `node` is the no-op fast path; every other environment is resolved through
-    // the registry so adding one is a single entry instead of a new switch arm.
-    // teardown is `MaybePromise<void>` and is awaited via `Promise.all` in
-    // `cleanup`, so a single uniform wrapper preserves both the sync (jsdom) and
-    // async (happy-dom) teardown shapes.
-    if (!isVmPool && testEnvironment.name !== 'node' && !hasPinnedEnvironment) {
-      const loadEnvironment = environmentLoaders[testEnvironment.name];
-      if (!loadEnvironment) {
-        throw new Error(`Unknown test environment: ${testEnvironment.name}`);
+    if (!isVmPool) {
+      tracker?.transition('envSetup');
+      try {
+        const hasPinnedEnvironment = activeEnvironmentKey !== undefined;
+        if (hasPinnedEnvironment && activeEnvironmentKey !== environmentKey) {
+          // Unreachable: the scheduler only reuses a worker for tasks matching its
+          // pinned environment (`Pool.wakeWaiters`). The throw guards against a
+          // future regression in that affinity — swapping environments here would
+          // leave persisted modules holding captures of the previous one.
+          throw new Error(
+            `Test environment changed on a reused worker: ${activeEnvironmentKey} -> ${environmentKey}`,
+          );
+        }
+        // `node` is the no-op fast path; every other environment is resolved through
+        // the registry so adding one is a single entry instead of a new switch arm.
+        // teardown is `MaybePromise<void>` and is awaited via `Promise.all` in
+        // `cleanup`, so a single uniform wrapper preserves both the sync (jsdom) and
+        // async (happy-dom) teardown shapes.
+        if (testEnvironment.name !== 'node' && !hasPinnedEnvironment) {
+          const loadEnvironment = environmentLoaders[testEnvironment.name];
+          if (!loadEnvironment) {
+            throw new Error(
+              `Unknown test environment: ${testEnvironment.name}`,
+            );
+          }
+          const scope = isolate ? 'file' : 'worker';
+          const [{ setup }, environmentModule] = await Promise.all([
+            loadEnvironment(),
+            loadTestEnvironmentModule(
+              context.testEnvironmentModule,
+              onTestEnvironmentFallback,
+            ),
+          ]);
+          const { teardown } = await setup(
+            runtimeGlobal as typeof globalThis,
+            testEnvironment.options || {},
+            { scope },
+            environmentModule,
+          );
+          if (scope === 'file') {
+            cleanupFns.push(() => teardown(runtimeGlobal as typeof globalThis));
+          }
+        }
+        // Pin only after setup succeeded. A setup failure (e.g. an invalid jsdom
+        // option) surfaces as a file-level failure and leaves the worker reusable;
+        // pinning eagerly would make every later same-key task skip setup and run
+        // bare-Node against a config the user asked to be a DOM.
+        if (!isolate) {
+          activeEnvironmentKey = environmentKey;
+        }
+      } finally {
+        tracker?.transition('prepare');
       }
-      const scope = isolate ? 'file' : 'worker';
-      const [{ setup }, environmentModule] = await Promise.all([
-        loadEnvironment(),
-        loadTestEnvironmentModule(
-          context.testEnvironmentModule,
-          onTestEnvironmentFallback,
-        ),
-      ]);
-      const { teardown } = await setup(
-        runtimeGlobal as typeof globalThis,
-        testEnvironment.options || {},
-        { scope },
-        environmentModule,
-      );
-      if (scope === 'file') {
-        cleanupFns.push(() => teardown(runtimeGlobal as typeof globalThis));
-      }
     }
-    // Pin only after setup succeeded. A setup failure (e.g. an invalid jsdom
-    // option) surfaces as a file-level failure and leaves the worker reusable;
-    // pinning eagerly would make every later same-key task skip setup and run
-    // bare-Node against a config the user asked to be a DOM.
-    if (!isVmPool && !isolate) {
-      activeEnvironmentKey = environmentKey;
-    }
-    tracker?.transition('prepare');
 
     if (globals) {
       globalCleanups.push(installGlobalApis(api, runtimeGlobal));
