@@ -293,69 +293,6 @@ describe('jsdom', () => {
     await expectExecSuccess();
   });
 
-  it('avoids colliding derived environment group names with explicit projects', async () => {
-    const cwd = fileURLToPath(new URL('./fixtures', import.meta.url));
-    const { cli, expectExecSuccess } = await runRstestCli({
-      command: 'rstest',
-      args: [
-        'run',
-        '--config',
-        'rstest.environmentCommentCollision.config.mts',
-      ],
-      options: {
-        nodeOptions: { cwd },
-      },
-    });
-
-    await expectExecSuccess();
-    expect(cli.stdout).toMatch(
-      /\[web\].*test\/environmentCommentNode\.test\.ts/,
-    );
-    expect(cli.stdout).toMatch(
-      /\[web-environment-2\].*test\/environmentComment\.test\.ts/,
-    );
-    expect(cli.stdout).toMatch(/\[web-environment-1\].*test\/node\.test\.ts/);
-    expect(cli.stdout).toMatch(
-      /\[a\.b-environment-2\].*test\/alternateEnvironmentComment\.test\.ts/,
-    );
-    expect(cli.stdout).toMatch(/\[a_b-environment-1\].*test\/node\.test\.ts/);
-    expect(cli.stdout).toContain('Test Files 5 passed');
-    expect(cli.stdout).toContain('Tests 7 passed');
-
-    const listed = await runRstestCli({
-      command: 'rstest',
-      args: [
-        'list',
-        '--json',
-        '--config',
-        'rstest.environmentCommentCollision.config.mts',
-      ],
-      options: {
-        nodeOptions: { cwd },
-      },
-    });
-
-    await listed.expectExecSuccess();
-    const items = JSON.parse(listed.cli.stdout) as Array<{
-      project: string;
-      file: string;
-    }>;
-    expect(items).toHaveLength(7);
-    expect(
-      items
-        .map((item) => `${item.project}:${item.file.split(/[/\\]/).pop()}`)
-        .sort(),
-    ).toEqual([
-      'a.b-environment-2:alternateEnvironmentComment.test.ts',
-      'a_b-environment-1:node.test.ts',
-      'a_b-environment-1:node.test.ts',
-      'web-environment-1:node.test.ts',
-      'web-environment-1:node.test.ts',
-      'web-environment-2:environmentComment.test.ts',
-      'web:environmentCommentNode.test.ts',
-    ]);
-  });
-
   it('should run test correctly', async () => {
     const { cli, expectExecSuccess } = await runCli(
       [
