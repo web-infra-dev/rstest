@@ -7,6 +7,7 @@ import type {
   Rstest,
   RunnerHooks,
   RuntimeConfig,
+  TestContext,
   WorkerState,
 } from '../../../src/types';
 
@@ -398,4 +399,92 @@ it('latches onTestCaseFailure before await when parallel afterEach hooks fail to
     await run;
   }
   expect(captureCalls).toBe(1);
+});
+
+it('ignores stale TestContext hook registrations after a timed-out attempt', async () => {
+  let attempt = 0;
+  let staleRuns = 0;
+  let staleContext: TestContext | undefined;
+  let releaseAttempt0!: () => void;
+  let markRegistered!: () => void;
+  const registered = new Promise<void>((resolve) => {
+    markRegistered = resolve;
+  });
+
+  const results = await runAttachmentFixture(() => {
+    runtimeAPI.it(
+      'isolates timed-out attempt context across retries',
+      { timeout: 25, retry: 2 },
+      async (ctx) => {
+        const current = attempt++;
+        if (current === 0) {
+          staleContext = ctx;
+          await new Promise<void>((resolve) => {
+            releaseAttempt0 = resolve;
+          });
+          ctx.onTestFinished(() => {
+            staleRuns++;
+            throw new Error('stale onTestFinished should be ignored');
+          });
+          ctx.onTestFailed(() => {
+            staleRuns++;
+            throw new Error('stale onTestFailed should be ignored');
+          });
+          markRegistered();
+          return;
+        }
+        if (current === 1) {
+          releaseAttempt0();
+          await registered;
+          throw new Error('fail attempt 1');
+        }
+        staleContext?.onTestFinished(() => {
+          staleRuns++;
+          throw new Error('stale onTestFinished should be ignored on pass');
+        });
+      },
+    );
+  });
+
+  expect(results[0]?.status).toBe('passed');
+  expect(results[0]?.retryCount).toBe(2);
+  expect(results[0]?.retryErrors?.map((error) => error.message)).toEqual([
+    expect.stringContaining('timed out'),
+    'fail attempt 1',
+  ]);
+  expect(staleRuns).toBe(0);
+});
+
+it('ignores stale ctx.onTestFinished registered in a microtask between retries', async () => {
+  let attempt = 0;
+  const staleRuns: number[] = [];
+
+  const results = await runAttachmentFixture(() => {
+    runtimeAPI.it(
+      'does not retain microtask-registered stale hook across retries',
+      { retry: 2 },
+      (ctx) => {
+        const current = attempt++;
+        if (current === 0) {
+          ctx.onTestFinished(() => {
+            queueMicrotask(() => {
+              queueMicrotask(() => {
+                ctx.onTestFinished(({ task }) => {
+                  staleRuns.push(task.retryCount);
+                });
+              });
+            });
+          }, 0);
+          throw new Error('fail attempt 0');
+        }
+        if (current === 1) {
+          throw new Error('fail attempt 1');
+        }
+      },
+    );
+  });
+
+  expect(results[0]?.status).toBe('passed');
+  expect(results[0]?.retryCount).toBe(2);
+  expect(staleRuns).toEqual([]);
 });

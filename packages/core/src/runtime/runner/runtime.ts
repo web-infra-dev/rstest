@@ -60,6 +60,19 @@ type TaskRegistrationFn<Name> = (
   arg3?: ((...args: any[]) => any) | number,
 ) => void;
 
+const normalizeFrameFile = (file: string): string => {
+  const path = file.startsWith('file://') ? fileURLToPath(file) : file;
+  // testPath is always unix path style, so convert filename the same way
+  return normalize(path);
+};
+
+const invokeFrameMethod = (frame: object, key: string): unknown => {
+  const method: unknown = Reflect.get(frame, key);
+  return typeof method === 'function'
+    ? Reflect.apply(method, frame, [])
+    : undefined;
+};
+
 const isPromiseLike = (value: unknown): value is PromiseLike<unknown> =>
   value !== null &&
   (typeof value === 'object' || typeof value === 'function') &&
@@ -142,20 +155,48 @@ export class RunnerRuntime {
    */
   getLocation(): Location | undefined {
     if (!this.runtimeConfig.includeTaskLocation) return undefined;
-    const stack = new Error().stack;
-    if (stack) {
-      const frames = stackTraceParse(stack);
-      for (const frame of frames) {
-        let filename = frame.file ?? '';
-        if (filename.startsWith('file://')) filename = fileURLToPath(filename);
-        // testPath is always unix path style, so convert filename with same way
-        filename = normalize(filename);
-        if (filename === this.testPath) {
-          const line = frame.lineNumber;
-          const column = frame.column;
-          if (line != null && column != null) return { line, column };
+    try {
+      const stack: unknown = new Error().stack;
+      if (typeof stack === 'string') {
+        for (const frame of stackTraceParse(stack)) {
+          if (!frame.file || normalizeFrameFile(frame.file) !== this.testPath) {
+            continue;
+          }
+          if (frame.lineNumber != null && frame.column != null) {
+            return { line: frame.lineNumber, column: frame.column };
+          }
+        }
+        return undefined;
+      }
+
+      if (Array.isArray(stack)) {
+        for (const frame of stack) {
+          if (typeof frame !== 'object' || frame === null) continue;
+          const file =
+            invokeFrameMethod(frame, 'getScriptNameOrSourceURL') ||
+            invokeFrameMethod(frame, 'getFileName');
+          if (
+            typeof file !== 'string' ||
+            !file ||
+            normalizeFrameFile(file) !== this.testPath
+          ) {
+            continue;
+          }
+          const line = invokeFrameMethod(frame, 'getLineNumber');
+          const column = invokeFrameMethod(frame, 'getColumnNumber');
+          if (
+            typeof line === 'number' &&
+            Number.isFinite(line) &&
+            typeof column === 'number' &&
+            Number.isFinite(column)
+          ) {
+            return { line, column };
+          }
         }
       }
+    } catch {
+      // Location capture is best-effort; a throwing `Error.prepareStackTrace`
+      // or frozen `Object.prototype` must not abort test collection.
     }
     return undefined;
   }
@@ -524,7 +565,6 @@ export class RunnerRuntime {
       each,
       fails,
       onFinished: [],
-      onFailed: [],
       location,
       testPath: this.testPath,
       context: undefined!,

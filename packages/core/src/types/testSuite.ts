@@ -2,7 +2,6 @@ import type { SnapshotResult } from '@vitest/snapshot';
 import type { FileCoverageData } from 'istanbul-lib-coverage';
 import type {
   NormalizedFixtures,
-  OnTestFailedHandler,
   OnTestFinishedHandler,
   TestContext,
 } from './api';
@@ -105,8 +104,12 @@ export type TestCase = RawTestCaseInfo & {
    * short-circuits remaining repeats. Falls back to `runtimeConfig.repeats`.
    */
   repeats?: number;
+  /**
+   * @internal Rebound to a fresh per-attempt array by `TestRunner` so async
+   * assertion checks (`@vitest/expect`, `expect.poll`, snapshot matchers) stay
+   * scoped to the active attempt.
+   */
   onFinished: OnTestFinishedHandler[];
-  onFailed: OnTestFailedHandler[];
   /**
    * Store promises (from async expects) to wait for them before finishing the test
    */

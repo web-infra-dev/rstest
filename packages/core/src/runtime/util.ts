@@ -96,6 +96,14 @@ const printThrownValue = (value: unknown): string => {
   }
 };
 
+const readErrorStack = (error: { stack?: unknown }): string | undefined => {
+  try {
+    return typeof error.stack === 'string' ? error.stack : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
 const isErrorLike = (value: unknown): value is { message: string } =>
   typeof value === 'object' &&
   value !== null &&
@@ -133,7 +141,7 @@ export const formatTestErrors = async (
         message,
         // Reporters read the name and parse the stack as text
         name: typeof error.name === 'string' ? error.name : undefined,
-        stack: typeof error.stack === 'string' ? error.stack : undefined,
+        stack: readErrorStack(error),
       };
 
       if (typeof error.screenshotComparisonId === 'string') {
