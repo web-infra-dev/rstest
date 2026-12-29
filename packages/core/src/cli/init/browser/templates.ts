@@ -31,15 +31,16 @@ export function getFileExtensions(
   framework: Framework,
   language: 'ts' | 'js',
 ): { componentExt: string; testExt: string } {
+  let ext = 'js';
+  if (language === 'ts') {
+    ext = 'ts';
+  }
   if (framework === 'react') {
-    return {
-      componentExt: language === 'ts' ? '.tsx' : '.jsx',
-      testExt: language === 'ts' ? '.test.tsx' : '.test.jsx',
-    };
+    ext = `${ext}x`;
   }
   return {
-    componentExt: language === 'ts' ? '.ts' : '.js',
-    testExt: language === 'ts' ? '.test.ts' : '.test.js',
+    componentExt: `.${ext}`,
+    testExt: `.test.${ext}`,
   };
 }
 
@@ -83,30 +84,14 @@ export default defineConfig({
  * Get React component template.
  */
 export function getReactComponentTemplate(lang: 'ts' | 'js'): string {
+  let propsType = '';
   if (lang === 'ts') {
-    return `import { useState } from 'react';
-
-export default function Counter({ initial = 0 }: { initial?: number }) {
-  const [count, setCount] = useState(initial);
-
-  return (
-    <div>
-      <p>Count: {count}</p>
-      <button type="button" onClick={() => setCount((c) => c + 1)}>
-        Increment
-      </button>
-      <button type="button" onClick={() => setCount((c) => c - 1)}>
-        Decrement
-      </button>
-    </div>
-  );
-}
-`;
+    propsType = ': { initial?: number }';
   }
 
   return `import { useState } from 'react';
 
-export default function Counter({ initial = 0 }) {
+export default function Counter({ initial = 0 }${propsType}) {
   const [count, setCount] = useState(initial);
 
   return (
@@ -150,36 +135,12 @@ import { page } from '@rstest/browser';
  * Get vanilla DOM component template.
  */
 export function getVanillaComponentTemplate(lang: 'ts' | 'js'): string {
+  let returnType = '';
   if (lang === 'ts') {
-    return `export function createCounter(initial = 0): HTMLElement {
-  let count = initial;
-
-  const container = document.createElement('div');
-  const display = document.createElement('p');
-  const incBtn = document.createElement('button');
-  const decBtn = document.createElement('button');
-
-  display.textContent = \`Count: \${count}\`;
-  incBtn.textContent = 'Increment';
-  decBtn.textContent = 'Decrement';
-
-  incBtn.addEventListener('click', () => {
-    count++;
-    display.textContent = \`Count: \${count}\`;
-  });
-
-  decBtn.addEventListener('click', () => {
-    count--;
-    display.textContent = \`Count: \${count}\`;
-  });
-
-  container.append(display, incBtn, decBtn);
-  return container;
-}
-`;
+    returnType = ': HTMLElement';
   }
 
-  return `export function createCounter(initial = 0) {
+  return `export function createCounter(initial = 0)${returnType} {
   let count = initial;
 
   const container = document.createElement('div');
