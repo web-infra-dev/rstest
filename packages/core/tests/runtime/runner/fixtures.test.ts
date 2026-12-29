@@ -1197,4 +1197,145 @@ describe('createFixtureResolver', () => {
     }
     expect(cleaned).toEqual(['second', 'first']);
   });
+
+  it('resolves fixtures from the second parameter for test.for callbacks', async () => {
+    const createFixtures = () =>
+      normalizeFixtures({
+        autoFix: [
+          async (_c: any, use: any) => {
+            await use('auto');
+          },
+          { auto: true },
+        ],
+        db: 'db-conn',
+        unused: async (_c: any, use: any) => {
+          await use('unused');
+          throw new Error('unused fixture should not run');
+        },
+      } as any);
+
+    const primitiveCtx: Record<string, any> = {};
+    await createResolver(createFixtures(), primitiveCtx).resolveTestFixtures(
+      (row: number, { db }: any) => [row, db],
+      1,
+    );
+    expect(primitiveCtx).toEqual({ autoFix: 'auto', db: 'db-conn' });
+
+    const objectCtx: Record<string, any> = {};
+    await createResolver(createFixtures(), objectCtx).resolveTestFixtures(
+      ({ unused }: any, { db }: any) => [unused, db],
+      1,
+    );
+    expect(objectCtx).toEqual({ autoFix: 'auto', db: 'db-conn' });
+
+    const complexFirstParamCtx: Record<string, any> = {};
+    const complexFirstParamFn = Object.assign(() => {}, {
+      toString: () =>
+        `(row = getDefault("https://a.com", (1, 2)), { db }) => [row, db]`,
+    });
+    await createResolver(
+      createFixtures(),
+      complexFirstParamCtx,
+    ).resolveTestFixtures(complexFirstParamFn, 1);
+    expect(complexFirstParamCtx).toEqual({ autoFix: 'auto', db: 'db-conn' });
+
+    const omittedParamCtx: Record<string, any> = {};
+    await createResolver(createFixtures(), omittedParamCtx).resolveTestFixtures(
+      (row: number) => row,
+      1,
+    );
+    expect(omittedParamCtx).toEqual({ autoFix: 'auto' });
+
+    const singleArrowCtx: Record<string, any> = {};
+    const singleArrowFn = Object.assign(() => {}, {
+      toString: () => 'row => expect(row, msg)',
+    });
+    await createResolver(createFixtures(), singleArrowCtx).resolveTestFixtures(
+      singleArrowFn,
+      1,
+    );
+    expect(singleArrowCtx).toEqual({ autoFix: 'auto' });
+
+    const underscoreCtx: Record<string, any> = {};
+    await createResolver(createFixtures(), underscoreCtx).resolveTestFixtures(
+      (row: number, _ctx: any) => [row, _ctx],
+      1,
+    );
+    expect(underscoreCtx).toEqual({ autoFix: 'auto' });
+
+    await expect(
+      createResolver(createFixtures()).resolveTestFixtures(
+        (row: number, ctx: any) => [row, ctx],
+        1,
+      ),
+    ).rejects.toThrow(
+      'Second argument must use the object destructuring pattern: ctx',
+    );
+
+    await expect(
+      createResolver(createFixtures()).resolveTestFixtures(
+        ({ id }: any, ctx: any) => [id, ctx],
+        1,
+      ),
+    ).rejects.toThrow(
+      'Second argument must use the object destructuring pattern: ctx',
+    );
+  });
+
+  it('skips callback parameter parsing when paramIndex is null while running auto fixtures', async () => {
+    let parseCalls = 0;
+    const fixtures = normalizeFixtures({
+      autoFix: [
+        async (_c: any, use: any) => {
+          await use('auto');
+        },
+        { auto: true },
+      ],
+      db: 'db-conn',
+    } as any);
+    const context: Record<string, any> = {};
+    const fn = Object.assign(() => {}, {
+      toString: () => {
+        parseCalls++;
+        return '(row) => row';
+      },
+    });
+
+    await createResolver(fixtures, context).resolveTestFixtures(fn, null);
+
+    expect(parseCalls).toBe(0);
+    expect(context).toEqual({ autoFix: 'auto' });
+  });
+
+  it('isolates parsed fixture prop cache entries by parameter index', async () => {
+    let parseCalls = 0;
+    const fixtures = normalizeFixtures({
+      first: 'first-value',
+      second: 'second-value',
+    } as any);
+    const sharedFn = Object.assign(() => {}, {
+      toString: () => {
+        parseCalls++;
+        return '({ first }, { second }) => [first, second]';
+      },
+    });
+
+    const firstContext: Record<string, any> = {};
+    await createResolver(fixtures, firstContext).resolveTestFixtures(
+      sharedFn,
+      0,
+    );
+    expect(firstContext).toEqual({ first: 'first-value' });
+
+    const secondContext: Record<string, any> = {};
+    await createResolver(fixtures, secondContext).resolveTestFixtures(
+      sharedFn,
+      1,
+    );
+    expect(secondContext).toEqual({ second: 'second-value' });
+
+    await createResolver(fixtures, {}).resolveTestFixtures(sharedFn, 0);
+    await createResolver(fixtures, {}).resolveTestFixtures(sharedFn, 1);
+    expect(parseCalls).toBe(2);
+  });
 });

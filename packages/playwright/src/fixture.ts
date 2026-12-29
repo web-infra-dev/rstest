@@ -211,7 +211,6 @@ const DEBUG_PAUSE_TIMEOUT = 24 * 60 * 60 * 1000;
 const DEFAULT_STATIC_SERVER_HOST = '127.0.0.1';
 const DEFAULT_TRACE_OUTPUT_DIR = join('.rstest', 'playwright-traces');
 const TEST_EACH_CONTEXT_SYMBOL = Symbol.for('rstest.test.each.context');
-const TEST_EACH_CONTEXT_PARAM = '__rstestPlaywrightContext';
 
 const CONTENT_TYPES: Record<string, string> = {
   '.css': 'text/css; charset=utf-8',
@@ -1443,6 +1442,8 @@ const getFunctionParameterSource = (fn: (...args: never[]) => unknown) => {
   return match ? splitByTopLevelComma(match[1]!.trim()) : [];
 };
 
+// Playwright's test.for documents allowing a named second parameter for built-in
+// TestContext access without triggering fixture setup or destructuring errors.
 const preserveForFixtureSource = <Fn extends (...args: never[]) => unknown>(
   original: Fn,
   wrapped: Fn,
@@ -1452,18 +1453,7 @@ const preserveForFixtureSource = <Fn extends (...args: never[]) => unknown>(
 
   Object.defineProperty(wrapped, 'toString', {
     configurable: true,
-    value: () => `(${fixtureParam}) => {}`,
-  });
-
-  return wrapped;
-};
-
-const preserveEachFixtureSource = <Fn extends (...args: never[]) => unknown>(
-  wrapped: Fn,
-): Fn => {
-  Object.defineProperty(wrapped, 'toString', {
-    configurable: true,
-    value: () => `(${TEST_EACH_CONTEXT_PARAM}) => {}`,
+    value: () => `(_, ${fixtureParam}) => {}`,
   });
 
   return wrapped;
@@ -1805,7 +1795,7 @@ const createPlaywrightTest = <ExtraContext>(
   const wrapEachCallback = <Fn extends (...args: any[]) => unknown>(
     fn: Fn,
   ): Fn => {
-    const wrapped = preserveEachFixtureSource(((...args) => {
+    const wrapped = ((...args) => {
       const context = args[args.length - 1] as TestContext | undefined;
 
       return hasExpectContext(context)
@@ -1814,7 +1804,7 @@ const createPlaywrightTest = <ExtraContext>(
             () => fn(...args.slice(0, -1)),
           )
         : fn(...args);
-    }) as Fn);
+    }) as Fn;
 
     Object.defineProperty(wrapped, TEST_EACH_CONTEXT_SYMBOL, {
       value: true,

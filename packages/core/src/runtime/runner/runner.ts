@@ -386,7 +386,10 @@ export class TestRunner {
       );
 
       try {
-        await fixtureResolver.resolveTestFixtures(test.originalFn);
+        await fixtureResolver.resolveTestFixtures(
+          test.originalFn,
+          test.fixtureContextParamIndex,
+        );
       } catch (error) {
         if (error instanceof TestSkipError) {
           skipped = true;
