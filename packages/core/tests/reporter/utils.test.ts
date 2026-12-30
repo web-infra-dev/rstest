@@ -11,7 +11,6 @@ import {
   formatPreviousFailureSummary,
   getWorkerReporterOptions,
   logCase,
-  markInternalReporter,
   pushFencedBlock,
   resolveReproFlags,
   toReportAttachments,
@@ -319,31 +318,72 @@ describe('pushFencedBlock', () => {
 });
 
 describe('getWorkerReporterOptions', () => {
-  it('keeps file and suite subscriptions independent across reporters', () => {
+  it('skips file-ready and suite notifications when no reporter subscribes to them', () => {
+    expect(getWorkerReporterOptions([])).toEqual({
+      skipFileReady: true,
+      skipSuiteEvents: true,
+    });
+    expect(
+      getWorkerReporterOptions([
+        { onTestFileStart() {}, onTestCaseResult() {}, onTestRunEnd() {} },
+      ]),
+    ).toEqual({
+      skipFileReady: true,
+      skipSuiteEvents: true,
+    });
+  });
+
+  it('keeps file and suite subscriptions independent across plain objects and class reporters', () => {
+    class FileReadyReporter {
+      onTestFileReady() {}
+    }
+    class SuiteStartReporter {
+      onTestSuiteStart() {}
+    }
+
     const file = { onTestFileReady() {} };
-    const suite = { onTestSuiteResult() {} };
-    markInternalReporter(file);
-    markInternalReporter(suite);
+    const suiteResult = { onTestSuiteResult() {} };
+    const classFile = new FileReadyReporter();
+    const classSuiteStart = new SuiteStartReporter();
 
     expect(getWorkerReporterOptions([file])).toEqual({
       skipFileReady: false,
       skipSuiteEvents: true,
     });
-    expect(getWorkerReporterOptions([suite])).toEqual({
+    expect(getWorkerReporterOptions([classFile])).toEqual({
+      skipFileReady: false,
+      skipSuiteEvents: true,
+    });
+    expect(getWorkerReporterOptions([suiteResult])).toEqual({
       skipFileReady: true,
       skipSuiteEvents: false,
     });
-    expect(getWorkerReporterOptions([file, suite])).toEqual({
+    expect(getWorkerReporterOptions([classSuiteStart])).toEqual({
+      skipFileReady: true,
+      skipSuiteEvents: false,
+    });
+    expect(getWorkerReporterOptions([file, suiteResult])).toEqual({
+      skipFileReady: false,
+      skipSuiteEvents: false,
+    });
+    expect(getWorkerReporterOptions([classFile, classSuiteStart])).toEqual({
       skipFileReady: false,
       skipSuiteEvents: false,
     });
   });
 
-  it('keeps both notifications for custom reporters that can add hooks later', () => {
-    const reporter = { onTestFileStart() {} };
-    expect(getWorkerReporterOptions([reporter])).toEqual({
-      skipFileReady: false,
-      skipSuiteEvents: false,
+  it('ignores undefined hook properties on custom reporters', () => {
+    expect(
+      getWorkerReporterOptions([
+        {
+          onTestFileReady: undefined,
+          onTestSuiteStart: undefined,
+          onTestSuiteResult: undefined,
+        },
+      ]),
+    ).toEqual({
+      skipFileReady: true,
+      skipSuiteEvents: true,
     });
   });
 });
