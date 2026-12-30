@@ -439,6 +439,11 @@ describe('happy-dom', () => {
     await expectExecSuccess();
   });
 
+  it('spies on style.setProperty and restores it', async () => {
+    const { expectExecSuccess } = await runCli('test/spyStyle', 'happy-dom');
+    await expectExecSuccess();
+  });
+
   it('should run Rsbuild tests under vmForks without process shims', async () => {
     const { expectExecSuccess } = await runCli('test/node', 'happy-dom', {
       args: ['--pool', 'vmForks', '--pool.memoryLimit', '256MB'],

@@ -1151,3 +1151,191 @@ describe('initSpy spyOn', () => {
     expect(obj.greet).toBe(original);
   });
 });
+
+describe('initSpy spyOn on objects that report no property descriptor', () => {
+  const hideDescriptors = <T extends object>(target: T): T =>
+    new Proxy(target, { getOwnPropertyDescriptor: () => undefined });
+
+  it('records calls and returns the original result', () => {
+    const { spyOn } = initSpy();
+    const proxy = hideDescriptors({
+      greet: (name: string) => `hi ${name}`,
+    });
+
+    const spy = spyOn(proxy, 'greet');
+    expect(proxy.greet).toBe(spy);
+    expect(proxy.greet('a')).toBe('hi a');
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy).toHaveBeenCalledWith('a');
+  });
+
+  it('returns the existing spy when spying on the same property again', () => {
+    const { spyOn } = initSpy();
+    const proxy = hideDescriptors({ greet: () => 'hi' });
+
+    const spy = spyOn(proxy, 'greet');
+    expect(spyOn(proxy, 'greet')).toBe(spy);
+    proxy.greet();
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it('supports mockReturnValue and mockImplementation', () => {
+    const { spyOn } = initSpy();
+    const proxy = hideDescriptors({ greet: (): string => 'hi' });
+    const spy = spyOn(proxy, 'greet');
+
+    spy.mockReturnValue('returned');
+    expect(proxy.greet()).toBe('returned');
+    spy.mockImplementation(() => 'implemented');
+    expect(proxy.greet()).toBe('implemented');
+    expect(spy).toHaveBeenCalledTimes(2);
+
+    spy.mockReset();
+    expect(proxy.greet()).toBe('hi');
+    expect(proxy.greet).toBe(spy);
+  });
+
+  it('puts the original method back on mockRestore', () => {
+    const { spyOn } = initSpy();
+    const original = () => 'hi';
+    const target = { greet: original };
+    const proxy = hideDescriptors(target);
+
+    const spy = spyOn(proxy, 'greet');
+    spy.mockImplementation(() => 'mock');
+    expect(proxy.greet()).toBe('mock');
+
+    spy.mockRestore();
+    expect(proxy.greet).toBe(original);
+    expect(proxy.greet()).toBe('hi');
+    expect(Object.hasOwn(target, 'greet')).toBe(true);
+
+    // Spying again after a restore installs a fresh, working spy.
+    const again = spyOn(proxy, 'greet');
+    expect(again).not.toBe(spy);
+    proxy.greet();
+    expect(again).toHaveBeenCalledTimes(1);
+    again.mockRestore();
+    expect(proxy.greet).toBe(original);
+  });
+
+  it('puts the original method back on restoreAllSpies', () => {
+    const { spyOn, restoreAllSpies } = initSpy();
+    const original = () => 'hi';
+    const proxy = hideDescriptors({ greet: original });
+
+    const spy = spyOn(proxy, 'greet');
+    spy.mockImplementation(() => 'mock');
+    expect(proxy.greet()).toBe('mock');
+
+    restoreAllSpies();
+    expect(proxy.greet).toBe(original);
+    expect(proxy.greet()).toBe('hi');
+  });
+
+  it('records calls to a method the Proxy target inherits', () => {
+    const { spyOn } = initSpy();
+    const target = Object.create({
+      greet: () => 'proto',
+    }) as { greet: () => string };
+    const proxy = hideDescriptors(target);
+
+    const spy = spyOn(proxy, 'greet');
+    expect(proxy.greet()).toBe('proto');
+    expect(spy).toHaveBeenCalledTimes(1);
+
+    spy.mockRestore();
+    expect(proxy.greet()).toBe('proto');
+    expect(Object.hasOwn(target, 'greet')).toBe(false);
+  });
+
+  it('supports symbol keys', () => {
+    const { spyOn } = initSpy();
+    const key = Symbol('greet');
+    const original = () => 'hi';
+    const proxy = hideDescriptors({ [key]: original });
+
+    const spy = spyOn(proxy, key);
+    expect(proxy[key]()).toBe('hi');
+    expect(spy).toHaveBeenCalledTimes(1);
+
+    spy.mockRestore();
+    expect(proxy[key]).toBe(original);
+  });
+
+  it('restores an inherited method without leaving an own property', () => {
+    const { spyOn, restoreAllSpies } = initSpy();
+    const proto = {
+      greet() {
+        return 'hi';
+      },
+    };
+    const child: { greet: () => string } = Object.create(proto);
+
+    const spy = spyOn(child, 'greet');
+    expect(child.greet()).toBe('hi');
+    expect(spy).toHaveBeenCalledTimes(1);
+    spy.mockRestore();
+    expect(child.greet()).toBe('hi');
+    expect(Object.prototype.hasOwnProperty.call(child, 'greet')).toBe(false);
+
+    class Target {
+      greet() {
+        return 'cls';
+      }
+    }
+    const instance = new Target();
+    const classSpy = spyOn(instance, 'greet');
+    expect(instance.greet()).toBe('cls');
+    expect(classSpy).toHaveBeenCalledTimes(1);
+    restoreAllSpies();
+    expect(instance.greet()).toBe('cls');
+    expect(Object.prototype.hasOwnProperty.call(instance, 'greet')).toBe(false);
+  });
+
+  it("records calls to happy-dom's style.setProperty and restores it", async () => {
+    const { Window } = await import('happy-dom');
+    const window = new Window();
+    try {
+      const { spyOn } = initSpy();
+      const style = window.document.documentElement.style;
+
+      const spy = spyOn(style, 'setProperty');
+      style.setProperty('--a', '1');
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(spy).toHaveBeenCalledWith('--a', '1');
+      expect(style.getPropertyValue('--a')).toBe('1');
+
+      spy.mockRestore();
+      expect(typeof style.setProperty).toBe('function');
+      style.setProperty('--b', '2');
+      expect(style.getPropertyValue('--b')).toBe('2');
+    } finally {
+      await window.happyDOM.close();
+    }
+  });
+});
+
+describe('initSpy spyOn and inherited getters', () => {
+  it('does not read an inherited getter again before installing the spy', () => {
+    const { spyOn } = initSpy();
+    let reads = 0;
+    const implementations = [() => 'first', () => 'second', () => 'third'];
+    const proto = {
+      get method() {
+        return implementations[reads++];
+      },
+    };
+    const instance = Object.create(proto) as { method: () => string };
+
+    const spy = spyOn(instance, 'method');
+    // tinyspy reads the getter once to find the implementation and once more
+    // to install the spy, matching the behavior before this change.
+    expect(reads).toBe(2);
+    expect(instance.method()).toBe('third');
+    expect(spy).toHaveBeenCalledTimes(1);
+
+    spy.mockRestore();
+    expect(Object.hasOwn(instance, 'method')).toBe(false);
+  });
+});

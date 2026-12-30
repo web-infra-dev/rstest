@@ -126,4 +126,44 @@ describe('test spyOn', () => {
     // should get the same spy instance
     expect(rstest.spyOn(hi, 'sayHi')).toBeCalled();
   });
+
+  it('spyOn a Proxy that reports no property descriptor', () => {
+    const greet = () => 'hi';
+    const target = { greet };
+    const proxy = new Proxy(target, {
+      getOwnPropertyDescriptor: () => undefined,
+    });
+
+    const spy = rstest.spyOn(proxy, 'greet');
+    expect(proxy.greet).toBe(spy);
+    expect(proxy.greet()).toBe('hi');
+    expect(spy).toHaveBeenCalledTimes(1);
+
+    spy.mockImplementation(() => 'mocked');
+    expect(proxy.greet()).toBe('mocked');
+
+    spy.mockRestore();
+    expect(proxy.greet).toBe(greet);
+    expect(proxy.greet()).toBe('hi');
+    expect(Object.hasOwn(target, 'greet')).toBe(true);
+  });
+
+  it('spyOn does not read an inherited getter again while installing', () => {
+    let reads = 0;
+    const implementations = [() => 'first', () => 'second', () => 'third'];
+    const proto = {
+      get method() {
+        return implementations[reads++];
+      },
+    };
+    const instance = Object.create(proto) as { method: () => string };
+
+    const spy = rstest.spyOn(instance, 'method');
+    expect(reads).toBe(2);
+    expect(instance.method()).toBe('third');
+    expect(spy).toHaveBeenCalledTimes(1);
+
+    spy.mockRestore();
+    expect(Object.hasOwn(instance, 'method')).toBe(false);
+  });
 });
