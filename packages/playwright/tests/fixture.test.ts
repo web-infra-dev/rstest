@@ -1,11 +1,33 @@
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import { expect as coreExpect, type TestContext } from '@rstest/core';
+import {
+  describe as coreDescribe,
+  expect as coreExpect,
+  rs,
+  test as coreTest,
+  type TestContext,
+} from '@rstest/core';
+import {
+  createBrowserTaskContext,
+  createRstestRuntime,
+  RSTEST_API_GLOBAL_KEY,
+  type RawTestResult,
+  type RuntimeConfig,
+  type WorkerState,
+} from '@rstest/core/internal/browser-runtime';
+import { chromium, request as playwrightRequest } from 'playwright';
 import { afterEach, beforeEach, expect, test } from '../src';
 import {
   attachTraceArtifacts,
@@ -807,3 +829,309 @@ test(
     await server.close();
   },
 );
+
+const createDeferred = () => {
+  let resolve!: () => void;
+  const promise = new Promise<void>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+};
+
+const runPlaywrightLifecycle = async (
+  register: () => void,
+): Promise<RawTestResult[]> => {
+  const globalWithApi = globalThis as Record<string, unknown>;
+  const previousApi = globalWithApi.RSTEST_API;
+  const coreExports = globalWithApi[RSTEST_API_GLOBAL_KEY] as
+    Record<string, unknown> | undefined;
+  let previousCoreApi: Record<string, unknown> | undefined;
+  const workerState = {
+    project: 'test',
+    projectRoot: process.cwd(),
+    rootPath: process.cwd(),
+    runtimeConfig: {
+      maxConcurrency: 5,
+      testTimeout: 5000,
+      hookTimeout: 5000,
+      retry: 0,
+      repeats: 0,
+      sequence: { hooks: 'stack' },
+      expect: { poll: { timeout: 1000, interval: 50 } },
+    } as RuntimeConfig,
+    taskId: 0,
+    buildId: 0,
+    outputModule: false,
+    environment: 'node',
+    testPath: __filename,
+    distPath: __filename,
+    snapshotClient: {
+      setup: async () => {},
+      finish: async () => ({}),
+      skipTest: () => {},
+      clearTest: () => {},
+      getSnapshotState: () => ({}),
+    },
+    snapshotOptions: {},
+  } as unknown as WorkerState;
+
+  try {
+    const { runner, api } = await createRstestRuntime(workerState, {
+      taskContext: createBrowserTaskContext(),
+    });
+    if (coreExports) {
+      previousCoreApi = Object.fromEntries(
+        Object.keys(api).map((key) => [key, coreExports[key]]),
+      );
+      Object.assign(coreExports, api);
+    }
+    register();
+    await runner.prepareTests(__filename);
+    const results: RawTestResult[] = [];
+    await runner.runTests(
+      __filename,
+      {
+        onTestCaseResult: async (result) => {
+          results.push(result);
+        },
+        getCountOfFailedTests: async () => 0,
+      },
+      api,
+    );
+    return results;
+  } finally {
+    if (coreExports && previousCoreApi) {
+      Object.assign(coreExports, previousCoreApi);
+    }
+    globalWithApi.RSTEST_API = previousApi;
+  }
+};
+
+coreDescribe('final verdict pause, trace, and cleanup lifecycle', () => {
+  coreTest.sequential(
+    'evaluates pause, single page.close, trace retention, and request dispose order by final verdict',
+    async () => {
+      const traceDir = await mkdtemp(join(tmpdir(), 'rstest-pw-fails-trace-'));
+      const eventsByTest: Record<string, string[]> = {};
+      const requestSpy = rs
+        .spyOn(playwrightRequest, 'newContext')
+        .mockResolvedValue({
+          dispose: async () => {
+            eventsByTest['request dispose throws']?.push('request.dispose');
+            throw new Error('request dispose failure');
+          },
+        } as unknown as Awaited<
+          ReturnType<typeof playwrightRequest.newContext>
+        >);
+
+      try {
+        const results = await runPlaywrightLifecycle(() => {
+          const mockTest = test.extend<
+            Pick<PlaywrightFixture, 'browser' | 'playwright'>
+          >({
+            playwright: {
+              browserName: 'chromium',
+              debug: { enabled: true },
+              trace: {
+                mode: 'retain-on-failure',
+                outputDir: traceDir,
+                print: false,
+              },
+            },
+            browser: async ({ task }, use) => {
+              const log: string[] = [];
+              eventsByTest[task.name] = log;
+              await use({
+                newContext: async () => ({
+                  tracing: {
+                    start: async () => void log.push('trace.start'),
+                    stop: async (options?: { path?: string }) => {
+                      log.push('trace.stop');
+                      if (options?.path) {
+                        await writeFile(options.path, 'mock-trace');
+                      }
+                    },
+                  },
+                  newPage: async () => ({
+                    pause: async () => void log.push('page.pause'),
+                    close: async () => void log.push('page.close'),
+                  }),
+                  close: async () => void log.push('context.close'),
+                }),
+              } as unknown as Browser);
+            },
+          });
+
+          mockTest.fails.sequential('expected body failure', ({ page }) => {
+            void page;
+            throw new Error('expected body failure');
+          });
+          mockTest.fails.sequential('unexpected pass', ({ page }) => {
+            void page;
+          });
+          mockTest.sequential(
+            'onTestFinished throws',
+            ({ onTestFinished, page }) => {
+              void page;
+              onTestFinished(() => {
+                eventsByTest['onTestFinished throws']!.push(
+                  'user.onTestFinished',
+                );
+                throw new Error('onTestFinished failure');
+              });
+            },
+          );
+          mockTest.describe('request dispose with page in beforeEach', () => {
+            mockTest.beforeEach(({ page }) => {
+              void page;
+            });
+            mockTest.sequential('request dispose throws', ({ request }) => {
+              void request;
+            });
+          });
+        });
+
+        coreExpect(
+          Object.fromEntries(results.map((r) => [r.name, r.status])),
+        ).toEqual({
+          'expected body failure': 'passed',
+          'unexpected pass': 'failed',
+          'onTestFinished throws': 'failed',
+          'request dispose throws': 'failed',
+        });
+        coreExpect(eventsByTest).toEqual({
+          'expected body failure': [
+            'trace.start',
+            'page.close',
+            'trace.stop',
+            'context.close',
+          ],
+          'unexpected pass': [
+            'trace.start',
+            'page.pause',
+            'page.close',
+            'trace.stop',
+            'context.close',
+          ],
+          'onTestFinished throws': [
+            'trace.start',
+            'user.onTestFinished',
+            'page.pause',
+            'page.close',
+            'trace.stop',
+            'context.close',
+          ],
+          'request dispose throws': [
+            'trace.start',
+            'request.dispose',
+            'page.pause',
+            'page.close',
+            'trace.stop',
+            'context.close',
+          ],
+        });
+
+        const entries = (await readdir(traceDir)).sort();
+        coreExpect(entries).toHaveLength(3);
+        const readSummary = async (prefix: string) => {
+          const dir = entries.find((entry) => entry.startsWith(prefix));
+          coreExpect(dir, prefix).toBeTruthy();
+          return JSON.parse(
+            await readFile(join(traceDir, dir!, 'trace-summary.json'), 'utf-8'),
+          ) as { test: { status: string }; error: { message: string } };
+        };
+        coreExpect(await readSummary('unexpected-pass-')).toMatchObject({
+          test: { status: 'failed' },
+          error: { message: 'Expect test to fail' },
+        });
+        coreExpect(await readSummary('onTestFinished-throws-')).toMatchObject({
+          test: { status: 'failed' },
+          error: { message: 'onTestFinished failure' },
+        });
+        coreExpect(await readSummary('request-dispose-throws-')).toMatchObject({
+          test: { status: 'failed' },
+          error: { message: 'request dispose failure' },
+        });
+      } finally {
+        requestSpy.mockRestore();
+        await rm(traceDir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  coreTest.sequential(
+    'closes late newContext after hook timeout without leaking activeBrowserFixtureCount',
+    async () => {
+      const holderReady = createDeferred();
+      const timedOutAttemptClosed = createDeferred();
+      const lateNewContext = createDeferred();
+      const lateContextSettled = createDeferred();
+      let lateContextClosed = false;
+      let browserClosed = false;
+
+      const launchSpy = rs.spyOn(chromium, 'launch').mockResolvedValue({
+        isConnected: () => !browserClosed,
+        once: () => {},
+        close: async () => {
+          browserClosed = true;
+        },
+        newContext: async () => {
+          await lateNewContext.promise;
+          return {
+            newPage: async () => ({ close: async () => {} }),
+            close: async () => {
+              lateContextClosed = true;
+              lateContextSettled.resolve();
+            },
+          };
+        },
+      } as unknown as Browser);
+
+      try {
+        await runPlaywrightLifecycle(() => {
+          const mockLaunchTest = test.extend({
+            playwright: {
+              browserName: 'chromium',
+              launchOptions: { args: ['--rstest-mock-refcount'] },
+              trace: 'off',
+            },
+          });
+
+          mockLaunchTest.describe('late newContext after hook timeout', () => {
+            mockLaunchTest.concurrent(
+              'holds browser open',
+              async ({ browser }) => {
+                void browser;
+                holderReady.resolve();
+                await timedOutAttemptClosed.promise;
+                lateNewContext.resolve();
+                await lateContextSettled.promise;
+                throw new Error('trigger browser close after late newContext');
+              },
+            );
+
+            mockLaunchTest.describe.concurrent('timed out sibling', () => {
+              mockLaunchTest.describe.sequential('timed out beforeEach', () => {
+                mockLaunchTest.beforeEach(async () => {
+                  await holderReady.promise;
+                });
+                mockLaunchTest.beforeEach(async ({ page }) => {
+                  void page;
+                }, 80);
+                mockLaunchTest.sequential('times out', () => {});
+              });
+              mockLaunchTest.sequential('signals closed', () => {
+                timedOutAttemptClosed.resolve();
+              });
+            });
+          });
+        });
+
+        coreExpect(lateContextClosed).toBe(true);
+        coreExpect(browserClosed).toBe(true);
+      } finally {
+        launchSpy.mockRestore();
+      }
+    },
+  );
+});

@@ -75,12 +75,15 @@ const runAttachmentFixture = async (
   options?: {
     onTestCaseFailure?: RunnerHooks['onTestCaseFailure'];
     hooksSequence?: RuntimeConfig['sequence']['hooks'];
+    onSkipSnapshotTest?: (testPath: string, testName: string) => void;
   },
 ): Promise<RawTestResult[]> => {
   const snapshotClient = {
     setup: async () => {},
     finish: async () => ({}),
-    skipTest: () => {},
+    skipTest: (testPath: string, testName: string) => {
+      options?.onSkipSnapshotTest?.(testPath, testName);
+    },
     clearTest: () => {},
     getSnapshotState: () => ({}),
   } as unknown as SnapshotClient;
@@ -807,4 +810,280 @@ it('omits repeatCount on final skipped result for dynamic ctx.skip while keeping
   expect(results[0]).not.toHaveProperty('repeatCount');
   expect(results[1]?.status).toBe('skipped');
   expect(results[1]).not.toHaveProperty('repeatCount');
+});
+
+describe('test.fails attempt lifecycle', () => {
+  it('evaluates test.fails across setup, body, teardown, retry, and repeats', async () => {
+    const captures: string[] = [];
+    const skippedSnapshots: string[] = [];
+
+    const results = await runAttachmentFixture(
+      () => {
+        runtimeAPI.describe('beforeEach', () => {
+          runtimeAPI.beforeEach(() => {
+            throw new Error('beforeEach failed');
+          });
+          runtimeAPI.it.fails('beforeEach throws', () => {});
+        });
+        runtimeAPI.describe('beforeEach cleanup', () => {
+          runtimeAPI.beforeEach(() => () => {
+            throw new Error('beforeEach cleanup failed');
+          });
+          runtimeAPI.it.fails('beforeEach cleanup throws', () => {});
+        });
+        runtimeAPI.describe('afterEach', () => {
+          runtimeAPI.afterEach(() => {
+            throw new Error('afterEach failed');
+          });
+          runtimeAPI.it.fails('afterEach throws', () => {});
+          runtimeAPI.it.fails('body and afterEach throw', () => {
+            throw new Error('body failed');
+          });
+        });
+
+        const withFailingCleanup = runtimeAPI.test.extend<{ resource: string }>(
+          {
+            resource: async (_ctx, use) => {
+              await use('ready');
+              throw new Error('fixture cleanup failed');
+            },
+          },
+        );
+        withFailingCleanup.fails('fixture cleanup throws', ({ resource }) => {
+          expect(resource).toBe('ready');
+        });
+        runtimeAPI.it.fails('onTestFinished throws', ({ onTestFinished }) => {
+          onTestFinished(() => {
+            throw new Error('onTestFinished failed');
+          });
+        });
+        runtimeAPI.it.fails('unexpected pass', () => {});
+
+        runtimeAPI.describe('retry teardown', () => {
+          runtimeAPI.afterEach(({ task }) => {
+            if (task.retryCount === 1) {
+              throw new Error('retry 1 afterEach failed');
+            }
+          });
+          runtimeAPI.it.fails('retry passes', { retry: 1 }, () => {});
+        });
+        runtimeAPI.it.fails(
+          'repeat fails',
+          { repeats: 1 },
+          ({ task, onTestFinished }) => {
+            if (task.repeatCount === 0) {
+              onTestFinished(() => {
+                throw new Error('repeat 0 expected failure');
+              });
+            }
+          },
+        );
+      },
+      {
+        onTestCaseFailure: async (info) => {
+          captures.push(
+            `${info.name}#${info.retryCount ?? '-'}:${(info.errors ?? []).map((e) => e.message).join(',')}`,
+          );
+        },
+        onSkipSnapshotTest: (_testPath, testName) => {
+          skippedSnapshots.push(testName);
+        },
+      },
+    );
+
+    const byName = new Map(results.map((result) => [result.name, result]));
+    expect(
+      Object.fromEntries(results.map((result) => [result.name, result.status])),
+    ).toEqual({
+      'beforeEach throws': 'passed',
+      'beforeEach cleanup throws': 'passed',
+      'afterEach throws': 'passed',
+      'body and afterEach throw': 'passed',
+      'fixture cleanup throws': 'passed',
+      'onTestFinished throws': 'passed',
+      'unexpected pass': 'failed',
+      'retry passes': 'passed',
+      'repeat fails': 'failed',
+    });
+    expect(byName.get('afterEach throws')?.errors).toBeUndefined();
+    expect(byName.get('unexpected pass')?.errors).toEqual([
+      { message: 'Expect test to fail' },
+    ]);
+    expect(byName.get('retry passes')).toMatchObject({
+      retryCount: 1,
+      retryErrors: [{ message: 'Expect test to fail', retryCount: 0 }],
+    });
+    expect(byName.get('repeat fails')?.repeatCount).toBe(1);
+    expect(captures).toEqual([
+      'unexpected pass#-:Expect test to fail',
+      'retry passes#0:Expect test to fail',
+      'repeat fails#-:Expect test to fail',
+    ]);
+    expect(skippedSnapshots).toEqual([
+      'unexpected pass',
+      'retry teardown > retry passes',
+      'repeat fails',
+    ]);
+  });
+
+  it('handles teardown ctx.skip() without inverting test.fails and preserves failure priority', async () => {
+    const captures: string[] = [];
+    const skippedSnapshots: string[] = [];
+
+    const results = await runAttachmentFixture(
+      () => {
+        runtimeAPI.describe('afterEach skip', () => {
+          runtimeAPI.afterEach((ctx) => ctx.skip());
+          runtimeAPI.it.fails('skips in afterEach', () => {});
+          runtimeAPI.it.fails('body fail beats afterEach skip', () => {
+            throw new Error('expected body error');
+          });
+          runtimeAPI.it.fails(
+            'cleanup error beats afterEach skip',
+            ({ onTestFinished }) => {
+              onTestFinished(() => {
+                throw new Error('cleanup boom after skip');
+              });
+            },
+          );
+        });
+        const withSkipCleanup = runtimeAPI.test.extend<{ resource: string }>({
+          resource: async ({ skip }, use) => {
+            await use('ready');
+            skip();
+          },
+        });
+        withSkipCleanup.fails('skips in fixture cleanup', ({ resource }) => {
+          expect(resource).toBe('ready');
+        });
+        runtimeAPI.it.fails('skips in onTestFinished', (ctx) => {
+          ctx.onTestFinished((finishedCtx) => finishedCtx.skip());
+        });
+      },
+      {
+        onTestCaseFailure: async (info) => {
+          captures.push(
+            `${info.name}:${(info.errors ?? []).map((e) => e.message).join(',')}`,
+          );
+        },
+        onSkipSnapshotTest: (_testPath, testName) => {
+          skippedSnapshots.push(testName);
+        },
+      },
+    );
+
+    expect(
+      Object.fromEntries(results.map((result) => [result.name, result.status])),
+    ).toEqual({
+      'skips in afterEach': 'skipped',
+      'body fail beats afterEach skip': 'passed',
+      'cleanup error beats afterEach skip': 'failed',
+      'skips in fixture cleanup': 'skipped',
+      'skips in onTestFinished': 'skipped',
+    });
+    expect(captures).toEqual([
+      'cleanup error beats afterEach skip:cleanup boom after skip',
+    ]);
+    expect(skippedSnapshots).toEqual([
+      'afterEach skip > skips in afterEach',
+      'afterEach skip > cleanup error beats afterEach skip',
+      'skips in fixture cleanup',
+      'skips in onTestFinished',
+    ]);
+  });
+
+  it('orders onTestFailed and internal onTestFinalized hooks around test.fails inversion', async () => {
+    const getOnTestFinalized = (task: TestContext['task']) =>
+      Reflect.get(task, Symbol.for('rstest.test.onFinalized')) as (
+        fn: Parameters<TestContext['onTestFinished']>[0],
+        timeout?: number,
+      ) => boolean;
+
+    const events: Record<string, string[]> = {
+      expectedBodyFail: [],
+      unexpectedPass: [],
+      finalizedOnlyFail: [],
+      bodyAndFinalizedFail: [],
+    };
+    let registeredActive = false;
+    let registeredFinalizing = true;
+    let lateRegister!: () => boolean;
+
+    const results = await runAttachmentFixture(() => {
+      runtimeAPI.it.fails('expectedBodyFail', ({ onTestFailed, task }) => {
+        const onFinalized = getOnTestFinalized(task);
+        registeredActive = onFinalized(() => {
+          registeredFinalizing = onFinalized(() => {});
+          events.expectedBodyFail!.push(
+            `finalized:${task.result?.status}:${task.result?.errors?.length ?? 0}`,
+          );
+        });
+        lateRegister = () => onFinalized(() => {});
+        onTestFailed(() => {
+          events.expectedBodyFail!.push(`onTestFailed:${task.result?.status}`);
+        });
+        throw new Error('expected');
+      });
+      runtimeAPI.it.fails('unexpectedPass', ({ onTestFailed, task }) => {
+        getOnTestFinalized(task)(() => {
+          events.unexpectedPass!.push(
+            `finalized:${task.result?.status}:${task.result?.errors?.[0]?.message ?? ''}`,
+          );
+        });
+        onTestFailed(() => {
+          events.unexpectedPass!.push('onTestFailed');
+        });
+      });
+      runtimeAPI.it('finalizedOnlyFail', ({ onTestFailed, task }) => {
+        const onFinalized = getOnTestFinalized(task);
+        onTestFailed(() => {
+          events.finalizedOnlyFail!.push(
+            `onTestFailed:${task.result?.status}:${task.result?.errors?.[0]?.message ?? ''}`,
+          );
+        });
+        onFinalized(() => {
+          events.finalizedOnlyFail!.push(
+            `compensate:${task.result?.status}:${task.result?.errors?.[0]?.message ?? ''}`,
+          );
+        });
+        onFinalized(() => {
+          events.finalizedOnlyFail!.push(`primary:${task.result?.status}`);
+          throw new Error('finalized cleanup boom');
+        });
+      });
+      runtimeAPI.it('bodyAndFinalizedFail', ({ onTestFailed, task }) => {
+        onTestFailed(() => {
+          events.bodyAndFinalizedFail!.push('onTestFailed');
+        });
+        getOnTestFinalized(task)(() => {
+          throw new Error('secondary finalized boom');
+        });
+        throw new Error('body boom');
+      });
+    });
+
+    expect(
+      Object.fromEntries(results.map((result) => [result.name, result.status])),
+    ).toEqual({
+      expectedBodyFail: 'passed',
+      unexpectedPass: 'failed',
+      finalizedOnlyFail: 'failed',
+      bodyAndFinalizedFail: 'failed',
+    });
+    expect([registeredActive, registeredFinalizing, lateRegister()]).toEqual([
+      true,
+      false,
+      false,
+    ]);
+    expect(events).toEqual({
+      expectedBodyFail: ['onTestFailed:failed', 'finalized:passed:0'],
+      unexpectedPass: ['finalized:failed:Expect test to fail'],
+      finalizedOnlyFail: [
+        'primary:passed',
+        'compensate:failed:finalized cleanup boom',
+        'onTestFailed:failed:finalized cleanup boom',
+      ],
+      bodyAndFinalizedFail: ['onTestFailed'],
+    });
+  });
 });

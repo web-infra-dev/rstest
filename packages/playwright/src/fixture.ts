@@ -211,6 +211,19 @@ const DEBUG_PAUSE_TIMEOUT = 24 * 60 * 60 * 1000;
 const DEFAULT_STATIC_SERVER_HOST = '127.0.0.1';
 const DEFAULT_TRACE_OUTPUT_DIR = join('.rstest', 'playwright-traces');
 const TEST_EACH_CONTEXT_SYMBOL = Symbol.for('rstest.test.each.context');
+const ON_TEST_FINALIZED_SYMBOL = Symbol.for('rstest.test.onFinalized');
+
+type OnTestFinalized = (
+  fn: Parameters<TestContext['onTestFinished']>[0],
+  timeout?: number,
+) => boolean;
+
+const getOnTestFinalized = (
+  task: TestContext['task'],
+): OnTestFinalized | undefined => {
+  const value: unknown = Reflect.get(task, ON_TEST_FINALIZED_SYMBOL);
+  return typeof value === 'function' ? (value as OnTestFinalized) : undefined;
+};
 
 const CONTENT_TYPES: Record<string, string> = {
   '.css': 'text/css; charset=utf-8',
@@ -914,9 +927,24 @@ const cleanupBrowserFixture = [
     { onTestFailed, task }: TestContext,
     use: (value: undefined) => Promise<void>,
   ) => {
-    const release = retainBrowser();
+    const onTestFinalized = getOnTestFinalized(task);
 
     // closeBrowser owns the deadline so its operation-specific error is reported.
+    if (onTestFinalized) {
+      let release: ReturnType<typeof retainBrowser> | undefined;
+      if (
+        !onTestFinalized(async () => {
+          await release?.(task.result?.status !== 'failed');
+        }, 0)
+      ) {
+        return;
+      }
+      release = retainBrowser();
+      await use(undefined);
+      return;
+    }
+
+    const release = retainBrowser();
     onTestFailed(async () => {
       await release(false);
     }, 0);
@@ -1128,9 +1156,25 @@ const playwrightFixtures = {
       return cleanupPromise;
     };
 
+    const onTestFinalized = getOnTestFinalized(task);
+
     // Each Playwright operation has its own hookTimeout budget so a stalled
     // trace still reaches context.close and browser recovery before returning.
-    onTestFailed(cleanupContext, 0);
+    if (onTestFinalized) {
+      // Registered twice so LIFO runs `cleanupContext` first; if it throws,
+      // the second call enters its `cleanupPromise` compensation path after
+      // the runner records the cleanup error on `task.result`.
+      const registered =
+        onTestFinalized(cleanupContext, 0) &&
+        onTestFinalized(cleanupContext, 0);
+      if (!registered) {
+        await cleanupContext();
+        return;
+      }
+      releaseBrowser = retainBrowser();
+    } else {
+      onTestFailed(cleanupContext, 0);
+    }
 
     if (artifacts) {
       try {
@@ -1145,6 +1189,11 @@ const playwrightFixtures = {
         await cleanupContext();
         throw error;
       }
+    }
+
+    if (onTestFinalized) {
+      await use(context);
+      return;
     }
 
     try {
@@ -1171,26 +1220,54 @@ const playwrightFixtures = {
     use: (page: Page) => Promise<void>,
   ) => {
     const page = await context.newPage();
+    let closed = false;
 
-    onTestFailed(
-      async () => {
-        if (!shouldPauseOnFailure(playwright)) {
-          await page.close();
-          return;
-        }
+    const closePage = async () => {
+      if (closed) {
+        return;
+      }
 
+      closed = true;
+      await page.close();
+    };
+
+    const cleanupPage = async () => {
+      if (closed) {
+        return;
+      }
+
+      if (
+        task.result?.status === 'failed' &&
+        shouldPauseOnFailure(playwright)
+      ) {
         console.log('[rstest-playwright] Paused on failed test for debugging.');
         await page.pause();
-        await page.close();
-      },
-      shouldPauseOnFailure(playwright) ? DEBUG_PAUSE_TIMEOUT : undefined,
-    );
+      }
+
+      await closePage();
+    };
+
+    const onTestFinalized = getOnTestFinalized(task);
+    const cleanupTimeout = shouldPauseOnFailure(playwright)
+      ? DEBUG_PAUSE_TIMEOUT
+      : undefined;
+
+    if (onTestFinalized) {
+      if (!onTestFinalized(cleanupPage, cleanupTimeout)) {
+        await closePage();
+        return;
+      }
+      await use(page);
+      return;
+    }
+
+    onTestFailed(cleanupPage, cleanupTimeout);
 
     try {
       await use(page);
     } finally {
       if (task.result?.status !== 'failed') {
-        await page.close();
+        await closePage();
       }
     }
   },
@@ -1217,7 +1294,15 @@ const playwrightFixtures = {
       await request.dispose();
     };
 
-    onTestFailed(cleanupRequest);
+    const onTestFinalized = getOnTestFinalized(task);
+    if (onTestFinalized) {
+      if (!onTestFinalized(cleanupRequest)) {
+        await cleanupRequest();
+        return;
+      }
+    } else {
+      onTestFailed(cleanupRequest);
+    }
 
     try {
       await use(request);
@@ -1269,7 +1354,14 @@ const playwrightFixtures = {
       }
     };
 
-    onTestFailed(cleanupServers);
+    const onTestFinalized = getOnTestFinalized(task);
+    if (onTestFinalized) {
+      if (!onTestFinalized(cleanupServers)) {
+        return;
+      }
+    } else {
+      onTestFailed(cleanupServers);
+    }
 
     const serve: PlaywrightServe = async (entry, options) => {
       const server = await startStaticServer(entry, options, task.projectRoot);
