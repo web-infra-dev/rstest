@@ -229,7 +229,10 @@ describe('class implementations called with new', () => {
 
   it('still requires new to call a class', () => {
     const MockClient = rs.fn(Client);
-    expect(() => MockClient('/a')).toThrow(TypeError);
+    expect(() =>
+      // @ts-expect-error class mocks require new
+      MockClient('/a'),
+    ).toThrow(TypeError);
   });
 
   it('uses the object returned by a non-class implementation', () => {

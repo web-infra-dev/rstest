@@ -1339,3 +1339,230 @@ describe('initSpy spyOn and inherited getters', () => {
     expect(Object.hasOwn(instance, 'method')).toBe(false);
   });
 });
+
+describe('initSpy class implementations', () => {
+  class Client {
+    status = 'client';
+    constructor(readonly url: string) {}
+    connect() {
+      return `client ${this.url}`;
+    }
+  }
+
+  class FakeClient {
+    status = 'fake';
+    constructor(readonly url: string) {}
+    connect() {
+      return `fake ${this.url}`;
+    }
+  }
+
+  it('constructs a nested spied class via its original implementation', () => {
+    const { fn, spyOn } = initSpy();
+    const api = { Client };
+    const inner = spyOn(api, 'Client');
+    const outer = fn().mockImplementation(api.Client);
+
+    const instance = new outer('/a') as Client;
+
+    expect(instance).toBeInstanceOf(Client);
+    expect(instance).toBeInstanceOf(api.Client);
+    expect(instance).toBeInstanceOf(outer);
+    expect(instance.connect()).toBe('client /a');
+    expect(inner.mock.calls).toEqual([['/a']]);
+    expect(outer.mock.calls).toEqual([['/a']]);
+    expect(inner.mock.instances[0]).toBe(instance);
+    expect(outer.mock.instances[0]).toBe(instance);
+  });
+
+  it('follows FIFO dispatch order for nested mixed once-implementations', () => {
+    const { fn } = initSpy();
+
+    // Class first, then a plain initializer function.
+    const classFirst = fn()
+      .mockImplementationOnce(Client)
+      .mockImplementationOnce(function (this: { status?: string }) {
+        this.status = 'offline';
+      });
+    const outerClassFirst = fn().mockImplementation(classFirst);
+
+    const first = new outerClassFirst('/a') as Client;
+    const second = new outerClassFirst('/b') as { status?: string };
+
+    expect(first).toBeInstanceOf(Client);
+    expect(first).toBeInstanceOf(classFirst);
+    expect(first).toBeInstanceOf(outerClassFirst);
+    expect(first.connect()).toBe('client /a');
+    expect(second.status).toBe('offline');
+    expect(second).toBeInstanceOf(outerClassFirst);
+    expect(second).not.toBeInstanceOf(Client);
+    expect(classFirst.mock.calls).toEqual([['/a'], ['/b']]);
+    expect(outerClassFirst.mock.calls).toEqual([['/a'], ['/b']]);
+    expect(classFirst.mock.instances[0]).toBe(first);
+    expect(outerClassFirst.mock.instances).toEqual([first, second]);
+
+    // Plain object factory first, then a class.
+    const plain = { status: 'plain' };
+    const fnFirst = fn()
+      .mockImplementationOnce(() => plain)
+      .mockImplementationOnce(Client);
+    const outerFnFirst = fn().mockImplementation(fnFirst);
+
+    const plainResult = new outerFnFirst('/c');
+    const classResult = new outerFnFirst('/d') as Client;
+
+    expect(plainResult).toBe(plain);
+    expect(plainResult).not.toBeInstanceOf(outerFnFirst);
+    expect(classResult).toBeInstanceOf(Client);
+    expect(classResult).toBeInstanceOf(fnFirst);
+    expect(classResult).toBeInstanceOf(outerFnFirst);
+    expect(classResult.connect()).toBe('client /d');
+    expect(fnFirst.mock.results).toEqual([
+      { type: 'return', value: plain },
+      { type: 'return', value: classResult },
+    ]);
+    expect(outerFnFirst.mock.results).toEqual([
+      { type: 'return', value: plain },
+      { type: 'return', value: classResult },
+    ]);
+  });
+
+  it('guards against cyclic mock references when checking class dispatch', () => {
+    const { fn } = initSpy();
+    const a = fn();
+    const b = fn().mockImplementation(() => ({ done: true }));
+    a.mockImplementation(b);
+    b.mockImplementationOnce(() => ({ ok: true })).mockImplementationOnce(a);
+
+    expect(new a()).toEqual({ ok: true });
+    expect(new a()).toEqual({ done: true });
+  });
+
+  it('preserves instanceof Mock on earlier subclass instances after replacement', () => {
+    const { fn } = initSpy();
+    const Mock = fn(Client);
+    class Sub extends Mock {}
+
+    const first = new Sub('/a');
+    Mock.mockImplementationOnce(FakeClient);
+    const second = new Sub('/b');
+
+    expect(first).toBeInstanceOf(Sub);
+    expect(first).toBeInstanceOf(Mock);
+    expect(second).toBeInstanceOf(Sub);
+    expect(second).toBeInstanceOf(Mock);
+    expect(new FakeClient('/c')).not.toBeInstanceOf(Mock);
+
+    const unrelated = { ok: true };
+    class ReturningUnrelated {
+      constructor() {
+        return unrelated;
+      }
+    }
+    Mock.mockImplementationOnce(ReturningUnrelated as unknown as typeof Client);
+    const returned = new Sub('/d');
+
+    expect(returned).toBe(unrelated);
+    expect(returned).not.toBeInstanceOf(Sub);
+    expect(returned).not.toBeInstanceOf(Mock);
+    expect(first).toBeInstanceOf(Mock);
+    expect(second).toBeInstanceOf(Mock);
+  });
+
+  it('evaluates getter-backed spied properties at most once per call and skips them when overridden', () => {
+    const { fn, spyOn } = initSpy();
+
+    let fnReads = 0;
+    function Original() {}
+    const fnApi = {
+      get Original() {
+        fnReads++;
+        return Original;
+      },
+    };
+    spyOn(fnApi, 'Original');
+    const outerFn = fn().mockImplementation(fnApi.Original);
+    fnReads = 0;
+    new outerFn();
+    expect(fnReads).toBe(1);
+
+    let classReads = 0;
+    const classApi = {
+      get Client() {
+        classReads++;
+        return Client;
+      },
+    };
+    spyOn(classApi, 'Client');
+    const outerClass = fn().mockImplementation(classApi.Client);
+    classReads = 0;
+    const built = new outerClass('/g') as Client;
+    expect(classReads).toBe(1);
+    expect(built.connect()).toBe('client /g');
+
+    let overrideReads = 0;
+    const overrideApi = {
+      get Client() {
+        overrideReads++;
+        return Client;
+      },
+    };
+    spyOn(overrideApi, 'Client').mockImplementation(FakeClient);
+    overrideReads = 0;
+    const replaced = new overrideApi.Client('/h');
+    expect(overrideReads).toBe(0);
+    expect(replaced.connect()).toBe('fake /h');
+  });
+
+  it('records inner call and thrown error when a nested spied getter throws', () => {
+    const { fn, spyOn } = initSpy();
+    let fail = false;
+    let reads = 0;
+    const failure = new Error('unavailable');
+    const api = {
+      get Client() {
+        reads++;
+        if (fail) throw failure;
+        return Client;
+      },
+    };
+    const inner = spyOn(api, 'Client');
+    const outer = fn().mockImplementation(api.Client);
+    reads = 0;
+    fail = true;
+
+    expect(() => new outer('/url')).toThrow(failure);
+    expect(reads).toBe(1);
+    expect(inner.mock.calls).toEqual([['/url']]);
+    expect(outer.mock.calls).toEqual([['/url']]);
+    expect(inner.mock.results).toEqual([{ type: 'throw', value: failure }]);
+    expect(outer.mock.results).toEqual([{ type: 'throw', value: failure }]);
+    expect(inner.mock.results[0]?.value).toBe(failure);
+  });
+
+  it('does not mark an unrelated object returned by a nested class mock as instanceof outer', () => {
+    const { fn } = initSpy();
+    const cached = { ok: true };
+    class Redirect {
+      constructor() {
+        return cached;
+      }
+    }
+
+    const inner = fn(Redirect);
+    const outer = fn().mockImplementation(inner);
+    const direct = new outer();
+
+    expect(direct).toBe(cached);
+    expect(direct).not.toBeInstanceOf(inner);
+    expect(direct).not.toBeInstanceOf(outer);
+
+    const replacedInner = fn().mockImplementation(Redirect);
+    const outerReplaced = fn().mockImplementation(replacedInner);
+    const replaced = new outerReplaced();
+
+    expect(replaced).toBe(cached);
+    expect(replaced).not.toBeInstanceOf(replacedInner);
+    expect(replaced).not.toBeInstanceOf(outerReplaced);
+  });
+});

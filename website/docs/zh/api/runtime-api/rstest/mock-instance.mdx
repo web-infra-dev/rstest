@@ -6,7 +6,7 @@ overviewHeaders: [2, 3]
 
 # Mock instance
 
-`MockInstance` 是所有 mock 和 spy 实例的类型，提供用于控制和检查 mock 状态的方法与属性。
+`MockInstance<T>` 是所有 mock 和 spy 实例的类型，提供用于控制和检查 mock 状态的方法与属性。对于类 mock（`MockClassInstance<T>`），调用参数使用 `ConstructorParameters<T>`，实例、`this` 上下文与结果使用 `InstanceType<T>`，且实现额外接受在 `this` 上初始化并返回 `void` 的函数（`function (this: InstanceType<T>, ...args)`）。
 
 ## getMockName
 
@@ -89,7 +89,7 @@ expect(obj.foo()).toBe(1);
 
 - **类型：** `() => NormalizedProcedure<T> | undefined`
 
-返回当前的 mock 实现函数（如有），其中 `NormalizedProcedure<T>` 为 `(...args: Parameters<T>) => ReturnType<T>`。
+返回当前的 mock 实现（如有），其中 `NormalizedProcedure<T>` 为 `(...args: Parameters<T>) => ReturnType<T>`。在类 mock（`MockClassInstance<T>`）上，返回类型为 `MockImplementation<T> | undefined`，使用 `new` 调用前需先收窄类型。
 
 ```ts
 const fn = rs.fn(() => 123);
@@ -100,7 +100,7 @@ const impl = fn.getMockImplementation();
 
 - **类型：** `(fn: MockImplementation<T>) => this`
 
-为 mock 设置实现。`MockImplementation<T>` 可以是 `NormalizedProcedure<T>` 函数，也可以是构造参数和实例类型匹配的类。
+为 mock 设置实现。`MockImplementation<T>` 接受签名匹配的函数或类构造函数（在类 mock 上，函数也可以在 `this` 上初始化并返回 `void`）。
 
 ```ts
 const fn = rs.fn();

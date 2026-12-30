@@ -6,7 +6,7 @@ overviewHeaders: [2, 3]
 
 # Mock instance
 
-`MockInstance` is the type of all mock and spy instances, providing methods and state for controlling and inspecting mocks.
+`MockInstance<T>` is the type of all mock and spy instances, providing methods and state for controlling and inspecting mocks. For class mocks (`MockClassInstance<T>`), call arguments use `ConstructorParameters<T>`, instances, `this` contexts, and results use `InstanceType<T>`, and implementations also accept `function (this: InstanceType<T>, ...args)` initializers returning `void`.
 
 ## getMockName
 
@@ -89,7 +89,7 @@ expect(obj.foo()).toBe(1);
 
 - **Type:** `() => NormalizedProcedure<T> | undefined`
 
-Returns the current mock implementation function, if one is set (where `NormalizedProcedure<T>` is `(...args: Parameters<T>) => ReturnType<T>`).
+Returns the current mock implementation, if one is set (where `NormalizedProcedure<T>` is `(...args: Parameters<T>) => ReturnType<T>`). On a class mock (`MockClassInstance<T>`), the return type is `MockImplementation<T> | undefined`, so narrow it before calling with `new`.
 
 ```ts
 const fn = rs.fn(() => 123);
@@ -100,7 +100,7 @@ const impl = fn.getMockImplementation();
 
 - **Type:** `(fn: MockImplementation<T>) => this`
 
-Sets the implementation for the mock. `MockImplementation<T>` is a `NormalizedProcedure<T>` function, or a class with matching constructor parameters and instance type.
+Sets the implementation for the mock. `MockImplementation<T>` accepts a matching function or class constructor (on a class mock, functions may also initialize `this` and return `void`).
 
 ```ts
 const fn = rs.fn();

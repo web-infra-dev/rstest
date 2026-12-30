@@ -14,6 +14,8 @@ export type ClassBuilder = {
     args: unknown[],
     newTarget: FunctionLike,
   ) => object;
+  /** Checks whether `value` belongs to this mock without invoking user `Symbol.hasInstance`. */
+  ownsInstance: (value: object) => boolean;
   /** Lets a subclass inherit from the mock again, for a function implementation. */
   unlinkSubclass: (newTarget: FunctionLike) => void;
 };
@@ -30,6 +32,7 @@ export const createClassBuilder = ({
   spy,
   original,
   isolatePrototype,
+  ownsMockInstance,
 }: {
   mock: FunctionLike;
   /** The function whose default prototype `mock` can expose as its own. */
@@ -37,6 +40,8 @@ export const createClassBuilder = ({
   original: FunctionLike | undefined;
   /** Gives instances of an auto-mocked class their own method mocks. */
   isolatePrototype?: (prototype: object) => void;
+  /** Checks whether a delegated mock owns the instance it returned. */
+  ownsMockInstance: (fn: FunctionLike, value: object) => boolean;
 }): ClassBuilder => {
   // Prototypes that put a replacement class behind a subclass of the mock.
   const replacements = new MockWeakMap<object, FunctionLike>();
@@ -69,6 +74,38 @@ export const createClassBuilder = ({
     return undefined;
   };
 
+  const hasReplacementPrototype = (value: object): boolean => {
+    let current = Object.getPrototypeOf(value) as object | null;
+    while (current) {
+      if (replacements.has(current)) return true;
+      current = Object.getPrototypeOf(current) as object | null;
+    }
+    return false;
+  };
+
+  // Keeps `instanceof mock` true for instances that no longer inherit from `mock.prototype`.
+  const ensureHasInstance = () => {
+    if (instances) return instances;
+    const known = new MockWeakSet<object>();
+    const hasInstance = mock[Symbol.hasInstance];
+    Reflect.defineProperty(mock, Symbol.hasInstance, {
+      configurable: true,
+      value(this: FunctionLike, value: unknown) {
+        if (
+          this.prototype === mock.prototype &&
+          ((typeof value === 'object' && value !== null) ||
+            typeof value === 'function') &&
+          (known.has(value) || hasReplacementPrototype(value))
+        ) {
+          return true;
+        }
+        return hasInstance.call(this, value);
+      },
+    });
+    instances = known;
+    return known;
+  };
+
   // `super` reads the parent of the subclass prototype, so a replacement class
   // has to be linked there.
   const linkSubclass = (root: object, implementation?: FunctionLike) => {
@@ -78,28 +115,17 @@ export const createClassBuilder = ({
     if (implementation) {
       parent = createPrototype(implementation.prototype);
       replacements.set(parent, implementation);
+      // Detaching `root` from `mock.prototype` drops earlier subclass instances
+      // from its chain; keep them matched via `replacements`.
+      ensureHasInstance();
     }
     Reflect.setPrototypeOf(root, parent);
   };
 
-  // Keeps `instanceof mock` true for instances that do not inherit from it.
-  const addInstance = (instance: object) => {
-    if (!instances) {
-      const known = new MockWeakSet<object>();
-      const hasInstance = mock[Symbol.hasInstance];
-      Reflect.defineProperty(mock, Symbol.hasInstance, {
-        configurable: true,
-        value(this: FunctionLike, value: object) {
-          return (
-            (this.prototype === mock.prototype && known.has(value)) ||
-            hasInstance.call(this, value)
-          );
-        },
-      });
-      instances = known;
-    }
-    instances.add(instance);
-  };
+  const ownsInstance = (value: object): boolean =>
+    isPrototypeOf.call(mock.prototype, value) ||
+    (instances !== undefined &&
+      (instances.has(value) || hasReplacementPrototype(value)));
 
   return {
     build: (implementation, args, newTarget) => {
@@ -133,13 +159,15 @@ export const createClassBuilder = ({
       // A constructor can also return an unrelated object, which is not tracked.
       if (
         !isPrototypeOf.call(mock.prototype, instance) &&
-        (!isClassConstructor(implementation) ||
-          isPrototypeOf.call(target.prototype, instance))
+        (isClassConstructor(implementation)
+          ? isPrototypeOf.call(target.prototype, instance)
+          : ownsMockInstance(implementation, instance))
       ) {
-        addInstance(instance);
+        ensureHasInstance().add(instance);
       }
       return instance;
     },
+    ownsInstance,
     unlinkSubclass: (newTarget) => {
       const root = findSubclassRoot(newTarget);
       if (root) linkSubclass(root);

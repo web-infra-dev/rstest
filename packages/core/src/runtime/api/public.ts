@@ -6,8 +6,10 @@ import type { RuntimeRstest } from './index';
 export type { Assertion } from '../../types/expect';
 export type {
   Mock,
+  MockClassInstance,
   MockContext,
   Mocked,
+  MockImplementation,
   MockInstance,
   MockResult,
   MockSettledResult,
