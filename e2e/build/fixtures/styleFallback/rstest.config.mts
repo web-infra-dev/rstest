@@ -37,7 +37,7 @@ export default defineConfig({
               {
                 test: /\.less$/,
                 oneOf: [
-                  { resourceQuery: /raw/, type: 'asset/source' },
+                  { resourceQuery: /inline/, type: 'asset/source' },
                   {
                     resourceQuery: /^$/,
                     use: [

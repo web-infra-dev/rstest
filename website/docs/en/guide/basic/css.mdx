@@ -27,7 +27,7 @@ Rstest has built-in support for CSS and CSS Modules. In Node.js tests, including
 
 The fallback also applies to `.module.less`, `.module.scss`, and `.module.sass`: their default export is `{}`, so `styles.button` is `undefined`. Enable a preprocessor plugin when you need real class name mappings, or [replace style imports](#replace-styles-in-logic-tests) when you want a property-name proxy.
 
-User loaders, aliases, and resource types retain their behavior. Imports with a query, such as `?raw` or `?url`, require a matching plugin or rule and do not use the fallback. Style files must still exist; the fallback does not replace unresolved imports.
+User loaders, aliases, and resource types retain their behavior. Imports with a query bypass the fallback. For example, `./style.less?raw` returns the source text without a Less plugin, while `./style.less?inline` requires a matching plugin or rule. Style files must still exist.
 
 For example, `.css` and `.module.css` imports work without additional CSS configuration:
 
