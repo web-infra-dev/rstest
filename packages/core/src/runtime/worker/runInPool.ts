@@ -12,6 +12,7 @@ import type {
   MaybePromise,
   RunnerHooks,
   RuntimeConfig,
+  RuntimeRPC,
   RunWorkerOptions,
   RawTestFileResult,
   WorkerSourceMaps,
@@ -952,7 +953,8 @@ async function runFile(
       clearVmExternalCompilationCache();
     }
   }
-  if (!isVmPool && !isolate && buildChanged) {
+  const reuseModules = !isolate && !isVmPool;
+  if (reuseModules && buildChanged) {
     // A rebuild replaces fixture definitions too. Retire instances created by
     // the previous module graph before loading the new graph, otherwise both
     // generations can hold external resources in one reused worker.
@@ -964,6 +966,16 @@ async function runFile(
     await flushAllLoaderCaches();
   }
   lastBuildId = buildId;
+
+  const loadAssets = async (rpc: Pick<RuntimeRPC, 'getAssetsByEntry'>) => {
+    const loadedAssetFiles =
+      reuseModules &&
+      !federation &&
+      options.context.workerCacheLimit !== undefined
+        ? (await importLoader()).getLoadedAssetFiles()
+        : undefined;
+    return loadTaskAssets(options, assets, rpc, loadedAssetFiles);
+  };
 
   const cleanups: (() => MaybePromise<void>)[] = [];
   const pendingRunnerHooks = new Set<Promise<void>>();
@@ -1018,7 +1030,7 @@ async function runFile(
       if (isVmPool) {
         const { flushAllLoaderCaches } = await import('./interop');
         await flushAllLoaderCaches();
-      } else if (!isolate) {
+      } else if (reuseModules) {
         const { clearModuleCache } = await importLoader();
         // Keep the shared runtime chunk so imported module state survives across
         // files. Its cache-control runtime invalidates setup and the next current
@@ -1075,7 +1087,7 @@ async function runFile(
       processErrorConstructor = rstestContext.Error;
       cleanups.push(cleanup);
       const { assetFiles, sourceMaps: sourceMapsFromAssets } =
-        await loadTaskAssets(options, assets, rpc);
+        await loadAssets(rpc);
       sourceMaps = sourceMapsFromAssets;
 
       await loadFiles({
@@ -1192,7 +1204,6 @@ async function runFile(
 
     const { coverage } = options.context.runtimeConfig;
     if (coverage?.enabled) {
-      const reuseModules = !isolate && !isVmPool;
       coverageProvider = await getWorkerCoverageProvider(
         coverage,
         options.context,
@@ -1210,7 +1221,7 @@ async function runFile(
     tracker.transition('load', loadStart);
     let assetFiles: AssetFiles;
     try {
-      const loadedAssets = await loadTaskAssets(options, assets, rpc);
+      const loadedAssets = await loadAssets(rpc);
       assetFiles = loadedAssets.assetFiles;
       sourceMaps = loadedAssets.sourceMaps;
 

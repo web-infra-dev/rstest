@@ -93,6 +93,7 @@ export const loadCachedAssets = async (
   assetNames: string[],
   cache: WorkerAssetCache,
   loadAssets: LoadAssets,
+  loadedAssetFiles?: AssetFiles,
 ): Promise<{
   assetFiles: AssetFiles;
   sourceMaps: WorkerSourceMaps;
@@ -103,7 +104,11 @@ export const loadCachedAssets = async (
   const missingSourceMapNames: string[] = [];
 
   for (const name of assetNames) {
-    const asset = cache.assetFiles.get(name);
+    const asset = loadedAssetFiles
+      ? Object.hasOwn(loadedAssetFiles, name)
+        ? loadedAssetFiles[name]
+        : undefined
+      : cache.assetFiles.get(name);
     if (asset === undefined) {
       missingAssetNames.push(name);
     } else {
@@ -125,10 +130,12 @@ export const loadCachedAssets = async (
 
   Object.assign(assetFiles, fetched.assetFiles);
 
-  // All cache hits are already in the task result, so new entries can safely
-  // evict them even when the task exceeds the cache budget.
-  for (const [name, content] of Object.entries(fetched.assetFiles)) {
-    cache.assetFiles.set(name, content);
+  // Reused loaders retain shared chunks for dynamic imports. Evicting them
+  // from a second cache would only make the worker fetch them again.
+  if (!loadedAssetFiles) {
+    for (const [name, content] of Object.entries(fetched.assetFiles)) {
+      cache.assetFiles.set(name, content);
+    }
   }
   for (const [name, content] of Object.entries(fetched.sourceMaps)) {
     const hasContent = isNonEmptySourceMap(content);
@@ -155,6 +162,7 @@ export const loadTaskAssets = async (
   },
   assets: RunWorkerOptions['options']['assets'],
   rpc: Pick<RuntimeRPC, 'getAssetsByEntry'>,
+  loadedAssetFiles?: AssetFiles,
 ): Promise<NonNullable<RunWorkerOptions['options']['assets']>> => {
   const { assetNames, context, diskSourceMapPaths } = options;
   const { workerCacheLimit } = context;
@@ -175,5 +183,10 @@ export const loadTaskAssets = async (
     return loadAssets(assetNames);
   }
 
-  return loadCachedAssets(assetNames, workerAssetCache, loadAssets);
+  return loadCachedAssets(
+    assetNames,
+    workerAssetCache,
+    loadAssets,
+    loadedAssetFiles,
+  );
 };

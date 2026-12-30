@@ -75,6 +75,34 @@ describe('WorkerCache', () => {
     expect(cache.assetFiles.get('b')).toBe('bbbb');
   });
 
+  it('reuses loader assets outside the LRU budget and requests maps independently', async () => {
+    const cache = createWorkerAssetCache(new WorkerCache(256));
+    const shared = Buffer.alloc(512);
+    const loaded = { shared, unrelated: 'other project' };
+    cache.sourceMaps.set('entry', 'cached map');
+    const fetch = rs.fn(async () => ({
+      assetFiles: { entry: 'new entry' },
+      sourceMaps: { shared: 'shared map' },
+    }));
+
+    const result = await loadCachedAssets(
+      ['shared', 'entry'],
+      cache,
+      fetch,
+      loaded,
+    );
+
+    expect(fetch).toHaveBeenCalledWith(['entry'], ['shared']);
+    expect(result.assetFiles.shared).toBe(shared);
+    expect(result.assetFiles).toEqual({ shared, entry: 'new entry' });
+    expect(result.sourceMaps).toEqual({
+      shared: 'shared map',
+      entry: 'cached map',
+    });
+    expect(cache.assetFiles.get('entry')).toBeUndefined();
+    expect(loaded).not.toHaveProperty('entry');
+  });
+
   it('returns both cached and fetched source maps even if the cache evicts a hit', async () => {
     const cache = createWorkerAssetCache(new WorkerCache(100));
     cache.sourceMaps.set('a', 'first');
@@ -225,4 +253,29 @@ it('requests only the assets that a reused worker does not have', async () => {
     },
     sourceMaps: { 'vendor.js': 'map vendor.js', 'second.js': 'map second.js' },
   });
+});
+
+it('fetches an entry again once the loader drops it, keeping the missing source map sentinel', async () => {
+  const getAssetsByEntry = rs.fn(async () => ({
+    assetFiles: { 'entry.js': 'entry' },
+    sourceMaps: {},
+  }));
+  const load = (loaded: Record<string, string>) =>
+    loadTaskAssets(
+      {
+        assetNames: ['entry.js'],
+        context: { pool: 'threads', workerCacheLimit: 1024 },
+      },
+      undefined,
+      { getAssetsByEntry },
+      loaded,
+    );
+
+  await load({});
+  await load({ 'entry.js': 'entry' });
+  expect(getAssetsByEntry).toHaveBeenCalledTimes(1);
+
+  await load({});
+  expect(getAssetsByEntry).toHaveBeenCalledTimes(2);
+  expect(getAssetsByEntry).toHaveBeenLastCalledWith(['entry.js'], []);
 });

@@ -75,28 +75,31 @@ describe('module state sharing under isolate: false', () => {
   // Entry chunks (setup and test files) run their module when they are
   // evaluated, so each file needs a fresh one. A shared chunk only defines
   // modules, so a reused worker must not compile it again for every file.
-  it('evaluates a shared chunk once per worker', async ({ onTestFinished }) => {
-    const { cli, expectExecSuccess } = await runRstestCli({
-      command: 'rstest',
-      args: ['run'],
-      onTestFinished,
-      options: {
-        nodeOptions: {
-          cwd: join(__dirname, 'fixtures', 'chunk-reuse'),
+  it.for(['forks', 'threads'] as const)(
+    'evaluates a shared chunk once per worker in %s',
+    async (pool, { onTestFinished }) => {
+      const { cli, expectExecSuccess } = await runRstestCli({
+        command: 'rstest',
+        args: ['run', '--pool', pool],
+        onTestFinished,
+        options: {
+          nodeOptions: {
+            cwd: join(__dirname, 'fixtures', 'chunk-reuse'),
+          },
         },
-      },
-    });
+      });
 
-    await expectExecSuccess();
-    const files = [
-      ...cli.stdout.matchAll(/pid (\d+): (shared \d+, setup \d+)/g),
-    ];
-    expect(new Set(files.map(([, pid]) => pid)).size).toBe(1);
-    expect(files.map(([, , evaluations]) => evaluations)).toEqual([
-      'shared 1, setup 1',
-      'shared 1, setup 2',
-    ]);
-  });
+      await expectExecSuccess();
+      const files = [
+        ...cli.stdout.matchAll(/pid (\d+): (shared \d+, setup \d+)/g),
+      ];
+      expect(new Set(files.map(([, pid]) => pid)).size).toBe(1);
+      expect(files.map(([, , evaluations]) => evaluations)).toEqual([
+        'shared 1, setup 1',
+        'shared 1, setup 2',
+      ]);
+    },
+  );
 
   // Runs the whole `sharing` fixture dir (one worker, isolate: false) and
   // asserts every file passes. The fixtures never assume a file execution order
