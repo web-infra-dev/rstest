@@ -3,6 +3,7 @@ import {
   default as nativeFs,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -2195,6 +2196,46 @@ describe('loadEsModule', () => {
 
     expect((fromB as { fromB: () => string }).fromB()).toBe('b:c');
     expect((fromC as { throughD: () => string }).throughD()).toBe('c');
+  });
+
+  it('should link external static imports sequentially so shared CJS/ESM dependencies do not race', async () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), 'rstest-link-seq-'));
+    try {
+      const orderFile = join(tmpDir, 'order.txt');
+      const first = join(tmpDir, 'first.mjs');
+      const second = join(tmpDir, 'second.mjs');
+      writeFileSync(
+        first,
+        `import { appendFileSync } from 'node:fs';\nimport { setTimeout } from 'node:timers/promises';\nappendFileSync(${JSON.stringify(orderFile)}, 'first:start\\n');\nawait setTimeout(25);\nappendFileSync(${JSON.stringify(orderFile)}, 'first:end\\n');\nexport default 'first';\n`,
+      );
+      writeFileSync(
+        second,
+        `import { appendFileSync } from 'node:fs';\nappendFileSync(${JSON.stringify(orderFile)}, 'second:start\\n');\nappendFileSync(${JSON.stringify(orderFile)}, 'second:end\\n');\nexport default 'second';\n`,
+      );
+
+      const mod = await loadModule({
+        codeContent: [
+          `import a from ${JSON.stringify(first)};`,
+          `import b from ${JSON.stringify(second)};`,
+          'export default [a, b];',
+        ].join('\n'),
+        distPath: '/virtual/dist/seq-link-test.mjs',
+        testPath: __filename,
+        rstestContext: {},
+        assetFiles: {},
+        interopDefault: true,
+      });
+
+      expect(mod.default).toEqual(['first', 'second']);
+      expect(readFileSync(orderFile, 'utf8').trim().split('\n')).toEqual([
+        'first:start',
+        'first:end',
+        'second:start',
+        'second:end',
+      ]);
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 
   it('should reject unsupported external formats instead of host-evaluating them', async () => {

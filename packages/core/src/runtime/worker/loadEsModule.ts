@@ -382,23 +382,28 @@ export const loadModule = async ({
   if (esmMode === EsmMode.Unlinked) return esm;
 
   if (esm.status === 'unlinked') {
-    await esm.link((specifier, referencingModule, extra) =>
-      defineRstestDynamicImport({
-        assetFiles,
-        testPath,
-        distPath: distPath || testPath,
-        runtimeDistPath,
-        interopDefault,
-        returnModule: true,
-        esmMode: EsmMode.Unlinked,
-        vmContext,
-        cacheCompilation,
-      })(
-        specifier,
-        extra.attributes as unknown as ImportCallOptions,
-        isRelativePath(specifier) ? referencingModule.identifier : undefined,
-      ),
-    );
+    let linkQueue: Promise<unknown> = Promise.resolve();
+    await esm.link((specifier, referencingModule, extra) => {
+      const linkResult = linkQueue.then(() =>
+        defineRstestDynamicImport({
+          assetFiles,
+          testPath,
+          distPath: distPath || testPath,
+          runtimeDistPath,
+          interopDefault,
+          returnModule: true,
+          esmMode: EsmMode.Unlinked,
+          vmContext,
+          cacheCompilation,
+        })(
+          specifier,
+          extra.attributes as unknown as ImportCallOptions,
+          isRelativePath(specifier) ? referencingModule.identifier : undefined,
+        ),
+      );
+      linkQueue = linkResult.catch(() => {});
+      return linkResult;
+    });
   }
 
   if (esm.status !== 'evaluated' && esm.status !== 'evaluating') {
