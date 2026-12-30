@@ -82,6 +82,38 @@ describe('class implementations called with new', () => {
     expect(MockClient.mock.instances[0]).toBe(client);
   });
 
+  it('does not change a subclass when the mock itself is constructed', () => {
+    const MockClient = rs.fn(Client).mockImplementation(FakeClient);
+    class RetryClient extends MockClient {
+      override connect() {
+        return `retry ${super.connect()}`;
+      }
+    }
+    const client = new RetryClient('/a');
+    new MockClient('/b');
+    MockClient.mockReset();
+    new MockClient('/c');
+
+    expect(client.connect()).toBe('retry fake /a');
+    expect(client).toBeInstanceOf(MockClient);
+    expect(new RetryClient('/d').connect()).toBe('retry client /d');
+  });
+
+  it('does not run a custom Symbol.hasInstance while constructing', () => {
+    class Strict {
+      status = 'strict';
+      static [Symbol.hasInstance](): boolean {
+        throw new Error('unexpected instanceof');
+      }
+    }
+    const MockStrict = rs.fn().mockImplementation(Strict);
+    const instance = new MockStrict();
+
+    expect(instance.status).toBe('strict');
+    expect(instance instanceof MockStrict).toBe(true);
+    expect(new (rs.fn(Strict))().status).toBe('strict');
+  });
+
   it('constructs built-in classes', async () => {
     const MockMap = rs.fn(Map);
     expect(new MockMap([['key', 1]]).get('key')).toBe(1);
@@ -150,6 +182,11 @@ describe('class implementations called with new', () => {
     expect(second.close()).toBe('/b');
     expect(first.close).toHaveBeenCalledTimes(1);
     expect(MockDatabase.prototype.close()).toBeUndefined();
+
+    class LocalDatabase extends (MockDatabase as typeof Database) {}
+    const local = new LocalDatabase('/c');
+    expect(local.connect()).toBe('fake /c');
+    expect(local.close()).toBe('/c');
   });
 
   it('replaces a class whose original methods are spied on', () => {
@@ -179,6 +216,15 @@ describe('class implementations called with new', () => {
     expect(client).toBeInstanceOf(outer);
     expect(inner.mock.instances[0]).toBe(client);
     expect(outer.mock.instances[0]).toBe(client);
+
+    const api = { Client };
+    const init = rs.fn(function (this: Client) {
+      this.status = 'function';
+    } as () => any);
+    rs.spyOn(api, 'Client').mockImplementation(init);
+    const initialized = new api.Client('/b');
+    expect(initialized.status).toBe('function');
+    expect(initialized).toBeInstanceOf(Client);
   });
 
   it('still requires new to call a class', () => {

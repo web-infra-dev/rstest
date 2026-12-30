@@ -139,6 +139,13 @@ const createSpyState = (
   const realmMockFactories = new MockWeakMap<object, RealmMockFactory>();
   const spyEntries = new MockWeakMap<FunctionLike, SpyEntry>();
 
+  // Another mock can be the implementation and run a class itself.
+  const buildsClass = (implementation: FunctionLike): boolean => {
+    if (isClassConstructor(implementation)) return true;
+    const next = spyEntries.get(implementation)?.peekImplementation();
+    return !!next && buildsClass(next);
+  };
+
   // A transparent proxy and its target must resolve to the same method mock.
   const instanceFactories = new MockWeakMap<object, InstanceMethodFactory>();
   const getRealmPromise = (): PromiseConstructor => {
@@ -679,7 +686,7 @@ const createSpyState = (
         const impl = takeImplementation();
         let instance: ReturnType<T> | undefined;
         if (new.target) {
-          if (impl && (isClassConstructor(impl) || spyEntries.has(impl))) {
+          if (impl && buildsClass(impl)) {
             classBuilder ??= createClassBuilder({
               mock: entry.mock,
               spy: spyImpl,
@@ -691,7 +698,7 @@ const createSpyState = (
             mockState.instances[callIndex] = built as ReturnType<T>;
             mockState.contexts[callIndex] = built as ThisParameterType<T>;
           } else {
-            classBuilder?.restorePrototype();
+            classBuilder?.unlinkSubclass(new.target);
             if (automockClass) isolateMethods(this as object);
           }
         }

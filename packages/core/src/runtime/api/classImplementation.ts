@@ -1,5 +1,7 @@
 import type { FunctionLike } from '../../types';
-import { MockWeakSet } from './mockRegistry';
+import { MockWeakMap, MockWeakSet } from './mockRegistry';
+
+const { isPrototypeOf } = Object.prototype;
 
 // Classes and built-in constructors have a read-only `prototype`, unlike plain
 // functions. This also recognizes a class from another realm.
@@ -12,7 +14,8 @@ export type ClassBuilder = {
     args: unknown[],
     newTarget: FunctionLike,
   ) => object;
-  restorePrototype: () => void;
+  /** Lets a subclass inherit from the mock again, for a function implementation. */
+  unlinkSubclass: (newTarget: FunctionLike) => void;
 };
 
 /**
@@ -20,7 +23,7 @@ export type ClassBuilder = {
  *
  * The class a mock was created with sits behind `mock.prototype`, so changes to
  * that prototype reach its instances. A replacement class builds its own
- * instances instead, so a later implementation cannot change existing ones.
+ * instances instead. Neither changes `mock.prototype`, which all users share.
  */
 export const createClassBuilder = ({
   mock,
@@ -35,27 +38,48 @@ export const createClassBuilder = ({
   /** Gives instances of an auto-mocked class their own method mocks. */
   isolatePrototype?: (prototype: object) => void;
 }): ClassBuilder => {
-  let defaultPrototype: object | undefined;
-  let originalParent: object | null | undefined;
+  // Prototypes that put a replacement class behind a subclass of the mock.
+  const replacements = new MockWeakMap<object, FunctionLike>();
   let instances: MockWeakSet<object> | undefined;
 
-  // An assigned prototype can belong to a real class, which must not change.
-  const getDefaultPrototype = () => {
-    const { prototype } = mock;
-    const owner = prototype?.constructor;
-    if (owner === spy || owner === mock) defaultPrototype = prototype;
-    return prototype === defaultPrototype ? defaultPrototype : undefined;
+  // Methods that the class does not define stay auto-mocked.
+  const createPrototype = (parent: object): object => {
+    const prototype: object = Object.create(parent);
+    for (const key of Reflect.ownKeys(mock.prototype)) {
+      if (key in prototype) continue;
+      Object.defineProperty(
+        prototype,
+        key,
+        Object.getOwnPropertyDescriptor(mock.prototype, key)!,
+      );
+    }
+    return prototype;
   };
 
-  const setPrototypeParent = (parent?: object) => {
-    if (!parent && originalParent === undefined) return;
-    const prototype = getDefaultPrototype();
-    if (!prototype) return;
-    if (originalParent === undefined) {
-      originalParent = Object.getPrototypeOf(prototype) as object | null;
+  // Finds the prototype in a subclass that inherits directly from the mock.
+  const findSubclassRoot = (newTarget: FunctionLike): object | undefined => {
+    let current: object | null | undefined = newTarget.prototype;
+    while (current) {
+      const parent = Object.getPrototypeOf(current) as object | null;
+      if (parent && (parent === mock.prototype || replacements.has(parent))) {
+        return current;
+      }
+      current = parent;
     }
-    Reflect.setPrototypeOf(prototype, parent ?? originalParent);
-    if (!parent) originalParent = undefined;
+    return undefined;
+  };
+
+  // `super` reads the parent of the subclass prototype, so a replacement class
+  // has to be linked there.
+  const linkSubclass = (root: object, implementation?: FunctionLike) => {
+    const linked = replacements.get(Object.getPrototypeOf(root));
+    if (linked === implementation) return;
+    let parent = mock.prototype;
+    if (implementation) {
+      parent = createPrototype(implementation.prototype);
+      replacements.set(parent, implementation);
+    }
+    Reflect.setPrototypeOf(root, parent);
   };
 
   // Keeps `instanceof mock` true for instances that do not inherit from it.
@@ -63,7 +87,7 @@ export const createClassBuilder = ({
     if (!instances) {
       const known = new MockWeakSet<object>();
       const hasInstance = mock[Symbol.hasInstance];
-      Object.defineProperty(mock, Symbol.hasInstance, {
+      Reflect.defineProperty(mock, Symbol.hasInstance, {
         configurable: true,
         value(this: FunctionLike, value: object) {
           return (
@@ -77,58 +101,48 @@ export const createClassBuilder = ({
     instances.add(instance);
   };
 
-  const createIsolatedTarget = (
-    base: FunctionLike,
-    isolate: (prototype: object) => void,
-  ): FunctionLike => {
-    const prototype: object = Object.create(base.prototype);
-    // Methods that the class does not define stay auto-mocked.
-    for (const key of Reflect.ownKeys(mock.prototype)) {
-      if (key in prototype) continue;
-      Object.defineProperty(
-        prototype,
-        key,
-        Object.getOwnPropertyDescriptor(mock.prototype, key)!,
-      );
-    }
-    isolate(prototype);
-    const target = function () {};
-    target.prototype = prototype;
-    return Object.setPrototypeOf(target, base);
-  };
-
   return {
     build: (implementation, args, newTarget) => {
       const isOriginal = implementation === original;
       const isDirect = newTarget.prototype === mock.prototype;
-      const isSubclass = !isDirect && newTarget.prototype instanceof mock;
-
-      // `super` in a subclass reads `mock.prototype`, so it has to lead to the
-      // class that builds the instance.
-      setPrototypeParent(
-        isSubclass && !isOriginal ? implementation.prototype : undefined,
-      );
+      const root = isDirect ? undefined : findSubclassRoot(newTarget);
 
       let target = newTarget;
-      if (isClassConstructor(implementation)) {
-        if (isOriginal && isDirect) {
-          // Built-ins such as Promise create derived objects through `constructor`.
-          const prototype = getDefaultPrototype();
-          if (prototype) prototype.constructor = implementation;
-        } else if (!isSubclass) {
-          target = implementation;
+      if (root) {
+        linkSubclass(root, isOriginal ? undefined : implementation);
+      } else if (isDirect && isOriginal) {
+        // Built-ins such as Promise create derived objects through `constructor`.
+        // An assigned prototype can belong to a real class, so leave it alone.
+        const owner = mock.prototype.constructor;
+        if (owner === spy || owner === mock) {
+          mock.prototype.constructor = implementation;
         }
+      } else {
+        target = implementation;
       }
       if (isolatePrototype) {
-        target = createIsolatedTarget(target, isolatePrototype);
+        const base = target;
+        target = function () {};
+        target.prototype = createPrototype(base.prototype);
+        isolatePrototype(target.prototype);
+        Object.setPrototypeOf(target, base);
       }
 
       const instance: object = Reflect.construct(implementation, args, target);
-      if (instance instanceof implementation && !(instance instanceof mock)) {
+      // `instanceof` could run a `Symbol.hasInstance` hook of the user's class.
+      // A constructor can also return an unrelated object, which is not tracked.
+      if (
+        !isPrototypeOf.call(mock.prototype, instance) &&
+        (!isClassConstructor(implementation) ||
+          isPrototypeOf.call(target.prototype, instance))
+      ) {
         addInstance(instance);
       }
       return instance;
     },
-    restorePrototype: () => setPrototypeParent(),
+    unlinkSubclass: (newTarget) => {
+      const root = findSubclassRoot(newTarget);
+      if (root) linkSubclass(root);
+    },
   };
 };
