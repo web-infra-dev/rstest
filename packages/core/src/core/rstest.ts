@@ -13,7 +13,6 @@ import { JUnitReporter } from '../reporter/junit';
 import { MdReporter } from '../reporter/md';
 import { VerboseReporter } from '../reporter/verbose';
 import {
-  markInternalReporter,
   markReporterSkipsCoveragePayload,
   reporterFileKey,
   resolveReproFlags,
@@ -485,7 +484,6 @@ async function createReporters(context: Rstest): Promise<Reporter[]> {
           if (!builtInReporterNeedsCoverage[name]) {
             markReporterSkipsCoveragePayload(instance);
           }
-          markInternalReporter(instance);
           result.push(instance);
           continue;
         }

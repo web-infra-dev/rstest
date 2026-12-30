@@ -1,7 +1,4 @@
-import {
-  markInternalReporter,
-  markReporterSkipsStreamFlush,
-} from '../reporter/utils';
+import { markReporterSkipsStreamFlush } from '../reporter/utils';
 import type { InternalContext, Reporter } from '../types';
 import type { TestRunResult, WatchOptions } from './types';
 
@@ -63,7 +60,6 @@ export function createResultReporter(
       removeCycleEndListener();
     },
   };
-  markInternalReporter(reporter);
   markReporterSkipsStreamFlush(reporter);
 
   return {

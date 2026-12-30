@@ -116,14 +116,8 @@ export const toReportDuration = (duration: Duration): ReportDuration => ({
 export const reporterFileKey = (project: string, testPath: string): string =>
   `${project}\u0000${testPath}`;
 
-// Only built-ins and the API result collector have fixed hooks. A custom
-// reporter can register more hooks after a worker has started.
-const internalReporters = new WeakSet<Reporter>();
-
-export function markInternalReporter(reporter: Reporter): void {
-  internalReporters.add(reporter);
-}
-
+// Hook subscriptions are inspected from the configured reporters at worker
+// dispatch time, so reporters must expose their hooks before execution starts.
 export function getWorkerReporterOptions(reporters: readonly Reporter[]): {
   skipFileReady: boolean;
   skipSuiteEvents: boolean;
@@ -131,14 +125,17 @@ export function getWorkerReporterOptions(reporters: readonly Reporter[]): {
   let skipFileReady = true;
   let skipSuiteEvents = true;
   for (const reporter of reporters) {
-    if (!internalReporters.has(reporter)) {
-      return { skipFileReady: false, skipSuiteEvents: false };
-    }
-    if ('onTestFileReady' in reporter) {
+    if (typeof reporter.onTestFileReady === 'function') {
       skipFileReady = false;
     }
-    if ('onTestSuiteStart' in reporter || 'onTestSuiteResult' in reporter) {
+    if (
+      typeof reporter.onTestSuiteStart === 'function' ||
+      typeof reporter.onTestSuiteResult === 'function'
+    ) {
       skipSuiteEvents = false;
+    }
+    if (!skipFileReady && !skipSuiteEvents) {
+      break;
     }
   }
   return { skipFileReady, skipSuiteEvents };
