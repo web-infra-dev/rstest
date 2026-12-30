@@ -1,9 +1,10 @@
 import { describe, expect, it, rs } from '@rstest/core';
-import type { BrowserInstanceConfig } from '@rstest/core';
+import type { BrowserInstanceConfig, TestFileInfo } from '@rstest/core';
 import {
   createFileCleanupTimeoutResult,
   type InternalContext,
   type InternalProjectContext,
+  type RawTestFileInfo,
   type RawTestFileResult,
   type TestFileResult,
 } from '@rstest/core/internal/browser';
@@ -55,7 +56,7 @@ const makeBrowserProject = (
         enabled: true,
         provider: 'playwright',
         headless: true,
-        screenshotFailures: false,
+        screenshotFailures: { clean: false },
         providerOptions: {},
         ...(instances ? { instances } : {}),
       },
@@ -77,7 +78,7 @@ const makeRawFileResult = (
 });
 
 describe('runBrowserController browser metadata', () => {
-  it('attaches structured browser identity for default-named, custom-named, and synthetic file results', async () => {
+  it('attaches structured browser identity across file start, ready, and normal/synthetic results', async () => {
     const webProject = makeBrowserProject('web');
     const appProject = makeBrowserProject('app', [
       { browserName: 'firefox' },
@@ -129,29 +130,61 @@ describe('runBrowserController browser metadata', () => {
       async ({ createDispatchRouter, handlers }) => {
         const router = createDispatchRouter();
 
-        const dispatchComplete = async (
+        const dispatchRunner = async (
           requestId: string,
-          payload: RawTestFileResult,
+          method: 'file-start' | 'file-ready' | 'file-complete',
+          args: unknown,
         ) => {
           const response = await router.dispatch({
             requestId,
             namespace: DISPATCH_NAMESPACE_RUNNER,
-            method: 'file-complete',
-            args: payload,
+            method,
+            args,
           });
           expect(response.error).toBeUndefined();
         };
 
-        await dispatchComplete(
+        await dispatchRunner('req-web-start', 'file-start', {
+          testPath: '/workspace/web/a.test.ts',
+          projectName: 'web',
+          instanceName: 'chromium',
+        });
+        await dispatchRunner('req-web-ready', 'file-ready', {
+          testId: getFileTaskId('/workspace/web/a.test.ts'),
+          testPath: '/workspace/web/a.test.ts',
+          project: 'web',
+          tests: [],
+        } satisfies RawTestFileInfo);
+        await dispatchRunner(
           'req-web-a',
+          'file-complete',
           makeRawFileResult('web', '/workspace/web/a.test.ts'),
         );
-        await dispatchComplete(
+        await dispatchRunner(
           'req-app-firefox',
+          'file-complete',
           makeRawFileResult('app (firefox)', '/workspace/app/main.test.ts'),
         );
-        await dispatchComplete(
+        await dispatchRunner('req-app-mobile-start', 'file-start', {
+          testPath: '/workspace/app/main.test.ts',
+          projectName: 'app',
+          instanceName: 'mobile',
+        });
+        await dispatchRunner('req-app-mobile-ready', 'file-ready', {
+          testId: getFileTaskId('/workspace/app/main.test.ts'),
+          testPath: '/workspace/app/main.test.ts',
+          project: 'app (mobile)',
+          // Host must overwrite any client-supplied browser metadata.
+          browser: {
+            name: 'webkit',
+            provider: 'spoofed',
+            instanceName: 'spoofed',
+          },
+          tests: [],
+        } satisfies RawTestFileInfo);
+        await dispatchRunner(
           'req-app-mobile',
+          'file-complete',
           makeRawFileResult('app (mobile)', '/workspace/app/main.test.ts', {
             // Host must overwrite any client-supplied browser metadata.
             browser: {
@@ -182,6 +215,8 @@ describe('runBrowserController browser metadata', () => {
       },
     );
 
+    const startedFiles: TestFileInfo[] = [];
+    const readyFiles: TestFileInfo[] = [];
     const reportedFiles: TestFileResult[] = [];
     const context = {
       command: 'run',
@@ -189,6 +224,12 @@ describe('runBrowserController browser metadata', () => {
       projects: [webProject, appProject],
       reporters: [
         {
+          onTestFileStart(file: TestFileInfo) {
+            startedFiles.push(file);
+          },
+          onTestFileReady(file: TestFileInfo) {
+            readyFiles.push(file);
+          },
           onTestFileResult(file: TestFileResult) {
             reportedFiles.push(file);
           },
@@ -275,7 +316,44 @@ describe('runBrowserController browser metadata', () => {
       },
     ]);
 
+    const expectedFileInfos = [
+      {
+        project: 'web',
+        testPath: '/workspace/web/a.test.ts',
+        browser: {
+          name: 'chromium',
+          provider: 'playwright',
+          instanceName: 'chromium',
+        },
+      },
+      {
+        project: 'app (mobile)',
+        testPath: '/workspace/app/main.test.ts',
+        browser: {
+          name: 'chromium',
+          provider: 'playwright',
+          instanceName: 'mobile',
+        },
+      },
+    ];
+    expect(
+      startedFiles.map(({ project, testPath, browser }) => ({
+        project,
+        testPath,
+        browser,
+      })),
+    ).toEqual(expectedFileInfos);
+    expect(
+      readyFiles.map(({ project, testPath, browser }) => ({
+        project,
+        testPath,
+        browser,
+      })),
+    ).toEqual(expectedFileInfos);
+
     expect(runResult?.results).toEqual(reportedFiles);
+    expect(startedFiles[1]?.browser).not.toBe(readyFiles[1]?.browser);
+    expect(readyFiles[1]?.browser).not.toBe(reportedFiles[2]?.browser);
     expect(reportedFiles[2]?.browser).not.toBe(reportedFiles[3]?.browser);
   });
 });

@@ -161,14 +161,23 @@ type TestRunMode = 'run' | 'skip' | 'todo' | 'only';
 
 type TestInfo = TestCaseInfo | (TestSuiteInfo & { tests: TestInfo[] });
 
+type BrowserInfo = {
+  name: BrowserName; // Browser engine name ('chromium' | 'firefox' | 'webkit').
+  provider: string; // Browser provider name (for example, 'playwright').
+  instanceName: string; // Effective instance name (browser.instances[].name, or name when omitted).
+};
+
 interface TestFileInfo {
   testId: string;
   testPath: string;
   relativeTestPath: string;
   project: string;
+  browser?: BrowserInfo; // Present for files executed in Browser Mode.
   tests: TestInfo[];
 }
 ```
+
+`browser` and `BrowserInfo` <ApiMeta sup addedVersion="1.0.2" /> provide structured browser identity metadata for files executed in Browser Mode (and are absent in Node mode). `BrowserInfo` is exported from `@rstest/core`.
 
 ### TestSuiteInfo
 
@@ -277,15 +286,9 @@ Passed to `onTestFileResult` and included in `onTestRunEnd`. Extends `TestResult
 - **Type:**
 
 ```ts
-type TestFileBrowserInfo = {
-  name: BrowserName; // Browser engine name ('chromium' | 'firefox' | 'webkit').
-  provider: string; // Browser provider name (for example, 'playwright').
-  instanceName: string; // Effective instance name (browser.instances[].name, or name when omitted).
-};
-
 interface TestFileResult extends TestResult {
   loadDuration?: number;
-  browser?: TestFileBrowserInfo; // Present for files executed in Browser Mode.
+  browser?: BrowserInfo; // Present for files executed in Browser Mode.
   results: TestResult[];
   summary: {
     total: number;
@@ -300,7 +303,7 @@ interface TestFileResult extends TestResult {
 }
 ```
 
-`browser` and `TestFileBrowserInfo` <ApiMeta sup addedVersion="1.0.2" /> provide structured browser identity metadata for files executed in Browser Mode (and are absent in Node mode). `TestFileBrowserInfo` is exported from `@rstest/core`.
+`browser` <ApiMeta sup addedVersion="1.0.2" /> carries the same [`BrowserInfo`](#testfileinfo) metadata as `TestFileInfo.browser` for files executed in Browser Mode, and is absent in Node mode.
 
 #### File timing
 

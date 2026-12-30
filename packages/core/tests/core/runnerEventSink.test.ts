@@ -583,8 +583,18 @@ describe('createRunnerEventSink', () => {
     ]);
   });
 
-  it('preserves browser metadata on TestFileResult and omits it for Node results', async () => {
+  it('preserves browser metadata on file start, ready, and result and omits it for Node files', async () => {
     const { context, projectConfig, calls } = makeContext();
+    const startedFiles: unknown[] = [];
+    const readyFiles: unknown[] = [];
+    context.reporters.push({
+      onTestFileStart(file) {
+        startedFiles.push(file);
+      },
+      onTestFileReady(file) {
+        readyFiles.push(file);
+      },
+    });
     const sink = createRunnerEventSink(context, projectConfig);
 
     const browserInfo = {
@@ -592,6 +602,15 @@ describe('createRunnerEventSink', () => {
       provider: 'playwright',
       instanceName: 'mobile',
     };
+    const browserFileInfo = {
+      testId: 'file:/root/web.test.ts',
+      testPath: '/root/web.test.ts',
+      project: 'web (mobile)',
+      browser: browserInfo,
+      tests: [],
+    };
+    await sink.onTestFileStart(browserFileInfo);
+    await sink.onTestFileReady(browserFileInfo);
     const browserFile = await sink.onTestFileResult({
       testId: 'file:/root/web.test.ts',
       testPath: '/root/web.test.ts',
@@ -602,11 +621,27 @@ describe('createRunnerEventSink', () => {
       results: [],
     });
 
+    expect(startedFiles[0]).toMatchObject({
+      project: 'web (mobile)',
+      browser: browserInfo,
+    });
+    expect(readyFiles[0]).toMatchObject({
+      project: 'web (mobile)',
+      browser: browserInfo,
+    });
     expect(browserFile.project).toBe('web (mobile)');
     expect(browserFile.browser).toEqual(browserInfo);
     expect(calls.reporterFileResult[0]).toEqual(browserFile);
     expect(calls.stateFileResult[0]).toEqual(browserFile);
 
+    const nodeFileInfo = {
+      testId: 'file:/root/node.test.ts',
+      testPath: '/root/node.test.ts',
+      project: 'node',
+      tests: [],
+    };
+    await sink.onTestFileStart(nodeFileInfo);
+    await sink.onTestFileReady(nodeFileInfo);
     const nodeFile = await sink.onTestFileResult({
       testId: 'file:/root/node.test.ts',
       testPath: '/root/node.test.ts',
@@ -616,6 +651,8 @@ describe('createRunnerEventSink', () => {
       results: [],
     });
 
+    expect(startedFiles[1]).not.toHaveProperty('browser');
+    expect(readyFiles[1]).not.toHaveProperty('browser');
     expect(nodeFile.project).toBe('node');
     expect(nodeFile.browser).toBeUndefined();
     expect(nodeFile).not.toHaveProperty('browser');

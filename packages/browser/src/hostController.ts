@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import {
+  type BrowserInfo,
   type BrowserTestRunOptions,
   type BrowserTestRunResult,
   buildBrowserCoverageMap,
@@ -37,7 +38,6 @@ import {
   type SerializedError,
   toError,
   toSelectedTestFile,
-  type TestFileBrowserInfo,
   type TestFileResult,
   type TestResult,
 } from '@rstest/core/internal/browser';
@@ -1388,7 +1388,7 @@ export const runBrowserController = async (
       }),
     ]),
   );
-  const browserInfoByReportedName = new Map<string, TestFileBrowserInfo>(
+  const browserInfoByReportedName = new Map<string, BrowserInfo>(
     projectRuntimeConfigs.map((row) => [
       row.reportedName,
       {
@@ -1399,6 +1399,9 @@ export const runBrowserController = async (
       },
     ]),
   );
+  const browserInfoForProjectName = (projectName: string): BrowserInfo => ({
+    ...browserInfoByReportedName.get(projectName)!,
+  });
   // Every per-file wire payload carries its owning project name, so routing
   // never derives a project from a test path — concurrent projects can run the
   // same file, and a path-keyed lookup would attribute events to the wrong one.
@@ -1590,10 +1593,12 @@ export const runBrowserController = async (
     // The client sends `{ testPath, projectName, instanceName }`; the sink
     // adapter builds the `TestFileInfo` the reporters and stateManager expect,
     // under the row's reported project name.
-    await sinkForProjectName(project).onTestFileStart({
+    const sink = sinkForProjectName(project);
+    await sink.onTestFileStart({
       testId: getFileTaskId(payload.testPath),
       testPath: payload.testPath,
       project,
+      browser: browserInfoForProjectName(project),
       tests: [],
     });
   };
@@ -1604,7 +1609,11 @@ export const runBrowserController = async (
     phaseTrackers
       ?.get(reporterFileKey(payload.project, payload.testPath))
       ?.transition('tests');
-    await sinkForProjectName(payload.project).onTestFileReady(payload);
+    const sink = sinkForProjectName(payload.project);
+    await sink.onTestFileReady({
+      ...payload,
+      browser: browserInfoForProjectName(payload.project),
+    });
   };
 
   const handleTestSuiteStart = async (
@@ -1738,10 +1747,9 @@ export const runBrowserController = async (
     });
 
     const sink = sinkForProjectName(payload.project);
-    const browser = browserInfoByReportedName.get(payload.project)!;
     const result = await sink.onTestFileResult({
       ...payload,
-      browser: { ...browser },
+      browser: browserInfoForProjectName(payload.project),
     });
     reporterResults.push(result);
     context.updateReporterResultState([result], result.results);

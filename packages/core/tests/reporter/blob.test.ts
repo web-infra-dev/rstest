@@ -8,6 +8,7 @@ import { mergeReports } from '../../src/core/mergeReports';
 import type { Rstest } from '../../src/core/rstest';
 import type {
   Reporter,
+  TestFileInfo,
   TestFileResult,
   TestRunEndPayload,
 } from '../../src/types';
@@ -49,7 +50,7 @@ describe('blob wire-format', () => {
     expect(blob.results).toEqual([]);
   });
 
-  it('preserves browser metadata on TestFileResult through BlobReporter and mergeReports replay', async ({
+  it('preserves browser metadata on TestFileInfo and TestFileResult through BlobReporter and mergeReports replay', async ({
     onTestFinished,
   }) => {
     const rootPath = mkdtempSync(join(tmpdir(), 'rstest-blob-browser-info-'));
@@ -57,27 +58,43 @@ describe('blob wire-format', () => {
     const config = withDefaultConfig({});
     const reporter = new BlobReporter({ rootPath, config });
 
-    const browserFile: TestFileResult = {
+    const browserInfo = {
+      name: 'chromium' as const,
+      provider: 'playwright',
+      instanceName: 'mobile',
+    };
+    const browserFileInfo: TestFileInfo = {
       testId: `file:${join(rootPath, 'web.test.ts')}`,
       testPath: join(rootPath, 'web.test.ts'),
       relativeTestPath: 'web.test.ts',
       project: 'web (mobile)',
-      name: '',
-      fullName: '',
-      status: 'passed',
-      browser: {
-        name: 'chromium',
-        provider: 'playwright',
-        instanceName: 'mobile',
-      },
-      results: [],
-      summary: emptyFileSummary,
+      browser: browserInfo,
+      tests: [],
     };
-    const nodeFile: TestFileResult = {
+    const nodeFileInfo: TestFileInfo = {
       testId: `file:${join(rootPath, 'node.test.ts')}`,
       testPath: join(rootPath, 'node.test.ts'),
       relativeTestPath: 'node.test.ts',
       project: 'node',
+      tests: [],
+    };
+    const browserFile: TestFileResult = {
+      testId: browserFileInfo.testId,
+      testPath: browserFileInfo.testPath,
+      relativeTestPath: browserFileInfo.relativeTestPath,
+      project: browserFileInfo.project,
+      name: '',
+      fullName: '',
+      status: 'passed',
+      browser: browserInfo,
+      results: [],
+      summary: emptyFileSummary,
+    };
+    const nodeFile: TestFileResult = {
+      testId: nodeFileInfo.testId,
+      testPath: nodeFileInfo.testPath,
+      relativeTestPath: nodeFileInfo.relativeTestPath,
+      project: nodeFileInfo.project,
       name: '',
       fullName: '',
       status: 'passed',
@@ -99,14 +116,26 @@ describe('blob wire-format', () => {
         },
       ],
     });
+    reporter.onTestFileStart(browserFileInfo);
+    reporter.onTestFileReady(browserFileInfo);
+    reporter.onTestFileStart(nodeFileInfo);
+    reporter.onTestFileReady(nodeFileInfo);
     await reporter.onTestRunEnd({
       ...emptyRunEndPayload,
       results: [browserFile, nodeFile],
     });
 
+    const replayedStarts: TestFileInfo[] = [];
+    const replayedReadies: TestFileInfo[] = [];
     const replayedFiles: TestFileResult[] = [];
     let runEndPayload: TestRunEndPayload | undefined;
     const captureReporter: Reporter = {
+      onTestFileStart(file) {
+        replayedStarts.push(file);
+      },
+      onTestFileReady(file) {
+        replayedReadies.push(file);
+      },
       onTestFileResult(file) {
         replayedFiles.push(file);
       },
@@ -127,24 +156,32 @@ describe('blob wire-format', () => {
 
     await mergeReports(mergeContext);
 
+    expect(replayedStarts).toHaveLength(2);
+    expect(replayedStarts[0]).toMatchObject({
+      project: 'web (mobile)',
+      browser: browserInfo,
+    });
+    expect(replayedStarts[1]?.project).toBe('node');
+    expect(replayedStarts[1]).not.toHaveProperty('browser');
+
+    expect(replayedReadies).toHaveLength(2);
+    expect(replayedReadies[0]).toMatchObject({
+      project: 'web (mobile)',
+      browser: browserInfo,
+    });
+    expect(replayedReadies[1]?.project).toBe('node');
+    expect(replayedReadies[1]).not.toHaveProperty('browser');
+
     expect(replayedFiles).toHaveLength(2);
     expect(replayedFiles[0]).toMatchObject({
       project: 'web (mobile)',
-      browser: {
-        name: 'chromium',
-        provider: 'playwright',
-        instanceName: 'mobile',
-      },
+      browser: browserInfo,
     });
     expect(replayedFiles[1]?.project).toBe('node');
     expect(replayedFiles[1]).not.toHaveProperty('browser');
 
     expect(runEndPayload?.results).toHaveLength(2);
-    expect(runEndPayload?.results[0]?.browser).toEqual({
-      name: 'chromium',
-      provider: 'playwright',
-      instanceName: 'mobile',
-    });
+    expect(runEndPayload?.results[0]?.browser).toEqual(browserInfo);
     expect(runEndPayload?.results[1]).not.toHaveProperty('browser');
   });
 

@@ -210,10 +210,21 @@ export type RawTestInfo =
 
 export type TestInfo = TestCaseInfo | (TestSuiteInfo & { tests: TestInfo[] });
 
+export type BrowserInfo = {
+  /** Browser engine name (`'chromium' | 'firefox' | 'webkit'`). */
+  name: BrowserName;
+  /** Browser provider name (e.g. `'playwright'`). */
+  provider: string;
+  /** Effective instance name (`browser.instances[].name`, or `name` when omitted). */
+  instanceName: string;
+};
+
 export type RawTestFileInfo<Info extends RawTestInfo = RawTestInfo> = {
   testId: string;
   testPath: TestPath;
   project: string;
+  /** Browser identity metadata for files executed in Browser Mode. Absent in Node mode. */
+  browser?: BrowserInfo;
   tests: Info[];
 };
 
@@ -293,15 +304,6 @@ export type TestFileSummary = {
   flaky: number;
 };
 
-export type TestFileBrowserInfo = {
-  /** Browser engine name (`'chromium' | 'firefox' | 'webkit'`). */
-  name: BrowserName;
-  /** Browser provider name (e.g. `'playwright'`). */
-  provider: string;
-  /** Effective instance name (`browser.instances[].name`, or `name` when omitted). */
-  instanceName: string;
-};
-
 type BaseTestFileResult<
   Result extends RawTestResult = RawTestResult,
   Base extends RawTestResult = RawTestResult,
@@ -313,7 +315,7 @@ type BaseTestFileResult<
    */
   loadDuration?: number;
   /** Browser identity metadata for files executed in Browser Mode. Absent in Node mode. */
-  browser?: TestFileBrowserInfo;
+  browser?: BrowserInfo;
   results: Result[];
   snapshotResult?: SnapshotResult;
   /** Best-effort: semantics may change independently of the stable reporter contract. */

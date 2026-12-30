@@ -140,6 +140,7 @@ export type { Rspack } from '@rsbuild/core';
 
 export type {
   Assertion,
+  BrowserInfo,
   DescribeAPI as Describe,
   DiffSnapshotOptions,
   AsymmetricMatchersContaining,
@@ -186,7 +187,6 @@ export type {
   TestContext,
   TestAPIs,
   TestForFn,
-  TestFileBrowserInfo,
   TestFileInfo,
   TestFileResult,
   TestInfo,
