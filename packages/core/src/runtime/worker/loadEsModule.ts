@@ -100,6 +100,7 @@ const defineRstestDynamicImport =
     runtimeDistPath,
     vmContext,
     cacheCompilation,
+    queueNativeImport,
   }: {
     esmMode: EsmMode;
     assetFiles: AssetFiles;
@@ -111,6 +112,7 @@ const defineRstestDynamicImport =
     interopDefault: boolean;
     vmContext?: vm.Context;
     cacheCompilation: boolean;
+    queueNativeImport?: <T>(fn: () => Promise<T>) => Promise<T>;
   }) =>
   async (
     specifier: string,
@@ -184,18 +186,21 @@ const defineRstestDynamicImport =
       }
     }
 
-    return finalizeDynamicImport({
-      modulePath: resolveImportSpecifier({
-        specifier,
-        origin,
-        testPath,
+    const finalize = () =>
+      finalizeDynamicImport({
+        modulePath: resolveImportSpecifier({
+          specifier,
+          origin,
+          testPath,
+          vmContext,
+        }),
+        importAttributes,
+        interopDefault,
+        returnModule,
         vmContext,
-      }),
-      importAttributes,
-      interopDefault,
-      returnModule,
-      vmContext,
-    });
+      });
+
+    return queueNativeImport ? queueNativeImport(finalize) : finalize();
   };
 
 const esmCaches = createVmContextCache<SourceTextModule>();
@@ -383,27 +388,31 @@ export const loadModule = async ({
 
   if (esm.status === 'unlinked') {
     let linkQueue: Promise<unknown> = Promise.resolve();
-    await esm.link((specifier, referencingModule, extra) => {
-      const linkResult = linkQueue.then(() =>
-        defineRstestDynamicImport({
-          assetFiles,
-          testPath,
-          distPath: distPath || testPath,
-          runtimeDistPath,
-          interopDefault,
-          returnModule: true,
-          esmMode: EsmMode.Unlinked,
-          vmContext,
-          cacheCompilation,
-        })(
-          specifier,
-          extra.attributes as unknown as ImportCallOptions,
-          isRelativePath(specifier) ? referencingModule.identifier : undefined,
-        ),
-      );
-      linkQueue = linkResult.catch(() => {});
-      return linkResult;
-    });
+    const queueNativeImport = !vmContext
+      ? <T>(fn: () => Promise<T>): Promise<T> => {
+          const next = linkQueue.then(fn);
+          linkQueue = next.catch(() => {});
+          return next;
+        }
+      : undefined;
+    await esm.link((specifier, referencingModule, extra) =>
+      defineRstestDynamicImport({
+        assetFiles,
+        testPath,
+        distPath: distPath || testPath,
+        runtimeDistPath,
+        interopDefault,
+        returnModule: true,
+        esmMode: EsmMode.Unlinked,
+        vmContext,
+        cacheCompilation,
+        queueNativeImport,
+      })(
+        specifier,
+        extra.attributes as unknown as ImportCallOptions,
+        isRelativePath(specifier) ? referencingModule.identifier : undefined,
+      ),
+    );
   }
 
   if (esm.status !== 'evaluated' && esm.status !== 'evaluating') {

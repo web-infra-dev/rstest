@@ -82,3 +82,22 @@ it('loads Node builtins in CommonJS output', async () => {
 
   await expectExecSuccess();
 });
+
+it.for(['forks', 'threads'])(
+  'loads external ESM and CJS consumers sharing an ES module under %s',
+  async (pool, { onTestFinished }) => {
+    const { expectExecSuccess } = await runRstestCli({
+      command: 'rstest',
+      args: [
+        'run',
+        '--config',
+        './fixtures/rstest.sharedEsm.config.mts',
+        '--pool',
+        pool,
+      ],
+      options: { nodeOptions: { cwd: __dirname } },
+      onTestFinished,
+    });
+    await expectExecSuccess();
+  },
+);

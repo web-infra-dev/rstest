@@ -3,7 +3,6 @@ import {
   default as nativeFs,
   mkdirSync,
   mkdtempSync,
-  readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -2201,23 +2200,24 @@ describe('loadEsModule', () => {
   it('should link external static imports sequentially so shared CJS/ESM dependencies do not race', async () => {
     const tmpDir = mkdtempSync(join(tmpdir(), 'rstest-link-seq-'));
     try {
-      const orderFile = join(tmpDir, 'order.txt');
-      const first = join(tmpDir, 'first.mjs');
-      const second = join(tmpDir, 'second.mjs');
+      const shared = join(tmpDir, 'shared.mjs');
+      const esmConsumer = join(tmpDir, 'esm-consumer.mjs');
+      const cjsConsumer = join(tmpDir, 'cjs-consumer.cjs');
+      writeFileSync(shared, "export const value = 'shared-ok';\n");
       writeFileSync(
-        first,
-        `import { appendFileSync } from 'node:fs';\nimport { setTimeout } from 'node:timers/promises';\nappendFileSync(${JSON.stringify(orderFile)}, 'first:start\\n');\nawait setTimeout(25);\nappendFileSync(${JSON.stringify(orderFile)}, 'first:end\\n');\nexport default 'first';\n`,
+        esmConsumer,
+        "import { value } from './shared.mjs';\nexport default value;\n",
       );
       writeFileSync(
-        second,
-        `import { appendFileSync } from 'node:fs';\nappendFileSync(${JSON.stringify(orderFile)}, 'second:start\\n');\nappendFileSync(${JSON.stringify(orderFile)}, 'second:end\\n');\nexport default 'second';\n`,
+        cjsConsumer,
+        "module.exports = require('./shared.mjs').value;\n",
       );
 
       const mod = await loadModule({
         codeContent: [
-          `import a from ${JSON.stringify(first)};`,
-          `import b from ${JSON.stringify(second)};`,
-          'export default [a, b];',
+          `import fromEsm from ${JSON.stringify(esmConsumer)};`,
+          `import fromCjs from ${JSON.stringify(cjsConsumer)};`,
+          'export default [fromEsm, fromCjs];',
         ].join('\n'),
         distPath: '/virtual/dist/seq-link-test.mjs',
         testPath: __filename,
@@ -2226,13 +2226,7 @@ describe('loadEsModule', () => {
         interopDefault: true,
       });
 
-      expect(mod.default).toEqual(['first', 'second']);
-      expect(readFileSync(orderFile, 'utf8').trim().split('\n')).toEqual([
-        'first:start',
-        'first:end',
-        'second:start',
-        'second:end',
-      ]);
+      expect(mod.default).toEqual(['shared-ok', 'shared-ok']);
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }
