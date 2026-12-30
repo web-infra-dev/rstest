@@ -27,7 +27,7 @@ Rstest 内置支持 CSS 和 CSS Modules。在 Node.js 测试（包括 jsdom 和 
 
 上述兜底行为同样适用于 `.module.less`、`.module.scss` 和 `.module.sass`：默认导出为 `{}`，因此 `styles.button` 的值为 `undefined`。需要真实 class name 映射时，请启用预处理器 plugin；希望用属性名作为类名时，可以[替换样式导入](#在逻辑测试中替换样式)。
 
-用户配置的 loader、alias 和资源类型会保留原有行为。带 query 的导入（如 `?raw` 或 `?url`）需要对应的 plugin 或规则，不会触发该兜底逻辑。样式文件仍须存在，这一机制不会替换无法解析的导入。
+用户配置的 loader、alias 和资源类型会保留原有行为。带 query 的导入不会触发兜底逻辑。例如，`./style.less?raw` 无需 Less 插件即可返回源文件内容，而 `./style.less?inline` 需要匹配的插件或规则。样式文件仍须存在。
 
 例如，`.css` 和 `.module.css` 无需额外配置即可导入：
 

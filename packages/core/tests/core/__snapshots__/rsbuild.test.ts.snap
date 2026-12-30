@@ -45,7 +45,16 @@ exports[`prepareRsbuild > should generate rspack config correctly (esm output) 1
         "resolve": {
           "fullySpecified": false,
         },
-        "test": /\\\\\\.m\\?js/,
+        "test": /\\\\\\.m\\?js\\$/,
+      },
+      {
+        "as": "[resource-path].text",
+        "dependency": [
+          "esm",
+          "commonjs",
+        ],
+        "resourceQuery": /\\[\\?&\\]raw\\(\\?:&\\|=\\|\\$\\)/,
+        "type": "asset/source",
       },
       {
         "dependency": {
@@ -184,10 +193,6 @@ exports[`prepareRsbuild > should generate rspack config correctly (esm output) 1
             ],
           },
           {
-            "resourceQuery": /\\[\\?&\\]raw\\(\\?:&\\|=\\|\\$\\)/,
-            "type": "asset/source",
-          },
-          {
             "use": [
               {
                 "loader": "builtin:swc-loader",
@@ -295,10 +300,6 @@ exports[`prepareRsbuild > should generate rspack config correctly (esm output) 1
             "type": "asset/inline",
           },
           {
-            "resourceQuery": /\\[\\?&\\]raw\\(\\?:&\\|=\\|\\$\\)/,
-            "type": "asset/source",
-          },
-          {
             "generator": {
               "filename": "static/image/[name].[contenthash:10][ext]",
             },
@@ -324,10 +325,6 @@ exports[`prepareRsbuild > should generate rspack config correctly (esm output) 1
           {
             "resourceQuery": /\\[\\?&\\]inline\\(\\?:&\\|=\\|\\$\\)/,
             "type": "asset/inline",
-          },
-          {
-            "resourceQuery": /\\[\\?&\\]raw\\(\\?:&\\|=\\|\\$\\)/,
-            "type": "asset/source",
           },
           {
             "generator": {
@@ -357,10 +354,6 @@ exports[`prepareRsbuild > should generate rspack config correctly (esm output) 1
             "type": "asset/inline",
           },
           {
-            "resourceQuery": /\\[\\?&\\]raw\\(\\?:&\\|=\\|\\$\\)/,
-            "type": "asset/source",
-          },
-          {
             "generator": {
               "filename": "static/media/[name].[contenthash:10][ext]",
             },
@@ -386,10 +379,6 @@ exports[`prepareRsbuild > should generate rspack config correctly (esm output) 1
           {
             "resourceQuery": /\\[\\?&\\]inline\\(\\?:&\\|=\\|\\$\\)/,
             "type": "asset/inline",
-          },
-          {
-            "resourceQuery": /\\[\\?&\\]raw\\(\\?:&\\|=\\|\\$\\)/,
-            "type": "asset/source",
           },
           {
             "generator": {
@@ -419,10 +408,6 @@ exports[`prepareRsbuild > should generate rspack config correctly (esm output) 1
             "type": "asset/inline",
           },
           {
-            "resourceQuery": /\\[\\?&\\]raw\\(\\?:&\\|=\\|\\$\\)/,
-            "type": "asset/source",
-          },
-          {
             "generator": {
               "filename": "static/assets/[name].[contenthash:10][ext]",
             },
@@ -435,15 +420,6 @@ exports[`prepareRsbuild > should generate rspack config correctly (esm output) 1
           },
         ],
         "test": /\\\\\\.\\(\\?:webmanifest\\|pdf\\|txt\\)\\$/i,
-      },
-      {
-        "oneOf": [
-          {
-            "resourceQuery": /\\[\\?&\\]raw\\(\\?:&\\|=\\|\\$\\)/,
-            "type": "asset/source",
-          },
-        ],
-        "test": /\\\\\\.json\\$/i,
       },
       {
         "dependency": "url",
@@ -721,7 +697,16 @@ exports[`prepareRsbuild > should generate rspack config correctly (jsdom) 1`] = 
         "resolve": {
           "fullySpecified": false,
         },
-        "test": /\\\\\\.m\\?js/,
+        "test": /\\\\\\.m\\?js\\$/,
+      },
+      {
+        "as": "[resource-path].text",
+        "dependency": [
+          "esm",
+          "commonjs",
+        ],
+        "resourceQuery": /\\[\\?&\\]raw\\(\\?:&\\|=\\|\\$\\)/,
+        "type": "asset/source",
       },
       {
         "dependency": {
@@ -860,10 +845,6 @@ exports[`prepareRsbuild > should generate rspack config correctly (jsdom) 1`] = 
             ],
           },
           {
-            "resourceQuery": /\\[\\?&\\]raw\\(\\?:&\\|=\\|\\$\\)/,
-            "type": "asset/source",
-          },
-          {
             "use": [
               {
                 "loader": "builtin:swc-loader",
@@ -971,10 +952,6 @@ exports[`prepareRsbuild > should generate rspack config correctly (jsdom) 1`] = 
             "type": "asset/inline",
           },
           {
-            "resourceQuery": /\\[\\?&\\]raw\\(\\?:&\\|=\\|\\$\\)/,
-            "type": "asset/source",
-          },
-          {
             "generator": {
               "filename": "static/image/[name].[contenthash:10][ext]",
             },
@@ -1000,10 +977,6 @@ exports[`prepareRsbuild > should generate rspack config correctly (jsdom) 1`] = 
           {
             "resourceQuery": /\\[\\?&\\]inline\\(\\?:&\\|=\\|\\$\\)/,
             "type": "asset/inline",
-          },
-          {
-            "resourceQuery": /\\[\\?&\\]raw\\(\\?:&\\|=\\|\\$\\)/,
-            "type": "asset/source",
           },
           {
             "generator": {
@@ -1033,10 +1006,6 @@ exports[`prepareRsbuild > should generate rspack config correctly (jsdom) 1`] = 
             "type": "asset/inline",
           },
           {
-            "resourceQuery": /\\[\\?&\\]raw\\(\\?:&\\|=\\|\\$\\)/,
-            "type": "asset/source",
-          },
-          {
             "generator": {
               "filename": "static/media/[name].[contenthash:10][ext]",
             },
@@ -1062,10 +1031,6 @@ exports[`prepareRsbuild > should generate rspack config correctly (jsdom) 1`] = 
           {
             "resourceQuery": /\\[\\?&\\]inline\\(\\?:&\\|=\\|\\$\\)/,
             "type": "asset/inline",
-          },
-          {
-            "resourceQuery": /\\[\\?&\\]raw\\(\\?:&\\|=\\|\\$\\)/,
-            "type": "asset/source",
           },
           {
             "generator": {
@@ -1095,10 +1060,6 @@ exports[`prepareRsbuild > should generate rspack config correctly (jsdom) 1`] = 
             "type": "asset/inline",
           },
           {
-            "resourceQuery": /\\[\\?&\\]raw\\(\\?:&\\|=\\|\\$\\)/,
-            "type": "asset/source",
-          },
-          {
             "generator": {
               "filename": "static/assets/[name].[contenthash:10][ext]",
             },
@@ -1111,15 +1072,6 @@ exports[`prepareRsbuild > should generate rspack config correctly (jsdom) 1`] = 
           },
         ],
         "test": /\\\\\\.\\(\\?:webmanifest\\|pdf\\|txt\\)\\$/i,
-      },
-      {
-        "oneOf": [
-          {
-            "resourceQuery": /\\[\\?&\\]raw\\(\\?:&\\|=\\|\\$\\)/,
-            "type": "asset/source",
-          },
-        ],
-        "test": /\\\\\\.json\\$/i,
       },
       {
         "dependency": "url",
@@ -1384,7 +1336,16 @@ exports[`prepareRsbuild > should generate rspack config correctly (node) 1`] = `
         "resolve": {
           "fullySpecified": false,
         },
-        "test": /\\\\\\.m\\?js/,
+        "test": /\\\\\\.m\\?js\\$/,
+      },
+      {
+        "as": "[resource-path].text",
+        "dependency": [
+          "esm",
+          "commonjs",
+        ],
+        "resourceQuery": /\\[\\?&\\]raw\\(\\?:&\\|=\\|\\$\\)/,
+        "type": "asset/source",
       },
       {
         "dependency": {
@@ -1523,10 +1484,6 @@ exports[`prepareRsbuild > should generate rspack config correctly (node) 1`] = `
             ],
           },
           {
-            "resourceQuery": /\\[\\?&\\]raw\\(\\?:&\\|=\\|\\$\\)/,
-            "type": "asset/source",
-          },
-          {
             "use": [
               {
                 "loader": "builtin:swc-loader",
@@ -1634,10 +1591,6 @@ exports[`prepareRsbuild > should generate rspack config correctly (node) 1`] = `
             "type": "asset/inline",
           },
           {
-            "resourceQuery": /\\[\\?&\\]raw\\(\\?:&\\|=\\|\\$\\)/,
-            "type": "asset/source",
-          },
-          {
             "generator": {
               "filename": "static/image/[name].[contenthash:10][ext]",
             },
@@ -1663,10 +1616,6 @@ exports[`prepareRsbuild > should generate rspack config correctly (node) 1`] = `
           {
             "resourceQuery": /\\[\\?&\\]inline\\(\\?:&\\|=\\|\\$\\)/,
             "type": "asset/inline",
-          },
-          {
-            "resourceQuery": /\\[\\?&\\]raw\\(\\?:&\\|=\\|\\$\\)/,
-            "type": "asset/source",
           },
           {
             "generator": {
@@ -1696,10 +1645,6 @@ exports[`prepareRsbuild > should generate rspack config correctly (node) 1`] = `
             "type": "asset/inline",
           },
           {
-            "resourceQuery": /\\[\\?&\\]raw\\(\\?:&\\|=\\|\\$\\)/,
-            "type": "asset/source",
-          },
-          {
             "generator": {
               "filename": "static/media/[name].[contenthash:10][ext]",
             },
@@ -1725,10 +1670,6 @@ exports[`prepareRsbuild > should generate rspack config correctly (node) 1`] = `
           {
             "resourceQuery": /\\[\\?&\\]inline\\(\\?:&\\|=\\|\\$\\)/,
             "type": "asset/inline",
-          },
-          {
-            "resourceQuery": /\\[\\?&\\]raw\\(\\?:&\\|=\\|\\$\\)/,
-            "type": "asset/source",
           },
           {
             "generator": {
@@ -1758,10 +1699,6 @@ exports[`prepareRsbuild > should generate rspack config correctly (node) 1`] = `
             "type": "asset/inline",
           },
           {
-            "resourceQuery": /\\[\\?&\\]raw\\(\\?:&\\|=\\|\\$\\)/,
-            "type": "asset/source",
-          },
-          {
             "generator": {
               "filename": "static/assets/[name].[contenthash:10][ext]",
             },
@@ -1774,15 +1711,6 @@ exports[`prepareRsbuild > should generate rspack config correctly (node) 1`] = `
           },
         ],
         "test": /\\\\\\.\\(\\?:webmanifest\\|pdf\\|txt\\)\\$/i,
-      },
-      {
-        "oneOf": [
-          {
-            "resourceQuery": /\\[\\?&\\]raw\\(\\?:&\\|=\\|\\$\\)/,
-            "type": "asset/source",
-          },
-        ],
-        "test": /\\\\\\.json\\$/i,
       },
       {
         "dependency": "url",
@@ -2033,7 +1961,16 @@ exports[`prepareRsbuild > should generate rspack config correctly in watch mode 
         "resolve": {
           "fullySpecified": false,
         },
-        "test": /\\\\\\.m\\?js/,
+        "test": /\\\\\\.m\\?js\\$/,
+      },
+      {
+        "as": "[resource-path].text",
+        "dependency": [
+          "esm",
+          "commonjs",
+        ],
+        "resourceQuery": /\\[\\?&\\]raw\\(\\?:&\\|=\\|\\$\\)/,
+        "type": "asset/source",
       },
       {
         "dependency": {
@@ -2172,10 +2109,6 @@ exports[`prepareRsbuild > should generate rspack config correctly in watch mode 
             ],
           },
           {
-            "resourceQuery": /\\[\\?&\\]raw\\(\\?:&\\|=\\|\\$\\)/,
-            "type": "asset/source",
-          },
-          {
             "use": [
               {
                 "loader": "builtin:swc-loader",
@@ -2283,10 +2216,6 @@ exports[`prepareRsbuild > should generate rspack config correctly in watch mode 
             "type": "asset/inline",
           },
           {
-            "resourceQuery": /\\[\\?&\\]raw\\(\\?:&\\|=\\|\\$\\)/,
-            "type": "asset/source",
-          },
-          {
             "generator": {
               "filename": "static/image/[name].[contenthash:10][ext]",
             },
@@ -2312,10 +2241,6 @@ exports[`prepareRsbuild > should generate rspack config correctly in watch mode 
           {
             "resourceQuery": /\\[\\?&\\]inline\\(\\?:&\\|=\\|\\$\\)/,
             "type": "asset/inline",
-          },
-          {
-            "resourceQuery": /\\[\\?&\\]raw\\(\\?:&\\|=\\|\\$\\)/,
-            "type": "asset/source",
           },
           {
             "generator": {
@@ -2345,10 +2270,6 @@ exports[`prepareRsbuild > should generate rspack config correctly in watch mode 
             "type": "asset/inline",
           },
           {
-            "resourceQuery": /\\[\\?&\\]raw\\(\\?:&\\|=\\|\\$\\)/,
-            "type": "asset/source",
-          },
-          {
             "generator": {
               "filename": "static/media/[name].[contenthash:10][ext]",
             },
@@ -2374,10 +2295,6 @@ exports[`prepareRsbuild > should generate rspack config correctly in watch mode 
           {
             "resourceQuery": /\\[\\?&\\]inline\\(\\?:&\\|=\\|\\$\\)/,
             "type": "asset/inline",
-          },
-          {
-            "resourceQuery": /\\[\\?&\\]raw\\(\\?:&\\|=\\|\\$\\)/,
-            "type": "asset/source",
           },
           {
             "generator": {
@@ -2407,10 +2324,6 @@ exports[`prepareRsbuild > should generate rspack config correctly in watch mode 
             "type": "asset/inline",
           },
           {
-            "resourceQuery": /\\[\\?&\\]raw\\(\\?:&\\|=\\|\\$\\)/,
-            "type": "asset/source",
-          },
-          {
             "generator": {
               "filename": "static/assets/[name].[contenthash:10][ext]",
             },
@@ -2423,15 +2336,6 @@ exports[`prepareRsbuild > should generate rspack config correctly in watch mode 
           },
         ],
         "test": /\\\\\\.\\(\\?:webmanifest\\|pdf\\|txt\\)\\$/i,
-      },
-      {
-        "oneOf": [
-          {
-            "resourceQuery": /\\[\\?&\\]raw\\(\\?:&\\|=\\|\\$\\)/,
-            "type": "asset/source",
-          },
-        ],
-        "test": /\\\\\\.json\\$/i,
       },
       {
         "dependency": "url",
@@ -3042,7 +2946,16 @@ exports[`prepareRsbuild > should generate rspack config correctly with projects 
         "resolve": {
           "fullySpecified": false,
         },
-        "test": /\\\\\\.m\\?js/,
+        "test": /\\\\\\.m\\?js\\$/,
+      },
+      {
+        "as": "[resource-path].text",
+        "dependency": [
+          "esm",
+          "commonjs",
+        ],
+        "resourceQuery": /\\[\\?&\\]raw\\(\\?:&\\|=\\|\\$\\)/,
+        "type": "asset/source",
       },
       {
         "dependency": {
@@ -3181,10 +3094,6 @@ exports[`prepareRsbuild > should generate rspack config correctly with projects 
             ],
           },
           {
-            "resourceQuery": /\\[\\?&\\]raw\\(\\?:&\\|=\\|\\$\\)/,
-            "type": "asset/source",
-          },
-          {
             "use": [
               {
                 "loader": "builtin:swc-loader",
@@ -3292,10 +3201,6 @@ exports[`prepareRsbuild > should generate rspack config correctly with projects 
             "type": "asset/inline",
           },
           {
-            "resourceQuery": /\\[\\?&\\]raw\\(\\?:&\\|=\\|\\$\\)/,
-            "type": "asset/source",
-          },
-          {
             "generator": {
               "filename": "static/image/[name].[contenthash:10][ext]",
             },
@@ -3321,10 +3226,6 @@ exports[`prepareRsbuild > should generate rspack config correctly with projects 
           {
             "resourceQuery": /\\[\\?&\\]inline\\(\\?:&\\|=\\|\\$\\)/,
             "type": "asset/inline",
-          },
-          {
-            "resourceQuery": /\\[\\?&\\]raw\\(\\?:&\\|=\\|\\$\\)/,
-            "type": "asset/source",
           },
           {
             "generator": {
@@ -3354,10 +3255,6 @@ exports[`prepareRsbuild > should generate rspack config correctly with projects 
             "type": "asset/inline",
           },
           {
-            "resourceQuery": /\\[\\?&\\]raw\\(\\?:&\\|=\\|\\$\\)/,
-            "type": "asset/source",
-          },
-          {
             "generator": {
               "filename": "static/media/[name].[contenthash:10][ext]",
             },
@@ -3383,10 +3280,6 @@ exports[`prepareRsbuild > should generate rspack config correctly with projects 
           {
             "resourceQuery": /\\[\\?&\\]inline\\(\\?:&\\|=\\|\\$\\)/,
             "type": "asset/inline",
-          },
-          {
-            "resourceQuery": /\\[\\?&\\]raw\\(\\?:&\\|=\\|\\$\\)/,
-            "type": "asset/source",
           },
           {
             "generator": {
@@ -3416,10 +3309,6 @@ exports[`prepareRsbuild > should generate rspack config correctly with projects 
             "type": "asset/inline",
           },
           {
-            "resourceQuery": /\\[\\?&\\]raw\\(\\?:&\\|=\\|\\$\\)/,
-            "type": "asset/source",
-          },
-          {
             "generator": {
               "filename": "static/assets/[name].[contenthash:10][ext]",
             },
@@ -3432,15 +3321,6 @@ exports[`prepareRsbuild > should generate rspack config correctly with projects 
           },
         ],
         "test": /\\\\\\.\\(\\?:webmanifest\\|pdf\\|txt\\)\\$/i,
-      },
-      {
-        "oneOf": [
-          {
-            "resourceQuery": /\\[\\?&\\]raw\\(\\?:&\\|=\\|\\$\\)/,
-            "type": "asset/source",
-          },
-        ],
-        "test": /\\\\\\.json\\$/i,
       },
       {
         "dependency": "url",
@@ -3705,7 +3585,16 @@ exports[`prepareRsbuild > should generate rspack config correctly with projects 
         "resolve": {
           "fullySpecified": false,
         },
-        "test": /\\\\\\.m\\?js/,
+        "test": /\\\\\\.m\\?js\\$/,
+      },
+      {
+        "as": "[resource-path].text",
+        "dependency": [
+          "esm",
+          "commonjs",
+        ],
+        "resourceQuery": /\\[\\?&\\]raw\\(\\?:&\\|=\\|\\$\\)/,
+        "type": "asset/source",
       },
       {
         "dependency": {
@@ -3844,10 +3733,6 @@ exports[`prepareRsbuild > should generate rspack config correctly with projects 
             ],
           },
           {
-            "resourceQuery": /\\[\\?&\\]raw\\(\\?:&\\|=\\|\\$\\)/,
-            "type": "asset/source",
-          },
-          {
             "use": [
               {
                 "loader": "builtin:swc-loader",
@@ -3955,10 +3840,6 @@ exports[`prepareRsbuild > should generate rspack config correctly with projects 
             "type": "asset/inline",
           },
           {
-            "resourceQuery": /\\[\\?&\\]raw\\(\\?:&\\|=\\|\\$\\)/,
-            "type": "asset/source",
-          },
-          {
             "generator": {
               "filename": "static/image/[name].[contenthash:10][ext]",
             },
@@ -3984,10 +3865,6 @@ exports[`prepareRsbuild > should generate rspack config correctly with projects 
           {
             "resourceQuery": /\\[\\?&\\]inline\\(\\?:&\\|=\\|\\$\\)/,
             "type": "asset/inline",
-          },
-          {
-            "resourceQuery": /\\[\\?&\\]raw\\(\\?:&\\|=\\|\\$\\)/,
-            "type": "asset/source",
           },
           {
             "generator": {
@@ -4017,10 +3894,6 @@ exports[`prepareRsbuild > should generate rspack config correctly with projects 
             "type": "asset/inline",
           },
           {
-            "resourceQuery": /\\[\\?&\\]raw\\(\\?:&\\|=\\|\\$\\)/,
-            "type": "asset/source",
-          },
-          {
             "generator": {
               "filename": "static/media/[name].[contenthash:10][ext]",
             },
@@ -4046,10 +3919,6 @@ exports[`prepareRsbuild > should generate rspack config correctly with projects 
           {
             "resourceQuery": /\\[\\?&\\]inline\\(\\?:&\\|=\\|\\$\\)/,
             "type": "asset/inline",
-          },
-          {
-            "resourceQuery": /\\[\\?&\\]raw\\(\\?:&\\|=\\|\\$\\)/,
-            "type": "asset/source",
           },
           {
             "generator": {
@@ -4079,10 +3948,6 @@ exports[`prepareRsbuild > should generate rspack config correctly with projects 
             "type": "asset/inline",
           },
           {
-            "resourceQuery": /\\[\\?&\\]raw\\(\\?:&\\|=\\|\\$\\)/,
-            "type": "asset/source",
-          },
-          {
             "generator": {
               "filename": "static/assets/[name].[contenthash:10][ext]",
             },
@@ -4095,15 +3960,6 @@ exports[`prepareRsbuild > should generate rspack config correctly with projects 
           },
         ],
         "test": /\\\\\\.\\(\\?:webmanifest\\|pdf\\|txt\\)\\$/i,
-      },
-      {
-        "oneOf": [
-          {
-            "resourceQuery": /\\[\\?&\\]raw\\(\\?:&\\|=\\|\\$\\)/,
-            "type": "asset/source",
-          },
-        ],
-        "test": /\\\\\\.json\\$/i,
       },
       {
         "dependency": "url",
@@ -4328,7 +4184,7 @@ exports[`prepareRsbuild > should generate swc config correctly with user customi
     "resolve": {
       "fullySpecified": false,
     },
-    "test": /\\\\\\.m\\?js/,
+    "test": /\\\\\\.m\\?js\\$/,
   },
   {
     "dependency": {
@@ -4350,10 +4206,6 @@ exports[`prepareRsbuild > should generate swc config correctly with user customi
             "loader": "<PNPM_INNER>/@rsbuild/core/dist/workerLoader.mjs",
           },
         ],
-      },
-      {
-        "resourceQuery": /\\[\\?&\\]raw\\(\\?:&\\|=\\|\\$\\)/,
-        "type": "asset/source",
       },
       {
         "use": [
