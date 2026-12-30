@@ -488,4 +488,30 @@ describe('retry object configuration', () => {
       condition: /init/,
     });
   });
+
+  it('passes test.fails when failure comes from afterEach or onTestFinished', async () => {
+    const results = await runRetryFixture(() => {
+      runtimeAPI.it.fails('onTestFinished throws', ({ onTestFinished }) => {
+        onTestFinished(() => {
+          throw new Error('from onTestFinished');
+        });
+      });
+
+      runtimeAPI.describe('with afterEach', () => {
+        runtimeAPI.afterEach(() => {
+          throw new Error('from afterEach');
+        });
+        runtimeAPI.it.fails('afterEach throws', () => {});
+      });
+
+      runtimeAPI.it.fails('neither body nor hooks throw', () => {});
+    });
+
+    expect(results[0]?.status).toBe('passed');
+    expect(results[0]?.errors).toBeUndefined();
+    expect(results[1]?.status).toBe('passed');
+    expect(results[1]?.errors).toBeUndefined();
+    expect(results[2]?.status).toBe('failed');
+    expect(results[2]?.errors?.[0]?.message).toBe('Expect test to fail');
+  });
 });

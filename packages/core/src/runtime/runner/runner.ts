@@ -430,6 +430,7 @@ export class TestRunner {
           );
         attemptHooks = currentAttempt;
         const { context } = attemptHooks;
+        let expectedFailBodyPassedWithoutThrow = false;
 
         try {
           await fixtureResolver.resolveTestFixtures(
@@ -527,20 +528,15 @@ export class TestRunner {
                 );
               }
               this.afterRunTest(test);
-
+              expectedFailBodyPassedWithoutThrow = true;
               result = {
                 testId: test.testId,
-                status: 'failed' as const,
+                project,
+                status: 'passed' as const,
                 parentNames: test.parentNames,
                 name: test.name,
                 testPath,
-                project,
                 meta: test.meta,
-                errors: [
-                  {
-                    message: 'Expect test to fail',
-                  },
-                ],
               };
             } catch (error) {
               if (error instanceof TestSkipError) {
@@ -662,7 +658,7 @@ export class TestRunner {
                 ...(await formatTestError(hookResult.error)),
               );
               context.task.result = testResult;
-              if (!failureScreenshotCaptured) {
+              if (!test.fails && !failureScreenshotCaptured) {
                 await captureFailedAttempt();
               }
               return hookResult.phase !== 'callback';
@@ -683,7 +679,7 @@ export class TestRunner {
               result.errors ??= [];
               result.errors.push(...(await formatTestError(error)));
               context.task.result = result;
-              if (!failureScreenshotCaptured) {
+              if (!test.fails && !failureScreenshotCaptured) {
                 await captureFailedAttempt();
               }
             }
@@ -700,10 +696,28 @@ export class TestRunner {
             result.errors ??= [];
             result.errors.push(...(await formatTestError(error)));
             context.task.result = result;
+            if (!test.fails && !failureScreenshotCaptured) {
+              await captureFailedAttempt();
+            }
+          }
+        }
+
+        if (test.fails && !skipped) {
+          if (result.status === 'failed') {
+            result.status = 'passed';
+            delete result.errors;
+          } else if (expectedFailBodyPassedWithoutThrow) {
+            result.status = 'failed';
+            result.errors = [
+              {
+                message: 'Expect test to fail',
+              },
+            ];
             if (!failureScreenshotCaptured) {
               await captureFailedAttempt();
             }
           }
+          context.task.result = result;
         }
 
         if (skipped) {
