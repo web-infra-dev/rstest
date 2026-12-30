@@ -431,6 +431,54 @@ describe('CLI help output', () => {
     });
   });
 
+  it('preserves raw retry tokens before -- against cac numeric coercion', () => {
+    expect(
+      createCli().parse(
+        [
+          'node',
+          'rstest',
+          'run',
+          '--retry.condition',
+          '0042',
+          '--',
+          '--retry.condition',
+          '9999',
+        ],
+        { run: false },
+      ).options,
+    ).toMatchObject({
+      retry: { condition: '0042' },
+      '--': ['--retry.condition', '9999'],
+    });
+
+    expect(
+      createCli().parse(['node', 'rstest', 'run', '--retry.condition=0042'], {
+        run: false,
+      }).options.retry,
+    ).toEqual({ condition: '0042' });
+
+    expect(
+      createCli().parse(
+        ['node', 'rstest', 'run', '--retry.condition', '+500'],
+        { run: false },
+      ).options.retry,
+    ).toEqual({ condition: '+500' });
+
+    expect(
+      createCli().parse(
+        ['node', 'rstest', 'run', '--retry.count', '', '--retry.delay', '  '],
+        { run: false },
+      ).options.retry,
+    ).toEqual({ count: '', delay: '  ' });
+
+    const emptyEquals = createCli().parse(
+      ['node', 'rstest', 'run', '--retry.count=', 'foo.test.ts'],
+      { run: false },
+    );
+    expect(emptyEquals.options.retry).toEqual({ count: '' });
+    expect(emptyEquals.args).toEqual(['foo.test.ts']);
+  });
+
   it('rejects missing values and unknown flags for --retry.*', () => {
     for (const [flag, raw] of [
       ['--retry.count', '--retry.count <times>'],

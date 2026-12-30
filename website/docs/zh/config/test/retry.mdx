@@ -71,6 +71,8 @@ export default defineConfig({
 - `delay?: number`：每次重试前的等待时间（毫秒）。即使启用了 [`rs.useFakeTimers()`](/api/runtime-api/rstest/fake-timers) 仍使用真实定时器等待，且在最后一次失败后不会等待。默认为 `0`。
 - `condition?: RegExp`：仅当失败尝试中最后一个错误的 `message` 匹配该正则表达式时才重试。在 CLI 中传入 `--retry.condition <pattern>` 会创建忽略大小写的 `RegExp`。
 
+在 CLI 中，`--retry <times>` 会用该数字整体替换配置文件中的 `retry`（清除配置里的 `delay` 和 `condition`）；`--retry.count`、`--retry.delay` 和 `--retry.condition` 则会与配置文件中的 `retry` 选项合并，保留未在命令行指定的字段。
+
 :::tip
 配置文件会被序列化后传递给 Worker 和 Browser Mode，因此 `rstest.config.ts` 中的 `condition` 仅支持 `RegExp`。如需通过函数 `(error: SerializedError) => boolean` 动态判断是否重试，请在测试文件内通过 [`test` / `describe`](/api/runtime-api/test-api/test#testoptions) 或 [`rs.setConfig`](/api/runtime-api/rstest/utilities#rssetconfig) 配置 `retry`。
 :::

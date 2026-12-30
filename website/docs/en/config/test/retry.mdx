@@ -71,6 +71,8 @@ export default defineConfig({
 - `delay?: number`: Delay in milliseconds before each retry attempt. Uses real timers even when [`rs.useFakeTimers()`](/api/runtime-api/rstest/fake-timers) is active, and is not applied after the final failed attempt. Defaults to `0`.
 - `condition?: RegExp`: Only retry when the last error message of the failed attempt matches this regular expression. On the CLI, `--retry.condition <pattern>` creates a case-insensitive `RegExp`.
 
+On the CLI, `--retry <times>` replaces the configured `retry` value with that number (clearing any `delay` or `condition` from the config file), while `--retry.count`, `--retry.delay`, and `--retry.condition` merge into the configured `retry` options so unspecified fields are preserved.
+
 :::tip
 Config files are serialized when passed to workers and Browser Mode, so `condition` in `rstest.config.ts` only supports `RegExp`. To match errors with a predicate function `(error: SerializedError) => boolean`, define `retry` on [`test` / `describe`](/api/runtime-api/test-api/test#testoptions) or via [`rs.setConfig`](/api/runtime-api/rstest/utilities#rssetconfig) inside your test file.
 :::

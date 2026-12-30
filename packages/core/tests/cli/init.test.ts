@@ -1,6 +1,11 @@
 import { describe, expect, it } from '@rstest/core';
 import { join } from 'pathe';
-import { mergeWithCLIOptions, resolveProjects } from '../../src/cli/init';
+import { createCli } from '../../src/cli/commands';
+import {
+  type CommonOptions,
+  mergeWithCLIOptions,
+  resolveProjects,
+} from '../../src/cli/init';
 import type { InlineProjectConfig, RstestConfig } from '../../src/types';
 
 const rootPath = join(__dirname, '../..');
@@ -1172,50 +1177,82 @@ describe('resolveProjects', () => {
   });
 
   describe('retry CLI options', () => {
-    it('merges scalar --retry and --retry.* dot-notation options', () => {
-      expect(mergeWithCLIOptions({}, { retry: 3 }).retry).toBe(3);
+    const parseRetryCli = (args: string[]): CommonOptions =>
+      createCli().parse(['node', 'rstest', 'run', ...args], { run: false })
+        .options as CommonOptions;
+
+    it('merges scalar --retry and --retry.* dot-notation options from the real CLI parser', () => {
+      expect(
+        mergeWithCLIOptions({}, parseRetryCli(['--retry', '3'])).retry,
+      ).toBe(3);
+
+      // Scalar `--retry` replaces configured retry object as a whole.
       expect(
         mergeWithCLIOptions(
           { retry: { count: 2, delay: 500, condition: /foo/ } },
-          { retry: 0 },
+          parseRetryCli(['--retry', '0']),
         ).retry,
       ).toBe(0);
+      expect(
+        mergeWithCLIOptions(
+          { retry: { count: 2, delay: 500, condition: /foo/ } },
+          parseRetryCli(['--retry', '1']),
+        ).retry,
+      ).toBe(1);
 
-      const nested = mergeWithCLIOptions(
-        {},
-        {
-          retry: {
-            count: '3',
-            delay: '500',
-            condition: 'ECONNREFUSED|timeout',
-          },
-        },
-      );
-      expect(nested.retry).toEqual({
+      // Dot-notation `--retry.*` merges into configured retry object (Vitest parity).
+      expect(
+        mergeWithCLIOptions(
+          { retry: { count: 2, delay: 500, condition: /foo/ } },
+          parseRetryCli(['--retry.count', '1']),
+        ).retry,
+      ).toEqual({ count: 1, delay: 500, condition: /foo/ });
+
+      expect(
+        mergeWithCLIOptions(
+          { retry: 2 },
+          parseRetryCli(['--retry.delay', '200']),
+        ).retry,
+      ).toEqual({ count: 2, delay: 200 });
+
+      expect(
+        mergeWithCLIOptions(
+          {},
+          parseRetryCli([
+            '--retry.count',
+            '3',
+            '--retry.delay',
+            '500',
+            '--retry.condition',
+            'ECONNREFUSED|timeout',
+          ]),
+        ).retry,
+      ).toEqual({
         count: 3,
         delay: 500,
         condition: /ECONNREFUSED|timeout/i,
       });
 
-      // Numeric pattern parsed as number by cac (e.g. `--retry.condition 500`).
-      const numericPattern = mergeWithCLIOptions(
-        {},
-        {
-          retry: {
-            count: 2,
-            condition: 500 as unknown as string,
-          },
-        },
-      );
-      expect(numericPattern.retry).toEqual({
-        count: 2,
-        condition: /500/i,
-      });
-
-      // Partial --retry.delay preserves existing config retry count.
+      // Preserves exact numeric-looking condition tokens before `--`.
       expect(
-        mergeWithCLIOptions({ retry: 2 }, { retry: { delay: 200 } }).retry,
-      ).toEqual({ count: 2, delay: 200 });
+        mergeWithCLIOptions(
+          {},
+          parseRetryCli(['--retry.count', '2', '--retry.condition', '500']),
+        ).retry,
+      ).toEqual({ count: 2, condition: /500/i });
+
+      for (const args of [
+        ['--retry.condition', '0042'],
+        ['--retry.condition=0042'],
+        ['--retry.condition', '0042', '--', '--retry.condition', '9999'],
+      ]) {
+        const merged = mergeWithCLIOptions({}, parseRetryCli(args));
+        expect(merged.retry).toEqual({ condition: /0042/i });
+        const condition =
+          typeof merged.retry === 'object' ? merged.retry.condition : undefined;
+        expect(condition?.test('HTTP 0042')).toBe(true);
+        expect(condition?.test('HTTP 429')).toBe(false);
+      }
 
       // Programmatic RegExp preserves exact flags without forcing `i`.
       expect(
@@ -1224,22 +1261,50 @@ describe('resolveProjects', () => {
       ).toEqual({ count: 2, condition: /Exact/ });
     });
 
-    it('rejects invalid retry numbers and invalid condition regex patterns', () => {
-      expect(() => mergeWithCLIOptions({}, { retry: 'abc' })).toThrow(
-        'Invalid --retry option',
-      );
-      expect(() => mergeWithCLIOptions({}, { retry: -1 })).toThrow(
-        'Invalid --retry option',
-      );
-      expect(() => mergeWithCLIOptions({}, { retry: { count: -1 } })).toThrow(
-        'Invalid --retry.count option',
-      );
-      expect(() =>
-        mergeWithCLIOptions({}, { retry: { delay: 'nope' } }),
-      ).toThrow('Invalid --retry.delay option');
-      expect(() =>
-        mergeWithCLIOptions({}, { retry: { condition: '[invalid' } }),
-      ).toThrow('Invalid --retry.condition pattern');
+    it('rejects empty, whitespace, invalid retry numbers, and invalid condition patterns', () => {
+      for (const args of [
+        ['--retry', 'abc'],
+        ['--retry=-1'],
+        ['--retry', ''],
+        ['--retry', '   '],
+        ['--retry='],
+      ]) {
+        expect(() => mergeWithCLIOptions({}, parseRetryCli(args))).toThrow(
+          'Invalid --retry option',
+        );
+      }
+
+      for (const args of [
+        ['--retry.count=-1'],
+        ['--retry.count', ''],
+        ['--retry.count', '   '],
+        ['--retry.count='],
+      ]) {
+        expect(() => mergeWithCLIOptions({}, parseRetryCli(args))).toThrow(
+          'Invalid --retry.count option',
+        );
+      }
+
+      for (const args of [
+        ['--retry.delay', 'nope'],
+        ['--retry.delay', ''],
+        ['--retry.delay', '   '],
+        ['--retry.delay='],
+      ]) {
+        expect(() => mergeWithCLIOptions({}, parseRetryCli(args))).toThrow(
+          'Invalid --retry.delay option',
+        );
+      }
+
+      for (const args of [
+        ['--retry.condition', '[invalid'],
+        ['--retry.condition', '+500'],
+        ['--retry.condition=+500'],
+      ]) {
+        expect(() => mergeWithCLIOptions({}, parseRetryCli(args))).toThrow(
+          'Invalid --retry.condition pattern',
+        );
+      }
     });
   });
 });

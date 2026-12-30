@@ -137,34 +137,46 @@ describe('retry object configuration', () => {
   it('waits delay ms via real timers even with fake timers active and skips delay after final failure', async () => {
     const attemptTimes: number[] = [];
     const fakeTimes: number[] = [];
+    const fakeTimersStates: boolean[] = [];
+    let activeUtilities:
+      Awaited<ReturnType<typeof createRstestUtilities>> | undefined;
 
-    const results = await runRetryFixture((utilities) => {
-      runtimeAPI.it(
-        'retries with delay while fake timers are enabled',
-        { retry: { count: 2, delay: 25 } },
-        () => {
-          utilities.useFakeTimers({ now: 0 });
-          attemptTimes.push(getRealNow());
-          fakeTimes.push(Date.now());
-          throw new Error('always fails');
-        },
-      );
-      runtimeAPI.it(
-        'does not wait delay after final failure when count is 0',
-        { retry: { count: 0, delay: 5000 } },
-        () => {
-          throw new Error('no retries');
-        },
-      );
-      runtimeAPI.afterEach(() => {
-        utilities.useRealTimers();
+    let results: RawTestResult[];
+    let finishedAt: number;
+    try {
+      results = await runRetryFixture((utilities) => {
+        activeUtilities = utilities;
+        runtimeAPI.it(
+          'retries with delay while fake timers are enabled',
+          { retry: { count: 2, delay: 25 } },
+          () => {
+            if (attemptTimes.length === 0) {
+              utilities.useFakeTimers({ now: 0 });
+            }
+            fakeTimersStates.push(utilities.isFakeTimers());
+            attemptTimes.push(getRealNow());
+            fakeTimes.push(Date.now());
+            throw new Error('always fails');
+          },
+        );
+        runtimeAPI.it(
+          'does not wait delay after final failure when count is 0',
+          { retry: { count: 0, delay: 5000 } },
+          () => {
+            throw new Error('no retries');
+          },
+        );
       });
-    });
-    const finishedAt = getRealNow();
+      finishedAt = getRealNow();
+      expect(activeUtilities?.isFakeTimers()).toBe(true);
+    } finally {
+      activeUtilities?.useRealTimers();
+    }
 
     expect(results[0]?.status).toBe('failed');
     expect(results[0]?.retryCount).toBe(2);
     expect(attemptTimes).toHaveLength(3);
+    expect(fakeTimersStates).toEqual([true, true, true]);
     expect(fakeTimes).toEqual([0, 0, 0]);
     expect(attemptTimes[1]! - attemptTimes[0]!).toBeGreaterThanOrEqual(20);
     expect(attemptTimes[2]! - attemptTimes[1]!).toBeGreaterThanOrEqual(20);
@@ -265,6 +277,61 @@ describe('retry object configuration', () => {
       name: 'TypeError',
       message: 'permanent failure',
     });
+  });
+
+  it('reports predicate errors without aborting afterAll or subsequent tests', async () => {
+    const events: string[] = [];
+
+    const results = await runRetryFixture(() => {
+      runtimeAPI.describe('suite with throwing retry condition', () => {
+        runtimeAPI.afterAll(() => {
+          events.push('afterAll');
+        });
+
+        runtimeAPI.it(
+          'stops retrying when condition throws',
+          {
+            retry: {
+              count: 2,
+              delay: 5000,
+              condition: (error) => {
+                events.push(`condition:${error.message}`);
+                return Boolean(JSON.parse(error.message).retryable);
+              },
+            },
+          },
+          () => {
+            events.push('first-test');
+            throw new Error('plain text failure');
+          },
+        );
+
+        runtimeAPI.it('still runs subsequent test', () => {
+          events.push('second-test');
+        });
+      });
+    });
+
+    expect(events).toEqual([
+      'first-test',
+      'condition:plain text failure',
+      'second-test',
+      'afterAll',
+    ]);
+    expect(results).toHaveLength(2);
+    expect(results[0]?.status).toBe('failed');
+    expect(results[0]?.retryCount).toBe(0);
+    expect(results[0]?.errors).toHaveLength(2);
+    expect(results[0]?.errors?.[0]).toMatchObject({
+      name: 'Error',
+      message: 'plain text failure',
+      retryCount: 0,
+    });
+    expect(results[0]?.errors?.[1]).toMatchObject({
+      name: 'SyntaxError',
+      retryCount: 0,
+    });
+    expect(results[1]?.status).toBe('passed');
   });
 
   it('uses whole-value override precedence: test > suite > config', async () => {

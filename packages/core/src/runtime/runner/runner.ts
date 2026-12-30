@@ -1074,9 +1074,31 @@ export class TestRunner {
 
                 if (
                   currentResult.status !== 'failed' ||
-                  retryCount >= retryBudget ||
-                  !passesRetryCondition(retryCondition, currentResult.errors)
+                  retryCount >= retryBudget
                 ) {
+                  break;
+                }
+
+                let shouldRetry: boolean;
+                try {
+                  shouldRetry = passesRetryCondition(
+                    retryCondition,
+                    currentResult.errors,
+                  );
+                } catch (conditionError) {
+                  repeatRetryErrors.push(
+                    ...(await formatTestError(conditionError, test)).map(
+                      (error) => ({
+                        ...error,
+                        retryCount,
+                      }),
+                    ),
+                  );
+                  result.errors = [...repeatRetryErrors];
+                  break;
+                }
+
+                if (!shouldRetry) {
                   break;
                 }
 

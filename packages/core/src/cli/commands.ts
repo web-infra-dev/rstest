@@ -542,39 +542,157 @@ const normalizeBrowserCliArgs = (argv: string[]): string[] => {
     : normalized.concat(argv.slice(separator));
 };
 
+type RawRetryCliValues = {
+  retry?: (string | undefined)[];
+  count?: (string | undefined)[];
+  delay?: (string | undefined)[];
+  condition?: (string | undefined)[];
+};
+
+const retryFlagToKey = new Map<string, keyof RawRetryCliValues>([
+  ['--retry', 'retry'],
+  ['--retry.count', 'count'],
+  ['--retry.delay', 'delay'],
+  ['--retry.condition', 'condition'],
+]);
+
 const normalizeRetryCliArgs = (argv: string[]): string[] => {
   const separator = argv.indexOf('--');
   const args = separator === -1 ? argv : argv.slice(0, separator);
-  const hasRetryNestedOption = args.some((arg) => arg.startsWith('--retry.'));
+  const hasRetryNestedOption = args.some(
+    (arg, index) => index >= 2 && arg.startsWith('--retry.'),
+  );
 
-  if (!hasRetryNestedOption) {
+  if (hasRetryNestedOption) {
+    for (let i = 2; i < args.length; i++) {
+      const option = args[i]!.split('=', 1)[0];
+      if (option?.startsWith('--retry.') && !retryFlagToKey.has(option)) {
+        throw new Error(`Unknown option \`${option}\``);
+      }
+    }
+  }
+
+  let changed = false;
+  const normalized: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    let arg = args[i]!;
+    if (i >= 2 && hasRetryNestedOption) {
+      if (arg === '--retry') {
+        arg = '--retry.count';
+        changed = true;
+      } else if (arg.startsWith('--retry=')) {
+        arg = `--retry.count=${arg.slice('--retry='.length)}`;
+        changed = true;
+      }
+    }
+    // `cac`'s `mri` treats empty `=` values (`--flag=`) as missing and steals
+    // the next positional argument; splitting keeps the empty token attached.
+    if (i >= 2 && arg.endsWith('=') && retryFlagToKey.has(arg.slice(0, -1))) {
+      normalized.push(arg.slice(0, -1), '');
+      changed = true;
+    } else {
+      normalized.push(arg);
+    }
+  }
+
+  if (!changed) {
     return argv;
   }
-
-  const retryOptions = new Set(
-    [...valueTakingOptions].filter((option) => option.startsWith('--retry.')),
-  );
-  for (const arg of args) {
-    const option = arg.split('=', 1)[0];
-    if (option?.startsWith('--retry.') && !retryOptions.has(option)) {
-      throw new Error(`Unknown option \`${option}\``);
-    }
-  }
-
-  const normalized = args.map((arg) => {
-    if (arg === '--retry') {
-      return '--retry.count';
-    }
-    if (arg.startsWith('--retry=')) {
-      return `--retry.count=${arg.slice('--retry='.length)}`;
-    }
-
-    return arg;
-  });
 
   return separator === -1
     ? normalized
     : normalized.concat(argv.slice(separator));
+};
+
+const collectRawRetryCliValues = (argv: string[]): RawRetryCliValues => {
+  const separator = argv.indexOf('--');
+  const end = separator === -1 ? argv.length : separator;
+  const collected: RawRetryCliValues = {};
+
+  for (let i = 2; i < end; i++) {
+    const arg = argv[i]!;
+    if (arg.startsWith('--no-retry')) {
+      const negatedKey = retryFlagToKey.get(arg.replace(/^--no-/, '--'));
+      if (negatedKey) {
+        collected[negatedKey] = [undefined];
+      }
+      continue;
+    }
+
+    const eqIndex = arg.indexOf('=');
+    const flag = eqIndex === -1 ? arg : arg.slice(0, eqIndex);
+    const key = retryFlagToKey.get(flag);
+    if (!key) {
+      continue;
+    }
+
+    const rawValue =
+      eqIndex !== -1
+        ? arg.slice(eqIndex + 1)
+        : i + 1 < end && !argv[i + 1]!.startsWith('-')
+          ? argv[++i]!
+          : undefined;
+    (collected[key] ??= []).push(rawValue);
+  }
+
+  return collected;
+};
+
+const restoreRawRetryValue = (
+  parsedValue: unknown,
+  rawValues: (string | undefined)[] | undefined,
+  mode: 'all' | 'blank',
+): unknown => {
+  if (!rawValues?.length) {
+    return parsedValue;
+  }
+  const restoreOne = (value: unknown, raw: string | undefined): unknown => {
+    if (raw === undefined || typeof value === 'boolean') {
+      return value;
+    }
+    // Keep raw tokens for `--retry.condition` (`0042`, `+500`) and blank values
+    // for numeric flags (`""`, `"  "`) before `cac` numeric coercion mangles them.
+    return mode === 'all' || raw.trim() === '' ? raw : value;
+  };
+  return Array.isArray(parsedValue)
+    ? parsedValue.map((value, index) => restoreOne(value, rawValues[index]))
+    : restoreOne(parsedValue, rawValues[0]);
+};
+
+const restoreRawRetryCliValues = (
+  options: Record<string, unknown>,
+  rawValues: RawRetryCliValues,
+): void => {
+  if (rawValues.retry) {
+    options.retry = restoreRawRetryValue(
+      options.retry,
+      rawValues.retry,
+      'blank',
+    );
+    return;
+  }
+  const retryOption = options.retry;
+  if (
+    typeof retryOption !== 'object' ||
+    retryOption === null ||
+    Array.isArray(retryOption)
+  ) {
+    return;
+  }
+  const retry = retryOption as Record<string, unknown>;
+  if (rawValues.count) {
+    retry.count = restoreRawRetryValue(retry.count, rawValues.count, 'blank');
+  }
+  if (rawValues.delay) {
+    retry.delay = restoreRawRetryValue(retry.delay, rawValues.delay, 'blank');
+  }
+  if (rawValues.condition) {
+    retry.condition = restoreRawRetryValue(
+      retry.condition,
+      rawValues.condition,
+      'all',
+    );
+  }
 };
 
 const normalizeCliArgs = (argv: string[]): string[] =>
@@ -642,10 +760,15 @@ const normalizeMixedCliOptions = (cli: CAC): void => {
 
   cli.parse = ((argv, options) => {
     const run = options?.run !== false;
-    const parsed = originalParse(normalizeCliArgs(argv ?? process.argv), {
+    const normalizedArgv = normalizeCliArgs(argv ?? process.argv);
+    const parsed = originalParse(normalizedArgv, {
       ...options,
       run: false,
     });
+    restoreRawRetryCliValues(
+      parsed.options as Record<string, unknown>,
+      collectRawRetryCliValues(normalizedArgv),
+    );
     if (run && parsed.options.color !== undefined) {
       const { color: flag } = parsed.options;
       setCliColor(Array.isArray(flag) ? flag.at(-1) : flag);

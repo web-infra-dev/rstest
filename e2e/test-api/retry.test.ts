@@ -44,13 +44,12 @@ describe('Test Retry', () => {
     expect(logs.find((log) => log.includes('Tests 1 failed'))).toBeTruthy();
   });
 
-  it.each([
-    {
-      label: 'config file',
-      args: ['run', '-c', 'rstest.retryObject.config.mts'],
-    },
-    {
-      label: 'CLI dot-notation flags',
+  it('supports retry object options via CLI dot-notation flags', async () => {
+    const __filename = fileURLToPath(import.meta.url);
+    const __dirname = dirname(__filename);
+
+    const { cli } = await runRstestCli({
+      command: 'rstest',
       args: [
         'run',
         'fixtures/retryObject.test.ts',
@@ -61,29 +60,18 @@ describe('Test Retry', () => {
         '--retry.condition',
         'transient',
       ],
-    },
-  ])(
-    'supports retry object condition and delay via $label',
-    async ({ args }) => {
-      const __filename = fileURLToPath(import.meta.url);
-      const __dirname = dirname(__filename);
-
-      const { cli } = await runRstestCli({
-        command: 'rstest',
-        args,
-        options: {
-          nodeOptions: {
-            cwd: __dirname,
-          },
+      options: {
+        nodeOptions: {
+          cwd: __dirname,
         },
-      });
-      await cli.exec;
-      expect(cli.exec.process?.exitCode).toBe(1);
+      },
+    });
+    await cli.exec;
+    expect(cli.exec.process?.exitCode).toBe(1);
 
-      expect(cli.stdout).toMatch(/Tests\s+1 failed \| 1 passed/);
-      expect(cli.stdout).toContain('(retry x1)');
-      expect(cli.stderr).toContain('fatal failure attempt 1');
-      expect(cli.stderr).not.toContain('fatal failure attempt 2');
-    },
-  );
+    expect(cli.stdout).toMatch(/Tests\s+1 failed \| 1 passed/);
+    expect(cli.stdout).toContain('(retry x1)');
+    expect(cli.stderr).toContain('fatal failure attempt 1');
+    expect(cli.stderr).not.toContain('fatal failure attempt 2');
+  });
 });

@@ -141,13 +141,12 @@ const parseRetryCondition = (value: unknown): RegExp => {
     // Vitest-aligned warning and drops `condition` instead of throwing.
     return raw as unknown as RegExp;
   }
-  if (typeof raw === 'string' || typeof raw === 'number') {
-    const pattern = String(raw);
+  if (typeof raw === 'string') {
     try {
-      return new RegExp(pattern, 'i');
+      return new RegExp(raw, 'i');
     } catch (error) {
       throw new Error(
-        `Invalid --retry.condition pattern: ${pattern}. ${toError(error).message}`,
+        `Invalid --retry.condition pattern: ${raw}. ${toError(error).message}`,
         { cause: error },
       );
     }
