@@ -381,7 +381,10 @@ npx rstest run --no-color > test.log 2>&1
 | `--reporters, --reporter <name>`    | 指定一个或多个测试 Reporter，详见 [reporters](/config/test/reporters)                                                                                                                 |
 | `--resetMocks`                      | 每个测试前自动重置 mock 状态，详见 [resetMocks](/config/test/reset-mocks)                                                                                                             |
 | `--restoreMocks`                    | 每个测试前恢复被 spy 替换的对象方法，详见 [restoreMocks](/config/test/restore-mocks)                                                                                                  |
-| `--retry <retry>`                   | 测试失败时重试次数，详见 [retry](/config/test/retry)                                                                                                                                  |
+| `--retry <times>`                   | 测试失败时重试次数（整体替换配置文件中的 retry 选项），详见 [retry](/config/test/retry)                                                                                               |
+| `--retry.condition <pattern>`       | 触发重试的错误消息正则（忽略大小写），详见 [retry](/config/test/retry#object-options)                                                                                                 |
+| `--retry.count <times>`             | 测试失败时重试次数（与配置文件中的 retry 选项合并），详见 [retry](/config/test/retry#object-options)                                                                                  |
+| `--retry.delay <ms>`                | 每次重试前的等待时间（毫秒），详见 [retry](/config/test/retry#object-options)                                                                                                         |
 | `-r, --root <root>`                 | 指定项目根目录，详见 [root](/config/test/root)                                                                                                                                        |
 | `--shard <index/count>`             | 将测试拆分为多个分片运行，详见 [测试分片](#sharding-tests)                                                                                                                            |
 | `--silent [value]`                  | 隐藏被拦截的测试 console 输出，或设为 `passed-only` 仅保留失败任务的日志，详见 [silent](/config/test/silent)                                                                          |

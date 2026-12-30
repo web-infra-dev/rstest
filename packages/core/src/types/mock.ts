@@ -2,6 +2,7 @@ import type {
   Clock as FakeTimerClock,
   Config as FakeTimerInstallOpts,
 } from '@sinonjs/fake-timers';
+import type { RetryOption } from './api';
 import type { FunctionLike, MaybePromise, Truthy } from './utils';
 import type { RuntimeConfig } from './worker';
 
@@ -64,10 +65,11 @@ type RuntimeOptions = Partial<
     | 'resetMocks'
     | 'restoreMocks'
     | 'maxConcurrency'
-    | 'retry'
     | 'repeats'
   >
->;
+> & {
+  retry?: RetryOption;
+};
 
 export type MockContext<T extends FunctionLike = FunctionLike> = {
   /**

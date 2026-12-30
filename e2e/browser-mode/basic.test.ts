@@ -31,6 +31,18 @@ describe('browser mode - basic', () => {
     expect(cli.stdout).toMatch(/Tests\s+6 passed/);
   });
 
+  it('serializes retry object condition RegExp to the browser runner', async () => {
+    const { cli } = await runBrowserCli('basic', {
+      args: ['-c', 'rstest.retryObject.config.mts'],
+    });
+    await cli.exec;
+    expect(cli.exec.process?.exitCode).toBe(1);
+    expect(cli.stdout).toMatch(/Tests\s+1 failed \| 1 passed/);
+    expect(cli.stdout).toContain('(retry x1)');
+    expect(cli.stderr).toContain('fatal failure attempt 1');
+    expect(cli.stderr).not.toContain('fatal failure attempt 2');
+  });
+
   it('should run DOM, event, and async tests correctly', async () => {
     const { expectExecSuccess, cli } = await runBrowserCli('basic');
 

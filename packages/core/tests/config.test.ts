@@ -6,9 +6,14 @@ import {
   resolveExtends,
   withDefaultConfig,
 } from '../src/config';
+import { resolveRunnerInputs } from '../src/core/config/resolveConfig';
 import { Rstest } from '../src/core/rstest';
 import type { RstestConfig } from '../src/types';
-import { normalizeBuildCache, resolveProjectBuildCache } from '../src/utils';
+import {
+  logger,
+  normalizeBuildCache,
+  resolveProjectBuildCache,
+} from '../src/utils';
 
 const mockStdEnv = rs.hoisted(() => ({
   isCI: false,
@@ -1231,5 +1236,68 @@ describe('default browser.headless', () => {
         screenshotFailures: false,
       });
     });
+  });
+
+  it('preserves retry object config and replaces retry as a whole value across merges', () => {
+    const condition = /ECONNRESET/i;
+    const merged = withDefaultConfig({
+      retry: { count: 2, delay: 100, condition },
+    });
+    expect(merged.retry).toEqual({ count: 2, delay: 100, condition });
+    expect(
+      typeof merged.retry === 'object' && merged.retry.condition,
+    ).toBeInstanceOf(RegExp);
+
+    expect(
+      mergeRstestConfig(
+        { retry: { count: 2, delay: 100, condition } },
+        { retry: { count: 5 } },
+      ).retry,
+    ).toEqual({ count: 5 });
+
+    expect(
+      mergeRstestConfig(
+        { retry: { count: 2, delay: 100, condition } },
+        { retry: 0 },
+      ).retry,
+    ).toBe(0);
+  });
+
+  it('warns once and drops non-serializable retry.condition functions in config', async () => {
+    const warnSpy = rs.spyOn(logger, 'warn').mockImplementation(() => {});
+    try {
+      const inputs = await resolveRunnerInputs({
+        result: {
+          content: {
+            retry: {
+              count: 2,
+              delay: 50,
+              condition: (() => true) as unknown as RegExp,
+            },
+          },
+          filePath: null,
+          dependencies: [],
+        },
+        options: {},
+        cwd: __dirname,
+      });
+
+      expect(inputs.result.content.retry).toEqual({
+        count: 2,
+        delay: 50,
+        condition: undefined,
+      });
+      // Subsequent withDefaultConfig calls must not warn a second time.
+      const normalized = withDefaultConfig(inputs.result.content);
+      expect(normalized.retry).toEqual({
+        count: 2,
+        delay: 50,
+        condition: undefined,
+      });
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      expect(warnSpy.mock.calls[0]?.[0]).toContain('retry.condition');
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 });

@@ -3,6 +3,7 @@ import type { FileCoverageData } from 'istanbul-lib-coverage';
 import type {
   NormalizedFixtures,
   OnTestFinishedHandler,
+  RetryOption,
   TestContext,
 } from './api';
 import type { ConsoleStreamType, MaybePromise, TestPath } from './utils';
@@ -95,10 +96,10 @@ export type TestCase = RawTestCaseInfo & {
   context: TestContext;
   only?: boolean;
   /**
-   * Per-test override for the number of retries on failure. When undefined,
+   * Per-test override for retry behavior on failure. When undefined,
    * the runner falls back to `runtimeConfig.retry`.
    */
-  retry?: number;
+  retry?: RetryOption;
   /**
    * Number of additional runs to perform on top of the first run; any failure
    * short-circuits remaining repeats. Falls back to `runtimeConfig.repeats`.
@@ -192,7 +193,7 @@ export type TestSuite = RawTestSuiteInfo & {
    * descendants.
    */
   timeout?: number;
-  retry?: number;
+  retry?: RetryOption;
   repeats?: number;
   /** nested cases and suite could in a suite */
   tests: Test[];

@@ -27,6 +27,7 @@ import {
   RSTEST_IMPORT_META_GLOBAL_KEY,
 } from '../../utils/constants';
 import { getFileTaskId } from '../../utils/helper';
+import { deserializeRuntimeConfig } from '../../utils/regexpWireFormat';
 import { color } from '../../utils/logger';
 import { isVmPoolType } from '../../utils/workers';
 import { getRealNow, getRealTimers, setRealTimers } from '../realTimers';
@@ -540,6 +541,7 @@ const preparePool = async (
 
     const workerState: WorkerState = {
       ...context,
+      runtimeConfig: deserializeRuntimeConfig(context.runtimeConfig),
       snapshotOptions: {
         updateSnapshot,
         snapshotEnvironment: new RstestSnapshotEnvironment({

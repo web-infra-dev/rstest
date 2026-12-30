@@ -52,9 +52,25 @@ test('runs within 3s', async () => {
 `TestOptions` 支持的字段：
 
 - `timeout?: number`：单个测试的超时时间（毫秒），覆盖 [`test.testTimeout`](/config/test/test-timeout)。
-- `retry?: number`：测试失败时的重试次数，首次通过即停止，覆盖 [`test.retry`](/config/test/retry)。
+- `retry?: RetryOption`：测试失败时的重试配置，首次通过即停止。支持数字或 `{ count?: number; delay?: number; condition?: RegExp | ((error: SerializedError) => boolean) }` <ApiMeta sup addedVersion="1.0.2" />，整体覆盖外层套件与 [`test.retry`](/config/test/retry) 配置。
 - `repeats?: number`：在首次执行之外的额外运行次数，覆盖 [`test.repeats`](/config/test/repeats)；生命周期与重试交互规则见该配置页。
 - `meta?: TaskMeta`：`0.11.1` 新增。测试结果的初始元数据（需可被 JSON 序列化）。位于带有 `meta` 的 `describe` 中时，会继承一份套件元数据副本，测试级别的同名字段覆盖继承值。
+
+```ts
+test(
+  'retries transient network errors',
+  {
+    retry: {
+      count: 3,
+      delay: 200,
+      condition: (error) => error.message.includes('ECONNRESET'),
+    },
+  },
+  async () => {
+    /* ... */
+  },
+);
+```
 
 `TaskMeta` 和 `TaskMetaValue` 均从 `@rstest/core` 导出：
 

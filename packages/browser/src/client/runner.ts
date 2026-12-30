@@ -32,7 +32,7 @@ import {
   setRealTimers,
   runSetupFiles,
   toError,
-  unwrapRegex,
+  deserializeRuntimeConfig,
 } from '@rstest/core/internal/browser-runtime';
 import { normalize } from 'pathe';
 import { toContextKey } from '../pathUtils';
@@ -193,21 +193,13 @@ type GlobalWithRuntimeEnv = typeof globalThis &
 
 const restoreRuntimeConfig = (
   config: BrowserProjectWireRow['runtimeConfig'],
-): RuntimeConfig => {
-  const { testNamePattern } = config;
+): RuntimeConfig =>
   // The browser wire (BrowserRuntimeConfig) omits node-only fields
   // (testEnvironment / coverage / logHeapUsage / detectAsyncLeaks) that the
   // browser runtime never reads. The shared WorkerState / runner types require
   // the full RuntimeConfig shape and runner heap sampling is guarded against
   // the absent logHeapUsage, so widening back here is sound.
-  return {
-    ...config,
-    testNamePattern:
-      typeof testNamePattern === 'string'
-        ? unwrapRegex(testNamePattern)
-        : testNamePattern,
-  } as RuntimeConfig;
-};
+  deserializeRuntimeConfig(config) as RuntimeConfig;
 
 const ensureRuntimeEnv = (env: RuntimeConfig['env'] | undefined): void => {
   const globalRef = globalThis as GlobalWithRuntimeEnv;

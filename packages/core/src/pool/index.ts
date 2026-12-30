@@ -22,6 +22,7 @@ import {
   isDeno,
   logger,
   resolveColorEnabled,
+  serializableConfig,
   toError,
 } from '../utils';
 import { toSerializedError } from '../utils/error';
@@ -289,7 +290,9 @@ const buildTask = async ({
           pool: workerKind,
           rootPath: context.rootPath,
           projectRoot: project.rootPath,
-          runtimeConfig,
+          runtimeConfig: supportsBinaryWorkerIPC(workerKind)
+            ? runtimeConfig
+            : serializableConfig(runtimeConfig),
           testEnvironmentModule,
           workerCacheLimit: captureBundleCoverage
             ? undefined

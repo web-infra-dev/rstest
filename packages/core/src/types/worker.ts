@@ -3,6 +3,7 @@ import type { SnapshotEnvironment } from '@vitest/snapshot/environment';
 import type {
   EnvironmentName,
   NormalizedConfig,
+  RetryConfig,
   RstestPoolType,
 } from './config';
 import type { InternalContext, InternalProjectContext } from './core';
@@ -120,6 +121,23 @@ export type BrowserRuntimeConfig = Omit<
   'testEnvironment' | 'detectAsyncLeaks' | 'logHeapUsage' | 'coverage'
 >;
 
+export type SerializedRetryConfig =
+  | number
+  | (Omit<Exclude<RetryConfig, number>, 'condition'> & {
+      condition?: RegExp | string;
+    });
+
+type SerializedRuntimeConfig = Omit<RuntimeConfig, 'retry'> & {
+  retry: SerializedRetryConfig;
+};
+
+export type SerializedBrowserRuntimeConfig = Omit<
+  BrowserRuntimeConfig,
+  'retry'
+> & {
+  retry: SerializedRetryConfig;
+};
+
 export type TestEnvironmentModuleReference = {
   name: Exclude<EnvironmentName, 'node'>;
   packageName: string;
@@ -158,6 +176,10 @@ export type WorkerContext = {
   trace?: boolean;
 };
 
+type WireWorkerContext = Omit<WorkerContext, 'runtimeConfig'> & {
+  runtimeConfig: RuntimeConfig | SerializedRuntimeConfig;
+};
+
 export type RunWorkerOptions = {
   options: {
     entryInfo: EntryInfo;
@@ -166,7 +188,7 @@ export type RunWorkerOptions = {
     assetNames: string[];
     /** Present for full disk output. Inline maps point to the bundle itself. */
     diskSourceMapPaths?: Record<string, string>;
-    context: WorkerContext;
+    context: WireWorkerContext;
     /** Env deletions use a separate JSON-safe wire field because JSON drops `undefined`. */
     deletedEnvKeys: string[];
     color: boolean;

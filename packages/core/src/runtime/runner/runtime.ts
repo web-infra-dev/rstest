@@ -14,6 +14,7 @@ import type {
   Location,
   MaybePromise,
   NormalizedFixtures,
+  RetryOption,
   RunnerAPI,
   RuntimeConfig,
   Test,
@@ -294,7 +295,7 @@ export class RunnerRuntime {
     concurrent?: boolean;
     sequential?: boolean;
     timeout?: number;
-    retry?: number;
+    retry?: RetryOption;
     repeats?: number;
     meta?: TaskMeta;
     location?: Location;
@@ -533,7 +534,7 @@ export class RunnerRuntime {
     fixtureContextParamIndex?: FixtureContextParamIndex;
     fn?: TestCallbackFn;
     timeout?: number;
-    retry?: number;
+    retry?: RetryOption;
     repeats?: number;
     meta?: TaskMeta;
     runMode?: TestRunMode;
