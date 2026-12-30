@@ -3,6 +3,8 @@ title: Hooks
 description: 在测试或测试套件执行前后运行初始化与清理逻辑。
 ---
 
+import { ApiMeta } from '@components/ApiMeta';
+
 # Hooks
 
 为测试套件或单个测试注册初始化与清理回调。
@@ -63,7 +65,7 @@ afterAll(async (ctx) => {
 });
 ```
 
-`ctx.project` 为所属项目名称，`ctx.name` 为 `describe` 套件名称（文件顶层 Hook 中为 `undefined`）。`ctx.meta` 是当前套件的可变元数据对象。若套件通过 `describe(name, { meta }, fn)` 声明，`ctx.meta` 会以继承后的元数据作为初始值。文件级 Hook 写入的元数据出现在 `TestFileResult.meta` 中；`describe` 内的 Hook 写入的元数据出现在自定义 Reporter 收到的对应套件 `TestResult.meta` 中。
+`ctx.project` 与 `ctx.name` <ApiMeta sup addedVersion="1.0.2" /> 分别为所属项目名称和 `describe` 套件名称（文件顶层 Hook 中为 `undefined`）。`ctx.meta` 是当前套件的可变元数据对象。若套件通过 `describe(name, { meta }, fn)` 声明，`ctx.meta` 会以继承后的元数据作为初始值。文件级 Hook 写入的元数据出现在 `TestFileResult.meta` 中；`describe` 内的 Hook 写入的元数据出现在自定义 Reporter 收到的对应套件 `TestResult.meta` 中。
 
 ## beforeEach
 

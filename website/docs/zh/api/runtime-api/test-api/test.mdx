@@ -3,6 +3,8 @@ title: Test
 description: 使用 test（别名 it）定义测试用例，支持测试级选项、参数化表格、链式修饰符与 test.extend fixture 扩展。
 ---
 
+import { ApiMeta } from '@components/ApiMeta';
+
 # Test
 
 `test`（别名：`it`）用于定义测试用例，支持测试级选项、参数化测试、链式修饰符以及通过 `test.extend` 扩展自定义 fixture。
@@ -575,7 +577,7 @@ export interface TestContext {
     id: string;
     /** 用户提供的测试名称。 */
     name: string;
-    /** 所属项目名称（由 runner 提供）。 */
+    /** 所属项目名称（由 runner 提供）。1.0.2 新增。 */
     project?: string;
     /** 当前测试文件的绝对路径（由 runner 提供）。0.11.1 新增。 */
     filepath?: string;
@@ -606,6 +608,8 @@ export interface TestContext {
   ) => void;
 }
 ```
+
+`context.task.project` <ApiMeta sup addedVersion="1.0.2" /> 为所属项目名称（与 `TestFileResult.project` 一致）。
 
 `context.task.retryCount` 在首次执行时为 `0`，每次重试递增，在 `repeats` 的每次重复执行中重新从 `0` 开始计数。
 
