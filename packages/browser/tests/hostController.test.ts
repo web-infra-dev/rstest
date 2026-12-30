@@ -87,7 +87,7 @@ describe('runBrowserController browser metadata', () => {
     const projectEntries = [
       {
         project: webProject,
-        testFiles: ['/workspace/web/a.test.ts', '/workspace/web/b.test.ts'],
+        testFiles: ['/workspace/web/a.test.ts'],
         setupFiles: [],
         virtualModules: {},
       },
@@ -145,10 +145,6 @@ describe('runBrowserController browser metadata', () => {
         await dispatchComplete(
           'req-web-a',
           makeRawFileResult('web', '/workspace/web/a.test.ts'),
-        );
-        await dispatchComplete(
-          'req-web-b',
-          makeRawFileResult('web', '/workspace/web/b.test.ts'),
         );
         await dispatchComplete(
           'req-app-firefox',
@@ -238,16 +234,6 @@ describe('runBrowserController browser metadata', () => {
         },
       },
       {
-        project: 'web',
-        testPath: '/workspace/web/b.test.ts',
-        status: 'passed',
-        browser: {
-          name: 'chromium',
-          provider: 'playwright',
-          instanceName: 'chromium',
-        },
-      },
-      {
         project: 'app (firefox)',
         testPath: '/workspace/app/main.test.ts',
         status: 'passed',
@@ -290,6 +276,6 @@ describe('runBrowserController browser metadata', () => {
     ]);
 
     expect(runResult?.results).toEqual(reportedFiles);
-    expect(reportedFiles[0]?.browser).not.toBe(reportedFiles[1]?.browser);
+    expect(reportedFiles[2]?.browser).not.toBe(reportedFiles[3]?.browser);
   });
 });

@@ -367,11 +367,12 @@ export const runBrowserController = async (
   // node projects keep a single unattributed entry. This is the reporter
   // run-start list.
   const rowsByProject = groupRowsByProject(projectRuntimeConfigs);
-  // Core sees each row as its own project, named by `row.reportedName`: every
-  // payload handed to core carries that name and no browser. Client payloads
-  // name their `(project, instance)` row instead, so the host translates them
-  // here and keys its own per-file maps by reported name too — a client
-  // payload and the core payload it leads to then address the same entry.
+  // Core routes each row as its own project, named by `row.reportedName`:
+  // every payload handed to core carries that name as `project`. Client
+  // payloads name their `(project, instance)` row instead, so the host
+  // translates them here and keys its own per-file maps by reported name too
+  // — a client payload and the core payload it leads to then address the same
+  // entry.
   const rowOf = (file: { projectName: string; instanceName?: string }) =>
     rowsByProject
       .get(file.projectName)
