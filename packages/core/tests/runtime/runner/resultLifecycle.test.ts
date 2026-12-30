@@ -489,7 +489,7 @@ it('ignores stale ctx.onTestFinished registered in a microtask between retries',
   expect(staleRuns).toEqual([]);
 });
 
-it('exposes repeatCount 0 by default and omits it for static skipped tests', async () => {
+it('exposes repeatCount 0 by default and omits it for static skipped and todo tests', async () => {
   const observed: Array<{
     phase: string;
     repeatCount: number;
@@ -527,6 +527,7 @@ it('exposes repeatCount 0 by default and omits it for static skipped tests', asy
         });
       });
       runtimeAPI.it.skip('static skip', { repeats: 2 }, () => {});
+      runtimeAPI.it.todo('static todo');
     });
   });
 
@@ -536,8 +537,13 @@ it('exposes repeatCount 0 by default and omits it for static skipped tests', asy
     { phase: 'afterEach', repeatCount: 0, resultRepeatCount: 0 },
     { phase: 'onTestFinished', repeatCount: 0, resultRepeatCount: 0 },
   ]);
+  expect(results).toHaveLength(3);
+  expect(results[0]?.status).toBe('passed');
   expect(results[0]?.repeatCount).toBe(0);
-  expect(results[1]?.repeatCount).toBeUndefined();
+  expect(results[1]?.status).toBe('skipped');
+  expect(results[1]).not.toHaveProperty('repeatCount');
+  expect(results[2]?.status).toBe('todo');
+  expect(results[2]).not.toHaveProperty('repeatCount');
 });
 
 it('increments repeatCount across all passing repeats', async () => {
@@ -685,4 +691,120 @@ it('tracks repeatCount and retryCount when a repeat fails after retry and short-
   expect(results[0]?.status).toBe('failed');
   expect(results[0]?.repeatCount).toBe(1);
   expect(results[0]?.retryCount).toBe(1);
+});
+
+it('tracks repeatCount and retryCount when every repeat passes after retry', async () => {
+  const expectedRepeatCounts = [0, 0, 1, 1, 2, 2];
+  const expectedRetryCounts = [0, 1, 0, 1, 0, 1];
+  const fixtureRepeatCounts: number[] = [];
+  const hookRepeatCounts: number[] = [];
+  const testRepeatCounts: number[] = [];
+  const testRetryCounts: number[] = [];
+  const finishedRepeatCounts: Array<number | undefined> = [];
+
+  const results = await runAttachmentFixture(() => {
+    const withFixture = runtimeAPI.test.extend<{ attempt: number }>({
+      attempt: async ({ task }, use) => {
+        fixtureRepeatCounts.push(task.repeatCount);
+        await use(task.retryCount);
+      },
+    });
+
+    runtimeAPI.describe('retry per repeat', () => {
+      runtimeAPI.beforeEach(({ task }) => {
+        hookRepeatCounts.push(task.repeatCount);
+      });
+      withFixture(
+        'passes on retry for each repeat',
+        { repeats: 2, retry: 1 },
+        ({ attempt, task, onTestFinished }) => {
+          expect(attempt).toBe(task.retryCount);
+          testRepeatCounts.push(task.repeatCount);
+          testRetryCounts.push(task.retryCount);
+          onTestFinished((ctx) => {
+            finishedRepeatCounts.push(ctx.task.result?.repeatCount);
+          });
+          if (task.retryCount === 0) {
+            throw new Error(`repeat ${task.repeatCount} first attempt failed`);
+          }
+        },
+      );
+    });
+  });
+
+  expect(fixtureRepeatCounts).toEqual(expectedRepeatCounts);
+  expect(hookRepeatCounts).toEqual(expectedRepeatCounts);
+  expect(testRepeatCounts).toEqual(expectedRepeatCounts);
+  expect(testRetryCounts).toEqual(expectedRetryCounts);
+  expect(finishedRepeatCounts).toEqual(expectedRepeatCounts);
+  expect(results[0]?.status).toBe('passed');
+  expect(results[0]?.repeatCount).toBe(2);
+  expect(results[0]?.retryCount).toBe(3);
+});
+
+it('omits repeatCount on final skipped result for dynamic ctx.skip while keeping teardown values', async () => {
+  const repeatedTeardown: Array<{
+    phase: string;
+    repeatCount: number;
+    resultRepeatCount?: number;
+  }> = [];
+  const singleTeardown: Array<{
+    phase: string;
+    repeatCount: number;
+    resultRepeatCount?: number;
+  }> = [];
+
+  const results = await runAttachmentFixture(() => {
+    runtimeAPI.describe('dynamic skip', () => {
+      runtimeAPI.afterEach(({ task }) => {
+        const target =
+          task.name === 'skips every repeat'
+            ? repeatedTeardown
+            : singleTeardown;
+        target.push({
+          phase: 'afterEach',
+          repeatCount: task.repeatCount,
+          resultRepeatCount: task.result?.repeatCount,
+        });
+      });
+      runtimeAPI.it('skips every repeat', { repeats: 2 }, (ctx) => {
+        ctx.onTestFinished((finishedCtx) => {
+          repeatedTeardown.push({
+            phase: 'onTestFinished',
+            repeatCount: finishedCtx.task.repeatCount,
+            resultRepeatCount: finishedCtx.task.result?.repeatCount,
+          });
+        });
+        ctx.skip();
+      });
+      runtimeAPI.it('skips single run', (ctx) => {
+        ctx.onTestFinished((finishedCtx) => {
+          singleTeardown.push({
+            phase: 'onTestFinished',
+            repeatCount: finishedCtx.task.repeatCount,
+            resultRepeatCount: finishedCtx.task.result?.repeatCount,
+          });
+        });
+        ctx.skip();
+      });
+    });
+  });
+
+  expect(repeatedTeardown).toEqual([
+    { phase: 'afterEach', repeatCount: 0, resultRepeatCount: 0 },
+    { phase: 'onTestFinished', repeatCount: 0, resultRepeatCount: 0 },
+    { phase: 'afterEach', repeatCount: 1, resultRepeatCount: 1 },
+    { phase: 'onTestFinished', repeatCount: 1, resultRepeatCount: 1 },
+    { phase: 'afterEach', repeatCount: 2, resultRepeatCount: 2 },
+    { phase: 'onTestFinished', repeatCount: 2, resultRepeatCount: 2 },
+  ]);
+  expect(singleTeardown).toEqual([
+    { phase: 'afterEach', repeatCount: 0, resultRepeatCount: 0 },
+    { phase: 'onTestFinished', repeatCount: 0, resultRepeatCount: 0 },
+  ]);
+  expect(results).toHaveLength(2);
+  expect(results[0]?.status).toBe('skipped');
+  expect(results[0]).not.toHaveProperty('repeatCount');
+  expect(results[1]?.status).toBe('skipped');
+  expect(results[1]).not.toHaveProperty('repeatCount');
 });

@@ -266,7 +266,7 @@ interface TestResult {
 }
 ```
 
-`repeatCount` <ApiMeta sup addedVersion="1.0.2" /> records the zero-based index of the last repeat executed (`0` on the initial run or when `repeats` is `0`).
+`repeatCount` <ApiMeta sup addedVersion="1.0.2" /> records the zero-based index of the last repeat for executed test cases (`0` on the initial run or when `repeats` is `0`), and is omitted for `skipped` and `todo` cases.
 
 `attachments` and `TestAttachment` <ApiMeta sup addedVersion="1.0.1" /> carry on-disk files produced for a test (for example, Browser Mode failure screenshots or `@rstest/playwright` trace artifacts). Built-in reporters display `relativePath`, while programmatic consumers can read `path` directly.
 

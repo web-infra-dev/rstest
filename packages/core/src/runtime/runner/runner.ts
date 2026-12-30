@@ -1036,6 +1036,9 @@ export class TestRunner {
 
             result.duration = Math.round(monotonicNow() - start);
             result.retryCount = totalRetryCount;
+            if (result.status === 'skipped') {
+              delete result.repeatCount;
+            }
             if (result.status === 'passed' && retryErrors.length > 0) {
               result.retryErrors = retryErrors;
             }
