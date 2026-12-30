@@ -5,6 +5,7 @@ import type {
   NormalizedConfig,
   RetryConfig,
   RstestPoolType,
+  RuntimeSequence,
 } from './config';
 import type { InternalContext, InternalProjectContext } from './core';
 import type { KnownCoverageStructure } from './coverage';
@@ -92,7 +93,6 @@ export type RuntimeConfig = Pick<
   | 'federation'
   | 'isolate'
   | 'hookTimeout'
-  | 'sequence'
   | 'coverage'
   | 'snapshotFormat'
   | 'expect'
@@ -103,7 +103,9 @@ export type RuntimeConfig = Pick<
   | 'chaiConfig'
   | 'includeTaskLocation'
   | 'silent'
->;
+> & {
+  sequence: Required<RuntimeSequence>;
+};
 
 /**
  * The browser-mode wire projection of {@link RuntimeConfig}. Node-only fields

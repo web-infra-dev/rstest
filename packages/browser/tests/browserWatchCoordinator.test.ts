@@ -1,4 +1,4 @@
-import { describe, expect, it, rstest } from '@rstest/core';
+import { describe, expect, it, rstest, type TestSequencer } from '@rstest/core';
 import type { ExecutorCycleOutcome } from '@rstest/core/internal/browser';
 import type { SnapshotUpdateState } from '@vitest/snapshot';
 import type { BrowserRuntime } from '../src/browserRsbuild';
@@ -82,7 +82,7 @@ const createQueuedWatchDriver = (
 
 const flushTurn = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
-const createCoordinatorHarness = () => {
+const createCoordinatorHarness = (sequencer?: TestSequencer) => {
   const chromiumRow = makeRow('web', 'chromium', false);
   const webkitRow = makeRow('web', 'webkit', false);
   const firefoxRow = makeRow('web', 'firefox', true);
@@ -139,9 +139,11 @@ const createCoordinatorHarness = () => {
           patterns?: Map<string, string>,
         ) => {
           currentCycleRecord?.lanes.push(row.reportedName);
-          currentCycleRecord!.patterns[row.reportedName] = patterns?.get(
-            paths[0]!,
-          );
+          if (currentCycleRecord) {
+            currentCycleRecord.patterns[row.reportedName] = patterns?.get(
+              paths[0]!,
+            );
+          }
           return [];
         },
       ),
@@ -184,6 +186,7 @@ const createCoordinatorHarness = () => {
   session = createBrowserWatchCoordinator({
     watchState,
     watchSignals,
+    sequencer,
     headlessLane,
     headlessRows: [firefoxRow],
     headedLanes: [headedChromium.lane, headedWebkit.lane],
@@ -197,10 +200,11 @@ const createCoordinatorHarness = () => {
     buildRerunOutcome: ({
       rerunTestPaths,
       testTime,
+      unhandledErrors,
     }): ExecutorCycleOutcome => ({
       results: [],
       testResults: [],
-      errors: [],
+      errors: unhandledErrors ?? [],
       testPaths: rerunTestPaths,
       duration: { buildTime: 0, testTime },
     }),
@@ -208,6 +212,9 @@ const createCoordinatorHarness = () => {
 
   return {
     fileA,
+    watchState,
+    headlessLane,
+    headedWebkit,
     session,
     headedChromium,
     interrupts,
@@ -218,6 +225,111 @@ const createCoordinatorHarness = () => {
 };
 
 describe('browser watch coordinator concurrency invariants', () => {
+  it('sequences a project once across headless and headed instances', async () => {
+    const sequencer = rstest.fn(async (paths: string[]) => paths.toReversed());
+    const harness = createCoordinatorHarness(sequencer);
+    const { fileA, watchState, headlessLane, headedChromium, headedWebkit } =
+      harness;
+    const fileB = { ...fileA, testPath: '/root/web/b.test.ts' };
+    watchState.lastTestFiles.push(fileB, {
+      ...fileA,
+      testPath: '/root/web/c.test.ts',
+    });
+    harness.releaseInitialCycle();
+
+    const outcome = await harness.session.runCycle(
+      [fileB.testPath, fileA.testPath],
+      'none',
+    );
+    expect(outcome.errors).toEqual([]);
+
+    expect(sequencer).toHaveBeenCalledTimes(1);
+    expect(sequencer).toHaveBeenCalledWith([fileA.testPath, fileB.testPath], {
+      projectName: 'web',
+    });
+    expect(headlessLane.runScope).toHaveBeenCalledWith([fileB, fileA], 'none');
+    for (const { lane } of [headedChromium, headedWebkit]) {
+      expect(lane.runScope).toHaveBeenCalledWith(
+        [fileB.testPath, fileA.testPath],
+        'none',
+        undefined,
+      );
+    }
+  });
+
+  it('reports a sequencer rejection as a setup failure without dispatching files', async () => {
+    const error = new Error('Sequencing failed');
+    const { fileA, session, headlessLane, headedChromium } =
+      createCoordinatorHarness(async () => {
+        throw error;
+      });
+    const outcome = await session.runCycle([fileA.testPath], 'none');
+    expect(outcome.failure).toBe('setup');
+    expect(outcome.errors).toEqual([error]);
+    expect(outcome.testPaths).toEqual([]);
+    expect(headlessLane.runScope).not.toHaveBeenCalled();
+    expect(headedChromium.lane.runScope).not.toHaveBeenCalled();
+  });
+
+  it('skips files removed while the sequencer is running', async () => {
+    const started = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    const harness = createCoordinatorHarness(async (paths) => {
+      started.resolve();
+      await resume.promise;
+      return paths.reverse();
+    });
+    const { fileA, watchState, headlessLane } = harness;
+    const fileB = { ...fileA, testPath: '/root/web/b.test.ts' };
+    watchState.lastTestFiles.push(fileB);
+    harness.releaseInitialCycle();
+
+    const cycle = harness.session.runCycle(
+      [fileA.testPath, fileB.testPath],
+      'none',
+    );
+    await started.promise;
+    watchState.lastTestFiles = [{ ...fileA }];
+    resume.resolve();
+    const outcome = await cycle;
+
+    expect(outcome.errors).toEqual([]);
+    expect(headlessLane.runScope).toHaveBeenCalledWith([fileA], 'none');
+  });
+
+  it('skips only the superseded container when a UI rerun interrupts sequencing', async () => {
+    const started = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    const harness = createCoordinatorHarness(async (paths) => {
+      started.resolve();
+      await resume.promise;
+      return paths;
+    });
+    harness.releaseInitialCycle();
+
+    const first = harness.session.requestRerun(
+      [harness.fileA.testPath],
+      'none',
+    );
+    await started.promise;
+    const rerun = harness.headedChromium.triggerUiRerun(
+      harness.fileA,
+      'one case',
+    );
+    await flushTurn();
+    resume.resolve();
+    await Promise.all([first, rerun]);
+
+    expect(harness.executedCycles).toEqual([
+      expect.objectContaining({ lanes: ['web (firefox)', 'web (webkit)'] }),
+      {
+        updateSnapshot: 'none',
+        lanes: ['web (chromium)'],
+        patterns: { 'web (chromium)': 'one case' },
+      },
+    ]);
+  });
+
   it('interrupts only the clicked container on UI rerun and binds targets per queued cycle across snapshot policies', async () => {
     const harness = createCoordinatorHarness();
 

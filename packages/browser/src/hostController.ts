@@ -134,6 +134,7 @@ import {
   type BrowserWatchSession,
   type DispatchLanes,
   type DispatchPageResolver,
+  sequenceBrowserFiles,
 } from './schedulerSeam';
 import { cleanupWatchRuntime, watchContext } from './watchRuntime';
 import { createWatchSignals } from './watchSignals';
@@ -892,14 +893,7 @@ export const runBrowserController = async (
   // guarantees every launch is chromium, so the default launch names both.
   const defaultLaunch = runtime.launchSpecs[0]!;
 
-  // Collect all test files from project entries with project info
-  // Normalize paths to posix format for cross-platform compatibility
-  let allTestFiles: TestFileInfo[] = projectEntries.flatMap((entry) =>
-    entry.testFiles.map((testPath) => ({
-      testPath: normalize(testPath),
-      projectName: entry.project.name,
-    })),
-  );
+  let allTestFiles = collectWatchTestFiles(projectEntries);
   if (isWatchMode && context.fileFilters !== undefined) {
     const matchedPaths = new Set(
       filterWatchTestPaths(allTestFiles.map((file) => file.testPath)).map(
@@ -915,8 +909,13 @@ export const runBrowserController = async (
     runStartFailure = await options?.onSelected?.(
       expandSelectedFiles(allTestFiles),
     );
+    const { sequencer } = context.normalizedConfig.sequence;
+    if (!runStartFailure && sequencer) {
+      allTestFiles = await sequenceBrowserFiles(allTestFiles, sequencer);
+      signal?.throwIfAborted();
+    }
   } catch (error) {
-    await destroyBrowserRuntime(runtime);
+    await closeRuntime();
     throw error;
   }
   // A reporter failure aborted the run: core already recorded it, so this
@@ -1895,7 +1894,6 @@ export const runBrowserController = async (
           projectRuntimeConfigs: headlessRows,
           fileLimiter,
           hostOptions,
-          watchState,
           isWatchMode,
           createDispatchRouter,
           handlers: { handleFatal, handleTestFileComplete },
@@ -1940,6 +1938,7 @@ export const runBrowserController = async (
     ? createBrowserWatchCoordinator({
         watchState,
         watchSignals,
+        sequencer: context.normalizedConfig.sequence.sequencer,
         headlessLane: headless,
         headlessRows,
         headedLanes,

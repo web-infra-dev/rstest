@@ -337,6 +337,13 @@ export const mergeRstestConfig = (...configs: RstestConfig[]): RstestConfig => {
     merged.forceRerunTriggers =
       config.forceRerunTriggers ?? merged.forceRerunTriggers;
     merged.reporters = config.reporters ?? merged.reporters;
+    // Rsbuild composes functions, but a sequencer replaces the previous one.
+    if (config.sequence?.sequencer !== undefined) {
+      merged.sequence = {
+        ...merged.sequence,
+        sequencer: config.sequence.sequencer,
+      };
+    }
     // A snapshot has a single path, so only the last resolver applies.
     if (config.resolveSnapshotPath) {
       merged.resolveSnapshotPath = config.resolveSnapshotPath;

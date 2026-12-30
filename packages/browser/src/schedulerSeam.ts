@@ -1,7 +1,9 @@
-import type {
-  ExecutorCycleOutcome,
-  ExecutorRunCycleOptions,
-  RawTestFileResult,
+import type { TestSequencer } from '@rstest/core';
+import {
+  applyTestSequencer,
+  type ExecutorCycleOutcome,
+  type ExecutorRunCycleOptions,
+  type RawTestFileResult,
 } from '@rstest/core/internal/browser';
 import type { SnapshotUpdateState } from '@vitest/snapshot';
 import { getHeadlessConcurrency } from './concurrency';
@@ -60,7 +62,7 @@ export type HeadlessLaneResult = {
   testTime: number;
   rawCoverage?: unknown[];
   runScope: (
-    testPaths: string[],
+    files: TestFileInfo[],
     updateSnapshot: SnapshotUpdateState,
   ) => Promise<unknown[]>;
   close?: () => Promise<void>;
@@ -141,6 +143,25 @@ export const groupRowsByProject = (
   }
   return rowsByProject;
 };
+
+export async function sequenceBrowserFiles(
+  files: TestFileInfo[],
+  sequencer: TestSequencer,
+): Promise<TestFileInfo[]> {
+  const filesByProject = new Map<string, TestFileInfo[]>();
+  for (const file of files) {
+    const group = filesByProject.get(file.projectName) ?? [];
+    group.push(file);
+    filesByProject.set(file.projectName, group);
+  }
+
+  const ordered = await Promise.all(
+    Array.from(filesByProject, ([projectName, projectFiles]) =>
+      applyTestSequencer(projectFiles, sequencer, projectName),
+    ),
+  );
+  return ordered.flat();
+}
 
 const compareStrings = (a: string, b: string): number =>
   a < b ? -1 : a > b ? 1 : 0;

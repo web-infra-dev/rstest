@@ -37,18 +37,14 @@ import {
   createRsbuildServer,
   getInspectedConfig,
 } from '../build/rsbuild';
-import {
-  readResultsCache,
-  sequenceKey,
-  writeResultsCache,
-} from './resultsCache';
+import { readResultsCache, writeResultsCache } from './resultsCache';
 import type { Rstest } from '../rstest';
 import type { SetupFileState } from '../config/setupFileState';
 import {
   prepareTestEnvironmentModules,
   settleServerAndTestEnvironmentModules,
 } from '../environment/testEnvironmentModule';
-import { type SequenceHints, sortTestEntries } from './testSequencer';
+import { type SequenceHints, sequenceTestEntries } from './testSequencer';
 
 type RsbuildStats = Awaited<
   ReturnType<Awaited<ReturnType<typeof createRsbuildServer>>['getRsbuildStats']>
@@ -448,6 +444,18 @@ export function createNodeExecutor(
       );
 
     const projectFailures = new Set<unknown>();
+    // A sequencer can reject while another project is using the pool.
+    // Wait for every project before starting worker cleanup.
+    const settleProjects = async <T>(runs: Promise<T | undefined>[]) => {
+      const settled = await Promise.allSettled(runs);
+      return settled.flatMap((result) => {
+        if (result.status === 'rejected') {
+          if (!interrupted && !didClose) projectFailures.add(result.reason);
+          return [];
+        }
+        return result.value ? [result.value] : [];
+      });
+    };
     const enqueuedProjects = new Set<string>();
     const markProjectEnqueued = (environmentName: string) => {
       if (isWatchMode || enqueuedProjects.has(environmentName)) return;
@@ -570,11 +578,14 @@ export function createNodeExecutor(
               }
             }
 
-            const sortedEntries = sortTestEntries(
-              selectedEntries,
-              sequenceHints,
-              (testPath) => sequenceKey(p.name, rootPath, testPath),
-            );
+            const sortedEntries = await sequenceTestEntries(selectedEntries, {
+              projectName: p.name,
+              rootPath,
+              hints: sequenceHints,
+              sequencer: context.normalizedConfig.sequence.sequencer,
+            });
+
+            if (interrupted || didClose) return;
 
             currentEntries.push(...sortedEntries);
             const { results, testResults, bundleCoverage } =
@@ -640,7 +651,7 @@ export function createNodeExecutor(
         // results and wait for them before closing the pool and running teardown.
         let buildsRemaining = pendingPlans.length;
         try {
-          const settled = await Promise.allSettled(
+          return await settleProjects(
             pendingPlans.map(async (pending, index) => {
               const environmentName = projects[index]!.environmentName;
               // Prevent late build rejections from becoming unhandled if
@@ -667,13 +678,6 @@ export function createNodeExecutor(
               }
             }),
           );
-          return settled.flatMap((result) => {
-            if (result.status === 'rejected') {
-              if (!interrupted && !didClose) projectFailures.add(result.reason);
-              return [];
-            }
-            return result.value ? [result.value] : [];
-          });
         } finally {
           cancelPendingBuilds = undefined;
         }
@@ -723,7 +727,7 @@ export function createNodeExecutor(
         runTimer?.startTests();
       }
 
-      return Promise.all(
+      return settleProjects(
         projectPlans.map((plan) => plan.execute(plan.finalEntries)),
       );
     };

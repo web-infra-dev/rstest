@@ -1,3 +1,4 @@
+import type { TestSequencer } from '@rstest/core';
 import {
   color,
   type ExecutorCycleOutcome,
@@ -20,6 +21,7 @@ import {
   groupRowsByProject,
   type HeadedLaneResult,
   type HeadlessLaneResult,
+  sequenceBrowserFiles,
 } from './schedulerSeam';
 import { createSerialTaskQueue } from './serialTaskQueue';
 import {
@@ -28,6 +30,16 @@ import {
   planWatchRerun,
 } from './watchRerunPlanner';
 import type { RequestedTestPaths, WatchSignals } from './watchSignals';
+
+const retainCurrentFiles = (
+  ordered: TestFileInfo[],
+  current: TestFileInfo[],
+): TestFileInfo[] => {
+  const key = (file: TestFileInfo) =>
+    reporterFileKey(file.projectName, getTestPathKey(file.testPath));
+  const byKey = new Map(current.map((file) => [key(file), file]));
+  return ordered.flatMap((file) => byKey.get(key(file)) ?? []);
+};
 
 type BuildRerunOutcome = (options: {
   rerunTestPaths: string[];
@@ -40,6 +52,7 @@ type BuildRerunOutcome = (options: {
 type BrowserWatchCoordinatorDeps = {
   watchState: BrowserRuntime['watchState'];
   watchSignals: WatchSignals;
+  sequencer?: TestSequencer;
   headlessLane?: HeadlessLaneResult;
   headlessRows: readonly BrowserProjectRuntime[];
   headedLanes: readonly HeadedLaneResult[];
@@ -73,6 +86,7 @@ type BrowserWatchCoordinatorDeps = {
 export const createBrowserWatchCoordinator = ({
   watchState,
   watchSignals,
+  sequencer,
   headlessLane,
   headlessRows,
   headedLanes,
@@ -161,12 +175,12 @@ export const createBrowserWatchCoordinator = ({
     const cycleScope = pendingCycleScopes.shift();
     const targets = cycleScope?.targets;
     const testNamePatterns = cycleScope?.testNamePatterns;
-    const headlessPaths: string[] = [];
-    const headedPathsByContainer = new Map<string, string[]>(
-      headedLanes.map((lane) => [lane.containerId, []]),
+    const filesToSequence = sequencer ? new Set<TestFileInfo>() : undefined;
+    const headlessKeys = new Set<string>();
+    const headedFiles = new Map<string, Set<TestFileInfo>>(
+      headedLanes.map((lane) => [lane.containerId, new Set()]),
     );
     const selectedFiles: SelectedTestFile[] = [];
-    const executedFileKeys = new Set<string>();
     const seenKeys = new Set<string>();
 
     for (const testPath of testPaths) {
@@ -183,23 +197,17 @@ export const createBrowserWatchCoordinator = ({
       );
 
       if (target === 'all' && headlessLane) {
-        let hasHeadlessMatch = false;
         for (const file of matchingFiles) {
           if (!headlessRowsByProject.has(file.projectName)) {
             continue;
           }
-          hasHeadlessMatch = true;
+          headlessKeys.add(key);
+          filesToSequence?.add(file);
           for (const expanded of expandToRows([file], headlessRowsByProject)) {
             selectedFiles.push(
               toSelectedTestFile(file.testPath, expanded.row.reportedName),
             );
-            executedFileKeys.add(
-              reporterFileKey(expanded.row.reportedName, file.testPath),
-            );
           }
-        }
-        if (hasHeadlessMatch) {
-          headlessPaths.push(testPath);
         }
       }
 
@@ -213,22 +221,24 @@ export const createBrowserWatchCoordinator = ({
         if (!match) {
           continue;
         }
-        headedPathsByContainer.get(lane.containerId)!.push(testPath);
+        filesToSequence?.add(match);
+        headedFiles.get(lane.containerId)!.add(match);
         selectedFiles.push(
           toSelectedTestFile(match.testPath, lane.row.reportedName),
-        );
-        executedFileKeys.add(
-          reporterFileKey(lane.row.reportedName, match.testPath),
         );
       }
     }
 
     return {
-      headlessPaths,
-      headedPathsByContainer,
+      // A shared path can occur earlier in another project. Preserve each
+      // project's discovery order before a rebuild can replace lastTestFiles.
+      filesToSequence:
+        filesToSequence &&
+        watchState.lastTestFiles.filter((file) => filesToSequence.has(file)),
+      headlessKeys,
+      headedFiles,
       testNamePatterns,
       selectedFiles,
-      executedFileKeys,
     };
   };
 
@@ -327,6 +337,18 @@ export const createBrowserWatchCoordinator = ({
     ),
   );
 
+  // Scheduler interrupts only reach work that has already started. Core
+  // serializes cycles, so keep pre-dispatch interrupts until the next cycle.
+  const interruptedLanes = new Set<string>();
+  for (const scope of [
+    'headless',
+    ...headedLanes.map((lane) => lane.containerId),
+  ]) {
+    watchSignals.addInterrupt(() => {
+      interruptedLanes.add(scope);
+    }, scope);
+  }
+
   for (const lane of headedLanes) {
     lane.setUiRerunHandler(async (file, testNamePattern) => {
       const { cycle } = await watchSignals.signalInvalidation(
@@ -369,12 +391,13 @@ export const createBrowserWatchCoordinator = ({
       // Claim target lanes synchronously before the first await so concurrent
       // triggers landing while `onSelected` or execution is pending bind to
       // their own queued cycle instead of mutating this one.
+      interruptedLanes.clear();
       const {
-        headlessPaths,
-        headedPathsByContainer,
+        filesToSequence,
+        headlessKeys,
+        headedFiles,
         testNamePatterns,
         selectedFiles,
-        executedFileKeys,
       } = claimCycleTargets(testPaths);
 
       const runStartFailure = await onSelected?.(selectedFiles);
@@ -395,16 +418,68 @@ export const createBrowserWatchCoordinator = ({
       try {
         await watchState.awaitFailureScreenshotCleanups?.();
 
+        // A project can span several browser instances. All of them must see
+        // the same order, even when the sequencer is stateful.
+        let ordered: TestFileInfo[] | undefined;
+        if (sequencer && filesToSequence) {
+          try {
+            ordered = await sequenceBrowserFiles(filesToSequence, sequencer);
+          } catch (error) {
+            // Drain this cycle's deletions even when no files were dispatched.
+            return {
+              ...buildRerunOutcome({
+                rerunTestPaths: [],
+                executedFileKeys: new Set(),
+                testTime: Date.now() - rerunStartTime,
+                rawCoverage: [],
+                unhandledErrors: [toError(error)],
+              }),
+              failure: 'setup',
+            };
+          }
+        }
+
+        // A skipped lane must not contribute cached results from a prior run.
+        const executedFileKeys = new Set<string>();
+        const dispatchedPaths = new Set<string>();
+        const recordDispatch = (project: string, testPath: string) => {
+          executedFileKeys.add(reporterFileKey(project, testPath));
+          dispatchedPaths.add(getTestPathKey(testPath));
+        };
         const laneTasks: Promise<unknown[]>[] = [];
-        if (headlessLane && headlessPaths.length > 0) {
-          laneTasks.push(headlessLane.runScope(headlessPaths, updateSnapshot));
+        if (
+          headlessLane &&
+          headlessKeys.size &&
+          !interruptedLanes.has('headless')
+        ) {
+          // A rebuild can delete files while a reporter or the sequencer is pending.
+          const current = watchState.lastTestFiles.filter(
+            (file) =>
+              headlessRowsByProject.has(file.projectName) &&
+              headlessKeys.has(getTestPathKey(file.testPath)),
+          );
+          const files = ordered
+            ? retainCurrentFiles(ordered, current)
+            : current;
+          for (const file of files) {
+            for (const row of headlessRowsByProject.get(file.projectName)!) {
+              recordDispatch(row.reportedName, file.testPath);
+            }
+          }
+          laneTasks.push(headlessLane.runScope(files, updateSnapshot));
         }
         for (const lane of headedLanes) {
-          const lanePaths = headedPathsByContainer.get(lane.containerId)!;
-          if (lanePaths.length > 0) {
+          const files = headedFiles.get(lane.containerId)!;
+          if (files.size && !interruptedLanes.has(lane.containerId)) {
+            const queue = ordered
+              ? ordered.filter((file) => files.has(file))
+              : [...files];
+            for (const file of queue) {
+              recordDispatch(lane.row.reportedName, file.testPath);
+            }
             laneTasks.push(
               lane.runScope(
-                lanePaths,
+                queue.map((file) => file.testPath),
                 updateSnapshot,
                 testNamePatterns?.get(lane.containerId),
               ),
@@ -425,7 +500,9 @@ export const createBrowserWatchCoordinator = ({
 
         const unhandledError = rerunError ?? fatalErrorRef.current ?? undefined;
         return buildRerunOutcome({
-          rerunTestPaths: testPaths,
+          rerunTestPaths: testPaths.filter((path) =>
+            dispatchedPaths.has(getTestPathKey(path)),
+          ),
           executedFileKeys,
           testTime: Math.max(0, Date.now() - rerunStartTime),
           rawCoverage,
