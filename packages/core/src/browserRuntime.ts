@@ -59,6 +59,7 @@ export type {
   RawTestResult,
   RunnerHooks,
   RuntimeConfig,
+  SerializedBrowserRuntimeConfig,
   Test,
   TestFileResult,
   TestInfo,

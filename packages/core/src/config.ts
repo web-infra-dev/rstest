@@ -13,6 +13,7 @@ import type {
   InternalResolvedRstestConfig,
   NormalizedConfig,
   ProjectConfig,
+  RetryConfig,
   RstestConfig,
 } from './types';
 import {
@@ -231,6 +232,26 @@ export const selectTestEnvironment = (
 ): NonNullable<RstestConfig['testEnvironment']> =>
   typeof current === 'object' && current.name === name ? current : name;
 
+export const sanitizeRetryConfig = (
+  retry: RetryConfig | undefined,
+): RetryConfig | undefined => {
+  if (
+    retry &&
+    typeof retry === 'object' &&
+    typeof (retry as { condition?: unknown }).condition === 'function'
+  ) {
+    logger.warn(
+      '`retry.condition` function cannot be used in config files. Use a `RegExp` pattern instead, or define the function in your test file.',
+    );
+    return {
+      ...retry,
+      condition: undefined,
+    };
+  }
+
+  return retry;
+};
+
 export const mergeRstestConfig = (...configs: RstestConfig[]): RstestConfig => {
   const rsbuild: typeof import('@rsbuild/core') = require('@rsbuild/core');
   return configs.reduce<RstestConfig>((result, config) => {
@@ -319,6 +340,11 @@ export const mergeRstestConfig = (...configs: RstestConfig[]): RstestConfig => {
     // A snapshot has a single path, so only the last resolver applies.
     if (config.resolveSnapshotPath) {
       merged.resolveSnapshotPath = config.resolveSnapshotPath;
+    }
+    if (config.retry !== undefined) {
+      merged.retry = isPlainObject(config.retry)
+        ? { ...config.retry }
+        : config.retry;
     }
     if (merged.coverage) {
       merged.coverage.reporters =
@@ -478,6 +504,8 @@ export const withDefaultConfig = (
     defaults,
     config,
   ) as InternalNormalizedConfig;
+
+  merged.retry = sanitizeRetryConfig(merged.retry) ?? 0;
 
   const outputDistPathRoot = getOutputDistPathRoot(merged.output?.distPath);
   merged.output.distPath = {

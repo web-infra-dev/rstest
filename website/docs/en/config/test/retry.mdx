@@ -1,19 +1,23 @@
 ---
-description: Retry the test specific number of times if it fails. This is useful for some flaky or non-deterministic test failures.
+description: Configure how Rstest retries failing tests with a retry count, delay between attempts, and RegExp or predicate condition.
 overviewHeaders: []
 ---
 
+import { ApiMeta } from '@components/ApiMeta';
+
 # retry
 
-- **Type:** `number`
+- **Type:** `number | { count?: number; delay?: number; condition?: RegExp }` (`RetryConfig`)
 - **Default:** `0`
-- **CLI:** `--retry <times>`
+- **CLI:** `--retry <times>`, `--retry.count <times>`, `--retry.delay <ms>`, `--retry.condition <pattern>`
 
 Retry a failing test a specified number of times, useful for handling flaky tests.
 
-A single test can override this with [`TestOptions.retry`](/api/runtime-api/test-api/test#testoptions), including `{ retry: 0 }` to disable retries for one test even when this config is set.
+Passing a number sets the retry count with no delay and retries on all errors. Passing an object <ApiMeta sup addedVersion="1.0.2" /> adds delay and error-matching controls.
 
-## Example
+A single test or `describe` suite can override this with [`TestOptions.retry`](/api/runtime-api/test-api/test#testoptions), including `{ retry: 0 }` to disable retries for one test even when this config is set. Per-test and suite `retry` values replace the enclosing config as a whole rather than merging fields.
+
+## Basic usage
 
 Set `retry: 2` to retry a failed test up to two times:
 
@@ -36,7 +40,44 @@ export default defineConfig({
   </Tab>
 </Tabs>
 
-When the test has retried, you may get the following logs:
+## Object options
+
+<ApiMeta addedVersion="1.0.2" />
+
+Pass an object to control retry count, delay between attempts, and which errors trigger a retry:
+
+<Tabs defaultValue='rstest.config.ts'>
+  <Tab label="CLI">
+  ```bash
+  npx rstest --retry.count 3 --retry.delay 500 --retry.condition 'ECONNREFUSED|timeout'
+  ```
+  </Tab>
+  <Tab label="rstest.config.ts">
+```ts
+import { defineConfig } from '@rstest/core';
+
+export default defineConfig({
+  retry: {
+    count: 3,
+    delay: 500,
+    condition: /ECONNREFUSED|timeout/i,
+  },
+});
+```
+  </Tab>
+</Tabs>
+
+- `count?: number`: Number of times to retry a failed test. Defaults to `0`.
+- `delay?: number`: Delay in milliseconds before each retry attempt. Uses real timers even when [`rs.useFakeTimers()`](/api/runtime-api/rstest/fake-timers) is active, and is not applied after the final failed attempt. Defaults to `0`.
+- `condition?: RegExp`: Only retry when the last error message of the failed attempt matches this regular expression. On the CLI, `--retry.condition <pattern>` creates a case-insensitive `RegExp`.
+
+:::tip
+Config files are serialized when passed to workers and Browser Mode, so `condition` in `rstest.config.ts` only supports `RegExp`. To match errors with a predicate function `(error: SerializedError) => boolean`, define `retry` on [`test` / `describe`](/api/runtime-api/test-api/test#testoptions) or via [`rs.setConfig`](/api/runtime-api/rstest/utilities#rssetconfig) inside your test file.
+:::
+
+## Output
+
+When a test retries, Rstest reports the retry count in test output:
 
 - success:
 
@@ -49,7 +90,7 @@ When the test has retried, you may get the following logs:
    Duration 146 ms (build 22 ms, tests 124 ms)
 ```
 
-- or failure:
+- failure:
 
 ```bash
  ✗ retry.test.ts (1)

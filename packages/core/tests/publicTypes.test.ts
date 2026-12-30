@@ -158,7 +158,10 @@ describe('public types and built-in reporter options', () => {
         type ProjectConfig,
         type PromisifyAssertion,
         type ResolvedRstestConfig,
+        type RetryConfig,
+        type RetryOption,
         type RstestConfig,
+        type SerializedError,
         type SuiteContext,
         type TestContext,
         type TestFileResult,
@@ -181,11 +184,33 @@ describe('public types and built-in reporter options', () => {
         },
       ];
       export const config = defineConfig({
+        retry: { count: 2, delay: 100, condition: /ECONNRESET/i },
         reporters: [
           ['junit', { outputPath: './junit.xml' }],
           ['./custom-reporter.js', { customOption: 42 }],
         ],
       });
+      export const retryConfigValue: RetryConfig = {
+        count: 2,
+        delay: 100,
+        condition: /timeout/i,
+      };
+      export const invalidRetryConfig: RetryConfig = {
+        count: 2,
+        // @ts-expect-error config retry.condition does not accept functions
+        condition: (error: SerializedError) => error.message.includes('timeout'),
+      };
+      export const retryOptionValue: RetryOption = {
+        count: 2,
+        delay: 50,
+        condition: (error) => error.message.includes('timeout'),
+      };
+      export const registerRetryTest = () => {
+        describe('suite', { retry: retryOptionValue }, () => {
+          test('case', { retry: { count: 1, condition: /flaky/ } }, () => {});
+        });
+        rs.setConfig({ retry: retryOptionValue });
+      };
       export const syncTo = () => expect(1).to;
       export const syncBe = () => expect(1).be;
       export const spyCalled = () => expect(rs.fn()).to.have.been.called;

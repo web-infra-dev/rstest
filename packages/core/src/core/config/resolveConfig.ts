@@ -5,7 +5,11 @@ import {
   mergeWithCLIOptions,
   resolveProjects,
 } from '../../cli/init';
-import { clonePlainConfig, resolveExtends } from '../../config';
+import {
+  clonePlainConfig,
+  resolveExtends,
+  sanitizeRetryConfig,
+} from '../../config';
 import { formatEnvironmentName } from '../environment/environmentGroups';
 import { getProjectLoader } from '../../projectLoader';
 import type { Project, RstestConfig } from '../../types';
@@ -66,6 +70,7 @@ export async function resolveRunnerInputs({
   const config = await resolveExtends(clonePlainConfig(result.content), result);
 
   mergeWithCLIOptions(config, options);
+  config.retry = sanitizeRetryConfig(config.retry);
   config.root = config.root ? getAbsolutePath(cwd, config.root) : cwd;
 
   const projects = await resolveProjects({
@@ -84,6 +89,7 @@ export async function resolveRunnerInputs({
   // its test files with its setup, and their own test files never run at all.
   const environmentNames = new Map<string, string>();
   for (const project of projects) {
+    project.config.retry = sanitizeRetryConfig(project.config.retry);
     if (names.has(project.config.name!)) {
       const conflictProjects = projects.filter(
         (p) => p.config.name === project.config.name,

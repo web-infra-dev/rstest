@@ -22,8 +22,11 @@ import {
   determineAgent,
   formatRootStr,
   getAbsolutePath,
+  isPlainObject,
   logger,
+  toError,
 } from '../utils';
+import { isRegExp } from '../utils/regexpWireFormat';
 
 // Widen selected RunOptions leaves with `| string` for raw `cac` CLI values
 // (single-value flags and `--flag=true/false` strings) without re-declaring their types.
@@ -33,15 +36,20 @@ type WithCliString<T, K extends keyof T> = {
 
 type RunPool = NonNullable<RunOptions['pool']>;
 type RunCoverage = NonNullable<RunOptions['coverage']>;
+type RunRetry = NonNullable<RunOptions['retry']>;
 
 export type CommonOptions = WithCliString<
-  Omit<RunOptions, 'filters' | 'pool' | 'coverage'>,
+  Omit<RunOptions, 'filters' | 'pool' | 'coverage' | 'retry'>,
   'allowOnly'
 > & {
   root?: RstestConfig['root'];
   config?: string;
   configLoader?: CreateRstestOptions['configLoader'];
   teardownTimeout?: RstestConfig['teardownTimeout'];
+  retry?:
+    | Extract<RunRetry, number>
+    | string
+    | WithCliString<Exclude<RunRetry, number>, 'count' | 'delay' | 'condition'>;
   pool?:
     | Extract<RunPool, string>
     | WithCliString<Exclude<RunPool, string>, 'execArgv'>;
@@ -107,6 +115,48 @@ const toCliBrowserNames = (values: string | string[] | undefined): string[] => {
   return names;
 };
 
+const parseNonNegativeRetryNumber = (value: unknown, flag: string): number => {
+  const raw = Array.isArray(value) ? value.at(-1) : value;
+  let num = Number.NaN;
+  if (typeof raw === 'number') {
+    num = raw;
+  } else if (typeof raw === 'string' && raw.trim() !== '') {
+    num = Number(raw);
+  }
+  if (!Number.isFinite(num) || num < 0) {
+    throw new Error(
+      `Invalid ${flag} option: ${String(raw)}. Expected a non-negative number.`,
+    );
+  }
+  return num;
+};
+
+const parseRetryCondition = (value: unknown): RegExp => {
+  const raw = Array.isArray(value) ? value.at(-1) : value;
+  if (isRegExp(raw)) {
+    return raw;
+  }
+  if (typeof raw === 'function') {
+    // Pass through to `sanitizeRetryConfig` so config normalization logs the
+    // Vitest-aligned warning and drops `condition` instead of throwing.
+    return raw as unknown as RegExp;
+  }
+  if (typeof raw === 'string' || typeof raw === 'number') {
+    const pattern = String(raw);
+    try {
+      return new RegExp(pattern, 'i');
+    } catch (error) {
+      throw new Error(
+        `Invalid --retry.condition pattern: ${pattern}. ${toError(error).message}`,
+        { cause: error },
+      );
+    }
+  }
+  throw new Error(
+    `Invalid --retry.condition option: ${String(raw)}. Expected a regular expression pattern.`,
+  );
+};
+
 export function mergeWithCLIOptions(
   config: InternalResolvedRstestConfig,
   options: CommonOptions,
@@ -127,7 +177,6 @@ export function mergeWithCLIOptions(
     'restoreMocks',
     'unstubEnvs',
     'unstubGlobals',
-    'retry',
     'repeats',
     'slowTestThreshold',
     'maxConcurrency',
@@ -359,6 +408,44 @@ export function mergeWithCLIOptions(
           options.browser.providerOptions,
         );
       }
+    }
+  }
+
+  if (options.retry !== undefined) {
+    const retryFromCli = options.retry;
+    if (
+      typeof retryFromCli === 'number' ||
+      typeof retryFromCli === 'string' ||
+      Array.isArray(retryFromCli)
+    ) {
+      config.retry = parseNonNegativeRetryNumber(retryFromCli, '--retry');
+    } else if (isPlainObject(retryFromCli)) {
+      const base: { count?: number; delay?: number; condition?: RegExp } = {};
+      if (typeof config.retry === 'number') {
+        base.count = config.retry;
+      } else if (isPlainObject(config.retry)) {
+        Object.assign(base, config.retry);
+      }
+      if (retryFromCli.count !== undefined) {
+        base.count = parseNonNegativeRetryNumber(
+          retryFromCli.count,
+          '--retry.count',
+        );
+      }
+      if (retryFromCli.delay !== undefined) {
+        base.delay = parseNonNegativeRetryNumber(
+          retryFromCli.delay,
+          '--retry.delay',
+        );
+      }
+      if (retryFromCli.condition !== undefined) {
+        base.condition = parseRetryCondition(retryFromCli.condition);
+      }
+      config.retry = base;
+    } else {
+      throw new Error(
+        `Invalid --retry option: ${String(retryFromCli)}. Expected a non-negative number or retry options object.`,
+      );
     }
   }
 

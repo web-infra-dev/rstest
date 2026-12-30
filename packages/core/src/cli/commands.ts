@@ -149,7 +149,13 @@ const runtimeOptionDefinitions: OptionDefinition[] = [
   ],
   ['--hideSkippedTests', 'Hide skipped tests from the output'],
   ['--hideSkippedTestFiles', 'Hide skipped test files from the output'],
-  ['--retry <retry>', 'Number of times to retry a test if it fails'],
+  ['--retry <times>', 'Number of times to retry a test if it fails'],
+  ['--retry.count <times>', 'Number of times to retry a test if it fails'],
+  ['--retry.delay <ms>', 'Delay in milliseconds between retry attempts'],
+  [
+    '--retry.condition <pattern>',
+    'RegExp pattern to match error messages that should trigger a retry',
+  ],
   [
     '--repeats <repeats>',
     'Number of additional runs for each individual test, not the file or suite',
@@ -536,8 +542,47 @@ const normalizeBrowserCliArgs = (argv: string[]): string[] => {
     : normalized.concat(argv.slice(separator));
 };
 
+const normalizeRetryCliArgs = (argv: string[]): string[] => {
+  const separator = argv.indexOf('--');
+  const args = separator === -1 ? argv : argv.slice(0, separator);
+  const hasRetryNestedOption = args.some((arg) => arg.startsWith('--retry.'));
+
+  if (!hasRetryNestedOption) {
+    return argv;
+  }
+
+  const retryOptions = new Set(
+    [...valueTakingOptions].filter((option) => option.startsWith('--retry.')),
+  );
+  for (const arg of args) {
+    const option = arg.split('=', 1)[0];
+    if (option?.startsWith('--retry.') && !retryOptions.has(option)) {
+      throw new Error(`Unknown option \`${option}\``);
+    }
+  }
+
+  const normalized = args.map((arg) => {
+    if (arg === '--retry') {
+      return '--retry.count';
+    }
+    if (arg.startsWith('--retry=')) {
+      return `--retry.count=${arg.slice('--retry='.length)}`;
+    }
+
+    return arg;
+  });
+
+  return separator === -1
+    ? normalized
+    : normalized.concat(argv.slice(separator));
+};
+
 const normalizeCliArgs = (argv: string[]): string[] =>
-  normalizePoolCliArgs(normalizeBrowserCliArgs(normalizeCoverageCliArgs(argv)));
+  normalizeRetryCliArgs(
+    normalizePoolCliArgs(
+      normalizeBrowserCliArgs(normalizeCoverageCliArgs(argv)),
+    ),
+  );
 
 const allowedWildcardOptions = {
   browser: new Set([

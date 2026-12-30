@@ -194,7 +194,19 @@ type GlobalWithRuntimeEnv = typeof globalThis &
 const restoreRuntimeConfig = (
   config: BrowserProjectWireRow['runtimeConfig'],
 ): RuntimeConfig => {
-  const { testNamePattern } = config;
+  const { testNamePattern, retry } = config;
+  let restoredRetry = retry;
+  if (
+    typeof retry === 'object' &&
+    retry !== null &&
+    typeof retry.condition === 'string'
+  ) {
+    const decoded = unwrapRegex(retry.condition);
+    restoredRetry = {
+      ...retry,
+      condition: decoded instanceof RegExp ? decoded : undefined,
+    };
+  }
   // The browser wire (BrowserRuntimeConfig) omits node-only fields
   // (testEnvironment / coverage / logHeapUsage / detectAsyncLeaks) that the
   // browser runtime never reads. The shared WorkerState / runner types require
@@ -206,6 +218,7 @@ const restoreRuntimeConfig = (
       typeof testNamePattern === 'string'
         ? unwrapRegex(testNamePattern)
         : testNamePattern,
+    retry: restoredRetry,
   } as RuntimeConfig;
 };
 

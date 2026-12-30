@@ -13,10 +13,10 @@ export type {
   BrowserViewport,
 } from '@rstest/core/internal/browser';
 import type {
-  BrowserRuntimeConfig,
   RawTestFileResult,
   RawTestInfo,
   RawTestResult,
+  SerializedBrowserRuntimeConfig,
 } from '@rstest/core/internal/browser-runtime';
 import type { SnapshotUpdateState } from '@vitest/snapshot';
 import type { ViewportSize } from './viewport';
@@ -79,7 +79,7 @@ export type CommandDispatchInvokeResult = {
   valueJson?: string;
 };
 
-type SerializedRuntimeConfig = BrowserRuntimeConfig;
+type SerializedRuntimeConfig = SerializedBrowserRuntimeConfig;
 
 /**
  * The `file:` task id core's runner assigns a file. Kept as a dependency-free

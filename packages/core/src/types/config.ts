@@ -439,6 +439,25 @@ export type EnvironmentWithOptions = {
   prebundle?: TestEnvironmentPrebundle;
 };
 
+export type RetryConfig =
+  | number
+  | {
+      /**
+       * Number of times to retry the test if it fails.
+       * @default 0
+       */
+      count?: number;
+      /**
+       * Delay in milliseconds between retry attempts.
+       * @default 0
+       */
+      delay?: number;
+      /**
+       * Only retry when the error message matches this regular expression.
+       */
+      condition?: RegExp;
+    };
+
 export interface RstestConfig {
   /**
    * Extend configuration from adapters
@@ -511,7 +530,7 @@ export interface RstestConfig {
    * Retry the test specific number of times if it fails.
    * @default 0
    */
-  retry?: number;
+  retry?: RetryConfig;
   /**
    * Number of additional runs for each individual test, not the file or suite.
    * A repeat that fails after retries stops the remaining repeats.

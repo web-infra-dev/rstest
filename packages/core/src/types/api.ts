@@ -6,8 +6,9 @@ import type {
   AfterEachListener,
   BeforeAllListener,
   BeforeEachListener,
-  TaskMeta,
   RawTestResult,
+  SerializedError,
+  TaskMeta,
 } from './testSuite';
 import type { MaybePromise } from './utils';
 
@@ -48,6 +49,27 @@ export type TestCallbackFn<ExtraContext = object> = (
   context: TestContext & ExtraContext,
 ) => MaybePromise<void>;
 
+export type RetryOption =
+  | number
+  | {
+      /**
+       * Number of times to retry the test if it fails.
+       * @default 0
+       */
+      count?: number;
+      /**
+       * Delay in milliseconds between retry attempts.
+       * @default 0
+       */
+      delay?: number;
+      /**
+       * Condition to determine whether a failed test should be retried.
+       * Can be a `RegExp` tested against the error message, or a predicate
+       * receiving the last `SerializedError` of the failed attempt.
+       */
+      condition?: RegExp | ((error: SerializedError) => boolean);
+    };
+
 /**
  * Per-test options accepted as the second argument of `test` / `it` / `test.each` /
  * `test.for`. Passing a plain `number` as the last argument is equivalent to
@@ -62,11 +84,12 @@ export interface TestOptions {
    */
   timeout?: number;
   /**
-   * Number of times to retry the test if it fails. Overrides `test.retry`.
+   * Retry configuration when the test fails. Overrides enclosing suite options
+   * and `test.retry`.
    *
    * @default 0
    */
-  retry?: number;
+  retry?: RetryOption;
   /**
    * Number of times to re-run the test after it has already passed. The test is
    * considered failed as soon as any run fails. Total executions per case is

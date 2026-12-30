@@ -1,19 +1,23 @@
 ---
-description: 测试失败时按指定次数重试，适合处理偶发失败或不稳定的测试用例。
+description: 配置 Rstest 在测试失败时的重试次数、重试间隔与错误匹配条件，支持数字或对象配置。
 overviewHeaders: []
 ---
 
+import { ApiMeta } from '@components/ApiMeta';
+
 # retry
 
-- **类型：** `number`
+- **类型：** `number | { count?: number; delay?: number; condition?: RegExp }`（`RetryConfig`）
 - **默认值：** `0`
-- **CLI：** `--retry <times>`
+- **CLI：** `--retry <times>`、`--retry.count <times>`、`--retry.delay <ms>`、`--retry.condition <pattern>`
 
-在测试失败时按指定次数重试，适合处理偶发不稳定的测试。
+在测试失败时按指定配置重试，适合处理偶发不稳定的测试。
 
-单个测试可以通过 [`TestOptions.retry`](/api/runtime-api/test-api/test#testoptions) 覆盖该配置；传入 `{ retry: 0 }` 即可在保留全局 retry 的同时为某个测试关闭重试。
+传入数字时表示按指定次数重试，不等待间隔且对所有错误生效；传入对象 <ApiMeta sup addedVersion="1.0.2" /> 可进一步配置重试间隔与触发重试的错误条件。
 
-## 示例
+单个测试或 `describe` 套件可通过 [`TestOptions.retry`](/api/runtime-api/test-api/test#testoptions) 覆盖该配置，例如传入 `{ retry: 0 }` 在保留全局重试的同时为某个测试关闭重试。测试级和套件级 `retry` 会整体覆盖外层配置，而不会合并字段。
+
+## 基础用法 \{#basic-usage}
 
 设置 `retry: 2` 会在测试失败后最多重试两次：
 
@@ -36,7 +40,44 @@ export default defineConfig({
   </Tab>
 </Tabs>
 
-当测试重试时，Rstest 会打印如下日志：
+## 对象配置 \{#object-options}
+
+<ApiMeta addedVersion="1.0.2" />
+
+传入对象可精细控制重试次数、重试间隔和错误匹配条件：
+
+<Tabs defaultValue='rstest.config.ts'>
+  <Tab label="CLI">
+  ```bash
+  npx rstest --retry.count 3 --retry.delay 500 --retry.condition 'ECONNREFUSED|timeout'
+  ```
+  </Tab>
+  <Tab label="rstest.config.ts">
+```ts
+import { defineConfig } from '@rstest/core';
+
+export default defineConfig({
+  retry: {
+    count: 3,
+    delay: 500,
+    condition: /ECONNREFUSED|timeout/i,
+  },
+});
+```
+  </Tab>
+</Tabs>
+
+- `count?: number`：测试失败时的重试次数，默认为 `0`。
+- `delay?: number`：每次重试前的等待时间（毫秒）。即使启用了 [`rs.useFakeTimers()`](/api/runtime-api/rstest/fake-timers) 仍使用真实定时器等待，且在最后一次失败后不会等待。默认为 `0`。
+- `condition?: RegExp`：仅当失败尝试中最后一个错误的 `message` 匹配该正则表达式时才重试。在 CLI 中传入 `--retry.condition <pattern>` 会创建忽略大小写的 `RegExp`。
+
+:::tip
+配置文件会被序列化后传递给 Worker 和 Browser Mode，因此 `rstest.config.ts` 中的 `condition` 仅支持 `RegExp`。如需通过函数 `(error: SerializedError) => boolean` 动态判断是否重试，请在测试文件内通过 [`test` / `describe`](/api/runtime-api/test-api/test#testoptions) 或 [`rs.setConfig`](/api/runtime-api/rstest/utilities#rssetconfig) 配置 `retry`。
+:::
+
+## 输出示例 \{#output}
+
+当测试发生重试时，Rstest 会在日志中展示重试次数：
 
 - 成功时：
 

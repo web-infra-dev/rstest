@@ -5,7 +5,11 @@ import type {
   RsbuildConfig,
   RsbuildInstance,
 } from '@rsbuild/core';
-import { clonePlainConfig, mergeRstestConfig } from '../../config';
+import {
+  clonePlainConfig,
+  mergeRstestConfig,
+  sanitizeRetryConfig,
+} from '../../config';
 import type {
   EnvironmentWithOptions,
   InternalContext,
@@ -401,6 +405,8 @@ const normalizeMutableConfigFields = (
       name: config.testEnvironment,
     } satisfies EnvironmentWithOptions;
   }
+
+  config.retry = sanitizeRetryConfig(config.retry) ?? 0;
 
   const buildCache = config.performance?.buildCache;
   if (buildCache) {

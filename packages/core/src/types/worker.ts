@@ -3,6 +3,7 @@ import type { SnapshotEnvironment } from '@vitest/snapshot/environment';
 import type {
   EnvironmentName,
   NormalizedConfig,
+  RetryConfig,
   RstestPoolType,
 } from './config';
 import type { InternalContext, InternalProjectContext } from './core';
@@ -119,6 +120,19 @@ export type BrowserRuntimeConfig = Omit<
   RuntimeConfig,
   'testEnvironment' | 'detectAsyncLeaks' | 'logHeapUsage' | 'coverage'
 >;
+
+export type SerializedRetryConfig =
+  | number
+  | (Omit<Exclude<RetryConfig, number>, 'condition'> & {
+      condition?: RegExp | string;
+    });
+
+export type SerializedBrowserRuntimeConfig = Omit<
+  BrowserRuntimeConfig,
+  'retry'
+> & {
+  retry: SerializedRetryConfig;
+};
 
 export type TestEnvironmentModuleReference = {
   name: Exclude<EnvironmentName, 'node'>;

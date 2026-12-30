@@ -8,10 +8,14 @@ import {
   resolve,
   sep,
 } from 'pathe';
-import type { RuntimeConfig, TestResult } from '../types';
+import type {
+  RuntimeConfig,
+  SerializedRetryConfig,
+  TestResult,
+} from '../types';
 import { TEST_DELIMITER } from './constants';
 import { color } from './logger';
-import { wrapRegex } from './regexpWireFormat';
+import { isRegExp, wrapRegex } from './regexpWireFormat';
 import { isError, toError } from './isError';
 
 export { toError };
@@ -208,17 +212,24 @@ export const getFileTaskId = (testPath: string): string => `file:${testPath}`;
  * eg. RegExp
  */
 export const serializableConfig = <
-  T extends Pick<RuntimeConfig, 'testNamePattern'>,
+  T extends {
+    testNamePattern?: RuntimeConfig['testNamePattern'];
+    retry: SerializedRetryConfig;
+  },
 >(
   normalizedConfig: T,
-): T => {
-  const { testNamePattern } = normalizedConfig;
+): Omit<T, 'retry'> & { retry: SerializedRetryConfig } => {
+  const { testNamePattern, retry } = normalizedConfig;
   return {
     ...normalizedConfig,
     testNamePattern:
       testNamePattern && typeof testNamePattern !== 'string'
         ? wrapRegex(testNamePattern)
         : testNamePattern,
+    retry:
+      typeof retry === 'object' && retry !== null && isRegExp(retry.condition)
+        ? { ...retry, condition: wrapRegex(retry.condition) }
+        : retry,
   };
 };
 

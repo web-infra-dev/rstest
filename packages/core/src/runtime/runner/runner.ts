@@ -11,6 +11,7 @@ import type {
   OnTestFailedHandler,
   OnTestFinishedHandler,
   RawTestAttachment,
+  RetryOption,
   Rstest,
   RstestExpect,
   RunnerHooks,
@@ -33,8 +34,9 @@ import {
   getTaskNameWithPrefix,
   toNativePath,
 } from '../../utils/helper';
+import { isRegExp } from '../../utils/regexpWireFormat';
 import { createExpect, getGlobalExpect, resetExpectState } from '../api/expect';
-import { getRealNow, monotonicNow } from '../realTimers';
+import { getRealNow, getRealTimers, monotonicNow } from '../realTimers';
 import { formatTestError, formatTestErrors, TestSkipError } from '../util';
 import type { TaskContext } from '../worker/taskContext';
 import type { FileCleanupHooks } from './index';
@@ -61,6 +63,52 @@ import {
 const RealAbortController = AbortController;
 // Keep the await boundary between groups without creating a promise per empty group.
 const resolvedPromise = Promise.resolve();
+
+const resolveRetryOptions = (
+  retry: RetryOption | undefined,
+): {
+  count: number;
+  delay: number;
+  condition?: RegExp | ((error: SerializedError) => boolean);
+} => {
+  if (typeof retry === 'number') {
+    return { count: sanitizeAttemptCount(retry), delay: 0 };
+  }
+  if (typeof retry === 'object' && retry !== null) {
+    return {
+      count: sanitizeAttemptCount(retry.count),
+      delay:
+        typeof retry.delay === 'number' &&
+        Number.isFinite(retry.delay) &&
+        retry.delay > 0
+          ? retry.delay
+          : 0,
+      condition: retry.condition,
+    };
+  }
+  return { count: 0, delay: 0 };
+};
+
+const passesRetryCondition = (
+  condition: RegExp | ((error: SerializedError) => boolean) | undefined,
+  errors: SerializedError[] | undefined,
+): boolean => {
+  const error = errors?.at(-1);
+  if (error == null) {
+    return false;
+  }
+  if (condition === undefined) {
+    return true;
+  }
+  if (isRegExp(condition)) {
+    condition.lastIndex = 0;
+    return condition.test(error.message || '');
+  }
+  if (typeof condition === 'function') {
+    return Boolean(condition(error));
+  }
+  return false;
+};
 
 /**
  * The `expect.soft` failures of one test attempt. They are thrown together
@@ -269,7 +317,6 @@ export class TestRunner {
       runtimeConfig: {
         passWithNoTests,
         allowOnly,
-        retry,
         maxConcurrency,
         bail,
         sequence,
@@ -940,9 +987,12 @@ export class TestRunner {
           },
           async () => {
             const start = monotonicNow();
-            // Per-test override wins over config.retry. `retry` (the runtime
-            // config) is the suite-wide default.
-            const retryBudget = sanitizeAttemptCount(test.retry ?? retry);
+            // Whole-value override: per-test > enclosing suite > runtimeConfig.
+            const {
+              count: retryBudget,
+              delay: retryDelay,
+              condition: retryCondition,
+            } = resolveRetryOptions(test.retry ?? state.runtimeConfig.retry);
             // Treat negative / NaN / fractional repeats as 0 so the outer
             // loop always runs at least once. Without this, an invalid
             // `repeats` value would silently report the case as skipped.
@@ -985,7 +1035,7 @@ export class TestRunner {
               // Scoped per repeat so a terminal failure does not get
               // attributed errors from earlier repeats that already passed.
               const repeatRetryErrors: SerializedError[] = [];
-              do {
+              while (true) {
                 const currentResult = await runTestsCase(
                   test,
                   parentHooks,
@@ -1022,10 +1072,24 @@ export class TestRunner {
                       : currentResult.errors,
                 };
 
-                retryCount++;
-              } while (retryCount <= retryBudget && result.status === 'failed');
+                if (
+                  currentResult.status !== 'failed' ||
+                  retryCount >= retryBudget ||
+                  !passesRetryCondition(retryCondition, currentResult.errors)
+                ) {
+                  break;
+                }
 
-              totalRetryCount += retryCount - 1;
+                retryCount++;
+
+                if (retryDelay > 0) {
+                  await new Promise<void>((resolve) => {
+                    getRealTimers().setTimeout(resolve, retryDelay);
+                  });
+                }
+              }
+
+              totalRetryCount += retryCount;
               retryErrors.push(...repeatRetryErrors);
 
               // `repeats` semantics: any failure short-circuits remaining

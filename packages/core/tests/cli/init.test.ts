@@ -1170,4 +1170,76 @@ describe('resolveProjects', () => {
       });
     });
   });
+
+  describe('retry CLI options', () => {
+    it('merges scalar --retry and --retry.* dot-notation options', () => {
+      expect(mergeWithCLIOptions({}, { retry: 3 }).retry).toBe(3);
+      expect(
+        mergeWithCLIOptions(
+          { retry: { count: 2, delay: 500, condition: /foo/ } },
+          { retry: 0 },
+        ).retry,
+      ).toBe(0);
+
+      const nested = mergeWithCLIOptions(
+        {},
+        {
+          retry: {
+            count: '3',
+            delay: '500',
+            condition: 'ECONNREFUSED|timeout',
+          },
+        },
+      );
+      expect(nested.retry).toEqual({
+        count: 3,
+        delay: 500,
+        condition: /ECONNREFUSED|timeout/i,
+      });
+
+      // Numeric pattern parsed as number by cac (e.g. `--retry.condition 500`).
+      const numericPattern = mergeWithCLIOptions(
+        {},
+        {
+          retry: {
+            count: 2,
+            condition: 500 as unknown as string,
+          },
+        },
+      );
+      expect(numericPattern.retry).toEqual({
+        count: 2,
+        condition: /500/i,
+      });
+
+      // Partial --retry.delay preserves existing config retry count.
+      expect(
+        mergeWithCLIOptions({ retry: 2 }, { retry: { delay: 200 } }).retry,
+      ).toEqual({ count: 2, delay: 200 });
+
+      // Programmatic RegExp preserves exact flags without forcing `i`.
+      expect(
+        mergeWithCLIOptions({}, { retry: { count: 2, condition: /Exact/ } })
+          .retry,
+      ).toEqual({ count: 2, condition: /Exact/ });
+    });
+
+    it('rejects invalid retry numbers and invalid condition regex patterns', () => {
+      expect(() => mergeWithCLIOptions({}, { retry: 'abc' })).toThrow(
+        'Invalid --retry option',
+      );
+      expect(() => mergeWithCLIOptions({}, { retry: -1 })).toThrow(
+        'Invalid --retry option',
+      );
+      expect(() => mergeWithCLIOptions({}, { retry: { count: -1 } })).toThrow(
+        'Invalid --retry.count option',
+      );
+      expect(() =>
+        mergeWithCLIOptions({}, { retry: { delay: 'nope' } }),
+      ).toThrow('Invalid --retry.delay option');
+      expect(() =>
+        mergeWithCLIOptions({}, { retry: { condition: '[invalid' } }),
+      ).toThrow('Invalid --retry.condition pattern');
+    });
+  });
 });

@@ -1,6 +1,7 @@
 import type {
   DisposableRstestUtilities,
   MaybeMockedDeep,
+  RetryOption,
   RstestUtilities,
   RuntimeConfig,
   WaitForOptions,
@@ -22,6 +23,9 @@ import { initSpy } from './spy';
 
 const DEFAULT_WAIT_TIMEOUT = 1000;
 const DEFAULT_WAIT_INTERVAL = 50;
+
+const cloneRetry = <T extends RetryOption | undefined>(retry: T): T =>
+  retry && typeof retry === 'object' ? { ...retry } : retry;
 
 const getRuntimeGlobal = (): typeof globalThis =>
   (fileContext().runtimeGlobal as typeof globalThis | undefined) ?? globalThis;
@@ -491,9 +495,17 @@ const buildRstestUtilities = async (): Promise<{
     setConfig: (config) => {
       const { runtimeConfig } = fileContext().workerState;
       if (!originalConfig) {
-        originalConfig = { ...runtimeConfig };
+        originalConfig = {
+          ...runtimeConfig,
+          retry: cloneRetry(runtimeConfig.retry),
+        };
       }
-      Object.assign(runtimeConfig, config);
+      Object.assign(
+        runtimeConfig,
+        config.retry !== undefined
+          ? { ...config, retry: cloneRetry(config.retry) }
+          : config,
+      );
     },
 
     getConfig: () => {
@@ -519,7 +531,7 @@ const buildRstestUtilities = async (): Promise<{
         resetMocks,
         restoreMocks,
         maxConcurrency,
-        retry,
+        retry: cloneRetry(retry),
         repeats,
         expect: { ...expect, poll: { ...expect.poll } },
       };
@@ -535,7 +547,10 @@ const buildRstestUtilities = async (): Promise<{
 
     resetConfig: () => {
       if (originalConfig) {
-        Object.assign(fileContext().workerState.runtimeConfig, originalConfig);
+        Object.assign(fileContext().workerState.runtimeConfig, {
+          ...originalConfig,
+          retry: cloneRetry(originalConfig.retry),
+        });
       }
     },
 

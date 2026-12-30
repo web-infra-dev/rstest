@@ -1,6 +1,7 @@
 /**
- * Wire-format codec for serializing a `RegExp` `testNamePattern` across the
- * pool / browser-host boundary.
+ * Wire-format codec for serializing `RegExp` config values (such as
+ * `testNamePattern` and `retry.condition`) across the pool / browser-host
+ * boundary.
  *
  * The encoder ({@link wrapRegex}) and decoder ({@link unwrapRegex}) are the
  * single owner of the `RSTEST_REGEXP:` sentinel and its flag grammar, so the two
@@ -9,6 +10,10 @@
  * (`@rstest/core/internal/browser-runtime`) and bundled into the browser client.
  */
 const REGEXP_FLAG_PREFIX = 'RSTEST_REGEXP:';
+
+export const isRegExp = (value: unknown): value is RegExp =>
+  value instanceof RegExp ||
+  Object.prototype.toString.call(value) === '[object RegExp]';
 
 export const wrapRegex = (value: RegExp): string =>
   `${REGEXP_FLAG_PREFIX}${value.toString()}`;
