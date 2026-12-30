@@ -226,7 +226,7 @@ const createCoordinatorHarness = (sequencer?: TestSequencer) => {
 
 describe('browser watch coordinator concurrency invariants', () => {
   it('sequences a project once across headless and headed instances', async () => {
-    const sequencer = rstest.fn(async (paths: string[]) => paths.reverse());
+    const sequencer = rstest.fn(async (paths: string[]) => paths.toReversed());
     const harness = createCoordinatorHarness(sequencer);
     const { fileA, watchState, headlessLane, headedChromium, headedWebkit } =
       harness;
@@ -238,12 +238,15 @@ describe('browser watch coordinator concurrency invariants', () => {
     harness.releaseInitialCycle();
 
     const outcome = await harness.session.runCycle(
-      [fileA.testPath, fileB.testPath],
+      [fileB.testPath, fileA.testPath],
       'none',
     );
     expect(outcome.errors).toEqual([]);
 
     expect(sequencer).toHaveBeenCalledTimes(1);
+    expect(sequencer).toHaveBeenCalledWith([fileA.testPath, fileB.testPath], {
+      projectName: 'web',
+    });
     expect(headlessLane.runScope).toHaveBeenCalledWith([fileB, fileA], 'none');
     for (const { lane } of [headedChromium, headedWebkit]) {
       expect(lane.runScope).toHaveBeenCalledWith(
@@ -252,6 +255,20 @@ describe('browser watch coordinator concurrency invariants', () => {
         undefined,
       );
     }
+  });
+
+  it('reports a sequencer rejection as a setup failure without dispatching files', async () => {
+    const error = new Error('Sequencing failed');
+    const { fileA, session, headlessLane, headedChromium } =
+      createCoordinatorHarness(async () => {
+        throw error;
+      });
+    const outcome = await session.runCycle([fileA.testPath], 'none');
+    expect(outcome.failure).toBe('setup');
+    expect(outcome.errors).toEqual([error]);
+    expect(outcome.testPaths).toEqual([]);
+    expect(headlessLane.runScope).not.toHaveBeenCalled();
+    expect(headedChromium.lane.runScope).not.toHaveBeenCalled();
   });
 
   it('skips files removed while the sequencer is running', async () => {

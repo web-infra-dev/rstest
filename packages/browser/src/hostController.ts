@@ -906,14 +906,14 @@ export const runBrowserController = async (
   }
   let runStartFailure: Error | undefined;
   try {
-    const { sequencer } = context.normalizedConfig.sequence;
-    if (sequencer) {
-      allTestFiles = await sequenceBrowserFiles(allTestFiles, sequencer);
-      signal?.throwIfAborted();
-    }
     runStartFailure = await options?.onSelected?.(
       expandSelectedFiles(allTestFiles),
     );
+    const { sequencer } = context.normalizedConfig.sequence;
+    if (!runStartFailure && sequencer) {
+      allTestFiles = await sequenceBrowserFiles(allTestFiles, sequencer);
+      signal?.throwIfAborted();
+    }
   } catch (error) {
     await closeRuntime();
     throw error;

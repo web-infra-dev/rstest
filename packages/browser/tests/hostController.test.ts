@@ -49,6 +49,7 @@ const makeBrowserProject = (
     normalizedConfig: {
       name,
       testTimeout: 5_000,
+      sequence: { hooks: 'stack', setupFiles: 'list' },
       disableConsoleIntercept: false,
       silent: false,
       plugins: [],
@@ -236,6 +237,7 @@ describe('runBrowserController browser metadata', () => {
         },
       ],
       normalizedConfig: {
+        sequence: webProject.normalizedConfig.sequence,
         output: { distPath: { root: 'dist/.rstest-temp' } },
       },
       snapshotManager: {

@@ -237,7 +237,11 @@ export const createBrowserWatchCoordinator = ({
     }
 
     return {
-      filesToSequence,
+      // A shared path can occur earlier in another project. Preserve each
+      // project's discovery order before a rebuild can replace lastTestFiles.
+      filesToSequence:
+        filesToSequence &&
+        watchState.lastTestFiles.filter((file) => filesToSequence.has(file)),
       headlessKeys,
       headedFiles,
       testNamePatterns,
@@ -412,10 +416,24 @@ export const createBrowserWatchCoordinator = ({
 
         // A project can span several browser instances. All of them must see
         // the same order, even when the sequencer is stateful.
-        const ordered =
-          sequencer && filesToSequence
-            ? await sequenceBrowserFiles([...filesToSequence], sequencer)
-            : undefined;
+        let ordered: TestFileInfo[] | undefined;
+        if (sequencer && filesToSequence) {
+          try {
+            ordered = await sequenceBrowserFiles(filesToSequence, sequencer);
+          } catch (error) {
+            // Drain this cycle's deletions even when no files were dispatched.
+            return {
+              ...buildRerunOutcome({
+                rerunTestPaths: [],
+                executedFileKeys: new Set(),
+                testTime: Date.now() - rerunStartTime,
+                rawCoverage: [],
+                unhandledErrors: [toError(error)],
+              }),
+              failure: 'setup',
+            };
+          }
+        }
 
         const laneTasks: Promise<unknown[]>[] = [];
         if (headlessLane && headlessKeys.size) {

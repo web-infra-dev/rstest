@@ -10,11 +10,18 @@ export default defineConfig({
   ...config,
   include: ['tests/dom.test.ts', 'tests/events.test.ts'],
   sequence: {
-    sequencer: (paths) => paths.sort((a, b) => b.localeCompare(a)),
+    sequencer(paths) {
+      if (process.env.SEQUENCER_THROW) throw new Error('Sequencing failed');
+      return paths.sort((a, b) => b.localeCompare(a));
+    },
   },
   reporters: [
     'default',
     {
+      onTestRunStart({ files }) {
+        const names = files.map((file) => basename(file.testPath)).sort();
+        console.log(`SELECTED:${names.join(',')}`);
+      },
       onTestFileResult({ testPath }) {
         console.log(`SEQUENCER:${basename(testPath)}`);
       },

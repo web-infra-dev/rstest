@@ -69,12 +69,14 @@ export default defineConfig({
 
 ## sequence.sequencer
 
-<ApiMeta addedVersion="1.0.0" />
+<ApiMeta addedVersion="1.0.2" />
 
 - **Type:** `(testPaths: string[], context: { projectName: string }) => string[] | Promise<string[]>`
 - **Default:** `undefined`
 
-Set `sequence.sequencer` in the root config to customize the order in which Rstest queues test files. After filtering and sharding, Rstest calls the function once per project with selected files. It passes their absolute paths in the default order. Return every path exactly once.
+Set `sequence.sequencer` in the root config to control the order in which Rstest queues selected test files for execution after each project builds. It does not affect build order, file selection, or sharding.
+
+Rstest calls the function once per project with selected files, passing their absolute paths in the default order. Return every path exactly once.
 
 For example, queue smoke tests first while preserving the [default order](/config/test/pool#test-file-scheduling) within each group.
 

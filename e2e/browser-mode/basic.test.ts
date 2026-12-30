@@ -105,6 +105,38 @@ describe('browser mode - basic', () => {
     },
   );
 
+  it('preserves the default order for shared files with an identity sequencer', async () => {
+    const { cli, expectExecSuccess } = await runBrowserWatchCli('basic', {
+      args: ['-c', 'rstest.sharedSequencer.config.mts', '--pool.maxWorkers=1'],
+    });
+    const ready = 'Waiting for file changes...';
+    await cli.waitForStdout(ready);
+    const [initialOrder] = cli.stdout.match(/ORDER:.+/g) ?? [];
+    expect(initialOrder?.slice('ORDER:'.length).split(',').sort()).toEqual([
+      'dom.test.ts',
+      'events.test.ts',
+    ]);
+
+    cli.resetStd();
+    cli.exec.process!.stdin!.write('a');
+    await cli.waitForStdout(ready);
+    expect(cli.stdout.match(/ORDER:.+/g)).toEqual([initialOrder]);
+    cli.exec.process!.stdin!.write('q');
+    await expectExecSuccess();
+  });
+
+  it('reports the selected files when the browser sequencer throws', async () => {
+    const { cli } = await runBrowserCli('basic', {
+      args: ['-c', 'rstest.sequencer.config.mts'],
+      env: { SEQUENCER_THROW: '1' },
+    });
+    await cli.exec;
+    expect(cli.exec.exitCode).toBe(1);
+    expect(cli.stderr).toContain('Sequencing failed');
+    expect(cli.stdout).toContain('SELECTED:dom.test.ts,events.test.ts');
+    expect(cli.stdout).not.toContain('SEQUENCER:');
+  });
+
   for (const headless of [true, false]) {
     it.runIf(headless || shouldRunHeadedBrowserTests)(
       `sequences files on initial run and watch rerun (headless: ${headless})`,
