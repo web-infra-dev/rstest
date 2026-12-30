@@ -444,6 +444,14 @@ describe('happy-dom', () => {
     await expectExecSuccess();
   });
 
+  it('forwards window.innerWidth writes to happy-dom matchMedia', async () => {
+    const { expectExecSuccess } = await runCli(
+      'test/windowInnerWidth',
+      'happy-dom',
+    );
+    await expectExecSuccess();
+  });
+
   it('should run Rsbuild tests under vmForks without process shims', async () => {
     const { expectExecSuccess } = await runCli('test/node', 'happy-dom', {
       args: ['--pool', 'vmForks', '--pool.memoryLimit', '256MB'],

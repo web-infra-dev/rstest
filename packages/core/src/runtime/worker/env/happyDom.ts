@@ -100,6 +100,10 @@ export const setupEnvironment = async (
     context,
   );
 
+  // Capture happy-dom's close controller before installGlobal exposes
+  // write-through properties on the global object.
+  const happyDOMController = win.happyDOM;
+  const closeHappyDOM = happyDOMController.close.bind(happyDOMController);
   const cleanupGlobal = installGlobal(global, win, {
     // jsdom doesn't support Request and Response, but happy-dom does
     additionalKeys: ['Request', 'Response', 'MessagePort', 'fetch', 'URL'],
@@ -113,7 +117,7 @@ export const setupEnvironment = async (
       cleanupHandler();
       cleanupTimers();
       cleanupObjectURLs();
-      await closeHappyDOMWindow(win);
+      await closeHappyDOM();
       cleanupGlobal();
     },
   };

@@ -440,3 +440,36 @@ test('should preserve URL customizations from beforeParse', async () => {
 
   expect(testGlobal.URL).toBe(originalURL);
 });
+
+test('teardown calls the original jsdom close even when window.close is overwritten', async () => {
+  const testGlobal = { console, URL, URLSearchParams } as typeof globalThis & {
+    close?: () => void;
+  };
+  let originalCloseCalled = false;
+  let innerWindow: DOMWindow | undefined;
+  const { teardown } = await setupEnvironment(
+    testGlobal,
+    {
+      beforeParse(window: DOMWindow) {
+        innerWindow = window;
+        const originalClose = window.close.bind(window);
+        window.close = () => {
+          originalCloseCalled = true;
+          originalClose();
+        };
+      },
+    },
+    { scope: 'file' },
+  );
+
+  const mockClose = rs.fn(() => {
+    throw new Error('mock close should not run during teardown');
+  });
+  testGlobal.close = mockClose;
+
+  await teardown(testGlobal);
+
+  expect(originalCloseCalled).toBe(true);
+  expect(mockClose).not.toHaveBeenCalled();
+  expect(innerWindow?.close).toBe(mockClose);
+});

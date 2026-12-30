@@ -248,7 +248,8 @@ test('forwards global property writes to the underlying environment window', () 
   const win: Record<string, unknown> = {
     innerWidth: 1024,
     matchMedia: (query: string) => ({
-      matches: query === '(max-width: 767px)' && (win.innerWidth as number) <= 767,
+      matches:
+        query === '(max-width: 767px)' && (win.innerWidth as number) <= 767,
     }),
   };
   const testGlobal: Record<string, unknown> = {};

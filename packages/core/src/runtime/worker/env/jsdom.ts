@@ -388,6 +388,9 @@ export const setupEnvironment = async (
     global.AbortSignal,
   );
 
+  // Capture the real close method before installGlobal forwards test writes
+  // (e.g. `window.close = rstest.fn()`) back onto `dom.window`.
+  const closeWindow = dom.window.close.bind(dom.window);
   const cleanupGlobal = installGlobal(global, dom.window, {
     additionalKeys: ['URL', 'URLSearchParams'],
   });
@@ -401,7 +404,7 @@ export const setupEnvironment = async (
       cleanupAddEventListener();
       cleanupObjectURLs();
       cleanupTimers();
-      dom.window.close();
+      closeWindow();
       cleanupGlobal();
     },
   };
