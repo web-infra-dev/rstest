@@ -618,7 +618,7 @@ export class TestRunner {
           failureScreenshotCaptured = true;
           await pending;
         };
-        if (result?.status === 'failed') {
+        if (result?.status === 'failed' && (!test.fails || skipped)) {
           await captureFailedAttempt();
         }
 
@@ -658,7 +658,7 @@ export class TestRunner {
                 ...(await formatTestError(hookResult.error)),
               );
               context.task.result = testResult;
-              if (!test.fails && !failureScreenshotCaptured) {
+              if ((!test.fails || skipped) && !failureScreenshotCaptured) {
                 await captureFailedAttempt();
               }
               return hookResult.phase !== 'callback';
@@ -679,7 +679,7 @@ export class TestRunner {
               result.errors ??= [];
               result.errors.push(...(await formatTestError(error)));
               context.task.result = result;
-              if (!test.fails && !failureScreenshotCaptured) {
+              if ((!test.fails || skipped) && !failureScreenshotCaptured) {
                 await captureFailedAttempt();
               }
             }
