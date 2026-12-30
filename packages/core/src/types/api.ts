@@ -26,6 +26,8 @@ export interface TestContext {
     projectRoot?: string;
     /** Current retry index, starting at 0 for the initial attempt. */
     retryCount: number;
+    /** Current repeat index, starting at 0 for the initial run. */
+    repeatCount: number;
     /** Result of the current test, undefined if the test is not run yet */
     result?: RawTestResult;
     /** Mutable metadata copied to the current test result. */

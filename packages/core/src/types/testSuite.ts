@@ -268,6 +268,7 @@ export type RawTestResult = {
   errors?: SerializedError[];
   retryErrors?: SerializedError[];
   retryCount?: number;
+  repeatCount?: number;
   project: string;
   /** Best-effort: semantics may change independently of the stable reporter contract. */
   meta?: TaskMeta;

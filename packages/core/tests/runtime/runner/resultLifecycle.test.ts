@@ -488,3 +488,201 @@ it('ignores stale ctx.onTestFinished registered in a microtask between retries',
   expect(results[0]?.retryCount).toBe(2);
   expect(staleRuns).toEqual([]);
 });
+
+it('exposes repeatCount 0 by default and omits it for static skipped tests', async () => {
+  const observed: Array<{
+    phase: string;
+    repeatCount: number;
+    resultRepeatCount?: number;
+  }> = [];
+
+  const results = await runAttachmentFixture(() => {
+    runtimeAPI.describe('default repeats', () => {
+      runtimeAPI.beforeEach(({ task }) => {
+        observed.push({
+          phase: 'beforeEach',
+          repeatCount: task.repeatCount,
+          resultRepeatCount: task.result?.repeatCount,
+        });
+      });
+      runtimeAPI.afterEach(({ task }) => {
+        observed.push({
+          phase: 'afterEach',
+          repeatCount: task.repeatCount,
+          resultRepeatCount: task.result?.repeatCount,
+        });
+      });
+      runtimeAPI.it('runs once', ({ task, onTestFinished }) => {
+        observed.push({
+          phase: 'test',
+          repeatCount: task.repeatCount,
+          resultRepeatCount: task.result?.repeatCount,
+        });
+        onTestFinished((ctx) => {
+          observed.push({
+            phase: 'onTestFinished',
+            repeatCount: ctx.task.repeatCount,
+            resultRepeatCount: ctx.task.result?.repeatCount,
+          });
+        });
+      });
+      runtimeAPI.it.skip('static skip', { repeats: 2 }, () => {});
+    });
+  });
+
+  expect(observed).toEqual([
+    { phase: 'beforeEach', repeatCount: 0, resultRepeatCount: undefined },
+    { phase: 'test', repeatCount: 0, resultRepeatCount: undefined },
+    { phase: 'afterEach', repeatCount: 0, resultRepeatCount: 0 },
+    { phase: 'onTestFinished', repeatCount: 0, resultRepeatCount: 0 },
+  ]);
+  expect(results[0]?.repeatCount).toBe(0);
+  expect(results[1]?.repeatCount).toBeUndefined();
+});
+
+it('increments repeatCount across all passing repeats', async () => {
+  const phases: {
+    fixtureSetup: number[];
+    beforeEach: number[];
+    test: number[];
+    afterEach: number[];
+    afterEachResult: Array<number | undefined>;
+    fixtureCleanup: number[];
+    fixtureCleanupResult: Array<number | undefined>;
+    onTestFinished: number[];
+    onTestFinishedResult: Array<number | undefined>;
+  } = {
+    fixtureSetup: [],
+    beforeEach: [],
+    test: [],
+    afterEach: [],
+    afterEachResult: [],
+    fixtureCleanup: [],
+    fixtureCleanupResult: [],
+    onTestFinished: [],
+    onTestFinishedResult: [],
+  };
+
+  const results = await runAttachmentFixture(() => {
+    const withFixture = runtimeAPI.test.extend<{ repeat: number }>({
+      repeat: async ({ task }, use) => {
+        phases.fixtureSetup.push(task.repeatCount);
+        await use(task.repeatCount);
+        phases.fixtureCleanup.push(task.repeatCount);
+        phases.fixtureCleanupResult.push(task.result?.repeatCount);
+      },
+    });
+
+    runtimeAPI.describe('passing repeats', () => {
+      runtimeAPI.beforeEach(({ task }) => {
+        phases.beforeEach.push(task.repeatCount);
+      });
+      runtimeAPI.afterEach(({ task }) => {
+        phases.afterEach.push(task.repeatCount);
+        phases.afterEachResult.push(task.result?.repeatCount);
+      });
+      withFixture(
+        'passes three times',
+        { repeats: 2 },
+        ({ repeat, task, onTestFinished }) => {
+          expect(repeat).toBe(task.repeatCount);
+          phases.test.push(task.repeatCount);
+          onTestFinished((ctx) => {
+            phases.onTestFinished.push(ctx.task.repeatCount);
+            phases.onTestFinishedResult.push(ctx.task.result?.repeatCount);
+          });
+        },
+      );
+    });
+  });
+
+  expect(phases).toEqual({
+    fixtureSetup: [0, 1, 2],
+    beforeEach: [0, 1, 2],
+    test: [0, 1, 2],
+    afterEach: [0, 1, 2],
+    afterEachResult: [0, 1, 2],
+    fixtureCleanup: [0, 1, 2],
+    fixtureCleanupResult: [0, 1, 2],
+    onTestFinished: [0, 1, 2],
+    onTestFinishedResult: [0, 1, 2],
+  });
+  expect(results[0]?.status).toBe('passed');
+  expect(results[0]?.repeatCount).toBe(2);
+  expect(results[0]?.retryCount).toBe(0);
+});
+
+it('tracks repeatCount and retryCount when a repeat fails after retry and short-circuits', async () => {
+  const beforeEachPairs: Array<[number, number]> = [];
+  const testPairs: Array<[number, number]> = [];
+  const afterEachPairs: Array<[number, number, number | undefined]> = [];
+  const finishedPairs: Array<[number, number, number | undefined]> = [];
+  const failedPairs: Array<[number, number, number | undefined]> = [];
+
+  const results = await runAttachmentFixture(() => {
+    runtimeAPI.describe('repeat failure short-circuit', () => {
+      runtimeAPI.beforeEach(({ task }) => {
+        beforeEachPairs.push([task.repeatCount, task.retryCount]);
+      });
+      runtimeAPI.afterEach(({ task }) => {
+        afterEachPairs.push([
+          task.repeatCount,
+          task.retryCount,
+          task.result?.repeatCount,
+        ]);
+      });
+      runtimeAPI.it(
+        'fails on repeat 1 after retry',
+        { repeats: 2, retry: 1 },
+        ({ task, onTestFinished, onTestFailed }) => {
+          testPairs.push([task.repeatCount, task.retryCount]);
+          onTestFinished((ctx) => {
+            finishedPairs.push([
+              ctx.task.repeatCount,
+              ctx.task.retryCount,
+              ctx.task.result?.repeatCount,
+            ]);
+          });
+          onTestFailed((ctx) => {
+            failedPairs.push([
+              ctx.task.repeatCount,
+              ctx.task.retryCount,
+              ctx.task.result?.repeatCount,
+            ]);
+          });
+          if (task.repeatCount === 1) {
+            throw new Error(`repeat 1 retry ${task.retryCount} failed`);
+          }
+        },
+      );
+    });
+  });
+
+  expect(beforeEachPairs).toEqual([
+    [0, 0],
+    [1, 0],
+    [1, 1],
+  ]);
+  expect(testPairs).toEqual([
+    [0, 0],
+    [1, 0],
+    [1, 1],
+  ]);
+  expect(afterEachPairs).toEqual([
+    [0, 0, 0],
+    [1, 0, 1],
+    [1, 1, 1],
+  ]);
+  expect(finishedPairs).toEqual([
+    [0, 0, 0],
+    [1, 0, 1],
+    [1, 1, 1],
+  ]);
+  expect(failedPairs).toEqual([
+    [1, 0, 1],
+    [1, 1, 1],
+  ]);
+  expect(results[0]?.status).toBe('failed');
+  expect(results[0]?.repeatCount).toBe(1);
+  expect(results[0]?.retryCount).toBe(1);
+});

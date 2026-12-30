@@ -160,7 +160,9 @@ describe('public types and built-in reporter options', () => {
         type ResolvedRstestConfig,
         type RstestConfig,
         type SuiteContext,
+        type TestContext,
         type TestFileResult,
+        type TestResult,
       } from '@rstest/core';
 
       type JUnitReporterTuple = Extract<
@@ -362,6 +364,13 @@ describe('public types and built-in reporter options', () => {
         // @ts-expect-error traceEvents is stripped at the pool boundary
         void fileResult.traceEvents;
       };
+      export const readRepeatCount = (
+        ctx: TestContext,
+        result: TestResult,
+      ): { current: number; final: number | undefined } => ({
+        current: ctx.task.repeatCount,
+        final: result.repeatCount,
+      });
       export function captureSuiteContext() {
         let saved: SuiteContext | undefined;
         beforeAll((ctx) => {

@@ -3,6 +3,8 @@ title: Test
 description: Define test cases with test (alias it), options, parameterized tables, chainable modifiers, and test.extend fixtures.
 ---
 
+import { ApiMeta } from '@components/ApiMeta';
+
 # Test
 
 `test` (alias: `it`) defines a test case and supports per-test options, parameterized runs, chainable modifiers, and custom fixtures via `test.extend`.
@@ -581,6 +583,8 @@ export interface TestContext {
     projectRoot?: string;
     /** Current retry index, starting at 0 for the initial attempt. Added in 0.11.6. */
     retryCount: number;
+    /** Current repeat index, starting at 0 for the initial run. Added in 1.0.2. */
+    repeatCount: number;
     /** Result of the current test, undefined if not finished yet (same shape as TestResult without fullName/relativeTestPath). */
     result?: RawTestResult;
     /** Mutable metadata copied to the current test result. Added in 0.11.1. */
@@ -606,6 +610,8 @@ export interface TestContext {
 ```
 
 `context.task.retryCount` starts at `0` for the initial attempt, increments on each retry, and resets to `0` for each `repeats` run.
+
+`context.task.repeatCount` <ApiMeta sup addedVersion="1.0.2" /> starts at `0` for the initial run and increments on each `repeats` run.
 
 #### signal
 

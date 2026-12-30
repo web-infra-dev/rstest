@@ -258,12 +258,15 @@ interface TestResult {
   errors?: SerializedError[]; // 最后一次执行产生的错误（套件结果中为套件 Hook 错误）。
   retryErrors?: SerializedError[]; // 之前重试产生的错误。
   retryCount?: number;
+  repeatCount?: number; // 最后一次重复执行的从 0 开始的序号。
   project: string;
   meta?: TaskMeta;
   heap?: number; // 启用 logHeapUsage 时采样的堆内存用量（字节）。
   attachments?: TestAttachment[]; // 关联到测试结果的附件文件，例如 Browser Mode 失败截图。
 }
 ```
+
+`repeatCount` <ApiMeta sup addedVersion="1.0.2" /> 记录最后一次重复执行的从 0 开始的序号（首次执行或 `repeats` 为 `0` 时为 `0`）。
 
 `attachments` 和 `TestAttachment` <ApiMeta sup addedVersion="1.0.1" /> 用于携带测试生成的磁盘文件（例如 Browser Mode 失败截图或 `@rstest/playwright` trace 产物）。内置 Reporter 会输出 `relativePath`，编程 API 消费方可直接读取绝对路径 `path`。
 
