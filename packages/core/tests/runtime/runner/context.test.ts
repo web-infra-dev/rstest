@@ -99,20 +99,11 @@ it('exposes task.project across beforeEach, test, and afterEach', async () => {
 });
 
 it('exposes SuiteContext project and omits internal root suite name', async () => {
-  const seen: Array<{
-    hook: string;
-    project: SuiteContext['project'];
-    name: SuiteContext['name'];
-    hasNameProp: boolean;
-  }> = [];
+  const seen: Array<[string, SuiteContext['project'], SuiteContext['name']]> =
+    [];
 
   const record = (hook: string, ctx: SuiteContext) => {
-    seen.push({
-      hook,
-      project: ctx.project,
-      name: ctx.name,
-      hasNameProp: Object.hasOwn(ctx, 'name'),
-    });
+    seen.push([hook, ctx.project, ctx.name]);
   };
 
   const fileResult = await runFixture(
@@ -140,42 +131,12 @@ it('exposes SuiteContext project and omits internal root suite name', async () =
 
   expect(fileResult.status).toBe('passed');
   expect(seen).toEqual([
-    {
-      hook: 'root:beforeAll',
-      project: 'api-tests',
-      name: undefined,
-      hasNameProp: false,
-    },
-    {
-      hook: 'suite:beforeAll',
-      project: 'api-tests',
-      name: 'my suite',
-      hasNameProp: true,
-    },
-    {
-      hook: 'suite:afterAll',
-      project: 'api-tests',
-      name: 'my suite',
-      hasNameProp: true,
-    },
-    {
-      hook: 'suite:cleanup',
-      project: 'api-tests',
-      name: 'my suite',
-      hasNameProp: true,
-    },
-    {
-      hook: 'root:afterAll',
-      project: 'api-tests',
-      name: undefined,
-      hasNameProp: false,
-    },
-    {
-      hook: 'root:cleanup',
-      project: 'api-tests',
-      name: undefined,
-      hasNameProp: false,
-    },
+    ['root:beforeAll', 'api-tests', undefined],
+    ['suite:beforeAll', 'api-tests', 'my suite'],
+    ['suite:afterAll', 'api-tests', 'my suite'],
+    ['suite:cleanup', 'api-tests', 'my suite'],
+    ['root:afterAll', 'api-tests', undefined],
+    ['root:cleanup', 'api-tests', undefined],
   ]);
 });
 

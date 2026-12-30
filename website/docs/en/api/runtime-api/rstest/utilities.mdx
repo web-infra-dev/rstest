@@ -159,7 +159,7 @@ type GetConfig = () => RuntimeOptions & {
 };
 ```
 
-Returns the active runtime configuration for the current test file, including the read-only current `project` name and a copy of the resolved `expect.poll` configuration. Mutating the returned object does not affect runtime behavior.
+Returns the active runtime configuration for the current test file, including the current `project` name (matching `TestFileResult.project`, such as formatted names in [Multi-browser reporting](/config/test/browser#multi-browser-reporting)) and a copy of the resolved `expect.poll` configuration. `project` cannot be changed via `rs.setConfig`, and mutating the returned object does not affect runtime behavior.
 
 ```ts
 const config = rs.getConfig();

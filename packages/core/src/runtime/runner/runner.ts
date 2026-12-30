@@ -269,6 +269,7 @@ export class TestRunner {
       runtimeConfig: {
         passWithNoTests,
         allowOnly,
+        retry,
         maxConcurrency,
         bail,
         sequence,
@@ -937,10 +938,9 @@ export class TestRunner {
           },
           async () => {
             const start = monotonicNow();
-            // Per-test override wins over runtimeConfig.retry / repeats.
-            const retryBudget = sanitizeAttemptCount(
-              test.retry ?? state.runtimeConfig.retry,
-            );
+            // Per-test override wins over config.retry. `retry` (the runtime
+            // config) is the suite-wide default.
+            const retryBudget = sanitizeAttemptCount(test.retry ?? retry);
             // Treat negative / NaN / fractional repeats as 0 so the outer
             // loop always runs at least once. Without this, an invalid
             // `repeats` value would silently report the case as skipped.

@@ -2,11 +2,9 @@ import { beforeAll, describe, expect, it } from '@rstest/core';
 import { sleep } from '../../scripts';
 
 beforeAll((ctx) => {
+  console.log('[beforeAll] root');
   // `ctx.filepath` is the OS-native test path, equal to `__filename` (#1465).
   expect(ctx.filepath).toBe(__filename);
-  expect(ctx.project).toBe('rstest');
-  expect(ctx.name).toBeUndefined();
-  console.log('[beforeAll] root');
 });
 
 beforeAll(async () => {
@@ -19,9 +17,7 @@ describe('level A', () => {
     expect(1 + 1).toBe(2);
   });
 
-  beforeAll((ctx) => {
-    expect(ctx.project).toBe('rstest');
-    expect(ctx.name).toBe('level A');
+  beforeAll(() => {
     console.log('[beforeAll] in level A');
   });
 

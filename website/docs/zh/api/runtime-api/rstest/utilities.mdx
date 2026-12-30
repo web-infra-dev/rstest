@@ -159,7 +159,7 @@ type GetConfig = () => RuntimeOptions & {
 };
 ```
 
-获取当前测试文件的运行时配置，包含只读的当前 `project` 名称以及合并后的 `expect.poll` 配置副本；修改返回对象不会影响运行时配置。
+获取当前测试文件的运行时配置，包含当前 `project` 名称（与 `TestFileResult.project` 一致，例如[多浏览器的 Reporter 表现](/config/test/browser#多浏览器的-reporter-表现)中格式化后的名称）以及合并后的 `expect.poll` 配置副本。`project` 不能通过 `rs.setConfig` 修改，且修改返回对象不会影响运行时配置。
 
 ```ts
 const config = rs.getConfig();
