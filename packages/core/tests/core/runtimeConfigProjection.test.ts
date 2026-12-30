@@ -1,7 +1,10 @@
 import { projectRuntimeConfig } from '../../src/core/execution/runtimeConfigProjection';
 import type { InternalProjectContext, RetryConfig } from '../../src/types';
 import { serializableConfig } from '../../src/utils/helper';
-import { unwrapRegex } from '../../src/utils/regexpWireFormat';
+import {
+  deserializeRuntimeConfig,
+  unwrapRegex,
+} from '../../src/utils/regexpWireFormat';
 
 const baseNormalizedConfig = {
   testNamePattern: undefined as RegExp | string | undefined,
@@ -171,7 +174,7 @@ describe('projectRuntimeConfig', () => {
     expect((restored as RegExp).flags).toBe('i');
   });
 
-  it('retry.condition RegExp round-trips through serializableConfig, JSON, and unwrapRegex idempotently', () => {
+  it('retry.condition RegExp round-trips through serializableConfig, JSON, and deserializeRuntimeConfig idempotently', () => {
     const config = projectRuntimeConfig(
       makeProject({
         retry: { count: 3, delay: 250, condition: /ECONNRESET|timeout/is },
@@ -189,13 +192,11 @@ describe('projectRuntimeConfig', () => {
       condition: 'RSTEST_REGEXP:/ECONNRESET|timeout/is',
     });
 
-    const condition =
-      typeof parsed.retry === 'object' &&
-      typeof parsed.retry.condition === 'string'
-        ? unwrapRegex(parsed.retry.condition)
-        : undefined;
-    expect(condition).toBeInstanceOf(RegExp);
-    expect((condition as RegExp).source).toBe('ECONNRESET|timeout');
-    expect((condition as RegExp).flags).toBe('is');
+    const restored = deserializeRuntimeConfig(parsed);
+    expect(restored.retry).toEqual({
+      count: 3,
+      delay: 250,
+      condition: /ECONNRESET|timeout/is,
+    });
   });
 });

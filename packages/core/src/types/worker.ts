@@ -127,6 +127,10 @@ export type SerializedRetryConfig =
       condition?: RegExp | string;
     });
 
+type SerializedRuntimeConfig = Omit<RuntimeConfig, 'retry'> & {
+  retry: SerializedRetryConfig;
+};
+
 export type SerializedBrowserRuntimeConfig = Omit<
   BrowserRuntimeConfig,
   'retry'
@@ -172,6 +176,10 @@ export type WorkerContext = {
   trace?: boolean;
 };
 
+type WireWorkerContext = Omit<WorkerContext, 'runtimeConfig'> & {
+  runtimeConfig: RuntimeConfig | SerializedRuntimeConfig;
+};
+
 export type RunWorkerOptions = {
   options: {
     entryInfo: EntryInfo;
@@ -180,7 +188,7 @@ export type RunWorkerOptions = {
     assetNames: string[];
     /** Present for full disk output. Inline maps point to the bundle itself. */
     diskSourceMapPaths?: Record<string, string>;
-    context: WorkerContext;
+    context: WireWorkerContext;
     /** Env deletions use a separate JSON-safe wire field because JSON drops `undefined`. */
     deletedEnvKeys: string[];
     color: boolean;

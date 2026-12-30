@@ -222,10 +222,9 @@ export const serializableConfig = <
   const { testNamePattern, retry } = normalizedConfig;
   return {
     ...normalizedConfig,
-    testNamePattern:
-      testNamePattern && typeof testNamePattern !== 'string'
-        ? wrapRegex(testNamePattern)
-        : testNamePattern,
+    testNamePattern: isRegExp(testNamePattern)
+      ? wrapRegex(testNamePattern)
+      : testNamePattern,
     retry:
       typeof retry === 'object' && retry !== null && isRegExp(retry.condition)
         ? { ...retry, condition: wrapRegex(retry.condition) }

@@ -1,3 +1,5 @@
+import type { RetryConfig, SerializedRetryConfig } from '../types';
+
 /**
  * Wire-format codec for serializing `RegExp` config values (such as
  * `testNamePattern` and `retry.condition`) across the pool / browser-host
@@ -33,4 +35,46 @@ export const unwrapRegex = (value: string): string | RegExp => {
   }
   const [, pattern, flags] = match;
   return new RegExp(pattern!, flags);
+};
+
+export const deserializeRuntimeConfig = <
+  T extends {
+    testNamePattern?: string | RegExp;
+    retry: SerializedRetryConfig;
+  },
+>(
+  config: T,
+): Omit<T, 'retry'> & { retry: RetryConfig } => {
+  const { testNamePattern, retry } = config;
+  const restoredTestNamePattern =
+    typeof testNamePattern === 'string'
+      ? unwrapRegex(testNamePattern)
+      : testNamePattern;
+
+  let restoredRetry: RetryConfig;
+  if (
+    typeof retry === 'object' &&
+    retry !== null &&
+    typeof retry.condition === 'string'
+  ) {
+    const decoded = unwrapRegex(retry.condition);
+    restoredRetry = {
+      ...retry,
+      condition: isRegExp(decoded) ? decoded : undefined,
+    };
+  } else {
+    // Narrowed: `retry.condition` is not a wire-encoded string, so `retry`
+    // already conforms to `RetryConfig`.
+    restoredRetry = retry as RetryConfig;
+  }
+
+  if (restoredTestNamePattern === testNamePattern && restoredRetry === retry) {
+    return config as Omit<T, 'retry'> & { retry: RetryConfig };
+  }
+
+  return {
+    ...config,
+    testNamePattern: restoredTestNamePattern,
+    retry: restoredRetry,
+  };
 };

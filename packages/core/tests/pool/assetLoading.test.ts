@@ -3,6 +3,7 @@ import { createPool } from '../../src/pool';
 import { Pool } from '../../src/pool/pool';
 import { createPoolWorker } from '../../src/pool/workers';
 import { compressSourceMap } from '../../src/utils/assetFiles';
+import { deserializeRuntimeConfig } from '../../src/utils/regexpWireFormat';
 import { noopTraceSpan } from '../../src/utils/trace';
 import {
   ControlledWorker,
@@ -193,6 +194,99 @@ it.each([
     }
   }
 });
+
+it.each([
+  { runtime: 'Node', isBun: false },
+  { runtime: 'Bun', isBun: true },
+])(
+  'round-trips retry.condition and testNamePattern RegExp for forks on $runtime',
+  async ({ isBun }) => {
+    const originalBunVersion = process.versions.bun;
+    const worker = new ControlledWorker(true);
+    rs.mocked(createPoolWorker).mockReturnValueOnce(worker);
+
+    const context = new Rstest(
+      {
+        cwd: __dirname,
+        command: 'run',
+        projects: [],
+        initializeReporters: false,
+      },
+      {
+        pool: { type: 'forks', maxWorkers: 1 },
+        isolate: true,
+        retry: { count: 2, delay: 10, condition: /transient/i },
+        testNamePattern: /smoke/i,
+      },
+    );
+
+    if (isBun) {
+      process.versions.bun = originalBunVersion ?? '1.0.0';
+    } else {
+      Reflect.deleteProperty(process.versions, 'bun');
+    }
+
+    const pool = await createPool({ context });
+    try {
+      await pool.runTests({
+        entries: [
+          {
+            testPath: '/first.test.ts',
+            distPath: '/first.js',
+            chunks: [],
+            files: ['/first.js'],
+          },
+        ],
+        assetNames: ['/first.js'],
+        getAssetFiles: async () => ({ '/first.js': Buffer.from('export {};') }),
+        getSourceMaps: async () => ({}),
+        setupEntries: [],
+        updateSnapshot: 'none',
+        project: context.projects[0]!,
+        traceSpan: noopTraceSpan,
+      });
+
+      const runRequest = worker.send.mock.calls
+        .map(([request]) => request)
+        .find((request) => request.type === 'run');
+      const sentConfig = runRequest!.options.context.runtimeConfig;
+
+      if (isBun) {
+        expect(sentConfig.retry).toEqual({
+          count: 2,
+          delay: 10,
+          condition: 'RSTEST_REGEXP:/transient/i',
+        });
+        expect(sentConfig.testNamePattern).toBe('RSTEST_REGEXP:/smoke/i');
+        // Simulate JSON IPC across Bun forks and restore in the worker.
+        const decoded = deserializeRuntimeConfig(
+          JSON.parse(JSON.stringify(sentConfig)),
+        );
+        expect(decoded.retry).toEqual({
+          count: 2,
+          delay: 10,
+          condition: /transient/i,
+        });
+        expect(decoded.testNamePattern).toEqual(/smoke/i);
+      } else {
+        expect(sentConfig.retry).toEqual({
+          count: 2,
+          delay: 10,
+          condition: /transient/i,
+        });
+        expect(sentConfig.testNamePattern).toEqual(/smoke/i);
+        expect(deserializeRuntimeConfig(sentConfig)).toBe(sentConfig);
+      }
+    } finally {
+      await pool.close();
+      if (originalBunVersion === undefined) {
+        Reflect.deleteProperty(process.versions, 'bun');
+      } else {
+        process.versions.bun = originalBunVersion;
+      }
+    }
+  },
+);
 
 it.each([
   { isolate: true, isEager: true },
