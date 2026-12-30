@@ -297,6 +297,39 @@ describe('browser watch coordinator concurrency invariants', () => {
     expect(headlessLane.runScope).toHaveBeenCalledWith([fileA], 'none');
   });
 
+  it('skips only the superseded container when a UI rerun interrupts sequencing', async () => {
+    const started = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    const harness = createCoordinatorHarness(async (paths) => {
+      started.resolve();
+      await resume.promise;
+      return paths;
+    });
+    harness.releaseInitialCycle();
+
+    const first = harness.session.requestRerun(
+      [harness.fileA.testPath],
+      'none',
+    );
+    await started.promise;
+    const rerun = harness.headedChromium.triggerUiRerun(
+      harness.fileA,
+      'one case',
+    );
+    await flushTurn();
+    resume.resolve();
+    await Promise.all([first, rerun]);
+
+    expect(harness.executedCycles).toEqual([
+      expect.objectContaining({ lanes: ['web (firefox)', 'web (webkit)'] }),
+      {
+        updateSnapshot: 'none',
+        lanes: ['web (chromium)'],
+        patterns: { 'web (chromium)': 'one case' },
+      },
+    ]);
+  });
+
   it('interrupts only the clicked container on UI rerun and binds targets per queued cycle across snapshot policies', async () => {
     const harness = createCoordinatorHarness();
 

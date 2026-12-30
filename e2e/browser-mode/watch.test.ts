@@ -63,6 +63,39 @@ describe('browser mode - watch', () => {
     }
   });
 
+  it('skips the superseded queue when a rebuild interrupts sequencing', async () => {
+    const root = `${__dirname}/fixtures/fixtures-test-watch-sequencer-cancel`;
+    const { fs } = await prepareFixtures({
+      fixturesPath: `${__dirname}/fixtures/watch`,
+      fixturesTargetPath: root,
+    });
+    const { cli } = await runBrowserWatchCliWithCwd(root, {
+      args: ['-c', 'rstest.sequencer.config.mts'],
+      env: { PAUSE_SEQUENCER: '1' },
+    });
+    try {
+      await cli.waitForStdout('Waiting for file changes...');
+      cli.resetStd();
+      const stdin = cli.exec.process!.stdin!;
+      stdin.write('a');
+      await cli.waitForStdout('Sequencer paused');
+
+      fs.update(path.join(root, 'tests/index.test.ts'), (content) =>
+        content.replace('should pass initial test', 'edited test'),
+      );
+      await cli.waitForStdout('Re-running 1 affected test file(s)');
+      stdin.write(' ');
+      await cli.waitForStdout('RERUN:3:1');
+      expect(cli.stdout.match(/DISPATCH:\d+:\w+\.test\.ts/g)).toEqual([
+        'DISPATCH:3:index.test.ts',
+      ]);
+      expect(cli.stdout).toContain('RERUN:2:0');
+    } finally {
+      await killCliProcessTree(cli);
+      await deleteFixtureTarget(fs, root);
+    }
+  });
+
   it('exits after a fatal browser rebuild', async () => {
     const root = `${__dirname}/fixtures/fixtures-test-fatal-rebuild`;
     const { fs } = await prepareFixtures({
