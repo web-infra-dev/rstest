@@ -575,6 +575,8 @@ export interface TestContext {
     id: string;
     /** 用户提供的测试名称。 */
     name: string;
+    /** 所属项目名称（由 runner 提供）。 */
+    project?: string;
     /** 当前测试文件的绝对路径（由 runner 提供）。0.11.1 新增。 */
     filepath?: string;
     /** 当前项目根目录的绝对路径（由 runner 提供）。0.11.1 新增。 */

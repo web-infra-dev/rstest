@@ -125,7 +125,13 @@ export type TestCase = RawTestCaseInfo & {
 } & ActiveTimeoutContext;
 
 export interface SuiteContext {
+  /** Absolute path of the current test file. */
   filepath: TestPath;
+  /** Name of the owning project. */
+  project: string;
+  /** Suite name from `describe`, or `undefined` for file-level hooks. */
+  name?: string;
+  /** Mutable metadata for the current suite. */
   meta: TaskMeta;
 }
 

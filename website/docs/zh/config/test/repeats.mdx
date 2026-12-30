@@ -28,7 +28,7 @@ export default defineConfig({
 });
 ```
 
-优先级从高到低依次为：测试自身的 [`TestOptions.repeats`](/api/runtime-api/test-api/test#testoptions) > 最近的 `describe` 默认值 > `run({ repeats })` 参数或 CLI `--repeats` 参数 > 配置中的值 > 默认值 `0`。
+优先级从高到低依次为：测试自身的 [`TestOptions.repeats`](/api/runtime-api/test-api/test#testoptions) > 最近的 `describe` 默认值 > [`rs.setConfig({ repeats })`](/api/runtime-api/rstest/utilities#rssetconfig) > `run({ repeats })` 参数或 CLI `--repeats` 参数 > 配置中的值 > 默认值 `0`。
 
 在测试或套件上设置 `{ repeats: 0 }`，可以关闭从外层继承的重复执行。
 

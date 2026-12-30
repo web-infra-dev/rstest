@@ -119,6 +119,7 @@ type RuntimeOptions = {
   restoreMocks?: boolean;
   maxConcurrency?: number;
   retry?: number;
+  repeats?: number;
 };
 
 type SetConfig = (config: RuntimeOptions) => void;
@@ -148,6 +149,7 @@ rs.resetConfig();
 
 ```ts
 type GetConfig = () => RuntimeOptions & {
+  project: string;
   expect: {
     poll: {
       interval: number;
@@ -157,9 +159,7 @@ type GetConfig = () => RuntimeOptions & {
 };
 ```
 
-获取当前测试文件的运行时配置。
-
-返回值还包含合并后的 `expect.poll` 配置副本；修改该副本不会影响运行时配置。
+获取当前测试文件的运行时配置，包含只读的当前 `project` 名称以及合并后的 `expect.poll` 配置副本；修改返回对象不会影响运行时配置。
 
 ```ts
 const config = rs.getConfig();

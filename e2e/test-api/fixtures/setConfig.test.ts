@@ -16,10 +16,13 @@ it('it in level B', async () => {
   expect(1 + 1).toBe(2);
 });
 
-it('it in level C', async () => {
+it('it in level C', async ({ task }) => {
   const config = rs.getConfig();
 
   expect(config.testTimeout).toBe(100);
+  expect(config.project).toBe('rstest');
+  expect(config.repeats).toBe(0);
+  expect(task.project).toBe('rstest');
   expect(config.expect.poll).toEqual({ interval: 50, timeout: 1000 });
 
   config.expect.poll.timeout = 0;

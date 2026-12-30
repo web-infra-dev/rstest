@@ -498,16 +498,21 @@ const buildRstestUtilities = async (): Promise<{
 
     getConfig: () => {
       const {
-        testTimeout,
-        hookTimeout,
-        clearMocks,
-        resetMocks,
-        restoreMocks,
-        maxConcurrency,
-        retry,
-        expect,
-      } = fileContext().workerState.runtimeConfig;
+        project,
+        runtimeConfig: {
+          testTimeout,
+          hookTimeout,
+          clearMocks,
+          resetMocks,
+          restoreMocks,
+          maxConcurrency,
+          retry,
+          repeats,
+          expect,
+        },
+      } = fileContext().workerState;
       return {
+        project,
         testTimeout,
         hookTimeout,
         clearMocks,
@@ -515,6 +520,7 @@ const buildRstestUtilities = async (): Promise<{
         restoreMocks,
         maxConcurrency,
         retry,
+        repeats,
         expect: { ...expect, poll: { ...expect.poll } },
       };
     },

@@ -82,7 +82,7 @@ import type {
 - `RstestUtilities`: Type of the `rs` and `rstest` utility objects.
 - `FakeTimerInstallOpts` <ApiMeta sup addedVersion="1.0.0" />: Options object accepted by [`rs.useFakeTimers`](/api/runtime-api/rstest/fake-timers#rsusefaketimers).
 - `TestContext`: Context object passed to test callbacks and per-test hooks (`TestContext` is exported since `0.10.1`).
-- `SuiteContext` <ApiMeta sup addedVersion="1.0.0" />: Context object passed to `beforeAll` and `afterAll` suite hooks (`{ filepath, meta }`).
+- `SuiteContext` <ApiMeta sup addedVersion="1.0.0" />: Context object passed to `beforeAll` and `afterAll` suite hooks (`{ filepath, project, name?, meta }`).
 - `TestOptions`: Per-test and per-suite options (`timeout`, `retry`, `repeats`, `meta`).
 - `TestAPIs`: Return type of `test.extend(...)`, exposing `test` modifiers and chained `.extend()`.
 - `TestForFn`: Call signature type of `test.for`.
