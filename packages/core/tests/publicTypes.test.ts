@@ -144,6 +144,7 @@ describe('public types and built-in reporter options', () => {
         type BrowserCommand,
         type BrowserCommandContext,
         type BrowserCommandProvider,
+        type BrowserInfo,
         type ExpectPollAssertion,
         type FakeTimerInstallOpts,
         type Fixtures,
@@ -164,6 +165,7 @@ describe('public types and built-in reporter options', () => {
         type SerializedError,
         type SuiteContext,
         type TestContext,
+        type TestFileInfo,
         type TestFileResult,
         type TestResult,
       } from '@rstest/core';
@@ -378,6 +380,7 @@ describe('public types and built-in reporter options', () => {
       export const internalFieldsStrippedFromPublicTypes = (
         normalized: NormalizedConfig,
         resolved: ResolvedRstestConfig,
+        fileInfo: TestFileInfo,
         fileResult: TestFileResult,
       ) => {
         // @ts-expect-error cliInstances is internal to CLI resolution
@@ -388,6 +391,9 @@ describe('public types and built-in reporter options', () => {
         void fileResult.coverageRaw;
         // @ts-expect-error traceEvents is stripped at the pool boundary
         void fileResult.traceEvents;
+        const fileInfoBrowser: BrowserInfo | undefined = fileInfo.browser;
+        const fileResultBrowser: BrowserInfo | undefined = fileResult.browser;
+        return { fileInfoBrowser, fileResultBrowser };
       };
       export const readRepeatCount = (
         ctx: TestContext,
@@ -782,6 +788,7 @@ describe('public types and built-in reporter options', () => {
         `
         import type {
           BrowserExpectConfig as CoreBrowserExpectConfig,
+          BrowserInfo as CoreBrowserInfo,
           BrowserInstanceConfig as CoreBrowserInstanceConfig,
           BrowserName as CoreBrowserName,
           BrowserViewport as CoreBrowserViewport,
@@ -792,6 +799,7 @@ describe('public types and built-in reporter options', () => {
           SnapshotSummary as CoreSnapshotSummary,
           TaskMeta as CoreTaskMeta,
           TestAttachment as CoreTestAttachment,
+          TestFileInfo as CoreTestFileInfo,
           TestFileResult as CoreTestFileResult,
           TestResult as CoreTestResult,
           TestResultStatus as CoreTestResultStatus,
@@ -851,7 +859,19 @@ describe('public types and built-in reporter options', () => {
             >
           >,
           AssertTrue<
+            ExactSame<
+              CoreBrowserInfo,
+              NonNullable<CoreTestFileInfo['browser']>
+            >
+          >,
+          AssertTrue<
             ExactSame<CoreTestFileResult, TestRunResult['results'][number]>
+          >,
+          AssertTrue<
+            ExactSame<
+              CoreBrowserInfo,
+              NonNullable<TestRunResult['results'][number]['browser']>
+            >
           >,
           AssertTrue<
             ExactSame<CoreTestResult, TestRunResult['testResults'][number]>

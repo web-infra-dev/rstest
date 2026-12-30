@@ -108,8 +108,7 @@ export type BrowserProjectRuntime = {
   /**
    * The project name the row reports to core under (core's resolved instance
    * project name): every payload core receives from this row carries it as
-   * `project` and no browser, so core and reporters see each row as its own
-   * project.
+   * `project`, so core and reporters route each row as its own project.
    */
   reportedName: string;
   /**

@@ -2,7 +2,17 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { withDefaultConfig } from '../../src/config';
-import { emptyRunEndPayload } from './helpers';
+import { createExitCode } from '../../src/core/execution/exitCode';
+import { TestStateManager } from '../../src/core/execution/stateManager';
+import { mergeReports } from '../../src/core/mergeReports';
+import type { Rstest } from '../../src/core/rstest';
+import type {
+  Reporter,
+  TestFileInfo,
+  TestFileResult,
+  TestRunEndPayload,
+} from '../../src/types';
+import { emptyFileSummary, emptyRunEndPayload } from './helpers';
 import { describe, expect, it } from '@rstest/core';
 import {
   BLOB_TRACK_MATCHES_RUNNER_EVENTS,
@@ -38,6 +48,141 @@ describe('blob wire-format', () => {
     );
     expect(blob.runStart).toEqual(runStart);
     expect(blob.results).toEqual([]);
+  });
+
+  it('preserves browser metadata on TestFileInfo and TestFileResult through BlobReporter and mergeReports replay', async ({
+    onTestFinished,
+  }) => {
+    const rootPath = mkdtempSync(join(tmpdir(), 'rstest-blob-browser-info-'));
+    onTestFinished(() => rmSync(rootPath, { recursive: true, force: true }));
+    const config = withDefaultConfig({});
+    const reporter = new BlobReporter({ rootPath, config });
+
+    const browserInfo = {
+      name: 'chromium' as const,
+      provider: 'playwright',
+      instanceName: 'mobile',
+    };
+    const browserFileInfo: TestFileInfo = {
+      testId: `file:${join(rootPath, 'web.test.ts')}`,
+      testPath: join(rootPath, 'web.test.ts'),
+      relativeTestPath: 'web.test.ts',
+      project: 'web (mobile)',
+      browser: browserInfo,
+      tests: [],
+    };
+    const nodeFileInfo: TestFileInfo = {
+      testId: `file:${join(rootPath, 'node.test.ts')}`,
+      testPath: join(rootPath, 'node.test.ts'),
+      relativeTestPath: 'node.test.ts',
+      project: 'node',
+      tests: [],
+    };
+    const browserFile: TestFileResult = {
+      testId: browserFileInfo.testId,
+      testPath: browserFileInfo.testPath,
+      relativeTestPath: browserFileInfo.relativeTestPath,
+      project: browserFileInfo.project,
+      name: '',
+      fullName: '',
+      status: 'passed',
+      browser: browserInfo,
+      results: [],
+      summary: emptyFileSummary,
+    };
+    const nodeFile: TestFileResult = {
+      testId: nodeFileInfo.testId,
+      testPath: nodeFileInfo.testPath,
+      relativeTestPath: nodeFileInfo.relativeTestPath,
+      project: nodeFileInfo.project,
+      name: '',
+      fullName: '',
+      status: 'passed',
+      results: [],
+      summary: emptyFileSummary,
+    };
+
+    reporter.onTestRunStart({
+      files: [
+        {
+          testPath: browserFile.testPath,
+          project: browserFile.project,
+          testId: browserFile.testId,
+        },
+        {
+          testPath: nodeFile.testPath,
+          project: nodeFile.project,
+          testId: nodeFile.testId,
+        },
+      ],
+    });
+    reporter.onTestFileStart(browserFileInfo);
+    reporter.onTestFileReady(browserFileInfo);
+    reporter.onTestFileStart(nodeFileInfo);
+    reporter.onTestFileReady(nodeFileInfo);
+    await reporter.onTestRunEnd({
+      ...emptyRunEndPayload,
+      results: [browserFile, nodeFile],
+    });
+
+    const replayedStarts: TestFileInfo[] = [];
+    const replayedReadies: TestFileInfo[] = [];
+    const replayedFiles: TestFileResult[] = [];
+    let runEndPayload: TestRunEndPayload | undefined;
+    const captureReporter: Reporter = {
+      onTestFileStart(file) {
+        replayedStarts.push(file);
+      },
+      onTestFileReady(file) {
+        replayedReadies.push(file);
+      },
+      onTestFileResult(file) {
+        replayedFiles.push(file);
+      },
+      onTestRunEnd(payload) {
+        runEndPayload = payload;
+      },
+    };
+
+    const mergeContext = {
+      rootPath,
+      normalizedConfig: config,
+      projects: [{ name: config.name, normalizedConfig: config }],
+      reporters: [captureReporter],
+      stateManager: new TestStateManager(),
+      snapshotManager: { add: () => {} },
+      exitCode: createExitCode(),
+    } as unknown as Rstest;
+
+    await mergeReports(mergeContext);
+
+    expect(replayedStarts).toHaveLength(2);
+    expect(replayedStarts[0]).toMatchObject({
+      project: 'web (mobile)',
+      browser: browserInfo,
+    });
+    expect(replayedStarts[1]?.project).toBe('node');
+    expect(replayedStarts[1]).not.toHaveProperty('browser');
+
+    expect(replayedReadies).toHaveLength(2);
+    expect(replayedReadies[0]).toMatchObject({
+      project: 'web (mobile)',
+      browser: browserInfo,
+    });
+    expect(replayedReadies[1]?.project).toBe('node');
+    expect(replayedReadies[1]).not.toHaveProperty('browser');
+
+    expect(replayedFiles).toHaveLength(2);
+    expect(replayedFiles[0]).toMatchObject({
+      project: 'web (mobile)',
+      browser: browserInfo,
+    });
+    expect(replayedFiles[1]?.project).toBe('node');
+    expect(replayedFiles[1]).not.toHaveProperty('browser');
+
+    expect(runEndPayload?.results).toHaveLength(2);
+    expect(runEndPayload?.results[0]?.browser).toEqual(browserInfo);
+    expect(runEndPayload?.results[1]).not.toHaveProperty('browser');
   });
 
   it('names the unsharded blob deterministically', () => {

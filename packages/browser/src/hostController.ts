@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import {
+  type BrowserInfo,
   type BrowserTestRunOptions,
   type BrowserTestRunResult,
   buildBrowserCoverageMap,
@@ -366,11 +367,12 @@ export const runBrowserController = async (
   // node projects keep a single unattributed entry. This is the reporter
   // run-start list.
   const rowsByProject = groupRowsByProject(projectRuntimeConfigs);
-  // Core sees each row as its own project, named by `row.reportedName`: every
-  // payload handed to core carries that name and no browser. Client payloads
-  // name their `(project, instance)` row instead, so the host translates them
-  // here and keys its own per-file maps by reported name too — a client
-  // payload and the core payload it leads to then address the same entry.
+  // Core routes each row as its own project, named by `row.reportedName`:
+  // every payload handed to core carries that name as `project`. Client
+  // payloads name their `(project, instance)` row instead, so the host
+  // translates them here and keys its own per-file maps by reported name too
+  // — a client payload and the core payload it leads to then address the same
+  // entry.
   const rowOf = (file: { projectName: string; instanceName?: string }) =>
     rowsByProject
       .get(file.projectName)
@@ -1386,6 +1388,20 @@ export const runBrowserController = async (
       }),
     ]),
   );
+  const browserInfoByReportedName = new Map<string, BrowserInfo>(
+    projectRuntimeConfigs.map((row) => [
+      row.reportedName,
+      {
+        name: row.browserName,
+        provider: projectByName.get(row.name)!.normalizedConfig.browser
+          .provider,
+        instanceName: row.instanceName,
+      },
+    ]),
+  );
+  const browserInfoForProjectName = (projectName: string): BrowserInfo => ({
+    ...browserInfoByReportedName.get(projectName)!,
+  });
   // Every per-file wire payload carries its owning project name, so routing
   // never derives a project from a test path — concurrent projects can run the
   // same file, and a path-keyed lookup would attribute events to the wrong one.
@@ -1577,10 +1593,12 @@ export const runBrowserController = async (
     // The client sends `{ testPath, projectName, instanceName }`; the sink
     // adapter builds the `TestFileInfo` the reporters and stateManager expect,
     // under the row's reported project name.
-    await sinkForProjectName(project).onTestFileStart({
+    const sink = sinkForProjectName(project);
+    await sink.onTestFileStart({
       testId: getFileTaskId(payload.testPath),
       testPath: payload.testPath,
       project,
+      browser: browserInfoForProjectName(project),
       tests: [],
     });
   };
@@ -1591,7 +1609,11 @@ export const runBrowserController = async (
     phaseTrackers
       ?.get(reporterFileKey(payload.project, payload.testPath))
       ?.transition('tests');
-    await sinkForProjectName(payload.project).onTestFileReady(payload);
+    const sink = sinkForProjectName(payload.project);
+    await sink.onTestFileReady({
+      ...payload,
+      browser: browserInfoForProjectName(payload.project),
+    });
   };
 
   const handleTestSuiteStart = async (
@@ -1724,9 +1746,11 @@ export const runBrowserController = async (
       testPath: payload.testPath,
     });
 
-    const result = await sinkForProjectName(payload.project).onTestFileResult(
-      payload,
-    );
+    const sink = sinkForProjectName(payload.project);
+    const result = await sink.onTestFileResult({
+      ...payload,
+      browser: browserInfoForProjectName(payload.project),
+    });
     reporterResults.push(result);
     context.updateReporterResultState([result], result.results);
   };

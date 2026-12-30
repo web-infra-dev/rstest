@@ -89,6 +89,7 @@ export { createFileCleanupTimeoutResult } from './runtime/runner/fileCleanup';
 // Types
 export type {
   BrowserExpectConfig,
+  BrowserInfo,
   BrowserRuntimeConfig,
   BrowserTestRunOptions,
   BrowserTestRunResult,

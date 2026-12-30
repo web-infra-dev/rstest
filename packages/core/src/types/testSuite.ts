@@ -6,6 +6,7 @@ import type {
   RetryOption,
   TestContext,
 } from './api';
+import type { BrowserName } from './config';
 import type { ConsoleStreamType, MaybePromise, TestPath } from './utils';
 
 export type TestRunMode = 'run' | 'skip' | 'todo' | 'only';
@@ -216,10 +217,21 @@ export type RawTestInfo =
 
 export type TestInfo = TestCaseInfo | (TestSuiteInfo & { tests: TestInfo[] });
 
+export type BrowserInfo = {
+  /** Browser engine name (`'chromium' | 'firefox' | 'webkit'`). */
+  name: BrowserName;
+  /** Browser provider name (e.g. `'playwright'`). */
+  provider: string;
+  /** Effective instance name (`browser.instances[].name`, or `name` when omitted). */
+  instanceName: string;
+};
+
 export type RawTestFileInfo<Info extends RawTestInfo = RawTestInfo> = {
   testId: string;
   testPath: TestPath;
   project: string;
+  /** Browser identity metadata for files executed in Browser Mode. Absent in Node mode. */
+  browser?: BrowserInfo;
   tests: Info[];
 };
 
@@ -309,6 +321,8 @@ type BaseTestFileResult<
    * and teardown. Absent when loading did not start or in browser mode.
    */
   loadDuration?: number;
+  /** Browser identity metadata for files executed in Browser Mode. Absent in Node mode. */
+  browser?: BrowserInfo;
   results: Result[];
   snapshotResult?: SnapshotResult;
   /** Best-effort: semantics may change independently of the stable reporter contract. */

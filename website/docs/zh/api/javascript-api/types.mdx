@@ -163,6 +163,7 @@ mockedUserApi.loadUser.mockResolvedValue({ name: 'Jack' });
 
 ```ts
 import type {
+  BrowserInfo,
   CoverageMapData,
   Duration,
   Reporter,
@@ -188,6 +189,7 @@ import type {
 - `Reporter` / `ReporterContext`：自定义 Reporter 接口及其构造函数上下文（`{ rootPath, config }`）。
 - `TestFileInfo` / `TestSuiteInfo` / `TestCaseInfo` / `TestInfo`：传给 Reporter 开始与就绪 Hook 的任务信息。
 - `TestResult` / `TestFileResult` / `TestResultStatus`：用例、套件和文件级的执行结果，以及状态联合类型（`'skipped' | 'passed' | 'failed' | 'todo'`）。
+- `BrowserInfo` <ApiMeta sup addedVersion="1.0.2" />：Browser Mode 中测试文件的浏览器标识信息，存储在 `TestFileInfo.browser` 和 `TestFileResult.browser` 上。
 - `TestAttachment` <ApiMeta sup addedVersion="1.0.1" />：存储在 `TestResult.attachments` 中的磁盘附件记录类型。
 - `TestRunStartPayload` / `TestRunEndPayload` / `TestRunStatus` / `TestRunSummary`：运行级 Hook 参数、运行状态（`'passed' | 'failed' | 'error'`）及统计汇总。
 - `Duration` / `SerializedError` / `UserConsoleLog`：各阶段耗时、可 JSON 序列化的错误对象和捕获的 stdio 日志。

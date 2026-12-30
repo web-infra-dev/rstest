@@ -161,14 +161,23 @@ type TestRunMode = 'run' | 'skip' | 'todo' | 'only';
 
 type TestInfo = TestCaseInfo | (TestSuiteInfo & { tests: TestInfo[] });
 
+type BrowserInfo = {
+  name: BrowserName; // 浏览器引擎名称（'chromium' | 'firefox' | 'webkit'）。
+  provider: string; // 浏览器 provider 名称（例如 'playwright'）。
+  instanceName: string; // 生效的实例名称（browser.instances[].name，未配置时回退为 name）。
+};
+
 interface TestFileInfo {
   testId: string;
   testPath: string;
   relativeTestPath: string;
   project: string;
+  browser?: BrowserInfo; // 仅在 Browser Mode 中执行的测试文件提供。
   tests: TestInfo[];
 }
 ```
+
+`browser` 和 `BrowserInfo` <ApiMeta sup addedVersion="1.0.2" /> 为在 Browser Mode 中执行的测试文件提供结构化的浏览器标识信息（Node 模式下不含该字段）。`BrowserInfo` 由 `@rstest/core` 导出。
 
 ### TestSuiteInfo
 
@@ -279,6 +288,7 @@ interface TestResult {
 ```ts
 interface TestFileResult extends TestResult {
   loadDuration?: number;
+  browser?: BrowserInfo; // 仅在 Browser Mode 中执行的测试文件提供。
   results: TestResult[];
   summary: {
     total: number;
@@ -292,6 +302,8 @@ interface TestFileResult extends TestResult {
   coverage?: Record<string, FileCoverageData>; // 启用覆盖率时提供，来自 istanbul-lib-coverage。
 }
 ```
+
+`browser` <ApiMeta sup addedVersion="1.0.2" /> 携带与 `TestFileInfo.browser` 相同的 [`BrowserInfo`](#testfileinfo) 信息（仅在 Browser Mode 中提供，Node 模式下不含该字段）。
 
 #### 文件耗时 \{#file-timing}
 

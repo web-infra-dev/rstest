@@ -199,9 +199,9 @@ const resolveInstance = (
 });
 
 /**
- * One `(project, instance)` pair of a browser project. Everything outside
- * `@rstest/browser` sees an instance as a plain project named {@link name}:
- * reporters, the event sink, task ids and blob keys never carry a browser.
+ * One `(project, instance)` pair of a browser project. Outside
+ * `@rstest/browser`, routing keys (event sink, task ids, and blob keys)
+ * identify each instance as a plain project named {@link name}.
  */
 export type BrowserInstance = ResolvedBrowserInstance & {
   /**
