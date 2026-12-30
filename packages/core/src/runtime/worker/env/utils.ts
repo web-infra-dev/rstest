@@ -40,6 +40,19 @@ type NodeTimerHandle = NodeJS.Immediate | NodeJS.Timeout;
 
 const SKIP_KEYS: string[] = ['window', 'self', 'top', 'parent'];
 
+// Properties whose writes must stay in `overrides` rather than mutating `win`:
+// - `closed`, `customElements`, `document`, `happyDOM`: readonly lifecycle
+//   fields / controller that happy-dom leaves writable and reads during async
+//   readyState or teardown.
+// - `length`: jsdom's `window.close()` iterates child frames up to `window.length`.
+const OVERRIDE_ONLY_KEYS = new Set([
+  'closed',
+  'customElements',
+  'document',
+  'happyDOM',
+  'length',
+]);
+
 function getWindowKeys(
   global: any,
   win: any,
@@ -199,7 +212,16 @@ export function installGlobal(
       },
       set(v) {
         overrides.set(key, v);
-        Reflect.set(win, key, v);
+        // `location` is `[PutForwards=href]`: only string URL assignments have
+        // navigation semantics; non-string mocks (e.g. `{ assign() {} }` or
+        // restoring a saved `Location`) stay in `overrides` so they do not
+        // coerce to `"[object Object]"` and corrupt the underlying URL.
+        if (
+          !OVERRIDE_ONLY_KEYS.has(key) &&
+          (key !== 'location' || typeof v === 'string')
+        ) {
+          Reflect.set(win, key, v);
+        }
       },
       configurable: true,
     });

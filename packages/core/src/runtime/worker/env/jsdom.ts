@@ -404,8 +404,11 @@ export const setupEnvironment = async (
       cleanupAddEventListener();
       cleanupObjectURLs();
       cleanupTimers();
-      closeWindow();
-      cleanupGlobal();
+      try {
+        closeWindow();
+      } finally {
+        cleanupGlobal();
+      }
     },
   };
 };
@@ -436,6 +439,9 @@ export const setupVM = async (
     AbortController: globalThis.AbortController,
     AbortSignal: globalThis.AbortSignal,
   });
+  // Capture the real close method before returning the VM context so test
+  // writes (e.g. `window.close = rstest.fn()`) cannot hijack teardown.
+  const closeWindow = dom.window.close.bind(dom.window);
   const cleanupTimers = installTimerTracking(vmGlobal, nodeTimers, context);
   const cleanupHandler = addDefaultErrorHandler(vmGlobal as unknown as Window);
 
@@ -451,7 +457,7 @@ export const setupVM = async (
       cleanupAddEventListener();
       cleanupObjectURLs();
       cleanupTimers();
-      dom.window.close();
+      closeWindow();
     },
   };
 };

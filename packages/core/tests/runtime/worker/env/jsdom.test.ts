@@ -473,3 +473,66 @@ test('teardown calls the original jsdom close even when window.close is overwrit
   expect(mockClose).not.toHaveBeenCalled();
   expect(innerWindow?.close).toBe(mockClose);
 });
+
+test('VM teardown calls the original jsdom close even when window.close is overwritten', async () => {
+  let originalCloseCalled = false;
+  let innerWindow: DOMWindow | undefined;
+  const { context, teardown } = await setupVM(
+    {
+      beforeParse(window: DOMWindow) {
+        innerWindow = window;
+        const originalClose = window.close.bind(window);
+        window.close = () => {
+          originalCloseCalled = true;
+          originalClose();
+        };
+      },
+    },
+    { scope: 'file' },
+  );
+
+  const mockClose = rs.fn(() => {
+    throw new Error('mock close should not run during teardown');
+  });
+  const vmGlobal = runInContext('globalThis', context) as typeof globalThis & {
+    close?: () => void;
+  };
+  vmGlobal.close = mockClose;
+
+  teardown();
+
+  expect(originalCloseCalled).toBe(true);
+  expect(mockClose).not.toHaveBeenCalled();
+  expect(innerWindow?.close).toBe(mockClose);
+});
+
+test('keeps jsdom location mocks and window.length overrides out of underlying window navigation and teardown', async () => {
+  const consoleError = rs.fn();
+  const testGlobal = {
+    console: { ...console, error: consoleError },
+    URL,
+    URLSearchParams,
+  } as unknown as typeof globalThis & { length?: number };
+  const { teardown } = await setupEnvironment(
+    testGlobal,
+    { console: true, url: 'https://example.org/app/' },
+    { scope: 'file' },
+  );
+
+  try {
+    const saved = testGlobal.location;
+    const mockLocation = { assign: () => {} } as unknown as Location;
+    testGlobal.location = mockLocation;
+    expect(testGlobal.location).toBe(mockLocation);
+
+    testGlobal.location = saved;
+    expect(testGlobal.location).toBe(saved);
+    expect(testGlobal.location.href).toBe('https://example.org/app/');
+    expect(consoleError).not.toHaveBeenCalled();
+
+    testGlobal.length = 2;
+    expect(testGlobal.length).toBe(2);
+  } finally {
+    await teardown(testGlobal);
+  }
+});

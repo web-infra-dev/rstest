@@ -69,12 +69,15 @@ const acceptNodeHeaders = (
   });
 };
 
-const closeHappyDOMWindow = async (
+const captureHappyDOMClose = (
   win: InstanceType<HappyDOMModule['Window']>,
-): Promise<void> => {
+): (() => Promise<void>) => {
   // Window.close() only closes popups. The detached window owns a browser
   // page that must be closed to release its frames and document.
-  await win.happyDOM.close();
+  // Capture before installGlobal exposes write-through globals so test
+  // mutations to `window.happyDOM` cannot break teardown.
+  const { happyDOM } = win;
+  return happyDOM.close.bind(happyDOM);
 };
 
 export const setupEnvironment = async (
@@ -100,10 +103,7 @@ export const setupEnvironment = async (
     context,
   );
 
-  // Capture happy-dom's close controller before installGlobal exposes
-  // write-through properties on the global object.
-  const happyDOMController = win.happyDOM;
-  const closeHappyDOM = happyDOMController.close.bind(happyDOMController);
+  const closeWindow = captureHappyDOMClose(win);
   const cleanupGlobal = installGlobal(global, win, {
     // jsdom doesn't support Request and Response, but happy-dom does
     additionalKeys: ['Request', 'Response', 'MessagePort', 'fetch', 'URL'],
@@ -117,8 +117,11 @@ export const setupEnvironment = async (
       cleanupHandler();
       cleanupTimers();
       cleanupObjectURLs();
-      await closeHappyDOM();
-      cleanupGlobal();
+      try {
+        await closeWindow();
+      } finally {
+        cleanupGlobal();
+      }
     },
   };
 };
@@ -143,6 +146,7 @@ export const setupVM = async (
     win.URL as unknown as typeof URL,
     context,
   );
+  const closeWindow = captureHappyDOMClose(win);
   const cleanupGlobal = installGlobal(vmGlobal, win, {
     additionalKeys: ['Request', 'Response', 'MessagePort', 'fetch', 'URL'],
     preserveExistingKeys: true,
@@ -157,7 +161,7 @@ export const setupVM = async (
       cleanupTimers();
       cleanupObjectURLs();
       cleanupGlobal();
-      await closeHappyDOMWindow(win);
+      await closeWindow();
     },
   };
 };

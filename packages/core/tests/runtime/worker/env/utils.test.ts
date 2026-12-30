@@ -268,3 +268,79 @@ test('forwards global property writes to the underlying environment window', () 
     cleanup();
   }
 });
+
+test('allows overriding getter-only environment window properties without throwing', () => {
+  const originalNavigator = { userAgent: 'default' };
+  const customNavigator = { userAgent: 'custom' };
+  const win = {};
+  Object.defineProperty(win, 'navigator', {
+    get: () => originalNavigator,
+    configurable: true,
+  });
+  const testGlobal: Record<string, unknown> = {};
+
+  const cleanup = installGlobal(testGlobal, win);
+  try {
+    expect(() => {
+      testGlobal.navigator = customNavigator;
+    }).not.toThrow();
+    expect(testGlobal.navigator).toBe(customNavigator);
+    expect((win as { navigator: unknown }).navigator).toBe(originalNavigator);
+  } finally {
+    cleanup();
+  }
+});
+
+test('keeps lifecycle properties and non-string location mocks in overrides without mutating win', () => {
+  const locationSets: unknown[] = [];
+  const originalDocument = { nodeType: 9 };
+  const originalCustomElements = { define: () => {} };
+  const originalHappyDOM = { close: () => {} };
+  const originalLocation = { href: 'https://example.org/' };
+  const win: Record<string, unknown> = {
+    closed: false,
+    customElements: originalCustomElements,
+    document: originalDocument,
+    happyDOM: originalHappyDOM,
+    length: 0,
+  };
+  Object.defineProperty(win, 'location', {
+    get: () => originalLocation,
+    set: (value: unknown) => {
+      locationSets.push(value);
+    },
+    configurable: true,
+  });
+  const testGlobal: Record<string, unknown> = {};
+
+  const cleanup = installGlobal(testGlobal, win);
+  try {
+    const mockLocation = { assign: () => {} };
+    testGlobal.closed = true;
+    testGlobal.customElements = undefined;
+    testGlobal.document = { fake: true };
+    testGlobal.happyDOM = undefined;
+    testGlobal.length = 3;
+    testGlobal.location = mockLocation;
+    testGlobal.location = originalLocation;
+
+    expect(testGlobal.closed).toBe(true);
+    expect(testGlobal.customElements).toBeUndefined();
+    expect(testGlobal.document).toEqual({ fake: true });
+    expect(testGlobal.happyDOM).toBeUndefined();
+    expect(testGlobal.length).toBe(3);
+    expect(testGlobal.location).toBe(originalLocation);
+
+    expect(win.closed).toBe(false);
+    expect(win.customElements).toBe(originalCustomElements);
+    expect(win.document).toBe(originalDocument);
+    expect(win.happyDOM).toBe(originalHappyDOM);
+    expect(win.length).toBe(0);
+    expect(locationSets).toEqual([]);
+
+    testGlobal.location = 'https://example.org/next';
+    expect(locationSets).toEqual(['https://example.org/next']);
+  } finally {
+    cleanup();
+  }
+});
