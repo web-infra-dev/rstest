@@ -199,6 +199,7 @@ export function installGlobal(
       },
       set(v) {
         overrides.set(key, v);
+        Reflect.set(win, key, v);
       },
       configurable: true,
     });

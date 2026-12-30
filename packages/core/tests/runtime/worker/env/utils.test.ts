@@ -243,3 +243,27 @@ test('captures every original global before overriding any of them', () => {
   expect(testGlobal.Event).toBe(NodeEvent);
   expect(Object.getPrototypeOf(testGlobal.MessageEvent)).toBe(NodeEvent);
 });
+
+test('forwards global property writes to the underlying environment window', () => {
+  const win: Record<string, unknown> = {
+    innerWidth: 1024,
+    matchMedia: (query: string) => ({
+      matches: query === '(max-width: 767px)' && (win.innerWidth as number) <= 767,
+    }),
+  };
+  const testGlobal: Record<string, unknown> = {};
+
+  const cleanup = installGlobal(testGlobal, win);
+  try {
+    testGlobal.innerWidth = 390;
+    expect(testGlobal.innerWidth).toBe(390);
+    expect(win.innerWidth).toBe(390);
+    expect(
+      (testGlobal.matchMedia as (q: string) => { matches: boolean })(
+        '(max-width: 767px)',
+      ).matches,
+    ).toBe(true);
+  } finally {
+    cleanup();
+  }
+});
