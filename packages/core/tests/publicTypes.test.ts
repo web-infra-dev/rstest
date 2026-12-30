@@ -11,17 +11,24 @@ import type { LoadConfigOptions } from '@rsbuild/core';
 import { dirname, join, resolve } from 'pathe';
 import type { CreateRstestOptions } from '../src/api/types';
 import type { loadConfig } from '../src/config';
+import { initSpy } from '../src/runtime/api/spy';
 import type {
   BuiltinReporterOptions,
   DotReporterOptions,
   GithubActionsReporterOptions,
   JUnitReporterOptions,
+  Mock,
 } from '../src/types';
 import { withTempDir } from './helpers/tempDir';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const coreDir = resolve(repoRoot, 'packages/core');
 const tscBin = resolve(repoRoot, 'node_modules/typescript/bin/tsc');
+
+type ExactSame<A, B> =
+  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
+    ? true
+    : false;
 
 const linkPackage = (tmpDir: string, pkgName: string, target: string): void => {
   const linkPath = join(tmpDir, 'node_modules', pkgName);
@@ -107,10 +114,6 @@ describe('public types and built-in reporter options', () => {
   });
 
   it('keeps configLoader aligned with @rsbuild/core LoadConfigOptions', () => {
-    type ExactSame<A, B> =
-      (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
-        ? true
-        : false;
     type AssertTrue<T extends true> = T;
     type LoadConfigParams = NonNullable<Parameters<typeof loadConfig>[0]>;
     type Checks = [
@@ -126,6 +129,31 @@ describe('public types and built-in reporter options', () => {
     ];
     const checks: Checks = [true, true];
     expect(checks).toEqual([true, true]);
+  });
+
+  it('infers function and class mocks from rs.fn', () => {
+    class Client {
+      static create() {
+        return new Client('/created');
+      }
+      constructor(readonly url: string) {}
+    }
+    const { fn } = initSpy();
+    const getText = fn(() => 'text');
+    const MockClient = fn(Client);
+    const client = new MockClient('/a');
+    const checks: [
+      ExactSame<ReturnType<typeof fn>, Mock>,
+      ExactSame<ReturnType<typeof fn<() => string>>, Mock<() => string>>,
+      ExactSame<typeof getText, Mock<() => string>>,
+      ExactSame<ConstructorParameters<typeof MockClient>, [url: string]>,
+      ExactSame<typeof client, Client>,
+    ] = [true, true, true, true, true];
+
+    expect(checks).toEqual([true, true, true, true, true]);
+    expect(getText()).toBe('text');
+    expect(client.url).toBe('/a');
+    expect(MockClient.create().url).toBe('/created');
   });
 
   it('emits declarations cleanly for @rstest/core public APIs under declaration + strict', async () => {

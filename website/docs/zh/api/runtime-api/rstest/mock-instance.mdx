@@ -98,20 +98,34 @@ const impl = fn.getMockImplementation();
 
 ## mockImplementation
 
-- **类型：** `(fn: NormalizedProcedure<T>) => this`
+- **类型：** `(fn: MockImplementation<T>) => this`
 
-为 mock 设置实现函数。
+为 mock 设置实现。`MockImplementation<T>` 可以是 `NormalizedProcedure<T>` 函数，也可以是构造参数和实例类型匹配的类。
 
 ```ts
 const fn = rs.fn();
 fn.mockImplementation((a: number, b: number) => a + b);
 ```
 
+传入类时，使用 `new` 调用 mock 会创建该类的实例：
+
+```ts
+class FakeClient {
+  send() {
+    return 'fake';
+  }
+}
+
+const MockClient = rs.fn();
+MockClient.mockImplementation(FakeClient);
+expect(new MockClient().send()).toBe('fake');
+```
+
 ## mockImplementationOnce
 
-- **类型：** `(fn: NormalizedProcedure<T>) => this`
+- **类型：** `(fn: MockImplementation<T>) => this`
 
-仅为下一次调用设置实现函数。
+仅为下一次调用设置实现。
 
 ```ts
 const fn = rs.fn();
@@ -122,7 +136,7 @@ fn(); // 返回 undefined
 
 ## withImplementation
 
-- **类型：** `<T2>(fn: NormalizedProcedure<T>, callback: () => T2) => T2 extends Promise<unknown> ? Promise<this> : this`
+- **类型：** `<T2>(fn: MockImplementation<T>, callback: () => T2) => T2 extends Promise<unknown> ? Promise<this> : this`
 
 在 `callback` 执行期间临时替换 mock 的实现函数，执行完毕后恢复原实现（包括之前排队的 `mockImplementationOnce`）。返回该 mock 实例；当 `callback` 返回 Promise 时，返回 resolve 为该实例的 Promise。
 

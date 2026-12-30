@@ -98,20 +98,34 @@ const impl = fn.getMockImplementation();
 
 ## mockImplementation
 
-- **Type:** `(fn: NormalizedProcedure<T>) => this`
+- **Type:** `(fn: MockImplementation<T>) => this`
 
-Sets the implementation function for the mock.
+Sets the implementation for the mock. `MockImplementation<T>` is a `NormalizedProcedure<T>` function, or a class with matching constructor parameters and instance type.
 
 ```ts
 const fn = rs.fn();
 fn.mockImplementation((a: number, b: number) => a + b);
 ```
 
+Pass a class to construct it when the mock is called with `new`:
+
+```ts
+class FakeClient {
+  send() {
+    return 'fake';
+  }
+}
+
+const MockClient = rs.fn();
+MockClient.mockImplementation(FakeClient);
+expect(new MockClient().send()).toBe('fake');
+```
+
 ## mockImplementationOnce
 
-- **Type:** `(fn: NormalizedProcedure<T>) => this`
+- **Type:** `(fn: MockImplementation<T>) => this`
 
-Sets the implementation function for the next call only.
+Sets the implementation for the next call only.
 
 ```ts
 const fn = rs.fn();
@@ -122,7 +136,7 @@ fn(); // returns undefined
 
 ## withImplementation
 
-- **Type:** `<T2>(fn: NormalizedProcedure<T>, callback: () => T2) => T2 extends Promise<unknown> ? Promise<this> : this`
+- **Type:** `<T2>(fn: MockImplementation<T>, callback: () => T2) => T2 extends Promise<unknown> ? Promise<this> : this`
 
 Temporarily replaces the mock implementation while `callback` runs, then restores the previous implementation (including any queued `mockImplementationOnce` entries). Returns the mock instance, or a promise resolving to it if `callback` returns a promise.
 

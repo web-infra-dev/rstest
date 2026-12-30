@@ -112,6 +112,13 @@ export type NormalizedProcedure<T extends Procedure> = (
   ...args: Parameters<T>
 ) => ReturnType<T>;
 
+// A class can implement a mock that is called with `new`.
+type MockImplementation<T extends Procedure> =
+  | NormalizedProcedure<T>
+  | (T extends Constructor
+      ? new (...args: ConstructorParameters<T>) => InstanceType<T>
+      : new (...args: Parameters<T>) => ReturnType<T>);
+
 export interface MockInstance<T extends FunctionLike = FunctionLike> {
   _isMockFunction: true;
   /**
@@ -144,18 +151,18 @@ export interface MockInstance<T extends FunctionLike = FunctionLike> {
    */
   getMockImplementation(): NormalizedProcedure<T> | undefined;
   /**
-   * Accepts a function that should be used as the implementation of the mock.
+   * Accepts a function or class that should be used as the implementation of the mock.
    */
-  mockImplementation(fn: NormalizedProcedure<T>): this;
+  mockImplementation(fn: MockImplementation<T>): this;
   /**
-   * Accepts a function that will be used as an implementation of the mock for one call to the mocked function.
+   * Accepts a function or class that will be used as an implementation of the mock for one call to the mocked function.
    */
-  mockImplementationOnce(fn: NormalizedProcedure<T>): this;
+  mockImplementationOnce(fn: MockImplementation<T>): this;
   /**
-   * Accepts a function which should be temporarily used as the implementation of the mock while the callback is being executed.
+   * Accepts a function or class which should be temporarily used as the implementation of the mock while the callback is being executed.
    */
   withImplementation<T2>(
-    fn: NormalizedProcedure<T>,
+    fn: MockImplementation<T>,
     callback: () => T2,
   ): T2 extends Promise<unknown> ? Promise<this> : this;
   /**
@@ -203,7 +210,13 @@ export interface Mock<
   (...args: Parameters<T>): ReturnType<T>;
 }
 
-export type MockFn = <T extends FunctionLike = FunctionLike>(fn?: T) => Mock<T>;
+export type MockFn = {
+  <T extends FunctionLike = FunctionLike>(fn?: T): Mock<T>;
+  // The second type parameter keeps `typeof rs.fn<Signature>` off this overload.
+  <T extends Constructor<I>, I>(fn: T): T & MockedClassBase<T>;
+  // `ReturnType<typeof rs.fn>` reads the last overload and must stay `Mock`.
+  (fn?: FunctionLike): Mock;
+};
 
 export type WaitForCallback<T> = () => MaybePromise<T>;
 

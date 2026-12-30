@@ -14,6 +14,11 @@ import type {
   NormalizedProcedure,
   RstestUtilities,
 } from '../../types';
+import {
+  createClassBuilder,
+  isClassConstructor,
+  type ClassBuilder,
+} from './classImplementation';
 import type { CreateMockInstanceFn, InstanceMethodFactory } from './mockObject';
 import {
   MockRegistry,
@@ -568,12 +573,12 @@ const createSpyState = (
 
     setMethod('withImplementation', withImplementation);
 
-    setInternalMethod('mockImplementation', (fn) => {
+    setInternalMethod('mockImplementation', (fn: FunctionLike) => {
       config().implementation = fn;
       return spyFn;
     });
 
-    setInternalMethod('mockImplementationOnce', (fn) => {
+    setInternalMethod('mockImplementationOnce', (fn: FunctionLike) => {
       config().once.push(fn);
       return spyFn;
     });
@@ -644,6 +649,23 @@ const createSpyState = (
             spyState.getOriginal());
     }
 
+    let classBuilder: ClassBuilder | undefined;
+    const isolateMethods = (instance: object) => {
+      // The first method read can happen after a shared worker switches projects.
+      const scope = { project: projectMocks(), global: getRuntimeGlobal() };
+      const token = Object.freeze({});
+      Object.defineProperty(instance, instanceKey, {
+        configurable: true,
+        value: token,
+      });
+      instanceFactories.set(token, (key, method) => {
+        const parent = spyEntries.get(method);
+        return parent
+          ? wrapSpy(undefined, String(key), undefined, { parent, scope })
+          : method;
+      });
+    };
+
     function willCall(this: unknown, ...args: Parameters<T>) {
       // A call that settles after `mockClear` must not write into the new state.
       const mockState = history(true);
@@ -654,23 +676,26 @@ const createSpyState = (
         ? recordCall(parentState, args, this, order)
         : 0;
       try {
-        if (new.target && automockClass) {
-          // The first method read can happen after a shared worker switches projects.
-          const scope = { project: projectMocks(), global: getRuntimeGlobal() };
-          const token = Object.freeze({});
-          Object.defineProperty(this, instanceKey, {
-            configurable: true,
-            value: token,
-          });
-          instanceFactories.set(token, (key, method) => {
-            const parent = spyEntries.get(method);
-            return parent
-              ? wrapSpy(undefined, String(key), undefined, { parent, scope })
-              : method;
-          });
-        }
         const impl = takeImplementation();
-        const result: ReturnType<T> = impl?.apply(this, args);
+        let instance: ReturnType<T> | undefined;
+        if (new.target) {
+          if (impl && (isClassConstructor(impl) || spyEntries.has(impl))) {
+            classBuilder ??= createClassBuilder({
+              mock: entry.mock,
+              spy: spyImpl,
+              original: mockFn ?? spyState.getOriginal(),
+              isolatePrototype: automockClass ? isolateMethods : undefined,
+            });
+            const built = classBuilder.build(impl, args, new.target);
+            instance = built as ReturnType<T>;
+            mockState.instances[callIndex] = built as ReturnType<T>;
+            mockState.contexts[callIndex] = built as ThisParameterType<T>;
+          } else {
+            classBuilder?.restorePrototype();
+            if (automockClass) isolateMethods(this as object);
+          }
+        }
+        const result: ReturnType<T> = instance ?? impl?.apply(this, args);
         const isObject =
           (typeof result === 'object' && result !== null) ||
           typeof result === 'function';
@@ -704,6 +729,8 @@ const createSpyState = (
         throw error;
       } finally {
         if (parentState) {
+          parentState.instances[parentIndex] = mockState.instances[callIndex]!;
+          parentState.contexts[parentIndex] = mockState.contexts[callIndex]!;
           parentState.results[parentIndex] = mockState.results[callIndex]!;
         }
       }

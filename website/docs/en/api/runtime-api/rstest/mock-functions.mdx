@@ -22,7 +22,12 @@ export interface Mock<
   (...args: Parameters<T>): ReturnType<T>;
 }
 
-export type MockFn = <T extends FunctionLike = FunctionLike>(fn?: T) => Mock<T>;
+export type MockFn = {
+  <T extends FunctionLike = FunctionLike>(fn?: T): Mock<T>;
+  <T extends new (...args: any[]) => any>(
+    fn: T,
+  ): T & Mock<(...args: ConstructorParameters<T>) => InstanceType<T>>;
+};
 ```
 
 Creates a mock function, optionally wrapping an initial implementation `fn`.
@@ -36,6 +41,20 @@ const res = sayHi('bob');
 
 expect(res).toBe('hi bob');
 expect(sayHi).toHaveBeenCalledTimes(1);
+```
+
+`fn` can also be a class. Calling the mock with `new` constructs an instance of it:
+
+```ts
+class Client {
+  constructor(readonly url: string) {}
+}
+
+const MockClient = rs.fn(Client);
+const client = new MockClient('/api');
+
+expect(client.url).toBe('/api');
+expect(MockClient).toHaveBeenCalledWith('/api');
 ```
 
 ## rs.spyOn
