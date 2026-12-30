@@ -2,16 +2,31 @@ import { withTempDir } from '../helpers/tempDir';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { describe, expect, it } from '@rstest/core';
+import { describe, expect, it, rs } from '@rstest/core';
 import type {
   InternalProjectContext,
   TestEnvironmentPrebundle,
 } from '../../src/types';
+import * as actualEnvDependencies from '../../src/core/environment/envDependencies' with {
+  rstest: 'importActual',
+};
 import {
   buildTestEnvironmentModule,
   prepareTestEnvironmentModules,
 } from '../../src/core/environment/testEnvironmentModule';
-import { logger } from '../../src/utils';
+import { createDeferred, logger } from '../../src/utils';
+
+let omitCoreResolutionRoot = false;
+rs.mock('../../src/core/environment/envDependencies', () => ({
+  ...actualEnvDependencies,
+  getTestEnvironmentResolutionRoots: (projectRoot: string, root: string) =>
+    omitCoreResolutionRoot
+      ? Array.from(new Set([projectRoot, root]))
+      : actualEnvDependencies.getTestEnvironmentResolutionRoots(
+          projectRoot,
+          root,
+        ),
+}));
 
 // The prebundle child entry only exists in the built package; build in-process
 // so these tests keep exercising the source.
@@ -116,18 +131,18 @@ describe('prepareTestEnvironmentModules', () => {
         projectRoot,
         'exports.token = "canvas";',
         {
-          name: 'canvas',
+          name: '@napi-rs/canvas',
           type: 'commonjs',
         },
       );
       const projectJsdomPath = createPackage(
         projectRoot,
         `
-const canvas = require('canvas');
+const canvas = require('@napi-rs/canvas');
 exports.JSDOM = class JSDOM {};
 exports.canvasToken = canvas.token;
 `,
-        { type: 'commonjs' },
+        { type: 'commonjs', version: '31.0.0' },
       );
 
       const result = await prepare({
@@ -142,6 +157,7 @@ exports.canvasToken = canvas.token;
           packageName: 'jsdom',
           resolvedPath: projectJsdomPath,
         });
+        expect(moduleReference?.probeJsdom).toBeUndefined();
         expect(moduleReference?.bundlePath).toBeTruthy();
         if (!moduleReference?.bundlePath) {
           throw new Error('Expected jsdom to be bundled.');
@@ -433,7 +449,7 @@ exports.canvasInstalled = canvasInstalled;
     });
   });
 
-  it.each(['14.1.0', '31.0.0'])(
+  it.each(['14.1.0', '31.3.1-rc.0', '31.4.0', '31.10.0', '32.0.0'])(
     'keeps unsupported jsdom %s on the native dependency path',
     async (version) => {
       await withTempDir('rstest-env-unsupported-version-', async (root) => {
@@ -574,7 +590,7 @@ exports.canvasInstalled = canvasInstalled;
 
   it('creates the prebundle independently of the test output module format', async () => {
     await withTempDir('rstest-env-cjs-', async (root) => {
-      createPackage(root, 'export class JSDOM {}');
+      createPackage(root, 'export class JSDOM {}', { version: '31.3.1' });
 
       const result = await prepare({
         projects: [
@@ -586,6 +602,7 @@ exports.canvasInstalled = canvasInstalled;
       try {
         const moduleReference = result.modules.get('jsdom');
         expect(moduleReference?.resolvedPath).toBeTruthy();
+        expect(moduleReference?.probeJsdom).toBeUndefined();
         expect(moduleReference?.bundlePath).toBeTruthy();
         if (!moduleReference?.bundlePath) {
           throw new Error('Expected jsdom to be bundled.');
@@ -743,7 +760,7 @@ export class JSDOM {}`,
 
   it('forces the prebundle outside the automatic version matrix', async () => {
     await withTempDir('rstest-env-force-', async (root) => {
-      createPackage(root, 'export class JSDOM {}', { version: '31.0.0' });
+      createPackage(root, 'export class JSDOM {}', { version: '31.4.0' });
 
       const result = await prepare({
         projects: [createProject(root, { prebundle: true })],
@@ -751,6 +768,7 @@ export class JSDOM {}`,
       });
 
       try {
+        expect(result.modules.get('jsdom')?.probeJsdom).toBe(true);
         expect(result.modules.get('jsdom')?.bundlePath).toBeTruthy();
       } finally {
         await result.cleanup();
@@ -795,6 +813,214 @@ export class JSDOM {}`,
           packageName: 'happy-dom',
         });
         expect(liveModules.get(environmentName)?.bundlePath).toBeTruthy();
+      } finally {
+        await result.cleanup();
+      }
+    });
+  });
+
+  it('releases pure-Node projects immediately via readyFor while a DOM prebundle is still building', async () => {
+    await withTempDir('rstest-env-ready-for-', async (root) => {
+      createPackage(root, 'export class JSDOM {}');
+      const gate = createDeferred<string>();
+      const buildStarted = createDeferred<void>();
+
+      const nodeProject = {
+        ...createProject(root, { environmentName: 'node' }),
+        environmentName: 'node-proj',
+      };
+      const domProject = {
+        ...createProject(root, { environmentName: 'jsdom', prebundle: true }),
+        environmentName: 'dom-proj',
+      };
+
+      const result = await prepare({
+        projects: [nodeProject, domProject],
+        rootPath: root,
+        awaitReady: false,
+        buildModule: async () => {
+          buildStarted.resolve();
+          return gate.promise;
+        },
+      });
+
+      try {
+        await buildStarted.promise;
+        // Pure-Node projects do not wait for sibling DOM prebundle builds.
+        await expect(result.readyFor('node-proj')).resolves.toBeUndefined();
+
+        let domResolved = false;
+        const domReady = result.readyFor('dom-proj').then((ref) => {
+          domResolved = true;
+          return ref;
+        });
+        await Promise.resolve();
+        expect(domResolved).toBe(false);
+
+        const fakeBundlePath = path.join(root, 'fake-jsdom.mjs');
+        gate.resolve(fakeBundlePath);
+
+        await expect(domReady).resolves.toMatchObject({
+          name: 'jsdom',
+          bundlePath: fakeBundlePath,
+        });
+        await expect(result.readyAll()).resolves.toBeUndefined();
+      } finally {
+        await result.cleanup();
+      }
+    });
+  });
+
+  it('fails upfront on a missing DOM package before starting any prebundle build', async () => {
+    await withTempDir('rstest-env-upfront-missing-', async (root) => {
+      createPackage(root, 'export class JSDOM {}');
+      const buildModule = rs.fn(async () => path.join(root, 'unused.mjs'));
+
+      const jsdomProject = {
+        ...createProject(root, { environmentName: 'jsdom', prebundle: true }),
+        environmentName: 'dom-ok',
+      };
+      const missingHappyDomProject = {
+        ...createProject(root, {
+          environmentName: 'happy-dom',
+          prebundle: true,
+        }),
+        environmentName: 'dom-missing',
+      };
+
+      omitCoreResolutionRoot = true;
+      try {
+        await expect(
+          prepare({
+            projects: [jsdomProject, missingHappyDomProject],
+            rootPath: root,
+            awaitReady: false,
+            buildModule,
+          }),
+        ).rejects.toThrow(/happy-dom/);
+
+        expect(buildModule).not.toHaveBeenCalled();
+      } finally {
+        omitCoreResolutionRoot = false;
+      }
+    });
+  });
+
+  it('skips queued prebundle builds after abort and waits for the running build to exit during cleanup', async () => {
+    await withTempDir('rstest-env-abort-queue-', async (root) => {
+      const warn = rs.spyOn(logger, 'warn').mockImplementation(() => {});
+      createPackage(root, 'export class JSDOM {}');
+      createPackage(root, 'export class Window {}', {
+        name: 'happy-dom',
+        version: '20.11.1',
+      });
+
+      const controller = new AbortController();
+      const firstStarted = createDeferred<void>();
+      const firstExitGate = createDeferred<void>();
+      const startedPackages: string[] = [];
+      let capturedTempRoot: string | undefined;
+
+      try {
+        const result = await prepare({
+          projects: [
+            {
+              ...createProject(root, {
+                environmentName: 'jsdom',
+                prebundle: true,
+              }),
+              environmentName: 'proj-jsdom',
+            },
+            {
+              ...createProject(root, {
+                environmentName: 'happy-dom',
+                prebundle: true,
+              }),
+              environmentName: 'proj-happy',
+            },
+          ],
+          rootPath: root,
+          awaitReady: false,
+          signal: controller.signal,
+          buildModule: (options, signal) => {
+            startedPackages.push(options.reference.packageName);
+            capturedTempRoot = options.tempRoot;
+            firstStarted.resolve();
+            return new Promise((_resolve, reject) => {
+              const finish = () => {
+                void firstExitGate.promise.then(() =>
+                  reject(signal.reason ?? new Error('aborted')),
+                );
+              };
+              if (signal.aborted) finish();
+              else signal.addEventListener('abort', finish, { once: true });
+            });
+          },
+        });
+
+        await firstStarted.promise;
+        expect(startedPackages).toEqual(['jsdom']);
+
+        controller.abort();
+        let cleaned = false;
+        const cleaning = result.cleanup().then(() => {
+          cleaned = true;
+        });
+        await Promise.resolve();
+        expect(cleaned).toBe(false);
+
+        firstExitGate.resolve();
+        await cleaning;
+
+        expect(cleaned).toBe(true);
+        expect(startedPackages).toEqual(['jsdom']);
+        expect(warn).not.toHaveBeenCalled();
+        expect(capturedTempRoot && fs.existsSync(capturedTempRoot)).toBe(false);
+      } finally {
+        warn.mockRestore();
+      }
+    });
+  });
+
+  it('preserves the previous live module map when a watch update fails dependency resolution', async () => {
+    await withTempDir('rstest-env-update-failure-', async (root) => {
+      createPackage(root, 'export class JSDOM {}');
+      const environmentName = 'app';
+      const initialProject = {
+        ...createProject(root, { environmentName: 'jsdom', prebundle: true }),
+        environmentName,
+      };
+      const result = await prepare({
+        projects: [initialProject],
+        rootPath: root,
+      });
+
+      try {
+        const previousRef = result.modules.get(environmentName);
+        expect(previousRef?.name).toBe('jsdom');
+        expect(previousRef?.bundlePath).toBeTruthy();
+
+        const missingHappyDom = {
+          ...createProject(root, {
+            environmentName: 'happy-dom',
+            prebundle: true,
+          }),
+          environmentName: 'other',
+        };
+
+        omitCoreResolutionRoot = true;
+        try {
+          await expect(
+            result.update([initialProject, missingHappyDom]),
+          ).rejects.toThrow(/happy-dom/);
+        } finally {
+          omitCoreResolutionRoot = false;
+        }
+
+        expect(result.modules.get(environmentName)).toBe(previousRef);
+        await expect(result.readyFor(environmentName)).resolves.toBe(
+          previousRef,
+        );
       } finally {
         await result.cleanup();
       }

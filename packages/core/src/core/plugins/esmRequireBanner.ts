@@ -1,3 +1,4 @@
+import { RSTEST_CREATE_REQUIRE_HOOK } from '../../runtime/worker/runtimeHooks';
 import { VM_TIMER_EXPORTS } from '../../runtime/worker/vm/timerExports';
 
 /**
@@ -37,7 +38,22 @@ require.main = __rstest_native_require.main;
 require.cache = __rstest_native_require.cache;
 require.extensions = __rstest_native_require.extensions;`;
 
-export const createRequireBanner = (useTrackedTimers: boolean): string => {
+/**
+ * `isReusable`: later test files can reuse the chunk, so the worker creates a
+ * `require` that follows the running file instead of the file that loaded it.
+ */
+export const createRequireBanner = ({
+  useTrackedTimers,
+  isReusable,
+}: {
+  useTrackedTimers: boolean;
+  isReusable: boolean;
+}): string => {
+  if (isReusable) {
+    return `// Rstest ESM shims
+const require = /*#__PURE__*/ import.meta.${RSTEST_CREATE_REQUIRE_HOOK}();
+`;
+  }
   const nativeRequire =
     '/*#__PURE__*/ __rstest_shim_module__.createRequire(import.meta.url)';
   const requireBinding = useTrackedTimers

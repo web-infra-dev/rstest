@@ -1,5 +1,6 @@
 import type {
   FixtureCleanup,
+  FixtureContextParamIndex,
   Fixtures,
   NormalizedFixture,
   NormalizedFixtures,
@@ -153,7 +154,10 @@ export const normalizeNamedFixture = (
 
 export type FixtureResolver = {
   cancelPendingFixtures: () => { teardownStarted: Promise<void> } | undefined;
-  resolveTestFixtures: (fn?: (...args: any[]) => any) => Promise<void>;
+  resolveTestFixtures: (
+    fn?: (...args: any[]) => any,
+    paramIndex?: FixtureContextParamIndex,
+  ) => Promise<void>;
   resolveHookFixtures: (
     fn: (...args: any[]) => any,
     context: object,
@@ -411,10 +415,12 @@ class PreviouslyFailedFixtureError extends Error {}
 
 type FixtureCallback = (...args: any[]) => any;
 
+type FixturePropsCacheKey = `${boolean}:${0 | 1}`;
+
 const callbackSources = new WeakMap<FixtureCallback, FixtureCallback>();
 const fixturePropsCache = new WeakMap<
   FixtureCallback,
-  { namedContext?: string[]; destructuredContext?: string[] }
+  Partial<Record<FixturePropsCacheKey, string[]>>
 >();
 const functionPropertyNames = new Set(Object.getOwnPropertyNames(() => {}));
 
@@ -804,9 +810,11 @@ export const createFixtureResolver = (
       });
       return { teardownStarted };
     },
-    resolveTestFixtures: (fn) =>
+    resolveTestFixtures: async (fn, paramIndex = 0) =>
       resolveFixtureNames(
-        fn ? getFixtureUsedProps(fn) : [],
+        fn && paramIndex !== null
+          ? getFixtureUsedProps(fn, false, paramIndex)
+          : [],
         true,
         options.runNamedFixtureSetup,
       ),
@@ -825,16 +833,31 @@ export const createFixtureResolver = (
   };
 };
 
+function findQuoteEnd(s: string, start: number): number {
+  const quote = s[start];
+  for (let i = start + 1; i < s.length; i++) {
+    if (s[i] === '\\') {
+      i++;
+    } else if (s[i] === quote) {
+      return i;
+    }
+  }
+  return s.length - 1;
+}
+
 function splitByComma(s: string): string[] {
   const result: string[] = [];
   const stack: string[] = [];
   let start = 0;
   for (let i = 0; i < s.length; i++) {
-    if (s[i] === '{' || s[i] === '[') {
-      stack.push(s[i] === '{' ? '}' : ']');
-    } else if (s[i] === stack[stack.length - 1]) {
+    const ch = s[i]!;
+    if (ch === "'" || ch === '"' || ch === '`') {
+      i = findQuoteEnd(s, i);
+    } else if (ch === '{' || ch === '[' || ch === '(') {
+      stack.push(ch === '{' ? '}' : ch === '[' ? ']' : ')');
+    } else if (ch === stack[stack.length - 1]) {
       stack.pop();
-    } else if (!stack.length && s[i] === ',') {
+    } else if (!stack.length && ch === ',') {
       const token = s.substring(start, i).trim();
       if (token) {
         result.push(token);
@@ -853,24 +876,52 @@ function filterOutComments(s: string): string {
   const result: string[] = [];
   let commentState: 'none' | 'singleline' | 'multiline' = 'none';
   for (let i = 0; i < s.length; ++i) {
+    const ch = s[i]!;
     if (commentState === 'singleline') {
-      if (s[i] === '\n') {
+      if (ch === '\n') {
         commentState = 'none';
       }
     } else if (commentState === 'multiline') {
-      if (s[i - 1] === '*' && s[i] === '/') {
+      if (s[i - 1] === '*' && ch === '/') {
         commentState = 'none';
       }
-    } else if (s[i] === '/' && s[i + 1] === '/') {
+    } else if (ch === '/' && s[i + 1] === '/') {
       commentState = 'singleline';
-    } else if (s[i] === '/' && s[i + 1] === '*') {
+    } else if (ch === '/' && s[i + 1] === '*') {
       commentState = 'multiline';
       i += 2;
+    } else if (ch === "'" || ch === '"' || ch === '`') {
+      const end = findQuoteEnd(s, i);
+      result.push(s.substring(i, end + 1));
+      i = end;
     } else {
-      result.push(s[i]!);
+      result.push(ch);
     }
   }
   return result.join('');
+}
+
+function extractParamList(text: string): string | undefined {
+  const openIndex = text.indexOf('(');
+  if (openIndex === -1) {
+    return undefined;
+  }
+
+  let depth = 1;
+  for (let i = openIndex + 1; i < text.length; i++) {
+    const ch = text[i]!;
+    if (ch === "'" || ch === '"' || ch === '`') {
+      i = findQuoteEnd(text, i);
+    } else if (ch === '(') {
+      depth++;
+    } else if (ch === ')') {
+      depth--;
+      if (depth === 0) {
+        return text.substring(openIndex + 1, i);
+      }
+    }
+  }
+  return undefined;
 }
 
 function getFixtureCallbackSource(fn: FixtureCallback): FixtureCallback {
@@ -883,50 +934,71 @@ function getFixtureCallbackSource(fn: FixtureCallback): FixtureCallback {
   return source;
 }
 
-function fixtureParamError(firstParam: string | undefined): Error {
+function fixtureParamError(
+  param: string | undefined,
+  paramIndex: 0 | 1,
+): Error {
+  const position = paramIndex === 0 ? 'First' : 'Second';
   return new Error(
-    `First argument must use the object destructuring pattern: ${firstParam}`,
+    `${position} argument must use the object destructuring pattern: ${param}`,
   );
 }
 
 function parseFixtureUsedProps(
   fn: FixtureCallback,
   allowNamedContext: boolean,
+  paramIndex: 0 | 1 = 0,
 ): string[] {
   const text = filterOutComments(fn.toString()).trim();
   const singleParamArrow = /^(?:async\s+)?([$A-Z_a-z][$\w]*)\s*=>/.exec(text);
   if (singleParamArrow) {
+    if (paramIndex > 0) {
+      return [];
+    }
     const firstParam = singleParamArrow[1];
     if (allowNamedContext || firstParam?.startsWith('_')) {
       return [];
     }
-    throw fixtureParamError(firstParam);
+    throw fixtureParamError(firstParam, 0);
   }
 
-  const match = /(?:async)?(?:\s+function)?[^(]*\(([^)]*)/.exec(text);
-  if (!match) {
-    return [];
-  }
-  const trimmedParams = match[1]!.trim();
+  const trimmedParams = extractParamList(text)?.trim();
   if (!trimmedParams) {
     return [];
   }
 
-  const [firstParam] = splitByComma(trimmedParams);
-  if (firstParam?.[0] !== '{' || !firstParam.endsWith('}')) {
-    if (allowNamedContext || firstParam?.startsWith('_')) {
+  const params = splitByComma(trimmedParams);
+  let targetParam = params[paramIndex];
+  if (
+    targetParam === undefined &&
+    paramIndex === 1 &&
+    params.length === 1 &&
+    params[0]!.startsWith('{') &&
+    fn.length === 2 &&
+    Object.hasOwn(fn, 'toString') &&
+    /^\([\s\S]*\)\s*=>\s*\{\}$/.test(text)
+  ) {
+    // Preserve compatibility with published @rstest/playwright@1.0.0
+    // preserveForFixtureSource (`({ ... }) => {}` on a 2-arg wrapper); remove in 2.0.
+    targetParam = params[0];
+  }
+  if (targetParam === undefined) {
+    return [];
+  }
+  if (targetParam[0] === '{' && /}\s*=/.test(targetParam)) {
+    throw new Error(
+      `Default values are not supported for the fixture context: ${targetParam}`,
+    );
+  }
+  if (targetParam[0] !== '{' || !targetParam.endsWith('}')) {
+    if (allowNamedContext || targetParam.startsWith('_')) {
       return [];
     }
-    throw fixtureParamError(firstParam);
-  }
-  if (/}\s*=/.test(firstParam)) {
-    throw new Error(
-      `Default values are not supported for the fixture context: ${firstParam}`,
-    );
+    throw fixtureParamError(targetParam, paramIndex);
   }
 
   const props = splitByComma(
-    firstParam.substring(1, firstParam.length - 1),
+    targetParam.substring(1, targetParam.length - 1),
   ).map((prop) => {
     if (prop.includes('=')) {
       throw new Error(
@@ -965,20 +1037,18 @@ function parseFixtureUsedProps(
  * limitations under the License.
  */
 function getFixtureUsedProps(
-  fn: (...args: any[]) => any,
+  fn: FixtureCallback,
   allowNamedContext = false,
+  paramIndex: 0 | 1 = 0,
 ): string[] {
   const source = getFixtureCallbackSource(fn);
   let cached = fixturePropsCache.get(source);
-  const cacheKey = allowNamedContext ? 'namedContext' : 'destructuredContext';
+  const cacheKey = `${allowNamedContext}:${paramIndex}` as const;
   if (cached?.[cacheKey]) {
     return cached[cacheKey]!;
   }
 
-  const props = parseFixtureUsedProps(
-    source as (...args: any[]) => any,
-    allowNamedContext,
-  );
+  const props = parseFixtureUsedProps(source, allowNamedContext, paramIndex);
   cached ??= {};
   cached[cacheKey] = props;
   fixturePropsCache.set(source, cached);

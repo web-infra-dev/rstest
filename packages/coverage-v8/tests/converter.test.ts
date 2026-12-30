@@ -124,7 +124,10 @@ async function collect(
       {
         eval: true,
         workerData: { code, url, calls },
-        execArgv: ['--experimental-vm-modules'],
+        execArgv: [
+          '--experimental-vm-modules',
+          '--disable-warning=ExperimentalWarning',
+        ],
       },
     );
     let coverage: Profiler.ScriptCoverage | undefined;

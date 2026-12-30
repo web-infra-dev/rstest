@@ -23,6 +23,13 @@ describe('browser snapshot', async () => {
     expect(div.outerHTML).toMatchSnapshot();
   });
 
+  it('captures changes to a DOM fragment', () => {
+    const range = document.createRange();
+    const before = range.createContextualFragment('<button>Save</button>');
+    const after = range.createContextualFragment('<button>Saved</button>');
+    expect(before).toMatchDiffSnapshot(after);
+  });
+
   it('should omit shadow root from snapshots by default', () => {
     const element = document.createElement('div');
     element.textContent = 'light content';

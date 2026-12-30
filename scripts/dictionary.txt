@@ -39,6 +39,7 @@ cpuprofile
 craco
 crossorigin
 ctsx
+Daangn
 datauri
 dedupe
 deepmerge
@@ -47,6 +48,7 @@ desynced
 dgimsuvy
 distpath
 DNSCHANNEL
+docblocks
 docgen
 dogfooding
 dorny
@@ -56,6 +58,7 @@ endgroup
 envinfo
 estree
 ewma
+extensionless
 facti
 fanout
 fastpaths
@@ -68,7 +71,9 @@ flexbox
 flexbugs
 fnames
 frontends
+frontmatter
 fullhash
+Geti
 globalsetup
 Grotesk
 gzipped
@@ -87,6 +92,7 @@ jsesc
 jsxs
 koppers
 Lauer
+lifecycles
 lightningcss
 liyincode
 llms
@@ -119,6 +125,7 @@ nolyfill
 nosources
 npmjs
 ntqry
+onchange
 onclosetag
 onopentag
 ontext
@@ -128,6 +135,7 @@ osascript
 outbase
 outro
 pageerror
+patchmarks
 pathinfo
 pcss
 perfetto
@@ -140,7 +148,10 @@ pngquant
 pnpx
 postcssrc
 preact
+prebuild
 prebundle
+prebundled
+prebundling
 preflights
 prefresh
 preprocessors
@@ -154,6 +165,7 @@ quxx
 RANDOMBYTESREQUEST
 rasterizes
 rebranded
+Redpanda
 resvg
 rolldown
 rootdir
@@ -199,6 +211,7 @@ tinyglobby
 tinyrainbow
 tinyspy
 Trae
+translationese
 transpiling
 travzhang
 treegrid
@@ -206,12 +219,14 @@ treeshaking
 tsbuildinfo
 tsdoc
 tsup
+typeless
 unattributably
 unawaited
 unencapsulated
 unhandledrejection
 Unhashed
 unocss
+unobserve
 unpatch
 unplugin
 unrepresentable
@@ -219,12 +234,14 @@ unrouted
 unsharded
 unshift
 unsilenceable
+unskip
 unstub
 upath
 vitest
 vnode
 walltime
 watchpack
+webassembly
 webm
 webp
 worktree

@@ -173,4 +173,88 @@ describe('test build cache config', () => {
 
     await runFixture();
   });
+
+  it('keeps persistent build cache names stable across project reorder and filtering', async ({
+    onTestFinished,
+  }) => {
+    const root = join(
+      __dirname,
+      `fixtures-test-stable-cache-name-${process.env.RSTEST_OUTPUT_MODULE}`,
+    );
+    const { fs: fixtureFs } = await prepareFixtures({
+      fixturesPath: join(__dirname, 'fixtures/buildCache'),
+      fixturesTargetPath: root,
+    });
+    onTestFinished(() => {
+      fs.rmSync(root, { recursive: true, force: true });
+    });
+    const cacheDir = join(root, '.cache/multi-project');
+    fs.rmSync(cacheDir, { recursive: true, force: true });
+
+    fixtureFs.create(
+      join(root, 'alpha.test.ts'),
+      "import { expect, it } from '@rstest/core';\nit('alpha', () => expect(1).toBe(1));\n",
+    );
+    fixtureFs.create(
+      join(root, 'beta.test.ts'),
+      "import { expect, it } from '@rstest/core';\nit('beta', () => expect(2).toBe(2));\n",
+    );
+    fixtureFs.create(
+      join(root, 'multi.config.mjs'),
+      `const projects = [
+  {
+    name: 'alpha',
+    include: ['./alpha.test.ts'],
+    performance: { buildCache: { cacheDirectory: '.cache/multi-project' } },
+  },
+  {
+    name: 'beta',
+    include: ['./beta.test.ts'],
+    performance: { buildCache: { cacheDirectory: '.cache/multi-project' } },
+  },
+];
+export default {
+  projects: process.env.RSTEST_REVERSE_PROJECTS === '1' ? [...projects].reverse() : projects,
+};
+`,
+    );
+
+    const runMulti = async (args: string[], env?: Record<string, string>) => {
+      const result = await runRstestCli({
+        command: 'rstest',
+        args: ['run', '-c', 'multi.config.mjs', ...args],
+        onTestFinished,
+        options: { nodeOptions: { cwd: root, env } },
+      });
+      await result.expectExecSuccess();
+      return result.cli;
+    };
+
+    const getCompilerCacheDirs = () =>
+      fs
+        .readdirSync(cacheDir)
+        .filter((entry) => entry !== 'loader' && entry !== '_locks')
+        .sort();
+
+    const runAB = await runMulti([]);
+    expect(runAB.stdout).toContain('Tests 2 passed');
+    expect(getCompilerCacheDirs()).toEqual([
+      'alpha-development',
+      'beta-development',
+    ]);
+
+    const runBA = await runMulti([], { RSTEST_REVERSE_PROJECTS: '1' });
+    expect(runBA.stdout).toContain('Tests 2 passed');
+    expect(getCompilerCacheDirs()).toEqual([
+      'alpha-development',
+      'beta-development',
+    ]);
+
+    const runFilteredBeta = await runMulti(['--project', 'beta']);
+    expect(runFilteredBeta.stdout).toContain('Tests 1 passed');
+    expect(getCompilerCacheDirs()).toEqual([
+      'alpha-development',
+      'beta-development',
+    ]);
+  });
 });

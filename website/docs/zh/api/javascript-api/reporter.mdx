@@ -67,7 +67,7 @@ interface Reporter {
 }
 ```
 
-- `onTestSuiteResult`：`result.errors` 仅包含套件级错误——即套件 Hook（`beforeAll` 和 `afterAll`）错误以及测试 runner 生成的套件错误（例如 `passWithNoTests` 为 `false` 时空套件产生的 `No tests` 错误），不包含子测试用例的失败错误。
+- `onTestSuiteResult`：`result.errors` 仅包含套件级错误，即套件 Hook（`beforeAll` 和 `afterAll`）错误以及测试 runner 生成的套件错误（例如 `passWithNoTests` 为 `false` 时空套件产生的 `No tests` 错误），不包含子测试用例的失败错误。
 - **元数据（Metadata）**：通过 `context.task.meta` 写入的运行时元数据可在 `onTestCaseResult` 收到的 `TestResult.meta` 中读取；通过 Hook 的 `ctx.meta` 写入的元数据分别在 `onTestSuiteResult` 的 `TestResult.meta` 和 `onTestFileResult` 的 `TestFileResult.meta` 中读取。详见[在自定义 Reporter 中读取 metadata](/guide/advanced/metadata#在自定义-reporter-中读取-metadata)。
 - **`onExit`**：Reporter 所属的上下文释放时调用，涵盖正常 run/merge 结束、watch 关闭、启动失败以及 CLI 异常退出。适合用来释放流或渲染器等资源。`onExit` 抛出的错误不会覆盖操作本身的结果或错误。（`listTests` 不会挂载 Reporter，因此不会触发 `onExit`。）
 
@@ -161,14 +161,23 @@ type TestRunMode = 'run' | 'skip' | 'todo' | 'only';
 
 type TestInfo = TestCaseInfo | (TestSuiteInfo & { tests: TestInfo[] });
 
+type BrowserInfo = {
+  name: BrowserName; // 浏览器引擎名称（'chromium' | 'firefox' | 'webkit'）。
+  provider: string; // 浏览器 provider 名称（例如 'playwright'）。
+  instanceName: string; // 生效的实例名称（browser.instances[].name，未配置时回退为 name）。
+};
+
 interface TestFileInfo {
   testId: string;
   testPath: string;
   relativeTestPath: string;
   project: string;
+  browser?: BrowserInfo; // 仅在 Browser Mode 中执行的测试文件提供。
   tests: TestInfo[];
 }
 ```
+
+`browser` 和 `BrowserInfo` <ApiMeta sup addedVersion="1.0.2" /> 为在 Browser Mode 中执行的测试文件提供结构化的浏览器标识信息（Node 模式下不含该字段）。`BrowserInfo` 由 `@rstest/core` 导出。
 
 ### TestSuiteInfo
 
@@ -238,6 +247,14 @@ interface SerializedError {
   errors?: SerializedError[];
 }
 
+interface TestAttachment {
+  name: string;
+  path: string; // 磁盘上附件文件的绝对路径。
+  relativePath: string; // 相对于 rootPath 的 POSIX 路径。
+  contentType?: string;
+  retryCount?: number; // 当 retry > 0 时的从 0 开始的尝试序号。
+}
+
 interface TestResult {
   testId: string;
   status: TestResultStatus;
@@ -250,11 +267,17 @@ interface TestResult {
   errors?: SerializedError[]; // 最后一次执行产生的错误（套件结果中为套件 Hook 错误）。
   retryErrors?: SerializedError[]; // 之前重试产生的错误。
   retryCount?: number;
+  repeatCount?: number; // 最后一次重复执行的从 0 开始的序号。
   project: string;
   meta?: TaskMeta;
   heap?: number; // 启用 logHeapUsage 时采样的堆内存用量（字节）。
+  attachments?: TestAttachment[]; // 关联到测试结果的附件文件，例如 Browser Mode 失败截图。
 }
 ```
+
+`repeatCount` <ApiMeta sup addedVersion="1.0.2" /> 记录已执行测试用例最后一次重复的从 0 开始的序号（首次执行或 `repeats` 为 `0` 时为 `0`），`skipped` 和 `todo` 用例不包含该字段。
+
+`attachments` 和 `TestAttachment` <ApiMeta sup addedVersion="1.0.1" /> 用于携带测试生成的磁盘文件（例如 Browser Mode 失败截图或 `@rstest/playwright` trace 产物）。内置 Reporter 会输出 `relativePath`，编程 API 消费方可直接读取绝对路径 `path`。
 
 ### TestFileResult
 
@@ -265,6 +288,7 @@ interface TestResult {
 ```ts
 interface TestFileResult extends TestResult {
   loadDuration?: number;
+  browser?: BrowserInfo; // 仅在 Browser Mode 中执行的测试文件提供。
   results: TestResult[];
   summary: {
     total: number;
@@ -278,6 +302,8 @@ interface TestFileResult extends TestResult {
   coverage?: Record<string, FileCoverageData>; // 启用覆盖率时提供，来自 istanbul-lib-coverage。
 }
 ```
+
+`browser` <ApiMeta sup addedVersion="1.0.2" /> 携带与 `TestFileInfo.browser` 相同的 [`BrowserInfo`](#testfileinfo) 信息（仅在 Browser Mode 中提供，Node 模式下不含该字段）。
 
 #### 文件耗时 \{#file-timing}
 

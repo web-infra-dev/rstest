@@ -57,7 +57,7 @@ const plugin = require('./plugin.ts');
 
 ### 原因
 
-通过动态 `require()` 加载的 `.ts` 文件位于[bundle graph 之外](#bundle-graph-之外的代码使用-nodejs-原生行为)，Node.js 会按原生模块规则处理它——在 `type: module` 作用域下将 `.ts` 视为 ESM，不会像 `ts-jest` 或 Vitest 运行时转换那样改写 `module.exports`、`require` 等 CommonJS 全局变量。
+通过动态 `require()` 加载的 `.ts` 文件位于[bundle graph 之外](#bundle-graph-之外的代码使用-nodejs-原生行为)，Node.js 会按原生模块规则处理它：在 `type: module` 作用域下将 `.ts` 视为 ESM，不会像 `ts-jest` 或 Vitest 运行时转换那样改写 `module.exports`、`require` 等 CommonJS 全局变量。
 
 ### 解决方式
 

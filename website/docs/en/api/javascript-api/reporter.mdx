@@ -161,14 +161,23 @@ type TestRunMode = 'run' | 'skip' | 'todo' | 'only';
 
 type TestInfo = TestCaseInfo | (TestSuiteInfo & { tests: TestInfo[] });
 
+type BrowserInfo = {
+  name: BrowserName; // Browser engine name ('chromium' | 'firefox' | 'webkit').
+  provider: string; // Browser provider name (for example, 'playwright').
+  instanceName: string; // Effective instance name (browser.instances[].name, or name when omitted).
+};
+
 interface TestFileInfo {
   testId: string;
   testPath: string;
   relativeTestPath: string;
   project: string;
+  browser?: BrowserInfo; // Present for files executed in Browser Mode.
   tests: TestInfo[];
 }
 ```
+
+`browser` and `BrowserInfo` <ApiMeta sup addedVersion="1.0.2" /> provide structured browser identity metadata for files executed in Browser Mode (and are absent in Node mode). `BrowserInfo` is exported from `@rstest/core`.
 
 ### TestSuiteInfo
 
@@ -238,6 +247,14 @@ interface SerializedError {
   errors?: SerializedError[];
 }
 
+interface TestAttachment {
+  name: string;
+  path: string; // Absolute path to the attachment file on disk.
+  relativePath: string; // POSIX path relative to rootPath.
+  contentType?: string;
+  retryCount?: number; // Zero-based attempt index when retry > 0.
+}
+
 interface TestResult {
   testId: string;
   status: TestResultStatus;
@@ -250,11 +267,17 @@ interface TestResult {
   errors?: SerializedError[]; // Errors from the final attempt (or suite hooks for suites).
   retryErrors?: SerializedError[]; // Errors from earlier retry attempts.
   retryCount?: number;
+  repeatCount?: number; // Zero-based index of the last repeat executed.
   project: string;
   meta?: TaskMeta;
   heap?: number; // Heap usage in bytes when logHeapUsage is enabled.
+  attachments?: TestAttachment[]; // Files attached to the test result, such as browser failure screenshots.
 }
 ```
+
+`repeatCount` <ApiMeta sup addedVersion="1.0.2" /> records the zero-based index of the last repeat for executed test cases (`0` on the initial run or when `repeats` is `0`), and is omitted for `skipped` and `todo` cases.
+
+`attachments` and `TestAttachment` <ApiMeta sup addedVersion="1.0.1" /> carry on-disk files produced for a test (for example, Browser Mode failure screenshots or `@rstest/playwright` trace artifacts). Built-in reporters display `relativePath`, while programmatic consumers can read `path` directly.
 
 ### TestFileResult
 
@@ -265,6 +288,7 @@ Passed to `onTestFileResult` and included in `onTestRunEnd`. Extends `TestResult
 ```ts
 interface TestFileResult extends TestResult {
   loadDuration?: number;
+  browser?: BrowserInfo; // Present for files executed in Browser Mode.
   results: TestResult[];
   summary: {
     total: number;
@@ -278,6 +302,8 @@ interface TestFileResult extends TestResult {
   coverage?: Record<string, FileCoverageData>; // From istanbul-lib-coverage when coverage is enabled.
 }
 ```
+
+`browser` <ApiMeta sup addedVersion="1.0.2" /> carries the same [`BrowserInfo`](#testfileinfo) metadata as `TestFileInfo.browser` for files executed in Browser Mode, and is absent in Node mode.
 
 #### File timing
 

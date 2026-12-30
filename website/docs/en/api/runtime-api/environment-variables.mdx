@@ -62,7 +62,12 @@ Worker IDs are bounded to `[1, pool.maxWorkers]`. Rstest assigns the lowest unus
 
 Set `RSTEST_NO_AGENT=1` to disable AI coding agent detection.
 
-During CLI runs, when no reporter is configured in config or CLI flags, Rstest detects AI coding agents and automatically switches the default reporter to `md` while disabling default terminal colors. Setting `RSTEST_NO_AGENT=1` falls back to the normal default reporters (`['default']`, or `['default', 'github-actions']` on GitHub Actions) and standard TTY color detection.
+When Rstest detects an AI coding agent environment, it adjusts defaults for non-interactive use:
+
+- During CLI runs with no reporter configured in config or CLI flags, Rstest switches the default reporter to `md` and disables default terminal colors.
+- In [Browser Mode](/guide/browser-testing/), [`browser.headless`](/config/test/browser#headless) defaults to `true` (and [`browser.screenshotFailures`](/config/test/browser#screenshotfailures) follows it).
+
+Setting `RSTEST_NO_AGENT=1` disables agent detection, restoring the normal default reporters (`['default']`, or `['default', 'github-actions']` on GitHub Actions), standard TTY color detection, and local Browser Mode headless detection (CI and Linux without `DISPLAY` / `WAYLAND_DISPLAY` still default to headless).
 
 ```bash
 RSTEST_NO_AGENT=1 npx rstest run

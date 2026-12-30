@@ -111,7 +111,7 @@ test('formatDate 被 mock，parseDate 保持原实现', () => {
 });
 ```
 
-如果真实模块或其依赖使用了 top-level `await`，请不要在同一测试文件中静态导入被 mock 的模块——否则工厂函数可能在真实模块加载执行完成前执行。请保留 `importActual` 导入，并在异步测试中通过 `await import()` 动态导入被 mock 的模块：
+如果真实模块或其依赖使用了 top-level `await`，请不要在同一测试文件中静态导入被 mock 的模块，否则工厂函数可能在真实模块加载执行完成前执行。请保留 `importActual` 导入，并在异步测试中通过 `await import()` 动态导入被 mock 的模块：
 
 ```ts filename="src/api.test.ts"
 import { expect, it, rs } from '@rstest/core';

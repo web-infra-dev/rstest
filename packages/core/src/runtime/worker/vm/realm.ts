@@ -17,14 +17,16 @@ import {
   type VmRuntimeGlobal,
 } from './nodeGlobals';
 
-// The public function needs the test realm's prototype and sloppy-mode
-// receiver. Calls and construction both run the worker-owned recorder.
-const mockCallableScript = new Script(`(apply, construct) =>
-  implementation => function spy(...args) {
+// The VM wrapper must forward the original receiver to the worker recorder.
+// Sloppy mode would substitute the global object or box primitives.
+const mockCallableScript = new Script(`
+  "use strict";
+  (apply, construct) => implementation => function spy(...args) {
     return new.target
       ? construct(implementation, args, new.target)
       : apply(implementation, this, args);
-  }`);
+  }
+`);
 
 const { getOwnPropertyDescriptor, getPrototypeOf, hasOwn } = Object;
 const { isProxy } = types;

@@ -12,7 +12,7 @@ import { isBuiltin, createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { createRsbuild, type Rspack, type RsbuildConfig } from '@rsbuild/core';
+import { rspack, type Rspack } from '@rsbuild/core';
 import type {
   InternalProjectContext,
   TestEnvironmentModuleReference,
@@ -31,10 +31,13 @@ import {
   getTestEnvironmentResolutionRoots,
   type EnvironmentDependencyName,
 } from './envDependencies';
-import { getMockRstestPluginOptions } from '../plugins/mockBuild';
 
 type PreparedTestEnvironmentModules = {
   modules: ReadonlyMap<string, TestEnvironmentModuleReference>;
+  readyFor: (
+    environmentName: string,
+  ) => Promise<TestEnvironmentModuleReference | undefined>;
+  readyAll: () => Promise<void>;
   update: (projects: InternalProjectContext[]) => Promise<void>;
   cleanup: () => Promise<void>;
 };
@@ -93,7 +96,7 @@ import.meta.${RSTEST_DYNAMIC_IMPORT_HOOK} = (specifier, attributes, origin) => {
 };
 `;
 
-const optionalNativeExternals = new Set(['canvas']);
+const optionalNativeExternals = new Set(['canvas', '@napi-rs/canvas']);
 
 type MajorVersionRange = {
   from: number;
@@ -118,13 +121,15 @@ const autoPrebundleMajorRanges: Record<
   'happy-dom': [{ from: 20, to: 21 }],
 };
 
-const getPackageMajorVersion = async ({
+type EnvironmentVersion = { major: number; raw: string };
+
+const getPackageVersion = async ({
   packageName,
   resolvedPath,
 }: {
   packageName: string;
   resolvedPath: string;
-}): Promise<number | undefined> => {
+}): Promise<EnvironmentVersion | undefined> => {
   let currentDirectory = dirname(resolvedPath);
 
   while (true) {
@@ -149,8 +154,9 @@ const getPackageMajorVersion = async ({
         version?: string;
       };
       if (packageJson.name === packageName) {
-        const major = packageJson.version?.match(/^(\d+)(?:\.|$)/)?.[1];
-        return major === undefined ? undefined : Number(major);
+        const raw = packageJson.version;
+        const major = raw?.match(/^(\d+)(?:\.|$)/)?.[1];
+        return raw && major ? { raw, major: Number(major) } : undefined;
       }
       // An unnamed nested package.json may only define module semantics, so
       // keep looking for the owning package. A differently named manifest
@@ -172,11 +178,17 @@ const getPackageMajorVersion = async ({
 
 const canAutoPrebundle = (
   name: EnvironmentDependencyName,
-  major: number,
-): boolean =>
-  autoPrebundleMajorRanges[name].some(
+  { major, raw }: EnvironmentVersion,
+): boolean => {
+  // jsdom 31 changed its Web IDL layout in a minor release. Opt in new
+  // minors only after testing their generated CSS rules and Blob wrappers.
+  if (name === 'jsdom' && major === 31) {
+    return /^31\.[0-3]\.(?:0|[1-9]\d*)(?:\+[\w.-]+)?$/.test(raw);
+  }
+  return autoPrebundleMajorRanges[name].some(
     ({ from, to }) => major >= from && major <= to,
   );
+};
 
 const testEnvironmentExternal = (
   { context, dependencyType, request }: Rspack.ExternalItemFunctionData,
@@ -233,96 +245,91 @@ const createTestEnvironmentBuildConfig = ({
   outputPath: string;
   projectRoot: string;
   reference: TestEnvironmentModuleReference;
-}): RsbuildConfig => ({
-  root: projectRoot,
-  source: {
-    entry: {
-      environment: entryPath,
-    },
-  },
+}): Rspack.Configuration => ({
+  context: projectRoot,
+  target: 'node',
+  mode: 'development',
+  devtool: false,
+  // The prebundle process exits after a single build.
+  incremental: false,
+  cache: false,
+  entry: { environment: entryPath },
   output: {
-    target: 'node',
+    path: outputPath,
+    // Each bundle gets a fresh directory under the run's temporary root.
+    clean: false,
+    compareBeforeEmit: false,
+    filename: 'environment.mjs',
     module: true,
-    cleanDistPath: true,
-    distPath: {
-      root: outputPath,
-    },
-    filename: {
-      js: 'environment.mjs',
-    },
-    minify: false,
-    sourceMap: false,
+    library: { type: 'module' },
+    chunkFormat: 'module',
+    chunkLoading: 'import',
+    iife: false,
+    importFunctionName: importMetaHook(RSTEST_DYNAMIC_IMPORT_HOOK),
   },
-  tools: {
-    rspack: (config, { rspack }) => {
-      config.context = projectRoot;
-      config.mode = 'development';
-      // The prebundle process exits after a single build.
-      config.incremental = false;
-      config.cache = false;
-      config.resolve ??= {};
-      // Published test environments do not rely on the consuming project's
-      // TypeScript paths. Avoid traversing its extends/references graph while
-      // building the isolated environment bundle.
-      delete config.resolve.tsConfig;
-      if (reference.name === 'jsdom') {
-        config.resolve.alias = {
-          ...config.resolve.alias,
-          jsdom: dirname(dirname(reference.resolvedPath)),
-        };
-      }
-      config.externals = [testEnvironmentExternal];
-      config.externalsPresets ??= {};
-      config.externalsPresets.node = false;
-      config.node = {
-        ...config.node,
-        __dirname: true,
-        __filename: true,
-      };
-      config.output ??= {};
-      config.output.iife = false;
-      config.output.importFunctionName = importMetaHook(
-        RSTEST_DYNAMIC_IMPORT_HOOK,
-      );
-      config.output.library = {
-        type: 'module',
-      };
-      config.optimization = {
-        ...config.optimization,
-        nodeEnv: false,
-        runtimeChunk: false,
-        splitChunks: false,
-      };
-      config.module ??= {};
-      config.module.parser ??= {};
-      config.module.parser.javascript = {
-        ...config.module.parser.javascript,
+  // Environment packages must resolve independently of the project's tsconfig paths.
+  resolve: {
+    alias:
+      reference.name === 'jsdom'
+        ? { jsdom: dirname(dirname(reference.resolvedPath)) }
+        : {},
+    extensions: ['.ts', '.tsx', '.mjs', '.js', '.jsx', '.json'],
+  },
+  externals: [testEnvironmentExternal],
+  externalsPresets: { node: false },
+  node: { __dirname: true, __filename: true },
+  optimization: {
+    // Match the compact IDs used by Rsbuild for production builds.
+    ...(process.env.NODE_ENV === 'production'
+      ? { moduleIds: 'compact-hashed', chunkIds: 'compact-hashed' }
+      : {}),
+    minimize: false,
+    nodeEnv: false,
+    runtimeChunk: false,
+    splitChunks: false,
+  },
+  module: {
+    rules: [
+      { test: /\.m?js$/, resolve: { fullySpecified: false } },
+      // jsdom 31 loads generated CSS rule classes dynamically. Resolve them
+      // relative to cssom.js before moving the bundle to a temporary directory.
+      reference.name === 'jsdom' && {
+        test: join(
+          dirname(reference.resolvedPath),
+          'jsdom/living/css/utils/cssom.js',
+        ),
+        parser: { requireDynamic: true },
+      },
+    ],
+    parser: {
+      javascript: {
         importDynamic: false,
         requireDynamic: false,
         requireAsExpression: false,
         requireResolve: false,
         url: false,
-      };
-      config.plugins ??= [];
-      config.plugins.push(
-        new rspack.experiments.RstestPlugin({
-          ...getMockRstestPluginOptions({ rootPath: projectRoot }),
-          // Environment bundles contain no test mocks, so skip the mock-hoist asset scan.
-          hoistMockModule: false,
-          injectDynamicImportOrigin: true,
-          injectRequireResolveOrigin: {
-            functionName: importMetaHook(RSTEST_REQUIRE_RESOLVE_HOOK),
-          },
-        }),
-        new rspack.BannerPlugin({
-          banner: nativeImportBanner,
-          stage: rspack.Compilation.PROCESS_ASSETS_STAGE_OPTIMIZE - 1,
-          raw: true,
-          include: /\.mjs$/,
-        }),
-      );
+      },
     },
   },
+  plugins: [
+    new rspack.experiments.RstestPlugin({
+      // Resolve assets and worker scripts from the original dependency files.
+      injectModulePathName: true,
+      importMetaPathName: true,
+      hoistMockModule: false,
+      manualMockRoot: join(projectRoot, '__mocks__'),
+      injectDynamicImportOrigin: true,
+      injectRequireResolveOrigin: {
+        functionName: importMetaHook(RSTEST_REQUIRE_RESOLVE_HOOK),
+      },
+    }),
+    new rspack.BannerPlugin({
+      banner: nativeImportBanner,
+      stage: rspack.Compilation.PROCESS_ASSETS_STAGE_OPTIMIZE - 1,
+      raw: true,
+      include: /\.mjs$/,
+    }),
+  ],
 });
 
 const createBundleEntrySource = async (
@@ -333,27 +340,24 @@ const createBundleEntrySource = async (
     return `export * from ${moduleUrl};\n`;
   }
 
-  const major = await getPackageMajorVersion({
+  const version = await getPackageVersion({
     packageName: reference.packageName,
     resolvedPath: reference.resolvedPath,
   });
-  if (major === undefined || major < 29) {
+  if (!version || version.major < 29) {
     return `export * from 'jsdom';\n`;
   }
 
-  let blobConverterPath: string;
+  const blobModule = 'jsdom/lib/generated/idl/Blob.js';
   try {
-    blobConverterPath = createRequire(reference.resolvedPath).resolve(
-      'jsdom/lib/generated/idl/Blob',
-    );
+    createRequire(reference.resolvedPath).resolve(blobModule);
   } catch {
     return `export * from 'jsdom';\n`;
   }
 
-  const blobConverterModuleUrl = JSON.stringify(
-    pathToFileURL(blobConverterPath).href,
-  );
-  return `export * from 'jsdom';\nexport { convert as __rstestBlobConvert } from ${blobConverterModuleUrl};\n`;
+  // A file URL creates a second Rspack module with a different Web IDL
+  // registry. Resolve through the same jsdom alias as the DOM constructors.
+  return `export * from 'jsdom';\nexport { convert as __rstestBlobConvert } from '${blobModule}';\n`;
 };
 
 export type BuildTestEnvironmentModuleOptions = {
@@ -385,19 +389,24 @@ export const buildTestEnvironmentModule = async ({
   await mkdir(environmentRoot, { recursive: true });
   await writeFile(inputPath, await createBundleEntrySource(reference));
 
-  const rsbuild = await createRsbuild({
-    callerName: 'rstest',
-    config: createTestEnvironmentBuildConfig({
-      entryPath: inputPath,
-      outputPath,
-      projectRoot,
-      reference,
-    }),
+  const config = createTestEnvironmentBuildConfig({
+    entryPath: inputPath,
+    outputPath,
+    projectRoot,
+    reference,
   });
-  rsbuild.logger.level = 'error';
-
-  const result = await rsbuild.build();
-  await result.close();
+  await new Promise<void>((resolve, reject) => {
+    rspack(config, (error, stats) => {
+      if (error) {
+        reject(error);
+      } else if (stats?.hasErrors()) {
+        logger.error(`Build error:\n${stats.toString('errors-only')}`);
+        reject(new Error('Rspack build failed.'));
+      } else {
+        resolve();
+      }
+    });
+  });
   const bundlePath = join(outputPath, 'environment.mjs');
   // The OS temp path can contain an alias (macOS exposes /var as /private/var),
   // while Node's ESM stack uses the canonical path. Resolve it once here so
@@ -414,8 +423,13 @@ export type PrebundleWorkerMessage = { bundlePath: string } | { error: string };
 const buildTestEnvironmentModuleInChild = (
   options: BuildTestEnvironmentModuleOptions,
   signal: AbortSignal,
-): Promise<string> =>
-  new Promise((resolve, reject) => {
+): Promise<string> => {
+  if (signal.aborted) {
+    return Promise.reject(
+      signal.reason ?? new Error('The prebundle process was aborted.'),
+    );
+  }
+  return new Promise((resolve, reject) => {
     const child = fork(
       join(dirname(fileURLToPath(import.meta.url)), 'prebundleWorker.js'),
       [JSON.stringify(options)],
@@ -449,52 +463,22 @@ const buildTestEnvironmentModuleInChild = (
       }
     });
   });
-
-const shouldPrebundle = async ({
-  name,
-  packageName,
-  project,
-  resolvedPath,
-}: {
-  name: EnvironmentDependencyName;
-  packageName: string;
-  project: InternalProjectContext;
-  resolvedPath: string;
-}): Promise<boolean> => {
-  const option = project.normalizedConfig.testEnvironment.prebundle ?? 'auto';
-  if (option === true) {
-    return true;
-  }
-  if (option === false) {
-    return false;
-  }
-
-  const major = await getPackageMajorVersion({
-    packageName,
-    resolvedPath,
-  });
-  if (major !== undefined && canAutoPrebundle(name, major)) {
-    return true;
-  }
-
-  if (isDebug) {
-    logger.debug(
-      `Skipping automatic prebundle for unsupported ${packageName} major version ${major ?? 'unknown'}; falling back to its native entry.`,
-    );
-  }
-  return false;
 };
 
 export const prepareTestEnvironmentModules = async ({
   projects,
   rootPath,
   compileCacheDir,
+  awaitReady = true,
+  signal,
   buildModule = buildTestEnvironmentModuleInChild,
   onPrebundle,
 }: {
   projects: InternalProjectContext[];
   rootPath: string;
   compileCacheDir?: string;
+  awaitReady?: boolean;
+  signal?: AbortSignal;
   onPrebundle?: (name: string, elapsed: number) => void;
   buildModule?: (
     options: BuildTestEnvironmentModuleOptions,
@@ -503,22 +487,58 @@ export const prepareTestEnvironmentModules = async ({
 }): Promise<PreparedTestEnvironmentModules> => {
   const modules = new Map<string, TestEnvironmentModuleReference>();
   const bundlePaths = new Map<string, Promise<string | undefined>>();
+  const pendingByEnvironment = new Map<string, Promise<void>>();
   const abortController = new AbortController();
+  const onExternalAbort = () => abortController.abort(signal?.reason);
+  if (signal) {
+    if (signal.aborted) {
+      abortController.abort(signal.reason);
+    } else {
+      signal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+  }
   let tempRoot: string | undefined;
+  // Serialize builder child processes so multi-DOM repos keep peak memory bounded.
+  let buildQueue: Promise<unknown> = Promise.resolve();
+
+  const enqueueBuild = <T>(fn: () => Promise<T>): Promise<T> => {
+    const next = buildQueue.then(fn, fn);
+    buildQueue = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
+  };
+
   const cleanup = async (): Promise<void> => {
+    signal?.removeEventListener('abort', onExternalAbort);
     abortController.abort();
     // A killed child must be gone before its output directory is removed.
-    await Promise.all(bundlePaths.values());
+    await Promise.allSettled([
+      ...bundlePaths.values(),
+      ...pendingByEnvironment.values(),
+    ]);
     if (tempRoot) {
       await rm(tempRoot, { recursive: true, force: true });
     }
   };
 
-  const update = async (
+  type PlannedPrebundle = {
+    environmentName: string;
+    projectRoot: string;
+    reference: TestEnvironmentModuleReference;
+  };
+
+  const preparePlan = async (
     nextProjects: InternalProjectContext[],
+    waitForAll: boolean,
   ): Promise<void> => {
     const nextModules = new Map<string, TestEnvironmentModuleReference>();
+    const plannedBuilds: PlannedPrebundle[] = [];
 
+    // Resolve and validate every environment package before launching any
+    // prebundle child, so missing dependencies fail fast without spawning work
+    // or mutating live watch state.
     for (const project of nextProjects) {
       const name = project.normalizedConfig.testEnvironment.name;
       if (name === 'node') {
@@ -550,33 +570,68 @@ export const prepareTestEnvironmentModules = async ({
       };
       nextModules.set(project.environmentName, reference);
 
-      if (
-        !(await shouldPrebundle({
-          name,
-          packageName,
-          project,
-          resolvedPath,
-        }))
-      ) {
+      const option = project.normalizedConfig.testEnvironment.prebundle;
+      if (option === false) {
         continue;
       }
+      const version = await getPackageVersion({ packageName, resolvedPath });
+      const supported =
+        version !== undefined && canAutoPrebundle(name, version);
+      if (!supported && option !== true) {
+        if (isDebug) {
+          logger.debug(
+            `Skipping automatic prebundle for unsupported ${packageName} version ${version?.raw ?? 'unknown'}; falling back to its native entry.`,
+          );
+        }
+        continue;
+      }
+      if (name === 'jsdom' && !supported) {
+        reference.probeJsdom = true;
+      }
 
+      plannedBuilds.push({
+        environmentName: project.environmentName,
+        projectRoot: project.rootPath,
+        reference,
+      });
+    }
+
+    const nextPending = new Map<string, Promise<void>>();
+    for (const { environmentName, projectRoot, reference } of plannedBuilds) {
+      const { packageName, resolvedPath } = reference;
       const bundleKey = resolvedPath;
       let bundlePathPromise = bundlePaths.get(bundleKey);
       if (!bundlePathPromise) {
-        tempRoot ??= await mkdtemp(join(tmpdir(), 'rstest-test-environments-'));
-        const start = performance.now();
-        bundlePathPromise = buildModule(
-          {
-            bundleId: bundlePaths.size,
-            compileCacheDir: name === 'jsdom' ? compileCacheDir : undefined,
-            projectRoot: project.rootPath,
-            reference,
-            tempRoot,
-          },
-          abortController.signal,
-        )
-          .catch((error: unknown) => {
+        if (abortController.signal.aborted) {
+          continue;
+        }
+        const bundleId = bundlePaths.size;
+        bundlePathPromise = enqueueBuild(async () => {
+          if (abortController.signal.aborted) {
+            return undefined;
+          }
+          let start: number | undefined;
+          try {
+            tempRoot ??= await mkdtemp(
+              join(tmpdir(), 'rstest-test-environments-'),
+            );
+            if (abortController.signal.aborted) {
+              return undefined;
+            }
+            start = performance.now();
+            return await buildModule(
+              {
+                bundleId,
+                compileCacheDir: reference.probeJsdom
+                  ? compileCacheDir
+                  : undefined,
+                projectRoot,
+                reference,
+                tempRoot,
+              },
+              abortController.signal,
+            );
+          } catch (error: unknown) {
             if (!abortController.signal.aborted) {
               logger.warn(
                 formatTestEnvironmentPrebundleFallbackWarning(
@@ -586,34 +641,64 @@ export const prepareTestEnvironmentModules = async ({
               );
             }
             return undefined;
-          })
-          .finally(() =>
-            onPrebundle?.(packageName, Math.round(performance.now() - start)),
-          );
+          } finally {
+            if (start !== undefined) {
+              onPrebundle?.(packageName, Math.round(performance.now() - start));
+            }
+          }
+        });
         bundlePaths.set(bundleKey, bundlePathPromise);
       }
 
-      reference.bundlePath = await bundlePathPromise;
-      if (isDebug && reference.bundlePath) {
-        const size = await stat(reference.bundlePath)
-          .then((stats) => stats.size)
-          .catch(() => undefined);
-        logger.debug(
-          `bundled test environment ${packageName} from ${resolvedPath}${size === undefined ? '' : ` (${(size / 1024 / 1024).toFixed(2)} MB)`}`,
-        );
-      }
+      const attachBundle = bundlePathPromise.then(async (bundlePath) => {
+        reference.bundlePath = bundlePath;
+        if (isDebug && reference.bundlePath) {
+          const size = await stat(reference.bundlePath)
+            .then((stats) => stats.size)
+            .catch(() => undefined);
+          logger.debug(
+            `bundled test environment ${packageName} from ${resolvedPath}${size === undefined ? '' : ` (${(size / 1024 / 1024).toFixed(2)} MB)`}`,
+          );
+        }
+      });
+      nextPending.set(environmentName, attachBundle);
     }
 
-    // Replace the map contents only after every reference is ready so a
-    // failed watch-plan refresh leaves the previous runnable plan intact.
+    if (waitForAll) {
+      await Promise.all(nextPending.values());
+    }
+
+    // Replace the map contents only after validation (and await when
+    // waitForAll is true) succeeds so a failed watch refresh keeps the prior plan.
     modules.clear();
     for (const [environmentName, reference] of nextModules) {
       modules.set(environmentName, reference);
     }
+    pendingByEnvironment.clear();
+    for (const [environmentName, pending] of nextPending) {
+      pendingByEnvironment.set(environmentName, pending);
+    }
+  };
+
+  const update = (nextProjects: InternalProjectContext[]): Promise<void> =>
+    preparePlan(nextProjects, true);
+
+  const readyFor = async (
+    environmentName: string,
+  ): Promise<TestEnvironmentModuleReference | undefined> => {
+    const pending = pendingByEnvironment.get(environmentName);
+    if (pending) {
+      await pending;
+    }
+    return modules.get(environmentName);
+  };
+
+  const readyAll = async (): Promise<void> => {
+    await Promise.all(pendingByEnvironment.values());
   };
 
   try {
-    await update(projects);
+    await preparePlan(projects, awaitReady);
   } catch (error) {
     await cleanup();
     throw error;
@@ -621,6 +706,8 @@ export const prepareTestEnvironmentModules = async ({
 
   return {
     modules,
+    readyFor,
+    readyAll,
     update,
     cleanup,
   };

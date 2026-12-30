@@ -90,9 +90,10 @@ it('halves again when a runner reused after a decrease is killed', async () => {
   await all;
 });
 
-it('retries at the queue head, runs attempt three exclusively, then fails', async () => {
+it('prioritizes retries across environments and runs attempt three exclusively', async () => {
   const killed = { ...task(), onRetry: rs.fn() };
-  killed.options.color = true;
+  killed.options.environmentKey = 'jsdom';
+  killed.reuseKey = 'jsdom';
   const result = expectRejection(pool.runTest(killed));
   const other = Array.from({ length: 5 }, () => pool.runTest(task()));
   await waitActive(4);
@@ -103,16 +104,13 @@ it('retries at the queue head, runs attempt three exclusively, then fails', asyn
   active()[0]!.finish();
   await tick();
   active()[0]!.finish();
-  // Queued files must not take the retry's place.
-  await expect
-    .poll(() => active().some((worker) => worker.request?.options.color), {
-      interval: 1,
-    })
-    .toBe(true);
+  // Both idle workers match queued Node files, but the jsdom retry takes priority.
   await waitActive(3);
-  active()
-    .find((worker) => worker.request?.options.color)!
-    .kill();
+  const retry = active().find(
+    (worker) => worker.request?.options.environmentKey === 'jsdom',
+  );
+  expect(retry).toBeDefined();
+  retry!.kill();
   await expect
     .poll(() => killed.onRetry, { interval: 1 })
     .toHaveBeenCalledTimes(2);
@@ -125,7 +123,7 @@ it('retries at the queue head, runs attempt three exclusively, then fails', asyn
   remaining[1]!.finish();
   await waitActive(1);
   const alone = active()[0]!;
-  expect(alone.request?.options.color).toBe(true);
+  expect(alone.request?.options.environmentKey).toBe('jsdom');
   // Idle workers keep their heaps, so the last attempt starts only after they
   // exit, on a fresh worker.
   expect(workers.filter((worker) => worker.live)).toEqual([alone]);

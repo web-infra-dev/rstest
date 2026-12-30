@@ -3,6 +3,8 @@ title: Test
 description: 使用 test（别名 it）定义测试用例，支持测试级选项、参数化表格、链式修饰符与 test.extend fixture 扩展。
 ---
 
+import { ApiMeta } from '@components/ApiMeta';
+
 # Test
 
 `test`（别名：`it`）用于定义测试用例，支持测试级选项、参数化测试、链式修饰符以及通过 `test.extend` 扩展自定义 fixture。
@@ -50,9 +52,25 @@ test('runs within 3s', async () => {
 `TestOptions` 支持的字段：
 
 - `timeout?: number`：单个测试的超时时间（毫秒），覆盖 [`test.testTimeout`](/config/test/test-timeout)。
-- `retry?: number`：测试失败时的重试次数，首次通过即停止，覆盖 [`test.retry`](/config/test/retry)。
+- `retry?: RetryOption`：测试失败时的重试配置，首次通过即停止。支持数字或 `{ count?: number; delay?: number; condition?: RegExp | ((error: SerializedError) => boolean) }` <ApiMeta sup addedVersion="1.0.2" />，整体覆盖外层套件与 [`test.retry`](/config/test/retry) 配置。
 - `repeats?: number`：在首次执行之外的额外运行次数，覆盖 [`test.repeats`](/config/test/repeats)；生命周期与重试交互规则见该配置页。
 - `meta?: TaskMeta`：`0.11.1` 新增。测试结果的初始元数据（需可被 JSON 序列化）。位于带有 `meta` 的 `describe` 中时，会继承一份套件元数据副本，测试级别的同名字段覆盖继承值。
+
+```ts
+test(
+  'retries transient network errors',
+  {
+    retry: {
+      count: 3,
+      delay: 200,
+      condition: (error) => error.message.includes('ECONNRESET'),
+    },
+  },
+  async () => {
+    /* ... */
+  },
+);
+```
 
 `TaskMeta` 和 `TaskMetaValue` 均从 `@rstest/core` 导出：
 
@@ -575,12 +593,16 @@ export interface TestContext {
     id: string;
     /** 用户提供的测试名称。 */
     name: string;
+    /** 所属项目名称（由 runner 提供）。1.0.2 新增。 */
+    project?: string;
     /** 当前测试文件的绝对路径（由 runner 提供）。0.11.1 新增。 */
     filepath?: string;
     /** 当前项目根目录的绝对路径（由 runner 提供）。0.11.1 新增。 */
     projectRoot?: string;
     /** 当前重试次数索引，首次执行为 0。0.11.6 新增。 */
     retryCount: number;
+    /** 当前重复执行索引，首次执行为 0。1.0.2 新增。 */
+    repeatCount: number;
     /** 当前测试结果，测试未完成时为 undefined（结构同 TestResult，不含 fullName 和 relativeTestPath）。 */
     result?: RawTestResult;
     /** 会复制到当前测试结果中的可变元数据。0.11.1 新增。 */
@@ -605,7 +627,11 @@ export interface TestContext {
 }
 ```
 
+`context.task.project` <ApiMeta sup addedVersion="1.0.2" /> 为所属项目名称（与 `TestFileResult.project` 一致）。
+
 `context.task.retryCount` 在首次执行时为 `0`，每次重试递增，在 `repeats` 的每次重复执行中重新从 `0` 开始计数。
+
+`context.task.repeatCount` <ApiMeta sup addedVersion="1.0.2" /> 在首次执行时为 `0`，在 `repeats` 的每次重复执行中递增。
 
 #### signal
 

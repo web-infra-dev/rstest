@@ -67,6 +67,9 @@ describe('valueTakingOptions (derived from option definitions)', () => {
         '--reporter',
         '--reporters',
         '--retry',
+        '--retry.condition',
+        '--retry.count',
+        '--retry.delay',
         '--repeats',
         '--root',
         '--shard',
@@ -105,6 +108,9 @@ describe('requiredDotOptions (derived from option definitions)', () => {
         '--pool.memoryLimit',
         '--pool.maxWorkers',
         '--pool.type',
+        '--retry.condition',
+        '--retry.count',
+        '--retry.delay',
         '--source.tsconfigPath',
       ].sort(),
     );
@@ -116,6 +122,28 @@ describe('requiredDotOptions (derived from option definitions)', () => {
     expect(requiredDotOptions.has('--browser.enabled')).toBe(false);
     expect(requiredDotOptions.has('--browser.providerOptions.*')).toBe(false);
     expect(requiredDotOptions.has('--output.emitAssets')).toBe(false);
+  });
+});
+
+describe('CLI color flags', () => {
+  it.each([
+    { args: [], expected: undefined },
+    { args: ['--color'], expected: true },
+    { args: ['--no-color'], expected: false },
+    { args: ['--', '--no-color'], expected: undefined },
+  ])('parses $args without consuming file filters', ({ args, expected }) => {
+    const parsed = createCli().parse(
+      ['node', 'rstest', 'run', 'example.test.ts', ...args],
+      { run: false },
+    );
+    expect(parsed.options.color).toBe(expected);
+    expect(parsed.args).toEqual(['example.test.ts']);
+  });
+
+  it('shows both flags in command help', () => {
+    const help = renderHelp(['node', 'rstest', 'run', '--help']);
+    expect(help).toContain('--color');
+    expect(help).toContain('--no-color');
   });
 });
 
@@ -362,6 +390,111 @@ describe('CLI help output', () => {
         { run: false },
       ),
     ).toThrow('Unknown option `--pool.vmMemoryLimit`');
+  });
+
+  it('parses --retry and --retry.* dot-notation options', () => {
+    const scalar = createCli().parse(
+      ['node', 'rstest', 'run', '--retry', '3'],
+      {
+        run: false,
+      },
+    );
+    expect(scalar.options.retry).toBe(3);
+
+    const nested = createCli().parse(
+      [
+        'node',
+        'rstest',
+        'run',
+        '--retry.count',
+        '3',
+        '--retry.delay',
+        '500',
+        '--retry.condition',
+        'timeout',
+      ],
+      { run: false },
+    );
+    expect(nested.options.retry).toEqual({
+      count: 3,
+      delay: 500,
+      condition: 'timeout',
+    });
+
+    const mixed = createCli().parse(
+      ['node', 'rstest', 'run', '--retry=3', '--retry.delay=250'],
+      { run: false },
+    );
+    expect(mixed.options.retry).toEqual({
+      count: 3,
+      delay: 250,
+    });
+  });
+
+  it('preserves raw retry tokens before -- against cac numeric coercion', () => {
+    expect(
+      createCli().parse(
+        [
+          'node',
+          'rstest',
+          'run',
+          '--retry.condition',
+          '0042',
+          '--',
+          '--retry.condition',
+          '9999',
+        ],
+        { run: false },
+      ).options,
+    ).toMatchObject({
+      retry: { condition: '0042' },
+      '--': ['--retry.condition', '9999'],
+    });
+
+    expect(
+      createCli().parse(['node', 'rstest', 'run', '--retry.condition=0042'], {
+        run: false,
+      }).options.retry,
+    ).toEqual({ condition: '0042' });
+
+    expect(
+      createCli().parse(
+        ['node', 'rstest', 'run', '--retry.condition', '+500'],
+        { run: false },
+      ).options.retry,
+    ).toEqual({ condition: '+500' });
+
+    expect(
+      createCli().parse(
+        ['node', 'rstest', 'run', '--retry.count', '', '--retry.delay', '  '],
+        { run: false },
+      ).options.retry,
+    ).toEqual({ count: '', delay: '  ' });
+
+    const emptyEquals = createCli().parse(
+      ['node', 'rstest', 'run', '--retry.count=', 'foo.test.ts'],
+      { run: false },
+    );
+    expect(emptyEquals.options.retry).toEqual({ count: '' });
+    expect(emptyEquals.args).toEqual(['foo.test.ts']);
+  });
+
+  it('rejects missing values and unknown flags for --retry.*', () => {
+    for (const [flag, raw] of [
+      ['--retry.count', '--retry.count <times>'],
+      ['--retry.delay', '--retry.delay <ms>'],
+      ['--retry.condition', '--retry.condition <pattern>'],
+    ]) {
+      expect(() =>
+        createCli().parse(['node', 'rstest', 'run', flag!], { run: false }),
+      ).toThrow(`option \`${raw}\` value is missing`);
+    }
+
+    expect(() =>
+      createCli().parse(['node', 'rstest', 'run', '--retry.max', '2'], {
+        run: false,
+      }),
+    ).toThrow('Unknown option `--retry.max`');
   });
 
   it('rejects missing values in repeated required pool dot-notation options', () => {

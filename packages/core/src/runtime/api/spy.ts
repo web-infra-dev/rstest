@@ -25,6 +25,32 @@ import {
 const isMockFunction = (fn: any): fn is MockInstance =>
   typeof fn === 'function' && '_isMockFunction' in fn && fn._isMockFunction;
 
+const isNodePromise =
+  typeof globalThis.process?.getBuiltinModule === 'function'
+    ? globalThis.process.getBuiltinModule('node:util/types').isPromise
+    : undefined;
+
+function isPromise(value: object): boolean {
+  if (isNodePromise) return isNodePromise(value);
+  if (value instanceof Promise) return true;
+  if (value instanceof Object) return false;
+
+  // An iframe has its own Promise.prototype. Inspect its descriptors without
+  // reading properties on a reactive Proxy or subscribing to the promise.
+  let proto: object | null = Object.getPrototypeOf(value);
+  while (proto) {
+    if (
+      Object.getOwnPropertyDescriptor(proto, Symbol.toStringTag)?.value ===
+        'Promise' &&
+      Object.hasOwn(proto, 'then')
+    ) {
+      return true;
+    }
+    proto = Object.getPrototypeOf(proto);
+  }
+  return false;
+}
+
 type MockHistory<T extends FunctionLike = FunctionLike> = Omit<
   MockContext<T>,
   'lastCall'
@@ -204,7 +230,7 @@ const createSpyState = (
       ) => RealmMockFactory;
       factory = createFactory(
         'implementation',
-        'return function(...args) { return new.target ? Reflect.construct(implementation, args, new.target) : implementation.apply(this, args); };',
+        '"use strict"; return function(...args) { return new.target ? Reflect.construct(implementation, args, new.target) : implementation.apply(this, args); };',
       );
       realmMockFactories.set(realmFunction, factory);
     }
@@ -279,6 +305,7 @@ const createSpyState = (
         ? Object.values(methodName)[0]!
         : methodName;
     let existing: FunctionLike | undefined = mockFn;
+    let inheritedAccessor: PropertyDescriptor | undefined;
     if (obj) {
       let descriptor: PropertyDescriptor | undefined;
       let current: object | null = obj;
@@ -286,6 +313,16 @@ const createSpyState = (
         descriptor = Object.getOwnPropertyDescriptor(current, propertyName);
         if (descriptor) break;
         current = Object.getPrototypeOf(current);
+      }
+      // tinyspy would copy a non-configurable prototype accessor onto the
+      // instance, preventing us from replacing its spy with the public one.
+      if (
+        typeof methodName === 'object' &&
+        current !== obj &&
+        descriptor &&
+        !('value' in descriptor)
+      ) {
+        inheritedAccessor = { ...descriptor, configurable: true };
       }
       existing =
         typeof methodName !== 'object'
@@ -301,6 +338,15 @@ const createSpyState = (
       }
     }
 
+    // Some Proxies (e.g. happy-dom's element.style) report no descriptor for
+    // properties they expose. Remember whether the method is reachable before
+    // tinyspy installs its spy, and keep the original value for restore.
+    const reportsNoDescriptor =
+      !!obj &&
+      typeof methodName !== 'object' &&
+      Object.getOwnPropertyDescriptor(obj, propertyName) === undefined &&
+      propertyName in Object(obj);
+
     const standalone = !obj && mockFn === undefined;
     const runtimeGlobal = obj
       ? undefined
@@ -309,12 +355,12 @@ const createSpyState = (
       runtimeGlobal && runtimeGlobal !== globalThis
         ? vmMockFactories.get(runtimeGlobal)
         : undefined;
-    const simple =
-      standalone ||
-      (typeof mockFn === 'function' && vm?.hasPlainMetadata(mockFn));
+    const plainVmMock =
+      typeof mockFn === 'function' && vm?.hasPlainMetadata(mockFn);
+    const simple = standalone || plainVmMock || inheritedAccessor !== undefined;
     const spyImpl = (
       simple
-        ? createStandaloneSpy(mockFn)
+        ? createStandaloneSpy(existing)
         : internalSpyOn(
             obj ?? { [propertyName]: mockFn },
             // tinyspy types keys as strings, but treats any non-object key as a property.
@@ -397,12 +443,34 @@ const createSpyState = (
     const spyState = getInternalState(spyImpl);
     let restore = spyState.restore;
 
+    // A normal object that inherits the method gets an own copy from tinyspy,
+    // so its descriptor is readable now. Only when it is still missing does
+    // the object hide its descriptors: tinyspy then treats the property as
+    // inherited and its restore deletes it, so put the original back.
+    const hasHiddenDescriptor =
+      reportsNoDescriptor &&
+      Object.getOwnPropertyDescriptor(obj!, propertyName) === undefined;
+    if (hasHiddenDescriptor) {
+      const tinyspyRestore = restore;
+      restore = () => {
+        tinyspyRestore();
+        if (!Reflect.has(obj!, propertyName)) {
+          // tinyspy already read the original while installing the spy.
+          Object.defineProperty(obj!, propertyName, {
+            value: spyState.getOriginal(),
+            writable: true,
+            enumerable: true,
+            configurable: true,
+          });
+        }
+      };
+    }
+
     // Plain implementations have no static helper overrides. Install the
     // public VM methods as we create their worker counterparts.
-    let vmSpy =
-      simple && !standalone
-        ? wrapRealmMock(spyFn, spyImpl, runtimeGlobal)
-        : undefined;
+    let vmSpy = plainVmMock
+      ? wrapRealmMock(spyFn, spyImpl, runtimeGlobal)
+      : undefined;
     const wrapVmMethod = vmSpy && createRealmMethodWrapper(spyFn, vmSpy);
     const wrapMethod = makeCallable && createRealmMethodWrapper(spyFn, spyFn);
     type MethodKey = Exclude<keyof Mock<T>, '_isMockFunction' | 'mock'>;
@@ -606,13 +674,7 @@ const createSpyState = (
         const isObject =
           (typeof result === 'object' && result !== null) ||
           typeof result === 'function';
-        if (
-          isObject &&
-          // The tag finds a promise from another realm (a test's `Promise` in a
-          // VM context); `instanceof` finds a subclass with its own tag.
-          ((result as object) instanceof Promise ||
-            Object.prototype.toString.call(result) === '[object Promise]')
-        ) {
+        if (isObject && isPromise(result)) {
           const then: unknown = Reflect.get(result, 'then');
           if (typeof then === 'function') {
             const { settledResults } = mockState;
@@ -742,7 +804,7 @@ const createSpyState = (
         targetRestores = new Set();
         restoresByTarget.set(obj, targetRestores);
       }
-      let restoreProperty = spyState.restore;
+      let restoreProperty = restore;
       if (typeof methodName === 'object') {
         const side = 'getter' in methodName ? 'get' : 'set';
         let accessors = accessorRestores.get(targetRestores);
@@ -754,7 +816,9 @@ const createSpyState = (
         // wrapped, including whether the property was inherited.
         const property = accessors.get(propertyName) ?? {
           active: 0,
-          restore: spyState.restore,
+          restore: inheritedAccessor
+            ? () => Reflect.deleteProperty(obj, propertyName)
+            : spyState.restore,
         };
         property.active++;
         accessors.set(propertyName, property);
@@ -784,7 +848,8 @@ const createSpyState = (
       project.restores.add(ref);
       restore = restoreSpy;
     }
-    const descriptor = Object.getOwnPropertyDescriptor(obj, propertyName);
+    const descriptor =
+      inheritedAccessor ?? Object.getOwnPropertyDescriptor(obj, propertyName);
     if (descriptor) {
       if (typeof methodName !== 'object') {
         if ('value' in descriptor) {
@@ -805,6 +870,14 @@ const createSpyState = (
         >;
       }
       Object.defineProperty(obj, propertyName, descriptor);
+    } else if (hasHiddenDescriptor) {
+      // The object reports no descriptor, so swap tinyspy's spy for Rstest's own.
+      Object.defineProperty(obj, propertyName, {
+        value: realmSpy,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
     }
 
     return realmSpy;

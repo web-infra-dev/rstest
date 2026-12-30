@@ -1,0 +1,319 @@
+---
+description: 'Rstest 1.0 正式稳定核心测试能力、JavaScript API 与 Reporter API，支持复用已有构建配置，提供更快、更省内存的单元测试、真实浏览器与 Playwright E2E 体验。'
+date: 2026-12-24 16:00:00
+sidebar: false
+authors:
+  - name: 9aoy
+    avatar: 'https://github.com/9aoy.png'
+    github: '9aoy'
+  - name: Max
+    avatar: 'https://github.com/fi3ework.png'
+    github: 'fi3ework'
+---
+
+import { BenchBars } from '@components/BenchBars';
+import { MdOnly } from '@components/MdOnly';
+import { WebOnly } from '@components/WebOnly';
+import { BlogAuthors } from '@rstackjs/doc-ui/blog-authors';
+
+# Rstest 1.0 发布：用 Rspack 加速测试
+
+_2026 年 12 月 24 日_
+
+<BlogAuthors />
+
+<img
+  src="https://assets.rspack.rs/rstest/rstest-banner-v1-0.png"
+  alt="Rstest 1.0"
+  style={{
+    boxShadow: '0 2px 6px rgba(0, 0, 0, 0.08)',
+  }}
+/>
+
+我们很高兴地宣布 Rstest 1.0 正式发布！
+
+Rstest 是基于 Rspack 的 JavaScript 测试框架，提供兼容 Jest、Vitest 的常用 API，开箱支持 TypeScript、ESM 与 CJS。随着 1.0 发布，核心测试能力、JavaScript API 和 Reporter API 正式进入稳定阶段。
+
+- **[更快、更省内存](#rspack-powered-execution)**：把依赖分析与环境预打包前移到构建阶段。[实际项目](#real-world-adoption)中，Redpanda Console 集成测试耗时减少 **72%**，Khan Academy Perseus 从 Jest 迁移后测试耗时减少 **30%–47%**。
+- **[复用已有构建配置](#reuse-build-config)**：通过适配器直接继承 Rsbuild、Rslib、Rspack 或自定义工具链配置，减少重复维护。
+- **[覆盖完整测试链路](#from-unit-to-e2e)**：同一套配置覆盖 Node.js、DOM、真实浏览器组件测试、Module Federation 与 Playwright E2E。
+- **[Agent 友好的测试体验](#agent-friendly-testing)**：在 Agent 环境中自动启用精简的 Markdown Reporter，并配套官方 Agent Skills 辅助迁移、编写与排查。
+- **[1.0 稳定化与提速减内存](#towards-stable-1-0)**：稳定 Reporter API 与 JavaScript API，相比 0.12.6 多项典型场景耗时再降 5%–16%，jsdom 峰值内存降幅超 30%。
+
+## 真实项目实践 \{#real-world-adoption}
+
+目前 `@rstest/core` 的 [npm 周下载量](https://npm.chart.dev/@rstest/core)已超过 **37 万次**。除 Rspack、Rsbuild、Rslib 等 Rstack 项目外，SWC、Khan Academy、Redpanda 等社区项目和团队也已采用 Rstest。
+
+公开迁移 PR 与 CI 记录中的耗时对比：
+
+<WebOnly>
+  <img
+    src="/blog/announcing-1-0/benchmark-real-world.png"
+    alt="社区项目迁移至 Rstest 的实测加速倍数与耗时对比"
+    className="rstest-light-only"
+  />
+  <img
+    src="/blog/announcing-1-0/benchmark-real-world-dark.png"
+    alt="社区项目迁移至 Rstest 的实测加速倍数与耗时对比"
+    className="rstest-dark-only"
+  />
+</WebOnly>
+
+<MdOnly>
+
+| 项目                                                                   | 迁移前               | 测试范围                             | 迁移前耗时 |           Rstest 耗时 |    耗时减少 |
+| ---------------------------------------------------------------------- | -------------------- | ------------------------------------ | ---------: | --------------------: | ----------: |
+| [Redpanda Console](https://github.com/redpanda-data/console/pull/2619) | Vitest v4（`forks`） | 完整集成测试套件，本地热缓存         |   97.81 秒 | 27.49 秒（`threads`） |     **72%** |
+| [Geti](https://github.com/open-edge-platform/geti/pull/7803)           | Vitest v5（`forks`） | 237 个文件、1,708 个测试             |   77.22 秒 |   34.80 秒（`forks`） |     **55%** |
+| [SEED Design](https://github.com/daangn/seed-design/pull/2889)         | Vitest v5（`forks`） | 40 个 Lynx 包、1,846 个测试，CI 记录 |  126.05 秒 |   77.04 秒（`forks`） |  **约 39%** |
+| [Khan Academy Perseus](https://github.com/Khan/perseus/pull/4591)      | Jest v30             | 完整测试套件，本地                   |   56–74 秒 | 约 39 秒（`vmForks`） | **30%–47%** |
+
+</MdOnly>
+
+以上为各项目迁移 PR 中基于当时配置与版本的测量或 CI 记录（[Redpanda Console #2619](https://github.com/redpanda-data/console/pull/2619)、[Geti #7803](https://github.com/open-edge-platform/geti/pull/7803)、[SEED Design #2889](https://github.com/daangn/seed-design/pull/2889)、[Khan Academy Perseus #4591](https://github.com/Khan/perseus/pull/4591)），不同项目的实际收益会有所差异。
+
+除了提速，这些迁移也在实际工程中简化了测试链路：
+
+- **Redpanda Console**：用 Rstest 覆盖集成测试、Module Federation 远程模块测试与 Playwright E2E，并纳入 CI。
+- **Daangn SEED Design**：40 个 Lynx 包统一复用已有的 `pluginReactLynx` 编译插件，不再需要为测试侧单独维护适配层。
+- **Physical AI Studio**（[PR #1298](https://github.com/open-edge-platform/physical-ai-studio/pull/1298)）：复用 Rsbuild 构建配置，移除了测试侧的 Vite 依赖。
+
+## 为什么要做 Rstest \{#why-rstest}
+
+随着 Rspack 在越来越多的项目中使用，我们观察到，一些项目虽然已经用 Rspack 构建应用，测试仍需另行接入 Jest、Vitest 等框架。测试中需要单独维护一套模块解析、代码转换和插件配置。项目配置变化时，构建与测试也需要分别调整。
+
+测试执行还有自己的性能成本。运行断言之前，测试框架需要解析和转换依赖、加载测试环境。项目规模越大，这些准备工作涉及的模块就可能越多，而已有的 Rspack 构建能力尚未直接用于这条测试流程。
+
+这促使我们尝试用 Rspack 构建测试框架：让构建和测试共享已有的配置与插件能力，也让测试能够利用 Rspack 对依赖图的分析和优化。Rstest 就是在这一思路下诞生的。
+
+## 基于 Rspack 构建的测试执行 \{#rspack-powered-execution}
+
+与运行时按需转换文件的测试框架不同，Rstest 采用了基于 Bundle 的测试架构：以测试文件为入口，由 Rspack 分析依赖图、编译并优化测试产物，最后交由测试运行时执行。将模块处理前移到构建阶段后，测试可以直接复用 Rspack 的构建优化，减少运行时加载开销。
+
+<img
+  src="/blog/announcing-1-0/execution-model.png"
+  alt="Runtime transformation 与 Rstest Bundle 执行流程对比"
+  className="rstest-light-only"
+/>
+<img
+  src="/blog/announcing-1-0/execution-model-dark.png"
+  alt="Runtime transformation 与 Rstest Bundle 执行流程对比"
+  className="rstest-dark-only"
+/>
+
+统一导出入口（barrel file）是典型受益场景。当测试只用到入口重导出的少数函数，且满足无副作用条件时，Rspack 会跳过未使用的依赖分支并通过 tree-shaking 移除无用代码。在包含 3,233 个模块的 barrel 导入基准中：
+
+<WebOnly>
+  <BenchBars
+    groups={[
+      {
+        label: 'Large (3,233 modules)',
+        bars: [
+          { label: '关闭 barrel 优化', value: 1.47 },
+          {
+            label: '开启 barrel 优化',
+            value: 0.487,
+            highlight: true,
+            note: '-66.9%',
+          },
+        ],
+      },
+    ]}
+  />
+</WebOnly>
+
+<MdOnly>
+
+| 配置             |    总耗时 |       变化 |
+| ---------------- | --------: | ---------: |
+| 关闭 barrel 优化 |    1.470s |          — |
+| 开启 barrel 优化 | ⚡ 0.487s | **-66.9%** |
+
+</MdOnly>
+
+测试环境同样受益于构建预打包（prebundle）。Rstest 在 worker 加载前将 `jsdom` / `happy-dom` 及其可打包依赖构建为 ESM Bundle，省去运行时逐文件加载。在 100 个文件、1,000 个测试的基准中，`jsdom` 耗时减少 **37.8%**，`happy-dom` 减少 **53.0%**（详见 [Rstest 0.12 发布博客](/blog/announcing-0-12#prebundle)）。
+
+在 [rstackjs/rstest-benchmarks](https://github.com/rstackjs/rstest-benchmarks/actions/runs/51500700625) 的跨框架冷缓存测试中，Rstest 在依赖图复杂、文件数较多的场景下耗时优势明显：
+
+<WebOnly>
+  <img
+    src="/blog/announcing-1-0/benchmark-frameworks-time.png"
+    alt="跨框架冷缓存执行耗时对比（Barrel 与 Many files）"
+    className="rstest-light-only"
+  />
+  <img
+    src="/blog/announcing-1-0/benchmark-frameworks-time-dark.png"
+    alt="跨框架冷缓存执行耗时对比（Barrel 与 Many files）"
+    className="rstest-dark-only"
+  />
+</WebOnly>
+
+<MdOnly>
+
+| 场景       | Rstest (vmForks) | Jest + SWC | Vitest (vmForks) | Rstest (forks) | Vitest (forks) |
+| ---------- | ---------------: | ---------: | ---------------: | -------------: | -------------: |
+| Barrel     |        **0.59s** |      11.2s |            14.0s |      **1.43s** |          10.1s |
+| Many files |        **4.07s** |      5.65s |            8.47s |      **17.1s** |          28.9s |
+
+</MdOnly>
+
+在极小规模或热缓存场景下各框架耗时接近，完整冷热缓存与内存报告见 [rstest-benchmarks](https://github.com/rstackjs/rstest-benchmarks)。
+
+## 复用项目已有的构建配置 \{#reuse-build-config}
+
+Rstest 通过 `extends` 接入配置适配器，直接复用项目已有的路径别名、编译选项和插件配置。Rsbuild、Rslib 和 Rspack 项目可直接使用官方适配器（以 [@rstest/adapter-rsbuild](https://github.com/web-infra-dev/rstest/tree/main/packages/adapter-rsbuild) 为例）：
+
+<img
+  src="/blog/announcing-1-0/config-reuse.png"
+  alt="通过配置适配器复用 Rsbuild 构建配置"
+  className="rstest-light-only"
+/>
+<img
+  src="/blog/announcing-1-0/config-reuse-dark.png"
+  alt="通过配置适配器复用 Rsbuild 构建配置"
+  className="rstest-dark-only"
+/>
+
+适配器按需提取兼容的编译配置，本地测试选项仍可按需覆盖。使用其他工具链或跨端框架的项目，也可以通过 `ExtendConfigFn` 编写自定义适配器或共享预设（例如 Daangn SEED Design 为 40 个 Lynx 包统一复用了 `pluginReactLynx`），或直接独立配置 Rstest。
+
+> 请参考[配置适配器](/guide/advanced/adapters)了解更多。
+
+## 从单元测试到完整应用验证 \{#from-unit-to-e2e}
+
+Rstest 提供断言、Mock、快照、生命周期钩子、多项目测试和代码覆盖率等常用能力，并支持按场景切换 Node.js、jsdom、happy-dom 或真实浏览器环境，覆盖从单元测试到完整应用验证。
+
+### 在真实浏览器中测试组件
+
+涉及真实浏览器 API、CSS 布局或原生交互（如文本选区、拖拽）时，可使用 Browser Mode 在 Playwright 启动的 Chromium、Firefox 或 WebKit 中直接运行测试。结合 Rsbuild 插件与 [@rstest/browser-react](https://github.com/web-infra-dev/rstest/tree/main/packages/browser-react)，可直接测试 React 组件、Hook 与 hydration，同时也支持 Vanilla JS/TS 和 Web Components。
+
+- **交互、断言与 Mock**：提供 Playwright 风格的 [Locator API](/api/runtime-api/browser-mode/locator) 和自动重试的 DOM 断言（[`expect.element`](/api/runtime-api/browser-mode/assertion)），并继续支持 `rs.mock` 模块 Mock 与代码覆盖率收集。
+- **多浏览器与多 viewport**：通过 [`browser.instances`](/config/test/browser#instances) 在同一项目中运行多个浏览器和不同设备 viewport，共用一次构建，不会重复打包。
+- **截图对比与 Browser UI 调试**：支持 [`toMatchScreenshot`](/api/runtime-api/browser-mode/assertion#toMatchScreenshot) 截图对比；本地可在 Browser UI 中实时预览页面、按文件或用例重跑并切换设备 viewport，截图断言失败时直接高亮变化区域并查看像素级 diff。
+
+<div
+  style={{
+    width: '100%',
+    borderRadius: 8,
+    overflow: 'hidden',
+    aspectRatio: '16 / 9',
+  }}
+>
+  <video
+    src="https://assets.rspack.rs/rstest/assets/browser-mode-intro-v2.mp4#t=0.5"
+    controls
+    playsInline
+    preload="metadata"
+    style={{ width: '100%', height: '100%', display: 'block' }}
+  />
+</div>
+
+> 请参考[浏览器模式](/guide/browser-testing)了解更多。
+
+### Module Federation 测试
+
+Rstest 配合 [@module-federation/rstest](https://github.com/module-federation/core)，可在 Node.js、jsdom 和 Browser Mode 中直接加载真实构建的 Module Federation 生产者，验证远程模块加载、共享依赖解析与运行时行为：
+
+```ts filename="remote-provider.test.ts"
+import { expect, test } from '@rstest/core';
+
+test('calls the federated formatPrice module', async () => {
+  const { default: formatPrice } = await import('remote/formatPrice');
+
+  expect(formatPrice(1250)).toBe('$12.50');
+});
+```
+
+生产者继续使用自身构建流程（如 Rslib），消费者测试则直接按远程模块标识符导入断言，也可结合 Browser Mode 在真实浏览器中验证远程组件。Redpanda Console 已将这类测试纳入日常 CI，用于验证远程应用的加载与渲染。
+
+> 请参考[模块联邦测试](/guide/advanced/module-federation)了解更多。
+
+### 与 Playwright 集成，测试完整应用
+
+通过 [@rstest/playwright](https://github.com/web-infra-dev/rstest/tree/main/packages/playwright)，开发者可在 Rstest 中直接使用 Playwright 的 `page`、`context` 等 fixtures 与页面断言，验证本地服务或已部署应用的完整流程：
+
+```ts filename="e2e.test.ts"
+import { expect, test } from '@rstest/playwright';
+
+test('page title', async ({ page }) => {
+  await page.goto('https://example.com');
+
+  await expect(page).toHaveTitle(/Example/);
+  await expect(page.locator('h1')).toHaveText('Example Domain');
+});
+```
+
+单元测试与 E2E 测试共享同一套 runner、配置和报告流程。排查失败时可按需开启 Playwright trace（默认关闭），结合 `trace.zip` 与调试摘要定位页面问题。
+
+> 请参考 [E2E 测试](/guide/basic/e2e-testing)了解更多。
+
+## Agent 友好的测试体验 \{#agent-friendly-testing}
+
+随着 Coding Agent 越来越多地参与日常开发，测试反馈是否清晰、迁移和排查是否顺手，同样影响着开发效率。
+
+在 Agent 环境中运行时，Rstest 会自动启用面向 Agent 设计的 [Markdown Reporter](/guide/basic/reporters#markdown-reporter)（也可通过 `--reporters=md` 显式启用），以结构化的 Markdown 输出测试结果与失败复现命令，减少冗余输出与 Token 消耗，让 Agent 更快定位并修复问题。
+
+同时，我们在 [rstackjs/agent-skills](https://github.com/rstackjs/agent-skills) 提供了官方 Agent Skills，覆盖迁移、编写与排查等常见测试场景：
+
+- [migrate-to-rstest](https://github.com/rstackjs/agent-skills#migrate-to-rstest)：自动识别现有 Jest 或 Vitest 配置并辅助完成迁移。
+- [rstest-best-practices](https://github.com/rstackjs/agent-skills#rstest-best-practices)：提供 Rstest 配置与测试编写的最佳实践。
+- [rstest-debugging](https://github.com/rstackjs/agent-skills#rstest-debugging)：辅助排查测试异常与性能瓶颈。
+
+此外，Rstest 官网还提供预设的安装与迁移 Prompt、[llms.txt](https://rstest.rs/llms.txt) / [llms-full.txt](https://rstest.rs/llms-full.txt) 以及每个页面的 Markdown 版本，方便按需将最新文档提供给 Agent。
+
+> 请参考 [AI 使用指南](/guide/start/ai)了解更多。
+
+## 迈向稳定的 1.0 \{#towards-stable-1-0}
+
+在扩展集成方面，Reporter API 正式稳定（[#1875](https://github.com/web-infra-dev/rstest/pull/1875)），`@rstest/core/api` 类型与配置覆盖机制也已完成定稿（[#2326](https://github.com/web-infra-dev/rstest/pull/2326)），方便编辑器扩展、CI 平台和团队内部工具长期接入。
+
+在执行效率与内存方面，1.0 也有明显提升：
+
+<WebOnly>
+  <img
+    src="/blog/announcing-1-0/benchmark-v1-upgrade.png"
+    alt="Rstest 0.12.6 到 1.0.0 的执行耗时与峰值内存对比"
+    className="rstest-light-only"
+  />
+  <img
+    src="/blog/announcing-1-0/benchmark-v1-upgrade-dark.png"
+    alt="Rstest 0.12.6 到 1.0.0 的执行耗时与峰值内存对比"
+    className="rstest-dark-only"
+  />
+</WebOnly>
+
+<MdOnly>
+
+| 场景            | 耗时（0.12.6 → 1.0.0） |   耗时变化 | 峰值内存（0.12.6 → 1.0.0） |   内存变化 |
+| --------------- | ---------------------: | ---------: | -------------------------: | ---------: |
+| Barrel（large） |      1.56s → **1.33s** | **-14.8%** |      144 MiB → **138 MiB** |      -3.7% |
+| Many files      |    16.39s → **13.73s** | **-16.2%** |      222 MiB → **202 MiB** |  **-9.1%** |
+| Module graph    |      3.96s → **3.45s** | **-13.0%** |      285 MiB → **241 MiB** | **-15.2%** |
+| React + jsdom   |      9.36s → **8.90s** |      -4.9% |      608 MiB → **424 MiB** | **-30.4%** |
+| Vue + jsdom     |      5.80s → **5.12s** | **-11.7%** |      599 MiB → **393 MiB** | **-34.3%** |
+
+</MdOnly>
+
+完整对比见 [rstest-benchmarks](https://github.com/rstackjs/rstest-benchmarks/actions/runs/51500730147)。
+
+## 开始使用 \{#getting-started}
+
+- **新项目接入**：参考[快速开始](/guide/start/quick-start)选择 Node.js、DOM 或浏览器环境；Rstack 项目可通过[配置适配器](/guide/advanced/adapters)直接复用构建配置。
+- **从 0.x 升级**：将 `@rstest/*` 依赖更新至 `1.0.0` 即可，详见[升级指南](/guide/basic/upgrade-rstest)与 [v1.0.0 release notes](https://github.com/web-infra-dev/rstest/releases/tag/v1.0.0) 中的完整变更与不兼容说明。
+- **从已有框架迁移**：参考 [Jest 迁移指南](/guide/migration/jest) 与 [Vitest 迁移指南](/guide/migration/vitest) 了解配置与 API 差异。
+- **使用 Coding Agent**：参考 [AI 使用指南](/guide/start/ai)，使用预设 Prompt 或官方 Skills 快速接入与迁移。
+
+## 下一步 \{#whats-next}
+
+接下来，我们将继续优化大型项目的执行效率与内存表现，探索 Bundle 模式与运行时动态加载的结合，在保留依赖图优化收益的同时支持更灵活的模块加载；同时完善类型测试，持续改进浏览器测试与失败诊断体验。
+
+欢迎通过 [GitHub Issues](https://github.com/web-infra-dev/rstest/issues) 分享迁移中的兼容性问题和实际项目性能瓶颈，帮助我们持续改进。
+
+## 致谢 \{#acknowledgements}
+
+走到 1.0，我们要特别感谢以下开源项目与团队：
+
+- **[Jest](https://jestjs.io/)**：从零配置体验、断言与生命周期 API，到模块 Mock、Fake Timers 与快照测试，Jest 塑造了前端社区最熟悉的一套测试习惯，也让开发者上手 Rstest 时几乎不需要重新学习。感谢 Jest 团队与贡献者十余年来的维护。
+- **[Vitest](https://vitest.dev/)**：把现代构建工具与测试体验结合得很自然，在 API 设计、ESM 与 TypeScript 支持以及 Browser Mode 上做了大量扎实的工作。也特别感谢 Vitest 维护了 `@vitest/expect`、`@vitest/snapshot` 等独立包，让 Rstest 可以直接复用成熟的断言与快照能力，而不必从零实现；在 API 兼容和 Browser Mode 交互上，Rstest 也从 Vitest 学到了很多。感谢 Vitest 团队与社区贡献者。
+- **[Playwright](https://playwright.dev/)**：提供了稳定的跨浏览器自动化引擎、自动等待的 Locator 与 Trace 调试能力，让真实浏览器组件测试和 E2E 验证落到了实处。Rstest 的 Browser Mode 与 `@rstest/playwright` 都直接构建在 Playwright 之上。感谢 Playwright 团队的持续投入。
+
+同时也感谢每一位参与早期试用、提交 PR、反馈问题并在真实项目中完成迁移的开发者，是这些真实场景帮我们把 Rstest 一步步打磨到了 1.0。

@@ -1,14 +1,16 @@
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { originalPositionFor, TraceMap } from '@jridgewell/trace-mapping';
+import { dirname, isAbsolute, join } from 'pathe';
 import type { Colors } from 'picocolors/types';
 import { type StackFrame, parse as stackTraceParse } from 'stacktrace-parser';
 import type { SerializedError, GetSourcemap } from '../types';
 import { type CodeFrameWindow, generateCodeFrame } from './codeFrame';
-import { globalApis } from './constants';
+import { globalApis, TEMP_RSTEST_OUTPUT_DIR } from './constants';
 import { walkErrorTree } from './errorTree';
-import { isRelativePath } from './helper';
+import { isRelativePath, isSubPath } from './helper';
 import { color, formatErrorText, isDebug, logger } from './logger';
 import { getAggregateErrors } from './isError';
 import { formatTestPath } from './testFiles';
@@ -254,9 +256,41 @@ function printStack(stackFrames: StackFrame[], rootPath: string) {
   if (stackFrames.length) logger.stderr('');
 }
 
-export const stackIgnores: RegExp[] = [
+type StackIgnore = RegExp | ((file: string) => boolean);
+
+const createCoreDistFilter = (): ((file: string) => boolean) | undefined => {
+  try {
+    const packageRoot = dirname(
+      createRequire(import.meta.url).resolve('@rstest/core/package.json'),
+    );
+    const distDir = join(packageRoot, 'dist');
+    // Exclude `dist/.rstest-temp/` so tests compiled inside `packages/core` still
+    // reach sourcemap resolution before stack filtering.
+    const tempDir = join(packageRoot, TEMP_RSTEST_OUTPUT_DIR);
+    return (file) =>
+      isAbsolute(file) && isSubPath(distDir, file) && !isSubPath(tempDir, file);
+  } catch {
+    return undefined;
+  }
+};
+
+const isCoreDistFile = createCoreDistFilter();
+
+const isIgnoredFile = (
+  file: string,
+  ignore: readonly StackIgnore[],
+): boolean => {
+  const normalized = file.replace(/\\/g, '/');
+  return ignore.some((entry) =>
+    typeof entry === 'function'
+      ? entry(normalized)
+      : Boolean(normalized.match(entry)),
+  );
+};
+
+export const stackIgnores: StackIgnore[] = [
   /\/@rstest\/core/,
-  /rstest\/packages\/core\/dist/,
+  ...(isCoreDistFile ? [isCoreDistFile] : []),
   /node_modules\/chai/,
   /node_modules\/@vitest\/expect/,
   /node_modules\/@vitest\/snapshot/,
@@ -321,7 +355,7 @@ export async function parseErrorStacktrace({
   fullStack?: boolean;
   stack: string;
   getSourcemap?: GetSourcemap;
-  ignore?: RegExp[];
+  ignore?: readonly StackIgnore[];
 }): Promise<StackFrame[]> {
   // Cache TraceMap per file to avoid redundant VLQ decoding when multiple
   // stack frames originate from the same source file.
@@ -333,7 +367,7 @@ export async function parseErrorStacktrace({
       .filter((frame) => {
         if (fullStack) return true;
         const file = normalizeFilePath(frame.file);
-        return Boolean(file && !ignore.some((entry) => file.match(entry)));
+        return Boolean(file && !isIgnoredFile(file, ignore));
       })
       .map(async (frame) => {
         const file = normalizeFilePath(frame.file);
@@ -383,15 +417,10 @@ export async function parseErrorStacktrace({
   return fullStack
     ? stackFrames
     : stackFrames.filter((frame) => {
-        if (!frame.file) {
+        if (!frame.file || isHttpLikeFile(frame.file)) {
           return false;
         }
 
-        if (isHttpLikeFile(frame.file)) {
-          return false;
-        }
-
-        const normalizedFile = frame.file.replace(/\\/g, '/');
-        return !ignore.some((entry) => normalizedFile.match(entry));
+        return !isIgnoredFile(frame.file, ignore);
       });
 }

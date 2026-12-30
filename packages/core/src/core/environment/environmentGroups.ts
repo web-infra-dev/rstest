@@ -28,10 +28,8 @@ const stableJson = (value: unknown): string => {
 export const formatEnvironmentName = (name: string): string =>
   name.replace(/[^a-zA-Z0-9\-_$]/g, '_');
 
-export const formatGroupName = (
-  projectName: string,
-  groupIndex: number,
-): string => `${projectName}-environment-${groupIndex}`;
+const formatGroupName = (projectName: string, groupIndex: number): string =>
+  `${projectName}-environment-${groupIndex}`;
 
 export const getSourceEnvironmentName = (
   project: InternalProjectContext,
@@ -40,6 +38,65 @@ export const getSourceEnvironmentName = (
 
 export const getSourceProjectName = (project: InternalProjectContext): string =>
   project._environmentGroup?.sourceProjectName ?? project.name;
+
+type ReservedGroupNames = {
+  projectNames: Set<string>;
+  environmentNames: Set<string>;
+};
+
+export const createReservedGroupNames = (
+  projects: readonly InternalProjectContext[],
+): ReservedGroupNames => {
+  const projectNames = new Set<string>();
+  const environmentNames = new Set<string>();
+
+  for (const project of projects) {
+    const sourceProjectName = getSourceProjectName(project);
+    projectNames.add(project.name);
+    projectNames.add(sourceProjectName);
+    environmentNames.add(project.environmentName);
+    environmentNames.add(formatEnvironmentName(project.name));
+    environmentNames.add(getSourceEnvironmentName(project));
+    environmentNames.add(formatEnvironmentName(sourceProjectName));
+  }
+
+  return { projectNames, environmentNames };
+};
+
+export const allocateDerivedGroupName = (
+  projectName: string,
+  reserved: ReservedGroupNames,
+): { name: string; environmentName: string } => {
+  let groupIndex = 1;
+  while (true) {
+    const name = formatGroupName(projectName, groupIndex);
+    const environmentName = formatEnvironmentName(name);
+    if (
+      !reserved.projectNames.has(name) &&
+      !reserved.environmentNames.has(environmentName)
+    ) {
+      reserved.projectNames.add(name);
+      reserved.environmentNames.add(environmentName);
+      return { name, environmentName };
+    }
+    groupIndex += 1;
+  }
+};
+
+// Environment names are reserved globally before splitting; fail fast on a
+// duplicate key instead of silently overwriting another project's entries.
+export const setEntriesCacheEntry = (
+  entriesCache: Map<string, ProjectEntries>,
+  environmentName: string,
+  entries: ProjectEntries,
+): void => {
+  if (entriesCache.has(environmentName)) {
+    throw new Error(
+      `Duplicate environment name "${environmentName}" while building project entries.`,
+    );
+  }
+  entriesCache.set(environmentName, entries);
+};
 
 export const hasEntries = (
   entriesCache: Map<string, ProjectEntries>,
@@ -95,10 +152,12 @@ const readEnvironmentComments = async (
 export const groupProjectEntriesByEnvironment = async ({
   entriesCache,
   projects,
+  reservedProjects = [],
   ignoreInvalidEnvironmentComments = false,
 }: {
   entriesCache: Map<string, ProjectEntries>;
   projects: InternalProjectContext[];
+  reservedProjects?: readonly InternalProjectContext[];
   ignoreInvalidEnvironmentComments?: boolean;
 }): Promise<{
   entriesCache: Map<string, ProjectEntries>;
@@ -107,6 +166,10 @@ export const groupProjectEntriesByEnvironment = async ({
 }> => {
   const groupedEntriesCache = new Map<string, ProjectEntries>();
   const groupedProjects: InternalProjectContext[] = [];
+  const reservedNames = createReservedGroupNames([
+    ...projects,
+    ...reservedProjects,
+  ]);
   let changed = false;
 
   for (const project of projects) {
@@ -129,7 +192,11 @@ export const groupProjectEntriesByEnvironment = async ({
     const projectEntryItems = Object.entries(projectEntries.entries);
     if (projectEntryItems.length === 0) {
       groupedProjects.push(project);
-      groupedEntriesCache.set(project.environmentName, projectEntries);
+      setEntriesCacheEntry(
+        groupedEntriesCache,
+        project.environmentName,
+        projectEntries,
+      );
       continue;
     }
     const baseEnvironmentKey = getProjectEnvironmentKey(project);
@@ -176,12 +243,15 @@ export const groupProjectEntriesByEnvironment = async ({
 
     if (!needsSplit) {
       groupedProjects.push(project);
-      groupedEntriesCache.set(project.environmentName, projectEntries);
+      setEntriesCacheEntry(
+        groupedEntriesCache,
+        project.environmentName,
+        projectEntries,
+      );
       continue;
     }
 
     changed = true;
-    let groupIndex = 0;
     const sourceEnvironmentName = getSourceEnvironmentName(project);
     const sourceProjectName = getSourceProjectName(project);
     const baseTestEnvironment =
@@ -192,12 +262,9 @@ export const groupProjectEntriesByEnvironment = async ({
       : groups.keys().next().value;
     for (const [key, group] of groups) {
       const isBaseEnvironment = key === baseEnvironmentKey;
-      const groupName = isBaseEnvironment
-        ? project.name
-        : formatGroupName(project.name, (groupIndex += 1));
-      const environmentName = isBaseEnvironment
-        ? project.environmentName
-        : formatEnvironmentName(groupName);
+      const { name: groupName, environmentName } = isBaseEnvironment
+        ? { name: project.name, environmentName: project.environmentName }
+        : allocateDerivedGroupName(project.name, reservedNames);
 
       group.config.name = groupName;
 
@@ -220,7 +287,7 @@ export const groupProjectEntriesByEnvironment = async ({
         _globalSetups:
           project._globalSetups || key !== globalSetupEnvironmentKey,
       });
-      groupedEntriesCache.set(environmentName, {
+      setEntriesCacheEntry(groupedEntriesCache, environmentName, {
         ...projectEntries,
         entries: group.entries,
       });

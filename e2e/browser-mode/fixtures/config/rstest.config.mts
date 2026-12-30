@@ -65,6 +65,17 @@ const modifyBrowserRstestConfigPlugin = (): RsbuildPlugin => ({
         __GET_RSTEST_CONFIG_BROWSER_ENABLED__: JSON.stringify(
           rstestConfig?.browser?.enabled,
         ),
+        __GET_RSTEST_CONFIG_BROWSER_HEADLESS__: JSON.stringify(
+          rstestConfig?.browser?.headless,
+        ),
+        __GET_RSTEST_CONFIG_BROWSER_SCREENSHOT_FAILURES__: JSON.stringify(
+          rstestConfig?.browser?.screenshotFailures,
+        ),
+        __EXPECTED_BROWSER_HEADLESS__: JSON.stringify(
+          process.env.RSTEST_E2E_EXPECT_HEADLESS === undefined
+            ? null
+            : process.env.RSTEST_E2E_EXPECT_HEADLESS === 'true',
+        ),
         __GET_RSTEST_CONFIG_INCLUDE__: JSON.stringify(rstestConfig?.include),
         __GET_RSTEST_CONFIG_POOL__: JSON.stringify(poolType),
         __MODIFY_RSTEST_CONFIG_DEFINE__: JSON.stringify('modified-value'),
@@ -77,7 +88,7 @@ export default defineConfig({
   browser: {
     enabled: true,
     provider: 'playwright',
-    headless: true,
+    ...(process.env.RSTEST_E2E_OMIT_BROWSER_HEADLESS ? {} : { headless: true }),
     port: process.env.RSTEST_E2E_SERVER_PORT
       ? Number(process.env.RSTEST_E2E_SERVER_PORT)
       : BROWSER_PORTS.config,

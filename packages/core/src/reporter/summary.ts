@@ -34,7 +34,11 @@ import {
   TEST_DELIMITER,
 } from '../utils';
 import { getFileSummary } from '../utils/testSummary';
-import { formatBuildTime, getRetryErrorLabel } from './utils';
+import {
+  formatAttachmentLabel,
+  formatBuildTime,
+  getRetryErrorLabel,
+} from './utils';
 
 const identity = (text: string): string => text;
 
@@ -44,8 +48,8 @@ const statusCountStyle = {
   ansi: {
     failed: (text: string) => color.bold(color.red(text)),
     passed: (text: string) => color.bold(color.green(text)),
-    skipped: color.yellow,
-    todo: color.gray,
+    skipped: (text: string) => color.yellow(text),
+    todo: (text: string) => color.gray(text),
   },
   plain: {
     failed: identity,
@@ -140,11 +144,8 @@ const printSnapshotSummaryLog = (
   }
 };
 
-export const TestFileSummaryLabel: string = color.gray(
-  'Test Files'.padStart(11),
-);
-export const TestSummaryLabel: string = color.gray('Tests'.padStart(11));
-export const DurationLabel: string = color.gray('Duration'.padStart(11));
+export const summaryLabel = (label: string): string =>
+  color.gray(label.padStart(11));
 
 export const formatInterruptedRun = (signal: NodeJS.Signals): string =>
   `Test run interrupted (${signal}).`;
@@ -176,12 +177,12 @@ export const printSummaryLog = ({
   printSnapshotSummaryLog(snapshotSummary, rootPath);
   if (!interruptedBy || results.length) {
     logger.log(
-      `${TestFileSummaryLabel} ${formatStatusCounts(getFileSummary(results), 'ansi')}`,
+      `${summaryLabel('Test Files')} ${formatStatusCounts(getFileSummary(results), 'ansi')}`,
     );
   }
   if (!interruptedBy || summary.tests.total) {
     logger.log(
-      `${TestSummaryLabel} ${formatStatusCounts(summary.tests, 'ansi')}`,
+      `${summaryLabel('Tests')} ${formatStatusCounts(summary.tests, 'ansi')}`,
     );
   }
 
@@ -196,7 +197,7 @@ export const printSummaryLog = ({
     ? formatBuildTime(duration)
     : prettyTime(duration.buildTime);
   logger.log(
-    `${DurationLabel} ${prettyTime(duration.totalTime)} ${color.gray(`(build ${buildTime}, tests ${prettyTime(duration.testTime)})`)}`,
+    `${summaryLabel('Duration')} ${prettyTime(duration.totalTime)} ${color.gray(`(build ${buildTime}, tests ${prettyTime(duration.testTime)})`)}`,
   );
   logger.log('');
 };
@@ -265,6 +266,15 @@ export const printSummaryErrorLogs = async ({
         }
         await printError(error, getSourcemap, rootPath);
       }
+    }
+
+    if (test.attachments?.length) {
+      for (const attachment of test.attachments) {
+        logger.stderr(
+          `${color.dim(`  Attachment [${formatAttachmentLabel(attachment)}]:`)} ${attachment.relativePath}`,
+        );
+      }
+      logger.stderr('');
     }
   }
 

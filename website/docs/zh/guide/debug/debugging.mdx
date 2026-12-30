@@ -92,7 +92,7 @@ npx rstest run --pool.execArgv=--inspect-brk --pool.maxWorkers=1 --testTimeout=0
 npx rstest run --browser.headless=false
 ```
 
-当 `browser.headless` 为 `true`（CI 默认值）时，测试失败会自动将 PNG 截图保存到 `.rstest/screenshots/`，可通过 [`browser.screenshotFailures`](/config/test/browser#screenshotfailures) 关闭。
+当 `browser.headless` 为 `true`（CI、AI Agent 或无图形界面的 Linux 环境的默认值）时，测试失败会自动将 PNG 截图保存到 `.rstest/screenshots/`，可通过 [`browser.screenshotFailures`](/config/test/browser#screenshotfailures) 关闭。
 
 ## 调试异步泄漏与内存
 

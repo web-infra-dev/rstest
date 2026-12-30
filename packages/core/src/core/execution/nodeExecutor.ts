@@ -245,6 +245,7 @@ export function createNodeExecutor(
   let didClose = false;
   let interrupted = false;
   let cancelPendingBuilds: (() => void) | undefined;
+  const prebundleAbortController = new AbortController();
   // When a dev compile starts. Paired with the compile's end into a completed
   // span below; on its own it is not a build time, because cycles are queued
   // and the wait for the queue is not build work.
@@ -281,7 +282,31 @@ export function createNodeExecutor(
   > => {
     const { nodeProjectsToRun: projects, entriesCache } = getPlan();
     await validateRunDependencies();
-    const pool = await createPool({ context });
+    const { rss } = getTraceRun();
+    if (rss) {
+      const compiling = new Set<string>();
+      const recordCompile = (
+        name: string,
+        event: 'compile:start' | 'compile:end',
+      ) => {
+        if (event === 'compile:start') compiling.add(name);
+        else compiling.delete(name);
+        const project = getPlan().projects.find(
+          (p) => p.environmentName === name,
+        );
+        rss.record(event, {
+          project: project?.name ?? name,
+          compiling: compiling.size,
+        });
+      };
+      rsbuildInstance.onBeforeEnvironmentCompile(({ environment }) =>
+        recordCompile(environment.name, 'compile:start'),
+      );
+      rsbuildInstance.onAfterEnvironmentCompile(({ environment }) =>
+        recordCompile(environment.name, 'compile:end'),
+      );
+    }
+    const pool = await createPool({ context, rss });
     // The prebundle runs in a child process and `createRsbuildServer` does not
     // await the first compile, so build them together. Watch projects stay
     // prepared even before they have entries: adding a matching file must reuse
@@ -294,6 +319,8 @@ export function createNodeExecutor(
         projects,
         rootPath,
         compileCacheDir: pool.compileCacheDir,
+        awaitReady: isWatchMode,
+        signal: prebundleAbortController.signal,
         onPrebundle: timer.recordPrebundle,
       }),
       server: createRsbuildServer({
@@ -439,6 +466,21 @@ export function createNodeExecutor(
     };
     const runProjects = async () => {
       const pendingPlans = projects.map(async (p) => {
+        const [statsResult] = await Promise.all([
+          span(
+            'host:get-rsbuild-stats',
+            'host',
+            () =>
+              getRsbuildStats({
+                environmentName: p.environmentName,
+                fileFilters,
+              }),
+            { project: p.name, testPath: '<project>' },
+          ),
+          dispatchAsReady
+            ? testEnvironmentModules.readyFor(p.environmentName)
+            : Promise.resolve(undefined),
+        ]);
         const {
           assetNames,
           entries,
@@ -450,16 +492,7 @@ export function createNodeExecutor(
           diskSourceMapPaths,
           affectedEntries,
           deletedEntries,
-        } = await span(
-          'host:get-rsbuild-stats',
-          'host',
-          () =>
-            getRsbuildStats({
-              environmentName: p.environmentName,
-              fileFilters,
-            }),
-          { project: p.name, testPath: '<project>' },
-        );
+        } = statsResult;
 
         testStart ??= Date.now();
 
@@ -581,7 +614,13 @@ export function createNodeExecutor(
                     : undefined,
                 onTraceEvents: traceRun.onEvents,
                 traceSpan: span,
-                onEnqueued: () => markProjectEnqueued(p.environmentName),
+                onEnqueued: () => {
+                  traceRun.rss?.record('pool:enqueued', {
+                    project: p.name,
+                    files: sortedEntries.length,
+                  });
+                  markProjectEnqueued(p.environmentName);
+                },
               });
 
             return {
@@ -601,44 +640,64 @@ export function createNodeExecutor(
         return { p, finalEntries, execute };
       });
 
+      // Closing the dev server can leave an unfinished build's stats pending.
+      const cancelledBuild = new Promise<undefined>((resolve) => {
+        cancelPendingBuilds = () => resolve(undefined);
+        if (interrupted || didClose) cancelPendingBuilds();
+      });
+
       if (dispatchAsReady) {
         // A later build can fail with workers already running. Keep their
         // results and wait for them before closing the pool and running teardown.
         let buildsRemaining = pendingPlans.length;
-        // Closing the dev server can leave an unfinished build's stats pending.
-        const cancelledBuild = new Promise<undefined>((resolve) => {
-          cancelPendingBuilds = () => resolve(undefined);
-          if (interrupted || didClose) cancelPendingBuilds();
-        });
-        const results = await settleProjects(
-          pendingPlans.map(async (pending, index) => {
-            const environmentName = projects[index]!.environmentName;
-            try {
-              const plan = await Promise.race([
-                pending,
-                cancelledBuild,
-              ]).finally(() => {
-                if (--buildsRemaining === 0) runTimer?.finishBuild();
-              });
-              if (!plan || interrupted || didClose) return undefined;
-              const finishGroup = plan.finalEntries.length
-                ? runTimer?.startTestGroup()
-                : undefined;
+        try {
+          return await settleProjects(
+            pendingPlans.map(async (pending, index) => {
+              const environmentName = projects[index]!.environmentName;
+              // Prevent late build rejections from becoming unhandled if
+              // cancellation settles the race first.
+              void pending.catch(() => {});
               try {
-                return await plan.execute(plan.finalEntries);
+                const plan = await Promise.race([
+                  pending,
+                  cancelledBuild,
+                ]).finally(() => {
+                  if (--buildsRemaining === 0) runTimer?.finishBuild();
+                });
+                if (!plan || interrupted || didClose) return undefined;
+                const finishGroup = plan.finalEntries.length
+                  ? runTimer?.startTestGroup()
+                  : undefined;
+                try {
+                  return await plan.execute(plan.finalEntries);
+                } finally {
+                  finishGroup?.();
+                }
               } finally {
-                finishGroup?.();
+                markProjectEnqueued(environmentName);
               }
-            } finally {
-              markProjectEnqueued(environmentName);
-            }
-          }),
-        );
-        cancelPendingBuilds = undefined;
-        return results;
+            }),
+          );
+        } finally {
+          cancelPendingBuilds = undefined;
+        }
       }
 
-      const projectPlans = await Promise.all(pendingPlans);
+      const allReady = Promise.all([
+        Promise.all(pendingPlans),
+        testEnvironmentModules.readyAll(),
+      ]);
+      // Prevent late build rejections from becoming unhandled if cancellation
+      // settles the race first.
+      void allReady.catch(() => {});
+      let projectPlans: Awaited<(typeof pendingPlans)[number]>[];
+      try {
+        const ready = await Promise.race([allReady, cancelledBuild]);
+        if (!ready || interrupted || didClose) return;
+        [projectPlans] = ready;
+      } finally {
+        cancelPendingBuilds = undefined;
+      }
       if (
         onlyFailures &&
         !isWatchMode &&
@@ -663,7 +722,7 @@ export function createNodeExecutor(
       );
 
       // A run-start hook can yield to cancellation before setup or workers begin.
-      if (runStartFailure || didClose) return;
+      if (runStartFailure || interrupted || didClose) return;
       if (projectPlans.some(({ finalEntries }) => finalEntries.length)) {
         runTimer?.startTests();
       }
@@ -678,6 +737,10 @@ export function createNodeExecutor(
       throw error;
     });
     if (!returns || returns instanceof CompileFailedError) {
+      if (!isWatchMode) {
+        prebundleAbortController.abort();
+        await testEnvironmentModules.readyAll();
+      }
       const compileFailed = returns instanceof CompileFailedError;
       return {
         results: [],
@@ -699,6 +762,10 @@ export function createNodeExecutor(
         : [];
     const poolCloseErrors: Error[] = [];
     if (!isWatchMode) {
+      // Stop any prebundle child left behind by a failed or interrupted build
+      // before `pool.close()` removes `compileCacheDir`.
+      prebundleAbortController.abort();
+      await testEnvironmentModules.readyAll();
       // Release idle workers before finalize so their heaps do not overlap with
       // host coverage resolution, report generation, or sibling executors.
       try {
@@ -845,6 +912,7 @@ export function createNodeExecutor(
     }
     didClose = true;
     cancelPendingBuilds?.();
+    prebundleAbortController.abort();
     notifyCompileFailed = undefined;
     if (runDependencyValidationPromise) {
       await runDependencyValidationPromise.catch(() => undefined);
@@ -860,12 +928,18 @@ export function createNodeExecutor(
       runResources = undefined;
       runResourcesPromise = undefined;
       try {
-        await resources.pool.close();
+        // Wait for any aborted prebundle child to exit before `pool.close()`
+        // deletes `compileCacheDir`, so a probing child cannot recreate it.
+        await resources.testEnvironmentModules.readyAll();
       } finally {
         try {
-          await resources.closeServer();
+          await resources.pool.close();
         } finally {
-          await resources.testEnvironmentModules.cleanup();
+          try {
+            await resources.closeServer();
+          } finally {
+            await resources.testEnvironmentModules.cleanup();
+          }
         }
       }
     }
@@ -890,6 +964,7 @@ export function createNodeExecutor(
     interrupt: async () => {
       interrupted = true;
       cancelPendingBuilds?.();
+      prebundleAbortController.abort();
       runResources?.pool.interrupt();
     },
     close,

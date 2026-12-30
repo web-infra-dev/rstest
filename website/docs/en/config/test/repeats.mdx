@@ -28,7 +28,7 @@ export default defineConfig({
 });
 ```
 
-The priority from highest to lowest is: a test's [`TestOptions.repeats`](/api/runtime-api/test-api/test#testoptions) > its nearest `describe` default > the `run({ repeats })` option or CLI `--repeats` flag > the configuration value > the default `0`.
+The priority from highest to lowest is: a test's [`TestOptions.repeats`](/api/runtime-api/test-api/test#testoptions) > its nearest `describe` default > [`rs.setConfig({ repeats })`](/api/runtime-api/rstest/utilities#rssetconfig) <ApiMeta sup addedVersion="1.0.2" /> > the `run({ repeats })` option or CLI `--repeats` flag > the configuration value > the default `0`.
 
 Set `{ repeats: 0 }` on a test or suite to disable inherited repetition.
 

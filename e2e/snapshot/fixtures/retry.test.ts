@@ -6,6 +6,7 @@ it('retried test', { retry: 2 }, () => {
   attempts++;
   expect({ value: 'stable' }).toMatchSnapshot();
   expect('second').toMatchSnapshot();
+  expect('draft').toMatchDiffSnapshot('published');
   if (attempts === 1) {
     expect('only on the failed attempt').toMatchSnapshot();
   }

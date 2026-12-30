@@ -33,6 +33,7 @@ import {
   type TestEntryPathState,
 } from '../plugins/moduleCacheControl';
 import {
+  buildRsbuildEnvironments,
   getRsbuildEnvironmentConfig,
   initModifyRstestConfigHooks,
 } from '../config/modifyRstestConfig';
@@ -215,11 +216,9 @@ export const prepareRsbuild = async ({
         liveReload: false,
         writeToDisk,
       },
-      environments: Object.fromEntries(
-        projects.map((project) => [
-          project.environmentName,
-          getRsbuildEnvironmentConfig(project),
-        ]),
+      environments: buildRsbuildEnvironments(
+        projects,
+        getRsbuildEnvironmentConfig,
       ),
       plugins: [
         pluginBasic(context),
@@ -625,7 +624,8 @@ export const createRsbuildServer = async ({
       const getEntryPath = (file: string) =>
         file.startsWith(outputPath) ? file : getAssetPath(file);
 
-      for (const [entry, data] of Object.entries(manifest.entries)) {
+      for (const entry of Object.keys(manifest.entries)) {
+        const data = manifest.entries[entry]!;
         entryFiles[entry] = [
           ...(data.initial?.js || []),
           ...(data.async?.js || []),
@@ -676,7 +676,10 @@ export const createRsbuildServer = async ({
       // Per-asset size lookup for entrypoints that only report asset names.
       // Entrypoint-level `assetsSize`/`assets[].size` are optional in the rspack
       // stats types, but the top-level `assets[].size` is always present.
-      const assetSizes = new Map(assets!.map((a) => [a.name, a.size]));
+      const assetSizes = new Map<string, number>();
+      for (const asset of assets!) {
+        assetSizes.set(asset.name, asset.size);
+      }
 
       for (const entry of Object.keys(entrypoints!)) {
         const e = entrypoints![entry]!;

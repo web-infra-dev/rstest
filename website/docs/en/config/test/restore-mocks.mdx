@@ -12,6 +12,8 @@ Restore object methods replaced by `rs.spyOn()` before every test. Mock call his
 
 When `restoreMocks` is enabled, Rstest calls [rs.restoreAllMocks()](/api/runtime-api/rstest/mock-functions#rsrestoreallmocks) before each test.
 
+With `restoreMocks: true` and [`isolate: false`](/config/test/isolate), the `forks` and `threads` pools also restore spies after each file's cleanup callbacks. This prevents a spy from the previous file from overwriting a method installed by the next file's [`setupFiles`](/config/test/setup-files).
+
 import { Tab, Tabs } from '@theme';
 
 <Tabs defaultValue='rstest.config.ts'>

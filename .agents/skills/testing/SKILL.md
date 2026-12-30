@@ -99,7 +99,7 @@ Important:
 - Fixtures default to `headless: true` — no browser windows locally
 - Headed smoke tests are skipped locally by default (CI only)
 - To opt in locally: `cd e2e && RSTEST_E2E_RUN_HEADED=true pnpm test browser-mode/basic.test.ts`
-- Tests that launch Firefox are skipped unless `RSTEST_E2E_RUN_FIREFOX=true`; Rstest CI enables them after installing Firefox. Locally, install it with `pnpm exec playwright install firefox`, then opt in with `cd e2e && RSTEST_E2E_RUN_FIREFOX=true pnpm test browser-mode/multiBrowserRules.test.ts programmatic/index.test.ts`.
+- Tests that launch Firefox are skipped unless `RSTEST_E2E_RUN_FIREFOX=true`; Rstest CI enables them after installing Firefox. Locally, install it with `pnpm exec playwright install firefox`, then opt in with `cd e2e && RSTEST_E2E_RUN_FIREFOX=true pnpm test browser-mode/hybridHeaded.test.ts browser-mode/multiBrowserRules.test.ts browser-mode/viewport.test.ts programmatic/index.test.ts`.
 
 ### Browser E2E debugging
 
@@ -114,14 +114,20 @@ Important:
 
 ## Test behavior, not source shape
 
-Protect runtime invariants at the narrowest existing interface that exposes their observable result. Use integration or E2E coverage for cross-module orchestration. Do not add a production seam or abstraction solely to make an isolated unit test possible; use fakes or spies only when the code already has a natural interface for them.
+Protect runtime invariants at the narrowest existing interface that exposes their observable result. Use integration or E2E coverage for cross-module orchestration. Do not extract helpers, add hooks/exports, or complicate production code solely to make an isolated unit test possible; use fakes or spies only when the code already has a natural interface for them.
 
+- **Avoid test bloat**: when an E2E or integration test already proves the user-facing contract, do not stack redundant source-coupled unit tests on top of it. Prefer minimal smoke or built-artifact probes over noisy edge-case matrices.
+- **No redundant Browser E2E for isomorphic paths**: add Browser E2E only when browser runtime, transport, or protocol behavior differs from Node — do not duplicate Node-covered isomorphic logic in browser suites.
+- **No reflexive tests on deletions or covered refactors**: do not force new tests when deleting code or refactoring behavior already covered by existing tests.
+- **Loud-failing stubs, structural assertions & clean fixtures**: test stubs must fail loudly on unexpected calls or paths rather than silently succeeding; integration assertions should assert structured contracts rather than brittle upstream natural-language wording; never include personal AI-tool directory names (such as `.claude`) inside repository fixtures.
 - Treat first-party implementation source text as private. Do not add tests that read it and use regexes, strings, snapshots, or counts to pin helper names, call sites, imports, or control-flow shape; comments, formatting, and behavior-preserving refactors make those assertions lie.
 - Reading source is appropriate when that source is itself the runtime input under test, such as a raw injected module or a transform fixture. Inspecting emitted bundles and generated files as product outputs is also appropriate.
 
 ## Unit tests are OS-agnostic
 
-CI runs unit tests (the `ut` job) on ubuntu only; OS-specific coverage lives in the e2e job's cross-OS rows (`ubuntu`/`windows` on regular PRs, plus `macos` on `main`, `release:` PRs, and PRs labeled `ci:macos`). Enforced by the `rstest/os-agnostic-tests` rule in `rstack.config.mts` as part of `pnpm lint`; the rule itself is unit-tested by `scripts/lint/os-agnostic-rule.test.ts` (in the `lint` project).
+CI runs unit tests (the `ut` job) only on Ubuntu. Use e2e tests for OS-specific coverage. For macOS issues, prefer a focused local run on a Mac and use the `ci:macos` PR label when the local environment cannot cover the affected behavior.
+
+The `rstest-repo/os-agnostic-tests` rule in `rstack.config.mts` enforces this separation during `pnpm lint`. Its tests live in `scripts/lint/os-agnostic-rule.test.ts` (in the `lint` project).
 
 - Do not write unit tests whose behavior or expectations depend on the host OS (reading `process.platform`, `os.platform()`, etc.). CI would only ever exercise the Linux branch.
 - To cover platform-dependent code paths in a unit test, stub the platform for the test's duration so every branch runs deterministically on any host — see `withPlatform` in `packages/core/tests/core/related.test.ts`.

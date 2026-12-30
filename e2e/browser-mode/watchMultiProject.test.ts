@@ -87,7 +87,7 @@ describe('browser mode - watch with multiple projects', () => {
   it('lists only the sharded slice and skips shard-empty projects', async () => {
     const { cli, expectExecSuccess } = await runBrowserCliWithCwd(
       path.join(__dirname, 'fixtures', 'watch-multi-project'),
-      { command: 'list', args: ['--shard=1/4'] },
+      { command: 'list', args: ['--shard=1/4'], env: { DEBUG: 'rstest' } },
     );
 
     await expectExecSuccess();

@@ -1,6 +1,6 @@
 ---
 name: typescript
-description: 'TypeScript anti-slop guardrails. Use when writing or reviewing .ts, .tsx, and .mts files. Covers patterns that Biome, tsc, and rslint do not catch.'
+description: 'TypeScript anti-slop guardrails. Use when writing or reviewing .ts, .tsx, and .mts files. Covers patterns that rs fmt, tsc, and rs lint do not catch.'
 metadata:
   internal: true
 ---
@@ -71,7 +71,7 @@ if ('testName' in config) {
 
 ## 4. Minimize `any`
 
-`noExplicitAny` is **off** in this repository, so self-police. Prefer `unknown` + narrowing, or a generic, before reaching for `any`. Never let `any` leak into exported APIs, config types, or cross-package contracts.
+`@typescript-eslint/no-explicit-any` is **off** in this repository, so self-police. Prefer `unknown` + narrowing, or a generic, before reaching for `any`. Never let `any` leak into exported APIs, config types, or cross-package contracts.
 
 ## 5. No One-Use abstractions
 
@@ -93,40 +93,17 @@ Also avoid: interfaces with single implementations, factory functions that creat
 
 **Threshold:** extract when used in 3+ places, or when the extraction meaningfully shortens a complex function.
 
-## 6. No Catch-and-Rethrow without context
+## 6. No swallowing errors in `catch`
 
-If a `catch` block doesn't add information or recover, delete the `try/catch`.
-
-```typescript
-// wrong — catches and rethrows with just a message rewrite
-try {
-  await loadConfig(path);
-} catch (error) {
-  throw new Error(
-    `Failed to load: ${error instanceof Error ? error.message : error}`,
-  );
-}
-
-// right — use cause to preserve the chain
-try {
-  await loadConfig(path);
-} catch (error) {
-  throw new Error(`Failed to load config at ${path}`, { cause: error });
-}
-
-// also right — just don't catch if you add nothing
-await loadConfig(path);
-```
-
-Also avoid: bare rethrow (`catch (e) { throw e; }`), empty catch blocks, catch blocks that only `console.log`.
+`rs lint` already enforces `preserve-caught-error`, `no-empty`, and `no-useless-catch`. Also avoid `catch` blocks that only `console.log` or swallow errors without recovering.
 
 ## 7. Single source of truth — prevent drift
 
-When two declarations describe the same thing — types, constants, defaults, validation rules — one must derive from the other. Duplicating independently causes **drift**: they match today, diverge silently tomorrow. Derive via `extends`, `Pick`, `ReturnType`, `typeof`, `satisfies`, or simply importing the canonical definition.
+When two declarations describe the same thing — types, constants, defaults, validation rules — one must derive from the other. Duplicating independently causes **drift**: they match today, diverge silently tomorrow. Never hand-copy public option/API bags across CLI, `@rstest/core`, `@rstest/core/api`, or `@rstest/browser` — derive via `extends`, `Pick`, `Omit`, `ReturnType`, `typeof`, `satisfies`, or importing the canonical definition.
 
 ## 8. Search before creating utilities
 
-Before writing a helper function, search the codebase. If it exists, import it. If it exists but isn't exported, export it. Don't create a second `isObject()` or `normalizeSlashes()`.
+Before writing a helper function, search the codebase. If it exists, import it. If it exists but isn't exported, export it. Don't create a second `isError()` or `toError()`.
 
 ## 9. No Over-Engineered types
 
@@ -137,6 +114,5 @@ Before writing a helper function, search the codebase. If it exists, import it. 
 
 ## Repository conventions
 
-- Use `import type` for type-only imports.
 - Public config properties: use JSDoc with `@default`.
 - Preserve existing file-local patterns unless there is a clear bug or maintenance win.

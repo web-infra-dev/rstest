@@ -241,6 +241,7 @@ export async function runRstestCli({
   const exec = x(command, args, {
     ...options,
     nodeOptions: {
+      stdio: 'pipe',
       ...(options?.nodeOptions || {}),
       env: {
         ...baseEnv,

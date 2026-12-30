@@ -2,7 +2,7 @@
 
 Set up Rstest in a project that doesn't have a test runner configured yet. Pick the target, detect what it needs, install, verify.
 
-Rstest here means `@rstest/core`, the JavaScript testing framework powered by Rsbuild, not the Rust crate of the same name.
+Rstest here means `@rstest/core`, the JavaScript testing framework powered by Rspack. The Rust crate of the same name is unrelated.
 
 ## Prerequisite check
 

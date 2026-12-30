@@ -5,7 +5,12 @@ import {
   mergeWithCLIOptions,
   resolveProjects,
 } from '../../cli/init';
-import { clonePlainConfig, resolveExtends } from '../../config';
+import {
+  clonePlainConfig,
+  resolveExtends,
+  sanitizeRetryConfig,
+} from '../../config';
+import { formatEnvironmentName } from '../environment/environmentGroups';
 import { getProjectLoader } from '../../projectLoader';
 import type { Project, RstestConfig } from '../../types';
 import { filterProjects, getAbsolutePath } from '../../utils';
@@ -65,6 +70,7 @@ export async function resolveRunnerInputs({
   const config = await resolveExtends(clonePlainConfig(result.content), result);
 
   mergeWithCLIOptions(config, options);
+  config.retry = sanitizeRetryConfig(config.retry);
   config.root = config.root ? getAbsolutePath(cwd, config.root) : cwd;
 
   const projects = await resolveProjects({
@@ -75,7 +81,15 @@ export async function resolveRunnerInputs({
   });
 
   const names = new Set<string>();
+  // Internal per-project state - test entries, setup files, virtual modules,
+  // the build cache directory - is keyed by the environment name, which is the
+  // project name with every character outside `[A-Za-z0-9-_$]` replaced by
+  // `_`. Two names that differ only in those characters therefore share one
+  // key, and the last project to be resolved wins it: the others silently run
+  // its test files with its setup, and their own test files never run at all.
+  const environmentNames = new Map<string, string>();
   for (const project of projects) {
+    project.config.retry = sanitizeRetryConfig(project.config.retry);
     if (names.has(project.config.name!)) {
       const conflictProjects = projects.filter(
         (p) => p.config.name === project.config.name,
@@ -84,6 +98,18 @@ export async function resolveRunnerInputs({
 Conflicting projects:
 ${conflictProjects.map((p) => `- ${p.configFilePath || p.config.root}`).join('\n')}`;
     }
+
+    const environmentName = formatEnvironmentName(project.config.name!);
+    const conflictName = environmentNames.get(environmentName);
+    if (conflictName !== undefined) {
+      const conflictProjects = projects.filter((p) =>
+        [conflictName, project.config.name].includes(p.config.name),
+      );
+      throw `Project names "${conflictName}" and "${project.config.name}" are both used as "${environmentName}" internally, because every character outside [A-Za-z0-9-_$] is replaced by "_". Please ensure all project names stay unique once those characters are replaced.
+Conflicting projects:
+${conflictProjects.map((p) => `- ${p.configFilePath || p.config.root}`).join('\n')}`;
+    }
+    environmentNames.set(environmentName, project.config.name!);
 
     names.add(project.config.name!);
   }

@@ -70,6 +70,7 @@ export const assertWorkerEnvironmentOptions = (
       'Node worker pools require `testEnvironment.options` to be structured-cloneable because the options are sent to a worker.' +
         ' Use cloneable values or move equivalent callback setup into a setup file.' +
         reason,
+      { cause: error },
     );
   }
 
@@ -81,6 +82,7 @@ export const assertWorkerEnvironmentOptions = (
       throw new Error(
         'Bun fork pools require `testEnvironment.options` to be JSON-compatible because their IPC uses JSON serialization.' +
           reason,
+        { cause: error },
       );
     }
   }

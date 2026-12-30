@@ -2,7 +2,11 @@ import fs from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from '@rstest/core';
-import { runBrowserCliWithCwd, shouldRunHeadedBrowserTests } from './utils';
+import {
+  runBrowserCli,
+  runBrowserCliWithCwd,
+  shouldRunHeadedBrowserTests,
+} from './utils';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -35,6 +39,31 @@ describe('browser mode - browser-only reporter output', () => {
     expect(xml).toContain('<?xml version="1.0" encoding="UTF-8"?>');
     // A truncated file (unflushed stream) would miss the closing tag.
     expect(xml.trimEnd().endsWith('</testsuites>')).toBe(true);
+  });
+
+  it('keeps json and md stdout free of Rsbuild build logs in agent runs', async () => {
+    const jsonRun = await runBrowserCli('browser-only-reporters', {
+      args: ['--reporters=json'],
+      unsetEnv: ['RSTEST_NO_AGENT'],
+      env: { AI_AGENT: 'rstest-e2e' },
+    });
+    await jsonRun.expectExecSuccess();
+
+    const report = JSON.parse(jsonRun.cli.stdout);
+    expect(report.tool).toBe('rstest');
+    expect(report.status).toBe('passed');
+    expect(report.summary.passedTests).toBe(2);
+
+    const mdRun = await runBrowserCli('browser-only-reporters', {
+      args: ['--reporters=md'],
+      unsetEnv: ['RSTEST_NO_AGENT'],
+      env: { AI_AGENT: 'rstest-e2e' },
+    });
+    await mdRun.expectExecSuccess();
+
+    expect(mdRun.cli.stdout.trimStart().startsWith('---\n')).toBe(true);
+    expect(mdRun.cli.stdout).not.toContain('build started');
+    expect(mdRun.cli.stdout).not.toContain('built in');
   });
 
   it.runIf(shouldRunHeadedBrowserTests && process.platform !== 'win32')(

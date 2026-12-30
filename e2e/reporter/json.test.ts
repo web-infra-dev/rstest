@@ -8,19 +8,12 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 const outputPath = join(__dirname, '.tmp', 'rstest-report.json');
 
-const parseJsonReport = (output: string) => {
-  const jsonStart = output.indexOf('{');
-  if (jsonStart === -1) {
-    throw new Error(`Cannot find JSON report in output:\n${output}`);
-  }
-  return JSON.parse(output.slice(jsonStart));
-};
-
 describe('json reporter', () => {
   it('should print structured JSON to stdout', async () => {
     const { cli } = await runRstestCli({
       command: 'rstest',
       args: ['run', 'junit', '--reporters', 'json'],
+      unsetEnv: ['npm_execpath'],
       options: {
         nodeOptions: {
           cwd: __dirname,
@@ -33,7 +26,8 @@ describe('json reporter', () => {
 
     expect(cli.exec.process?.exitCode).toBe(1);
 
-    const report = parseJsonReport(cli.stdout);
+    expect(cli.stdout.startsWith('{\n')).toBe(true);
+    const report = JSON.parse(cli.stdout);
 
     expect(report.tool).toBe('rstest');
     expect(report.status).toBe('failed');
@@ -45,6 +39,7 @@ describe('json reporter', () => {
       passedTests: 1,
       skippedTests: 1,
       todoTests: 0,
+      flakyTests: 0,
     });
     expect(report.files[0].testPath).toBe('fixtures/junit.test.ts');
     expect(report.tests[0].testPath).toBe('fixtures/junit.test.ts');
@@ -78,6 +73,7 @@ describe('json reporter', () => {
     await cli.waitForStreamsEnd();
 
     expect(cli.exec.process?.exitCode).toBe(1);
+    expect(cli.stdout).toContain('Rstest v');
     expect(fs.existsSync(outputPath)).toBe(true);
 
     const report = JSON.parse(fs.readFileSync(outputPath, 'utf-8'));
@@ -111,7 +107,8 @@ describe('json reporter', () => {
 
     expect(cli.exec.process?.exitCode).toBe(1);
 
-    const report = parseJsonReport(cli.stdout);
+    expect(cli.stdout.startsWith('{\n')).toBe(true);
+    const report = JSON.parse(cli.stdout);
 
     expect(report.status).toBe('error');
     expect(report.unhandledErrors).toEqual([
@@ -143,7 +140,8 @@ describe('json reporter', () => {
 
     expect(cli.exec.process?.exitCode).toBe(1);
 
-    const report = parseJsonReport(cli.stdout);
+    expect(cli.stdout.startsWith('{\n')).toBe(true);
+    const report = JSON.parse(cli.stdout);
 
     expect(report.status).toBe('error');
     expect(report.unhandledErrors).toEqual([
@@ -158,5 +156,50 @@ describe('json reporter', () => {
         }),
       }),
     ]);
+  });
+
+  it('should include flakyTests in summary for tests that pass after retry', async ({
+    onTestFinished,
+  }) => {
+    const { cli } = await runRstestCli({
+      command: 'rstest',
+      args: [
+        'run',
+        '-c',
+        './rstest.githubActions.flaky.config.mts',
+        '--reporters',
+        'json',
+      ],
+      onTestFinished,
+      options: {
+        nodeOptions: {
+          cwd: __dirname,
+        },
+      },
+    });
+
+    await cli.exec;
+    await cli.waitForStreamsEnd();
+
+    expect(cli.exec.process?.exitCode).toBe(0);
+
+    expect(cli.stdout.startsWith('{\n')).toBe(true);
+    const report = JSON.parse(cli.stdout);
+
+    expect(report.status).toBe('passed');
+    expect(report.summary).toEqual({
+      testFiles: 1,
+      failedFiles: 0,
+      tests: 1,
+      failedTests: 0,
+      passedTests: 1,
+      skippedTests: 0,
+      todoTests: 0,
+      flakyTests: 1,
+    });
+    expect(report.tests[0].retryCount).toBe(1);
+    expect(report.tests[0].retryErrors[0].message).toContain(
+      'expected 1 to be 2',
+    );
   });
 });

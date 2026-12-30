@@ -3,12 +3,14 @@ import type { SnapshotEnvironment } from '@vitest/snapshot/environment';
 import type {
   EnvironmentName,
   NormalizedConfig,
+  RetryConfig,
   RstestPoolType,
   RuntimeSequence,
 } from './config';
 import type { InternalContext, InternalProjectContext } from './core';
 import type { KnownCoverageStructure } from './coverage';
 import type {
+  RawTestCaseFailureInfo,
   RawTestCaseInfo,
   RawTestFileInfo,
   RawTestResult,
@@ -63,7 +65,7 @@ export type RuntimeRPC = {
   onTestSuiteStart: (test: RawTestSuiteInfo) => Promise<void>;
   onTestSuiteResult: (result: RawTestResult) => Promise<void>;
   onTestCaseStart: (test: RawTestCaseInfo) => Promise<void>;
-  onTestCaseFailure: (test: RawTestCaseInfo) => Promise<void>;
+  onTestCaseFailure: (test: RawTestCaseFailureInfo) => Promise<void>;
   onTestCaseResult: (result: RawTestResult) => Promise<void>;
   getCountOfFailedTests: () => Promise<number>;
   onConsoleLog: (log: RawUserConsoleLog) => void;
@@ -121,6 +123,23 @@ export type BrowserRuntimeConfig = Omit<
   'testEnvironment' | 'detectAsyncLeaks' | 'logHeapUsage' | 'coverage'
 >;
 
+export type SerializedRetryConfig =
+  | number
+  | (Omit<Exclude<RetryConfig, number>, 'condition'> & {
+      condition?: RegExp | string;
+    });
+
+type SerializedRuntimeConfig = Omit<RuntimeConfig, 'retry'> & {
+  retry: SerializedRetryConfig;
+};
+
+export type SerializedBrowserRuntimeConfig = Omit<
+  BrowserRuntimeConfig,
+  'retry'
+> & {
+  retry: SerializedRetryConfig;
+};
+
 export type TestEnvironmentModuleReference = {
   name: Exclude<EnvironmentName, 'node'>;
   packageName: string;
@@ -128,6 +147,8 @@ export type TestEnvironmentModuleReference = {
   resolvedPath: string;
   /** Optional ESM prebundle. Loading falls back to `resolvedPath`. */
   bundlePath?: string;
+  /** Probe jsdom only when forced outside the automatic compatibility matrix. */
+  probeJsdom?: boolean;
 };
 
 export type CurrentTaskInfo = Pick<
@@ -149,12 +170,16 @@ export type WorkerContext = {
    * its kept module cache before loading (#1373).
    */
   buildId: number;
-  /** Byte budget for immutable assets and compilation data kept by VM pools. */
+  /** Byte budget for immutable assets and compilation data kept by reused workers. */
   workerCacheLimit?: number;
   outputModule: boolean;
   testEnvironmentModule?: TestEnvironmentModuleReference;
   /** When true, the worker emits Perfetto trace events alongside phase totals. */
   trace?: boolean;
+};
+
+type WireWorkerContext = Omit<WorkerContext, 'runtimeConfig'> & {
+  runtimeConfig: RuntimeConfig | SerializedRuntimeConfig;
 };
 
 export type RunWorkerOptions = {
@@ -165,19 +190,23 @@ export type RunWorkerOptions = {
     assetNames: string[];
     /** Present for full disk output. Inline maps point to the bundle itself. */
     diskSourceMapPaths?: Record<string, string>;
-    context: WorkerContext;
+    context: WireWorkerContext;
     /** Env deletions use a separate JSON-safe wire field because JSON drops `undefined`. */
     deletedEnvKeys: string[];
     color: boolean;
     /**
      * Identity of this task's test environment, derived host-side by
-     * `getEnvironmentKey`. The pool reuses a worker only for matching keys
-     * (see `pool/AGENTS.md`), and the worker compares it to detect a violation
-     * of that guarantee — neither side re-derives it. Node-pool only: it sits
-     * outside `context` because it is dispatch metadata, not worker state.
+     * `getEnvironmentKey`. The pool reuses a worker only for matching keys, and
+     * the worker compares it to detect a violation of that guarantee — neither
+     * side re-derives it. Node-pool only: it sits outside `context` because it
+     * is dispatch metadata, not worker state.
      */
     environmentKey: string;
+    skipFileReady?: boolean;
     updateSnapshot: SnapshotUpdateState;
+    skipSuiteEvents?: boolean;
+    /** Another file is queued for this reusable Node environment. */
+    deferTimers?: boolean;
     type: 'run' | 'collect';
     /**
      * Bytes supplied eagerly by the host. Otherwise workers load the assets.

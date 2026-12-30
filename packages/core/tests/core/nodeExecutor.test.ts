@@ -29,6 +29,11 @@ let runGlobalSetupImpl: (
   context: unknown,
   project: { environmentName: string },
 ) => Promise<{ success: boolean; errors?: any[] }>;
+let envReadyForImpl: (environmentName: string) => Promise<void>;
+let envReadyAllImpl: () => Promise<void>;
+let envCleanupCalls: number;
+let lastPrepareEnvOptions:
+  { awaitReady?: boolean; signal?: AbortSignal } | undefined;
 
 rs.mock('../../src/pool', () => ({
   createPool: async () => ({
@@ -70,10 +75,21 @@ rs.mock('../../src/core/environment/envDependencies', () => ({
 }));
 
 rs.mock('../../src/core/environment/testEnvironmentModule', () => ({
-  prepareTestEnvironmentModules: async () => ({
-    modules: new Map(),
-    cleanup: async () => {},
-  }),
+  prepareTestEnvironmentModules: async (options: {
+    awaitReady?: boolean;
+    signal?: AbortSignal;
+  }) => {
+    lastPrepareEnvOptions = options;
+    return {
+      modules: new Map(),
+      readyFor: (environmentName: string) => envReadyForImpl(environmentName),
+      readyAll: () => envReadyAllImpl(),
+      update: async () => {},
+      cleanup: async () => {
+        envCleanupCalls += 1;
+      },
+    };
+  },
   settleServerAndTestEnvironmentModules: async ({
     server,
     modules,
@@ -198,6 +214,10 @@ describe('createNodeExecutor pool lifecycle', () => {
     poolDrainIdleCalls = 0;
     poolCloseCalls = 0;
     closeServerCalls = 0;
+    envCleanupCalls = 0;
+    lastPrepareEnvOptions = undefined;
+    envReadyForImpl = async () => {};
+    envReadyAllImpl = async () => {};
     poolCleanupErrors = [];
     poolCloseImpl = async () => {};
     runGlobalSetupImpl = async () => ({ success: true });
@@ -418,9 +438,240 @@ describe('createNodeExecutor pool lifecycle', () => {
 
     expect(poolDrainIdleCalls).toBe(0);
     expect(poolCloseCalls).toBe(0);
+    expect(lastPrepareEnvOptions?.awaitReady).toBe(true);
 
     await executor.close();
     expect(poolCloseCalls).toBe(1);
     expect(closeServerCalls).toBe(1);
+    expect(envCleanupCalls).toBe(1);
+  });
+
+  it('dispatches pure-Node projects in dispatchAsReady without waiting for a slow sibling DOM prebundle', async () => {
+    const domReadyGate = createDeferred<void>();
+    const dispatchedProjects: string[] = [];
+    let drainCallsAfterNodeProject = -1;
+
+    envReadyForImpl = async (environmentName) => {
+      if (environmentName === 'dom-app') {
+        await domReadyGate.promise;
+      }
+    };
+    poolRunTestsImpl = async ({ project, entries, onEnqueued }) => {
+      dispatchedProjects.push(project.environmentName);
+      onEnqueued?.();
+      if (project.environmentName === 'node-app') {
+        drainCallsAfterNodeProject = poolDrainIdleCalls;
+        domReadyGate.resolve();
+      }
+      return {
+        results: entries.map((entry) => ({
+          testPath: entry.testPath,
+          project: project.name,
+          status: 'passed',
+          results: [],
+        })),
+        testResults: [],
+        bundleCoverage: [],
+      };
+    };
+
+    const executor = makeExecutor([
+      createMockProject('node-app'),
+      createMockProject('dom-app'),
+    ]);
+
+    const outcome = await executor.runCycle({
+      buildId: 1,
+      mode: 'all',
+      updateSnapshot: 'none',
+    });
+
+    expect(lastPrepareEnvOptions?.awaitReady).toBe(false);
+    expect(dispatchedProjects).toEqual(['node-app', 'dom-app']);
+    expect(drainCallsAfterNodeProject).toBe(0);
+    expect(poolDrainIdleCalls).toBe(1);
+    expect(outcome.results).toHaveLength(2);
+    expect(outcome.errors).toEqual([]);
+  });
+
+  it('awaits readyAll before onSelected and dispatch when dispatchAsReady is disabled', async () => {
+    const readyAllStarted = createDeferred<void>();
+    const readyAllGate = createDeferred<void>();
+    const events: string[] = [];
+
+    let readyAllCount = 0;
+    envReadyAllImpl = async () => {
+      const callIndex = ++readyAllCount;
+      if (callIndex === 1) {
+        events.push('readyAll:start');
+        readyAllStarted.resolve();
+        await readyAllGate.promise;
+        events.push('readyAll:done');
+      }
+    };
+    poolRunTestsImpl = async ({ project, entries, onEnqueued }) => {
+      events.push(`run:${project.environmentName}`);
+      onEnqueued?.();
+      return {
+        results: entries.map((entry) => ({
+          testPath: entry.testPath,
+          project: project.name,
+          status: 'passed',
+          results: [],
+        })),
+        testResults: [],
+        bundleCoverage: [],
+      };
+    };
+
+    const executor = makeExecutor([
+      createMockProject('node-app'),
+      createMockProject('dom-app'),
+    ]);
+
+    const cyclePromise = executor.runCycle({
+      buildId: 1,
+      mode: 'all',
+      updateSnapshot: 'none',
+      onSelected: async () => {
+        events.push('onSelected');
+        return undefined;
+      },
+    });
+
+    await readyAllStarted.promise;
+    expect(events).toEqual(['readyAll:start']);
+
+    readyAllGate.resolve();
+    const outcome = await cyclePromise;
+
+    expect(events).toEqual([
+      'readyAll:start',
+      'readyAll:done',
+      'onSelected',
+      'run:node-app',
+      'run:dom-app',
+    ]);
+    expect(outcome.results).toHaveLength(2);
+  });
+
+  it('aborts pending prebundle preparation and skips pending projects on interrupt', async () => {
+    const domReadyGate = createDeferred<void>();
+    const nodeFinished = createDeferred<void>();
+    const dispatchedProjects: string[] = [];
+
+    envReadyForImpl = async (environmentName) => {
+      if (environmentName === 'dom-app') {
+        await domReadyGate.promise;
+      }
+    };
+    envReadyAllImpl = async () => {
+      await domReadyGate.promise;
+    };
+    poolRunTestsImpl = async ({ project, entries, onEnqueued }) => {
+      dispatchedProjects.push(project.environmentName);
+      onEnqueued?.();
+      if (project.environmentName === 'node-app') {
+        nodeFinished.resolve();
+      }
+      return {
+        results: entries.map((entry) => ({
+          testPath: entry.testPath,
+          project: project.name,
+          status: 'passed',
+          results: [],
+        })),
+        testResults: [],
+        bundleCoverage: [],
+      };
+    };
+
+    const executor = makeExecutor([
+      createMockProject('node-app'),
+      createMockProject('dom-app'),
+    ]);
+
+    const cyclePromise = executor.runCycle({
+      buildId: 1,
+      mode: 'all',
+      updateSnapshot: 'none',
+    });
+
+    await nodeFinished.promise;
+    expect(lastPrepareEnvOptions?.signal?.aborted).toBe(false);
+
+    await executor.interrupt!();
+    expect(lastPrepareEnvOptions?.signal?.aborted).toBe(true);
+
+    // Aborted prebundle settles cleanly, letting pool close and teardown run.
+    domReadyGate.resolve();
+    const outcome = await cyclePromise;
+
+    expect(dispatchedProjects).toEqual(['node-app']);
+    expect(outcome.results).toHaveLength(1);
+    expect(outcome.errors).toEqual([]);
+
+    await executor.close();
+    expect(envCleanupCalls).toBe(1);
+  });
+
+  it('completes a non-streaming cycle without dispatching when interrupted during pending stats and prebundle', async () => {
+    const statsRequested = createDeferred<void>();
+    const neverSettlingStats =
+      createDeferred<ReturnType<typeof createMockStats>>();
+    const readyAllStarted = createDeferred<void>();
+    const dispatchedProjects: string[] = [];
+
+    getRsbuildStatsImpl = async () => {
+      statsRequested.resolve();
+      return neverSettlingStats.promise;
+    };
+    envReadyAllImpl = async () => {
+      readyAllStarted.resolve();
+      const signal = lastPrepareEnvOptions?.signal;
+      if (!signal || signal.aborted) return;
+      await new Promise<void>((resolve) => {
+        signal.addEventListener('abort', () => resolve(), { once: true });
+      });
+    };
+    poolRunTestsImpl = async ({ project, entries, onEnqueued }) => {
+      dispatchedProjects.push(project.environmentName);
+      onEnqueued?.();
+      return {
+        results: entries.map((entry) => ({
+          testPath: entry.testPath,
+          project: project.name,
+          status: 'passed',
+          results: [],
+        })),
+        testResults: [],
+        bundleCoverage: [],
+      };
+    };
+
+    // Single project disables dispatchAsReady (non-streaming wait path).
+    const executor = makeExecutor([createMockProject('jsdom-app')]);
+
+    const cyclePromise = executor.runCycle({
+      buildId: 1,
+      mode: 'all',
+      updateSnapshot: 'none',
+    });
+
+    await Promise.all([statsRequested.promise, readyAllStarted.promise]);
+    expect(lastPrepareEnvOptions?.signal?.aborted).toBe(false);
+
+    await executor.interrupt!();
+    expect(lastPrepareEnvOptions?.signal?.aborted).toBe(true);
+
+    const outcome = await cyclePromise;
+    expect(dispatchedProjects).toEqual([]);
+    expect(outcome.results).toEqual([]);
+    expect(outcome.errors).toEqual([]);
+
+    await executor.close();
+    expect(poolCloseCalls).toBe(1);
+    expect(closeServerCalls).toBe(1);
+    expect(envCleanupCalls).toBe(1);
   });
 });

@@ -28,13 +28,11 @@ export type FileCleanupHooks = {
 };
 
 const onTestFinished: RunnerAPI['onTestFinished'] = (...args) => {
-  const runner = currentRunner();
-  runner.onTestFinished(runner.getCurrentTest(), ...args);
+  currentRunner().onTestFinished(...args);
 };
 
 const onTestFailed: RunnerAPI['onTestFailed'] = (...args) => {
-  const runner = currentRunner();
-  runner.onTestFailed(runner.getCurrentTest(), ...args);
+  currentRunner().onTestFailed(...args);
 };
 
 /**
@@ -147,6 +145,7 @@ export function createRunner({
               await hooks.onFileCleanupEnd?.();
             }
           } catch (cleanupError) {
+            // eslint-disable-next-line preserve-caught-error -- cleanupError is preserved in AggregateError.errors; setting cause duplicates it in walkErrorTree
             throw new AggregateError(
               [error, cleanupError],
               [

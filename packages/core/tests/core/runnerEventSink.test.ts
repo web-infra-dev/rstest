@@ -10,6 +10,7 @@ import type {
   InternalProjectContext,
   RawTestFileResult,
   RawUserConsoleLog,
+  TestAttachment,
   TestCaseInfo,
   TestFileResult,
 } from '../../src/types';
@@ -504,5 +505,156 @@ describe('createRunnerEventSink', () => {
     expect(typeof rpc.resolveSnapshotPath).toBe('function');
     expect('getAssetsByEntry' in rpc).toBe(false);
     expect('onTestFileResult' in rpc).toBe(false);
+  });
+
+  it('enriches attachment relativePath, strips empty arrays, and preserves recorded relativePath on replay', async () => {
+    const { context, projectConfig } = makeContext();
+    const sink = createRunnerEventSink(context, projectConfig);
+
+    const caseResult = await sink.onTestCaseResult({
+      testId: 'case:attach',
+      testPath: '/root/tests/a.test.ts',
+      project: 'test',
+      name: 'fails with screenshot',
+      status: 'failed',
+      attachments: [
+        {
+          name: 'screenshot',
+          path: '/root/.rstest/screenshots/a.png',
+          contentType: 'image/png',
+          retryCount: 1,
+        },
+      ],
+    });
+
+    expect(caseResult.attachments).toEqual([
+      {
+        name: 'screenshot',
+        path: '/root/.rstest/screenshots/a.png',
+        relativePath: '.rstest/screenshots/a.png',
+        contentType: 'image/png',
+        retryCount: 1,
+      },
+    ]);
+
+    const emptyAttachmentsCase = await sink.emitTestCaseResult({
+      testId: 'case:empty',
+      testPath: '/root/tests/a.test.ts',
+      project: 'test',
+      name: 'no attachments',
+      status: 'passed',
+      attachments: [],
+    });
+    expect(emptyAttachmentsCase).not.toHaveProperty('attachments');
+
+    const replayedAttachment: TestAttachment = {
+      name: 'screenshot',
+      path: '/shard-machine/.rstest/screenshots/replayed.png',
+      relativePath: '.rstest/screenshots/replayed.png',
+      contentType: 'image/png',
+    };
+    const replayedFile = await sink.onTestFileResult({
+      testId: 'file:/other-root/tests/a.test.ts',
+      testPath: '/other-root/tests/a.test.ts',
+      project: 'test',
+      name: '',
+      status: 'failed',
+      attachments: [],
+      results: [
+        {
+          testId: 'case:replay',
+          testPath: '/other-root/tests/a.test.ts',
+          project: 'test',
+          name: 'replayed',
+          status: 'failed',
+          attachments: [replayedAttachment],
+        },
+      ],
+    });
+
+    expect(replayedFile).not.toHaveProperty('attachments');
+    expect(replayedFile.results[0]?.attachments).toEqual([
+      {
+        name: 'screenshot',
+        path: '/shard-machine/.rstest/screenshots/replayed.png',
+        relativePath: '.rstest/screenshots/replayed.png',
+        contentType: 'image/png',
+      },
+    ]);
+  });
+
+  it('preserves browser metadata on file start, ready, and result and omits it for Node files', async () => {
+    const { context, projectConfig, calls } = makeContext();
+    const startedFiles: unknown[] = [];
+    const readyFiles: unknown[] = [];
+    context.reporters.push({
+      onTestFileStart(file) {
+        startedFiles.push(file);
+      },
+      onTestFileReady(file) {
+        readyFiles.push(file);
+      },
+    });
+    const sink = createRunnerEventSink(context, projectConfig);
+
+    const browserInfo = {
+      name: 'chromium' as const,
+      provider: 'playwright',
+      instanceName: 'mobile',
+    };
+    const browserFileInfo = {
+      testId: 'file:/root/web.test.ts',
+      testPath: '/root/web.test.ts',
+      project: 'web (mobile)',
+      browser: browserInfo,
+      tests: [],
+    };
+    await sink.onTestFileStart(browserFileInfo);
+    await sink.onTestFileReady(browserFileInfo);
+    const browserFile = await sink.onTestFileResult({
+      testId: 'file:/root/web.test.ts',
+      testPath: '/root/web.test.ts',
+      project: 'web (mobile)',
+      name: '',
+      status: 'passed',
+      browser: browserInfo,
+      results: [],
+    });
+
+    expect(startedFiles[0]).toMatchObject({
+      project: 'web (mobile)',
+      browser: browserInfo,
+    });
+    expect(readyFiles[0]).toMatchObject({
+      project: 'web (mobile)',
+      browser: browserInfo,
+    });
+    expect(browserFile.project).toBe('web (mobile)');
+    expect(browserFile.browser).toEqual(browserInfo);
+    expect(calls.reporterFileResult[0]).toEqual(browserFile);
+    expect(calls.stateFileResult[0]).toEqual(browserFile);
+
+    const nodeFileInfo = {
+      testId: 'file:/root/node.test.ts',
+      testPath: '/root/node.test.ts',
+      project: 'node',
+      tests: [],
+    };
+    await sink.onTestFileStart(nodeFileInfo);
+    await sink.onTestFileReady(nodeFileInfo);
+    const nodeFile = await sink.onTestFileResult({
+      testId: 'file:/root/node.test.ts',
+      testPath: '/root/node.test.ts',
+      project: 'node',
+      name: '',
+      status: 'passed',
+      results: [],
+    });
+
+    expect(startedFiles[1]).not.toHaveProperty('browser');
+    expect(readyFiles[1]).not.toHaveProperty('browser');
+    expect(nodeFile.project).toBe('node');
+    expect(nodeFile.browser).toBeUndefined();
+    expect(nodeFile).not.toHaveProperty('browser');
   });
 });

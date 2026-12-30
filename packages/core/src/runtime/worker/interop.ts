@@ -112,16 +112,16 @@ export function createInteropProxy(mod: any, defaultExport: any): any {
   });
 }
 
-export const createVmContextCache = <T>(): {
-  defaultCache: Map<string, T>;
+export type VmContextCache<T> = {
   get: (vmContext?: vm.Context) => Map<string, T>;
   clear: () => void;
-} => {
+};
+
+export const createVmContextCache = <T>(): VmContextCache<T> => {
   const defaultCache = new Map<string, T>();
   let vmCaches = new WeakMap<vm.Context, Map<string, T>>();
 
   return {
-    defaultCache,
     get(vmContext?: vm.Context): Map<string, T> {
       if (!vmContext) {
         return defaultCache;

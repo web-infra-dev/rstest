@@ -20,7 +20,7 @@ try {
     process.argv[2]!,
   );
   const bundlePath = await buildTestEnvironmentModule(options);
-  if (options.reference.name === 'jsdom') {
+  if (options.reference.probeJsdom) {
     // Probe once in this disposable child so the first wave of workers can
     // reuse both the .probe-ok marker and jsdom bytecode. Enable the cache
     // after the build to keep build dependencies out of the pool directory.

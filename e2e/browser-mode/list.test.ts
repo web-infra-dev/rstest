@@ -76,4 +76,23 @@ describe('browser mode - list (collect mode)', () => {
     const output = pathe.normalize(cli.stdout);
     expect(output).toContain('empty-before-hook/added-by-hook.test.ts');
   });
+
+  it('should emit parseable JSON stdout for browser list --json', async () => {
+    const { cli, expectExecSuccess } = await runBrowserCliWithCwd(
+      join(__dirname, 'fixtures', 'list'),
+      { command: 'list', args: ['--json'] },
+    );
+
+    await expectExecSuccess();
+
+    const parsed = JSON.parse(cli.stdout);
+    expect(parsed).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: 'browser list > should include this test in list',
+          type: 'case',
+        }),
+      ]),
+    );
+  });
 });

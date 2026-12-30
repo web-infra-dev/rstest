@@ -7,30 +7,35 @@ description: Upgrade @rstest/* and related Rsbuild dependencies in your project 
 Use [Taze](https://github.com/antfu-collective/taze) to update Rstest packages in `package.json` to the latest release.
 
 :::info
-Rstest is in `0.x`, so minor versions can introduce breaking changes. Check the release notes before upgrading across minor versions.
+Before upgrading across major versions (such as `0.x` to `1.0`), check the [release notes](https://github.com/web-infra-dev/rstest/releases) for breaking changes.
 :::
 
 ## Using taze
 
 ### Usage
 
-Update all dependencies whose names contain `rstest` or `rsbuild`:
+Update all dependencies whose names contain `rstest` or `rsbuild` within the current major version:
+
+```bash
+npx taze minor --include "/(rstest|rsbuild)/" -w
+```
+
+:::tip Upgrading across major versions
+To upgrade across major versions (such as `0.x` to `1.0`), replace `minor` with `major`:
 
 ```bash
 npx taze major --include "/(rstest|rsbuild)/" -w
 ```
 
-:::tip Why `major` is required
-Because Rstest is still on `0.x`, SemVer treats minor releases such as `0.11` → `0.12` as breaking changes. Without `major`, `taze` only updates patch releases within the same minor range.
 :::
 
 Example output:
 
 ```bash
-rstest-example - 1 minor
+rstest-example - 1 major
 
   devDependencies
-    @rstest/core    ~14d  ^0.11.0  →  ^0.12.6  ~1d
+    @rstest/core    ~14d  ^0.12.6  →  ^1.0.0  ~1d
 
 ℹ changes written to package.json, run pnpm i to install updates.
 ```
@@ -40,7 +45,7 @@ Then run your package manager's install command (`pnpm install`, `npm install`, 
 To update only packages under the `@rstest` scope:
 
 ```bash
-npx taze major --include "/@rstest/" -w
+npx taze minor --include "/@rstest/" -w
 ```
 
 ### Options
@@ -48,13 +53,13 @@ npx taze major --include "/@rstest/" -w
 - Upgrade recursively across all packages in a monorepo (`-r`):
 
 ```bash
-npx taze major --include "/(rstest|rsbuild)/" -w -r
+npx taze minor --include "/(rstest|rsbuild)/" -w -r
 ```
 
 - Upgrade locked dependency versions (`-l`):
 
 ```bash
-npx taze major --include "/(rstest|rsbuild)/" -w -l
+npx taze minor --include "/(rstest|rsbuild)/" -w -l
 ```
 
 For additional options, see the [Taze documentation](https://github.com/antfu-collective/taze).

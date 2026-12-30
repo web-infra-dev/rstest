@@ -173,6 +173,8 @@ export type CoverageCollectOptions = {
  */
 export type CoverageInitOptions = {
   global: typeof globalThis;
+  /** Instrumented module instances can outlive this test file. */
+  reuseModules?: boolean;
 };
 
 /**
@@ -214,6 +216,12 @@ export declare class CoverageProvider {
    * @internal
    */
   readonly needsCollectAssets?: boolean;
+  /**
+   * Whether the same instance can be initialized again after per-file cleanup
+   * in a worker that reuses modules.
+   * @internal
+   */
+  readonly supportsWorkerReuse?: boolean;
   /**
    * Initialize coverage collection
    */

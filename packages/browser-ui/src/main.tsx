@@ -783,22 +783,14 @@ const BrowserRunner: React.FC<{
   );
 
   return (
-    <div
-      className="m-0 h-screen w-full overflow-hidden p-0"
-      style={{ background: token.colorBgContainer }}
-    >
+    <div className="m-0 h-screen w-full overflow-hidden bg-(--background) p-0 text-(--foreground)">
       <ResizablePanelGroup
         direction="horizontal"
-        className="h-full w-full"
+        className="rstest-splitter h-full w-full"
         autoSaveId={splitStorageKey}
       >
-        <ResizablePanel defaultSize={32} minSize={20} maxSize={50}>
-          <div
-            className="flex h-full flex-col overflow-hidden"
-            style={{
-              background: token.colorBgContainer,
-            }}
-          >
+        <ResizablePanel defaultSize={28} minSize={18} maxSize={48}>
+          <div className="flex h-full flex-col overflow-hidden bg-(--surface)">
             <SidebarHeader
               theme={theme}
               onThemeToggle={setTheme}
@@ -809,7 +801,6 @@ const BrowserRunner: React.FC<{
             />
 
             <TestFilesHeader
-              token={token}
               filterText={filterText}
               onFilterChange={setFilterText}
               isAllExpanded={
@@ -823,7 +814,6 @@ const BrowserRunner: React.FC<{
                 if (isAllExpanded) {
                   setOpenFiles([]);
                 } else {
-                  // Expand all nodes (files, suites, projects)
                   setOpenFiles(allExpandableKeys);
                 }
               }}
@@ -832,10 +822,7 @@ const BrowserRunner: React.FC<{
               isRunning={Boolean(runningFile)}
             />
 
-            <div
-              className="flex-1 overflow-x-hidden overflow-y-auto"
-              style={{ background: token.colorBgContainer }}
-            >
+            <div className="flex-1 overflow-x-hidden overflow-y-auto p-2">
               <TestFilesTree
                 testFiles={testFiles}
                 fileStates={fileStates}
@@ -847,7 +834,6 @@ const BrowserRunner: React.FC<{
                 openFiles={openFiles}
                 selection={selection ?? null}
                 selectedCase={inspectedCase}
-                token={token}
                 filterText={filterText}
                 onExpandChange={setOpenFiles}
                 onSelect={setSelection}
@@ -858,11 +844,8 @@ const BrowserRunner: React.FC<{
           </div>
         </ResizablePanel>
 
-        <ResizablePanel defaultSize={68} minSize={40}>
-          <div
-            className="flex h-full flex-col overflow-hidden"
-            style={{ background: token.colorBgLayout }}
-          >
+        <ResizablePanel defaultSize={72} minSize={40}>
+          <div className="flex h-full flex-col overflow-hidden bg-(--background)">
             <PreviewHeader
               token={token}
               activeFile={active ?? undefined}
@@ -906,15 +889,29 @@ const BrowserRunner: React.FC<{
                     : undefined
                 }
                 onSelect={setSelection}
+                onRerunAll={connected ? handleRerunAll : undefined}
+                onRerunFile={connected ? handleRerunFile : undefined}
+                onRerunTestCase={connected ? handleRerunTestCase : undefined}
+                onOpenPreview={(targetFile) => {
+                  if (targetFile) {
+                    setSelection({
+                      file: targetFile,
+                      caseId:
+                        selection?.file === targetFile
+                          ? selection.caseId
+                          : undefined,
+                    });
+                  }
+                  setView('preview');
+                }}
               />
             )}
             <div
               className={
                 visibleView === 'preview'
-                  ? 'relative min-h-0 flex-1 overflow-auto'
+                  ? 'relative min-h-0 flex-1 overflow-auto bg-(--background)'
                   : 'hidden'
               }
-              style={{ background: token.colorBgLayout }}
             >
               {!active && (
                 <EmptyPreviewOverlay message="Select a test file on the left to view its run output" />
@@ -1112,12 +1109,48 @@ const App: React.FC = () => {
           fontFamily: '"Inter",system-ui,-apple-system,"Segoe UI",sans-serif',
           fontFamilyCode:
             '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace',
-          colorInfo: '#0070f3',
-          colorPrimary: '#0070f3',
-          colorSuccess: '#45a557',
-          colorError: isDark ? '#d93036' : '#da2f35',
-          colorWarning: '#ffb224',
+          colorInfo: isDark ? '#3b82f6' : '#2563eb',
+          colorPrimary: isDark ? '#3b82f6' : '#2563eb',
+          colorSuccess: isDark ? '#22c55e' : '#16a34a',
+          colorError: isDark ? '#ef4444' : '#dc2626',
+          colorWarning: isDark ? '#f59e0b' : '#d97706',
+          colorBgBase: isDark ? '#09090b' : '#ffffff',
+          colorBgContainer: isDark ? '#111114' : '#ffffff',
+          colorBgElevated: isDark ? '#18181c' : '#ffffff',
+          colorBgLayout: isDark ? '#09090b' : '#fafafa',
+          colorBorder: isDark ? '#232329' : '#e4e4e7',
+          colorBorderSecondary: isDark ? '#1c1c22' : '#f0f0f2',
+          colorText: isDark ? '#f4f4f5' : '#09090b',
+          colorTextSecondary: isDark ? '#a1a1aa' : '#52525b',
+          colorTextDescription: isDark ? '#8a8a96' : '#71717a',
+          controlItemBgHover: isDark
+            ? 'rgba(255, 255, 255, 0.055)'
+            : 'rgba(9, 9, 11, 0.045)',
+          controlItemBgActive: isDark
+            ? 'rgba(59, 130, 246, 0.16)'
+            : 'rgba(37, 99, 235, 0.09)',
           borderRadius: 6,
+        },
+        components: {
+          Tree: {
+            titleHeight: 26,
+            switcherSize: 14,
+            indentSize: 14,
+            controlInteractiveSize: 14,
+            paddingXS: 2,
+            nodeHoverBg: 'transparent',
+            nodeSelectedBg: 'transparent',
+            nodeSelectedColor: isDark ? '#f4f4f5' : '#09090b',
+          },
+          Splitter: {
+            splitBarSize: 1,
+            splitTriggerSize: 6,
+            splitBarDraggableSize: 0,
+          },
+          Tooltip: {
+            colorBgSpotlight: isDark ? '#27272a' : '#18181b',
+            fontSize: 12,
+          },
         },
       }}
     >

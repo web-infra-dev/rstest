@@ -7,7 +7,9 @@ description: Filter or intercept console output emitted during tests before it i
 - **Type:** `(content: string, type: 'stdout' | 'stderr') => boolean | void`
 - **Default:** `undefined`
 
-Intercept `console` output emitted during tests before Rstest prints it. Return `false` to suppress the log; return `true` or `undefined` to print it as usual.
+Intercept `console` output emitted during tests before Rstest prints it.
+
+Rstest runs filters in [`extends`](/config/test/extends) order, then runs the local filter. Returning `false` suppresses the log and skips the remaining filters. Returning `true` or `undefined` passes the same content and stream type to the next filter. Rstest prints the log if all filters allow it.
 
 This is a global option set in the root config and cannot be overridden per project in [`projects`](/config/test/projects).
 

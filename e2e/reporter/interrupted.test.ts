@@ -78,3 +78,83 @@ it.skipIf(process.platform === 'win32').for([
     }
   },
 );
+
+it
+  .skipIf(process.platform === 'win32')
+  .for([{ partial: false }, { partial: true }])(
+  'reports SIGTERM with md and json reporters (partial results: $partial)',
+  async ({ partial }, { onTestFinished }) => {
+    const temp = await mkdtemp(join(tmpdir(), 'rstest-interrupted-md-json-'));
+    const jsonOutputPath = join(temp, 'report.json');
+    onTestFinished(() => rm(temp, { recursive: true, force: true }));
+
+    const { cli, expectExecFailed } = await runRstestCli({
+      command: 'rstest',
+      args: ['run', '-c', './rstest.md.config.mts'],
+      options: {
+        nodeOptions: {
+          cwd: join(__dirname, 'fixtures-interrupted'),
+          env: {
+            RSTEST_INTERRUPTED_JSON_PATH: jsonOutputPath,
+            RSTEST_PARTIAL_RESULTS: partial ? '1' : '0',
+          },
+        },
+      },
+      onTestFinished,
+    });
+    await cli.waitForStderr('ready for interruption');
+    cli.exec.process!.kill('SIGTERM');
+    await expectExecFailed();
+    expect(cli.exec.process!.exitCode).toBe(143);
+
+    const mdOutput = cli.stdout;
+    expect(mdOutput).toContain(
+      '# Rstest Test Execution Report\n\nTest run interrupted (SIGTERM).\n\n## Summary',
+    );
+    const [, summaryJson = ''] =
+      /## Summary\n\n```json\n([\s\S]*?)\n```/.exec(mdOutput) ?? [];
+    const mdSummary = JSON.parse(summaryJson);
+    expect(mdSummary.interruptedBy).toBe('SIGTERM');
+    expect(mdSummary.status).toBe('failed');
+
+    const jsonReport = JSON.parse(await readFile(jsonOutputPath, 'utf8'));
+    expect(jsonReport.interruptedBy).toBe('SIGTERM');
+    expect(jsonReport.status).toBe('failed');
+    expect(jsonReport.consoleLogs).toEqual([
+      expect.objectContaining({
+        testPath: 'interrupted.test.ts',
+        content: expect.stringContaining('ready for interruption'),
+      }),
+    ]);
+
+    if (partial) {
+      expect(mdSummary.counts).toMatchObject({
+        tests: 2,
+        failedTests: 1,
+        passedTests: 1,
+      });
+      expect(mdOutput).toContain('failure before interruption');
+      expect(mdOutput).toContain('ready for interruption');
+      expect(jsonReport.summary).toMatchObject({
+        tests: 2,
+        failedTests: 1,
+        passedTests: 1,
+      });
+      expect(jsonReport.tests).toHaveLength(2);
+    } else {
+      expect(mdSummary.counts).toMatchObject({
+        tests: 0,
+        failedTests: 0,
+        passedTests: 0,
+      });
+      expect(mdOutput).toContain('No test failures reported.');
+      expect(mdOutput).not.toContain('all tests passed');
+      expect(jsonReport.summary).toMatchObject({
+        tests: 0,
+        failedTests: 0,
+        passedTests: 0,
+      });
+      expect(jsonReport.tests).toEqual([]);
+    }
+  },
+);

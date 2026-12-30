@@ -144,6 +144,7 @@ describe('public types and built-in reporter options', () => {
         type BrowserCommand,
         type BrowserCommandContext,
         type BrowserCommandProvider,
+        type BrowserInfo,
         type ExpectPollAssertion,
         type FakeTimerInstallOpts,
         type Fixtures,
@@ -158,9 +159,15 @@ describe('public types and built-in reporter options', () => {
         type ProjectConfig,
         type PromisifyAssertion,
         type ResolvedRstestConfig,
+        type RetryConfig,
+        type RetryOption,
         type RstestConfig,
+        type SerializedError,
         type SuiteContext,
+        type TestContext,
+        type TestFileInfo,
         type TestFileResult,
+        type TestResult,
       } from '@rstest/core';
 
       type JUnitReporterTuple = Extract<
@@ -179,11 +186,33 @@ describe('public types and built-in reporter options', () => {
         },
       ];
       export const config = defineConfig({
+        retry: { count: 2, delay: 100, condition: /ECONNRESET/i },
         reporters: [
           ['junit', { outputPath: './junit.xml' }],
           ['./custom-reporter.js', { customOption: 42 }],
         ],
       });
+      export const retryConfigValue: RetryConfig = {
+        count: 2,
+        delay: 100,
+        condition: /timeout/i,
+      };
+      export const invalidRetryConfig: RetryConfig = {
+        count: 2,
+        // @ts-expect-error config retry.condition does not accept functions
+        condition: (error: SerializedError) => error.message.includes('timeout'),
+      };
+      export const retryOptionValue: RetryOption = {
+        count: 2,
+        delay: 50,
+        condition: (error) => error.message.includes('timeout'),
+      };
+      export const registerRetryTest = () => {
+        describe('suite', { retry: retryOptionValue }, () => {
+          test('case', { retry: { count: 1, condition: /flaky/ } }, () => {});
+        });
+        rs.setConfig({ retry: retryOptionValue });
+      };
       export const syncTo = () => expect(1).to;
       export const syncBe = () => expect(1).be;
       export const spyCalled = () => expect(rs.fn()).to.have.been.called;
@@ -222,6 +251,23 @@ describe('public types and built-in reporter options', () => {
         const second = rs.fn();
         expect(1).to.be.a('number');
         expect(1).to.toMatchSnapshot();
+        const user = { id: 1 };
+        expect(user).matchSnapshot('alias');
+        expect(user).toMatchSnapshot({ id: expect.any(Number) }, 'user');
+        expect(user).toMatchInlineSnapshot('{ "id": 1 }', 'user');
+        expect(user).toMatchInlineSnapshot({ id: expect.any(Number) }, '{}', 'user');
+        expect(() => {}).toThrowErrorMatchingSnapshot('error');
+        expect(() => {}).toThrowErrorMatchingInlineSnapshot('[Error: fail]', 'error');
+        await expect('text').toMatchFileSnapshot('./result.txt', 'result');
+        const options: import('@rstest/core').DiffSnapshotOptions = {
+          expand: false, contextLines: 2, stablePatchmarks: true,
+          aAnnotation: 'Before', bAnnotation: 'After',
+        };
+        expect(1).toMatchDiffSnapshot('1', options, 'type');
+        // @ts-expect-error diff snapshots always disable colors
+        expect(1).toMatchDiffSnapshot(2, { colors: true });
+        // @ts-expect-error poll cannot retry snapshot assertions
+        await expect.poll(() => 1).to.toMatchDiffSnapshot(2);
         expect(first).toHaveBeenCalledBefore(second);
         expect(second).toHaveBeenCalledAfter(first);
         expect(first).to.have.been.calledBefore(second);
@@ -334,6 +380,7 @@ describe('public types and built-in reporter options', () => {
       export const internalFieldsStrippedFromPublicTypes = (
         normalized: NormalizedConfig,
         resolved: ResolvedRstestConfig,
+        fileInfo: TestFileInfo,
         fileResult: TestFileResult,
       ) => {
         // @ts-expect-error cliInstances is internal to CLI resolution
@@ -344,16 +391,44 @@ describe('public types and built-in reporter options', () => {
         void fileResult.coverageRaw;
         // @ts-expect-error traceEvents is stripped at the pool boundary
         void fileResult.traceEvents;
+        const fileInfoBrowser: BrowserInfo | undefined = fileInfo.browser;
+        const fileResultBrowser: BrowserInfo | undefined = fileResult.browser;
+        return { fileInfoBrowser, fileResultBrowser };
       };
+      export const readRepeatCount = (
+        ctx: TestContext,
+        result: TestResult,
+      ): { current: number; final: number | undefined } => ({
+        current: ctx.task.repeatCount,
+        final: result.repeatCount,
+      });
       export function captureSuiteContext() {
         let saved: SuiteContext | undefined;
         beforeAll((ctx) => {
           saved = ctx;
+          const project: string = ctx.project;
+          const name: string | undefined = ctx.name;
+          void project;
+          void name;
+          // @ts-expect-error SuiteContext does not expose tasks
+          void ctx.tasks;
         });
         return saved;
       }
       export const acceptSuiteContext = (ctx: SuiteContext): SuiteContext =>
         ctx;
+      export function readRuntimeMetadata(ctx: TestContext) {
+        const config = rs.getConfig();
+        const project: string = config.project;
+        const repeats: number | undefined = config.repeats;
+        const taskProject: string | undefined = ctx.task.project;
+        rs.setConfig({ repeats: 2 });
+        rs.setConfig({
+          // @ts-expect-error project is read-only and cannot be set via rs.setConfig
+          project: 'other',
+        });
+        return { project, repeats, taskProject };
+      }
       export function makeFakeTimerOpts(now: number) {
         const opts: NonNullable<Parameters<typeof rs.useFakeTimers>[0]> = {
           now,
@@ -743,6 +818,7 @@ describe('public types and built-in reporter options', () => {
         `
         import type {
           BrowserExpectConfig as CoreBrowserExpectConfig,
+          BrowserInfo as CoreBrowserInfo,
           BrowserInstanceConfig as CoreBrowserInstanceConfig,
           BrowserName as CoreBrowserName,
           BrowserViewport as CoreBrowserViewport,
@@ -752,6 +828,8 @@ describe('public types and built-in reporter options', () => {
           SerializedError as CoreSerializedError,
           SnapshotSummary as CoreSnapshotSummary,
           TaskMeta as CoreTaskMeta,
+          TestAttachment as CoreTestAttachment,
+          TestFileInfo as CoreTestFileInfo,
           TestFileResult as CoreTestFileResult,
           TestResult as CoreTestResult,
           TestResultStatus as CoreTestResultStatus,
@@ -811,10 +889,30 @@ describe('public types and built-in reporter options', () => {
             >
           >,
           AssertTrue<
+            ExactSame<
+              CoreBrowserInfo,
+              NonNullable<CoreTestFileInfo['browser']>
+            >
+          >,
+          AssertTrue<
             ExactSame<CoreTestFileResult, TestRunResult['results'][number]>
           >,
           AssertTrue<
+            ExactSame<
+              CoreBrowserInfo,
+              NonNullable<TestRunResult['results'][number]['browser']>
+            >
+          >,
+          AssertTrue<
             ExactSame<CoreTestResult, TestRunResult['testResults'][number]>
+          >,
+          AssertTrue<
+            ExactSame<
+              CoreTestAttachment,
+              NonNullable<
+                TestRunResult['testResults'][number]['attachments']
+              >[number]
+            >
           >,
           AssertTrue<ExactSame<CoreTestRunSummary, TestRunResult['summary']>>,
           AssertTrue<
@@ -875,6 +973,7 @@ describe('public types and built-in reporter options', () => {
         import '@rstest/core/globals';
         import type { Rstest } from '@rstest/core';
 
+        expect('draft').toMatchDiffSnapshot('published');
         export const declaredGlobals = {
           test, describe, it, expect, assert,
           beforeAll, afterAll, beforeEach, afterEach,

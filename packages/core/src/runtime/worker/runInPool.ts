@@ -1,3 +1,4 @@
+import { createHook } from 'node:async_hooks';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import type { Context } from 'node:vm';
@@ -7,6 +8,7 @@ import { normalize } from 'pathe';
 import type {
   AssetFiles,
   CoverageCollectOptions,
+  CoverageProvider,
   MaybePromise,
   RunnerHooks,
   RuntimeConfig,
@@ -25,6 +27,7 @@ import {
   RSTEST_IMPORT_META_GLOBAL_KEY,
 } from '../../utils/constants';
 import { getFileTaskId } from '../../utils/helper';
+import { deserializeRuntimeConfig } from '../../utils/regexpWireFormat';
 import { color } from '../../utils/logger';
 import { isVmPoolType } from '../../utils/workers';
 import { getRealNow, getRealTimers, setRealTimers } from '../realTimers';
@@ -43,7 +46,9 @@ import { takeFileCleanups } from '../runner/fileCleanup';
 import { runSetupFiles } from '../runner/setup';
 import { createAsyncLeakDetector } from './asyncLeaks';
 import { applyRuntimeColors } from './color';
+import { beginSetupExpect } from './setupExpect';
 import { createCustomConsole } from './console';
+import { getWorkerCoverageProvider } from './coverage';
 import { createFederationConsole } from './federationConsole';
 import { environmentLoaders } from './env/registry';
 import { loadTestEnvironmentModule } from './env/testEnvironmentModule';
@@ -52,6 +57,7 @@ import { createLazyPrepareStackTrace } from './lazyPrepareStackTrace';
 import {
   clearCompilationCache as clearEsModuleCompilationCache,
   clearModuleCache as clearEsModuleCache,
+  setRunningTestPath,
   getLoadedAssetFiles as getLoadedEsModuleAssetFiles,
   loadModule as loadEsModule,
   wrapperLength as esModuleWrapperLength,
@@ -70,7 +76,12 @@ import {
 import { setFederationDynamicImportOrigin } from './runtimeHooks';
 import { createSilentConsoleController } from './silentConsole';
 import { RstestSnapshotEnvironment } from './snapshot';
-import { createNodeTaskContext } from './taskContext.node';
+import {
+  createNodeTaskContext,
+  isFromCompletedFile,
+  markFileCompleted,
+  runWithFileTaskContext,
+} from './taskContext.node';
 import type { TaskContext } from './taskContext';
 import { loadVmExternalModules } from './vm/externalModulesLoader';
 import { workerCache } from './vm/cache';
@@ -173,6 +184,11 @@ const runGlobalCleanups = (): void => {
 const waitForPendingRejections = (): Promise<unknown> =>
   new Promise((resolve) => getRealTimers().setTimeout(resolve));
 
+const isTimer = (type: string): boolean =>
+  type === 'Timeout' || type === 'Immediate';
+const getActiveResourcesInfo = process.getActiveResourcesInfo.bind(process);
+const hasActiveTimers = (): boolean => getActiveResourcesInfo().some(isTimer);
+
 let isTeardown = false;
 /**
  * Test environment kept alive across files on a reused worker
@@ -189,9 +205,8 @@ let isTeardown = false;
  *
  * The scheduler restricts non-VM reuse to tasks whose `environmentKey` matches
  * (`Pool.wakeWaiters`). VM workers create a new environment per file. No
- * teardown runs at worker exit — the host owns termination (see
- * `pool/AGENTS.md`) and process death reclaims the environment, same as the
- * kept module cache.
+ * teardown runs at worker exit — the host owns termination and process death
+ * reclaims the environment, same as the kept module cache.
  */
 let activeEnvironmentKey: string | undefined;
 /**
@@ -276,6 +291,7 @@ const preparePool = async (
     color: colorEnabled,
     environmentKey,
   }: RunWorkerOptions['options'],
+  taskContext: TaskContext,
   tracker?: PhaseTracker,
   onTestEnvironmentFallback?: (fallback: TestEnvironmentModuleFallback) => void,
   onTaskErrorHandlingChange?: (active: boolean) => void,
@@ -291,12 +307,12 @@ const preparePool = async (
   // Reset globalCleanups only when preparePool is called again (running without isolation)
   runGlobalCleanups();
 
-  const taskContext = createNodeTaskContext();
   const writeOriginalLog = createOriginalLogWriter();
   setRealTimers();
 
   const cleanupFns: (() => MaybePromise<void>)[] = [];
   const isVmPool = isVmPoolType(context.pool);
+  let restoreFileSpies: (() => void) | undefined;
   let vmContext: Context | undefined;
   let initialVmContextKeys: Set<string | symbol> | undefined;
   let runtimeGlobal = globalThis as VmRuntimeGlobal;
@@ -326,12 +342,19 @@ const preparePool = async (
         errors.push(result.reason);
       }
     }
-    if (isVmPool) {
-      try {
+    try {
+      if (isVmPool) {
         disposeRstestUtilities();
-      } catch (error) {
-        errors.push(error);
+      } else if (
+        !context.runtimeConfig.isolate &&
+        context.runtimeConfig.restoreMocks
+      ) {
+        // The next file's setup runs before its first beforeEach. A stale spy
+        // would restore the old descriptor over the new setup's replacement.
+        restoreFileSpies?.();
       }
+    } catch (error) {
+      errors.push(error);
     }
     const cleanupResults = await Promise.allSettled(
       cleanupFns.map((fn) => fn()),
@@ -412,16 +435,21 @@ const preparePool = async (
       // Keep serializers alive through file/environment cleanup, then release
       // their VM closures along with the other task-scoped global mutations.
       globalCleanups.push(isolateSnapshotSerializers());
-      const vmRealm = await prepareVmRuntimeRealm(
-        context,
-        cleanupFns,
-        onTestEnvironmentFallback,
-      );
-      vmContext = vmRealm.vmContext;
-      runtimeGlobal = vmRealm.runtimeGlobal;
-      runtimeError = vmRealm.runtimeError;
-      initialVmContextKeys = vmRealm.initialKeys;
-      setVirtualConsoleTarget = vmRealm.setVirtualConsoleTarget;
+      tracker?.transition('envSetup');
+      try {
+        const vmRealm = await prepareVmRuntimeRealm(
+          context,
+          cleanupFns,
+          onTestEnvironmentFallback,
+        );
+        vmContext = vmRealm.vmContext;
+        runtimeGlobal = vmRealm.runtimeGlobal;
+        runtimeError = vmRealm.runtimeError;
+        initialVmContextKeys = vmRealm.initialKeys;
+        setVirtualConsoleTarget = vmRealm.setVirtualConsoleTarget;
+      } finally {
+        tracker?.transition('prepare');
+      }
     }
 
     const federation = context.runtimeConfig.federation === true;
@@ -513,6 +541,7 @@ const preparePool = async (
 
     const workerState: WorkerState = {
       ...context,
+      runtimeConfig: deserializeRuntimeConfig(context.runtimeConfig),
       snapshotOptions: {
         updateSnapshot,
         snapshotEnvironment: new RstestSnapshotEnvironment({
@@ -529,6 +558,8 @@ const preparePool = async (
     const unhandledErrors: Error[] = [];
 
     const handleError = (e: Error | string, type: string) => {
+      // The worker-wide listener forwards these without charging this file.
+      if (isFromCompletedFile()) return;
       const rawError: Error = typeof e === 'string' ? new Error(e) : e;
       const error =
         !rawError.name || rawError.name === 'Error'
@@ -565,6 +596,7 @@ const preparePool = async (
         runtimeGlobal,
       },
     );
+    restoreFileSpies = api.rstest.restoreAllMocks;
 
     if (isVmPool) {
       const { isolateExpectExtensions } = await import('../api/expect');
@@ -573,54 +605,60 @@ const preparePool = async (
       globalCleanups.push(isolateExpectExtensions());
     }
 
-    tracker?.transition('envSetup');
-    const hasPinnedEnvironment =
-      !isVmPool && activeEnvironmentKey !== undefined;
-    if (hasPinnedEnvironment && activeEnvironmentKey !== environmentKey) {
-      // Unreachable: the scheduler only reuses a worker for tasks matching its
-      // pinned environment (`Pool.wakeWaiters`). The throw guards against a
-      // future regression in that affinity — swapping environments here would
-      // leave persisted modules holding captures of the previous one.
-      throw new Error(
-        `Test environment changed on a reused worker: ${activeEnvironmentKey} -> ${environmentKey}`,
-      );
-    }
-    // `node` is the no-op fast path; every other environment is resolved through
-    // the registry so adding one is a single entry instead of a new switch arm.
-    // teardown is `MaybePromise<void>` and is awaited via `Promise.all` in
-    // `cleanup`, so a single uniform wrapper preserves both the sync (jsdom) and
-    // async (happy-dom) teardown shapes.
-    if (!isVmPool && testEnvironment.name !== 'node' && !hasPinnedEnvironment) {
-      const loadEnvironment = environmentLoaders[testEnvironment.name];
-      if (!loadEnvironment) {
-        throw new Error(`Unknown test environment: ${testEnvironment.name}`);
+    if (!isVmPool) {
+      tracker?.transition('envSetup');
+      try {
+        const hasPinnedEnvironment = activeEnvironmentKey !== undefined;
+        if (hasPinnedEnvironment && activeEnvironmentKey !== environmentKey) {
+          // Unreachable: the scheduler only reuses a worker for tasks matching its
+          // pinned environment (`Pool.wakeWaiters`). The throw guards against a
+          // future regression in that affinity — swapping environments here would
+          // leave persisted modules holding captures of the previous one.
+          throw new Error(
+            `Test environment changed on a reused worker: ${activeEnvironmentKey} -> ${environmentKey}`,
+          );
+        }
+        // `node` is the no-op fast path; every other environment is resolved through
+        // the registry so adding one is a single entry instead of a new switch arm.
+        // teardown is `MaybePromise<void>` and is awaited via `Promise.all` in
+        // `cleanup`, so a single uniform wrapper preserves both the sync (jsdom) and
+        // async (happy-dom) teardown shapes.
+        if (testEnvironment.name !== 'node' && !hasPinnedEnvironment) {
+          const loadEnvironment = environmentLoaders[testEnvironment.name];
+          if (!loadEnvironment) {
+            throw new Error(
+              `Unknown test environment: ${testEnvironment.name}`,
+            );
+          }
+          const scope = isolate ? 'file' : 'worker';
+          const [{ setup }, environmentModule] = await Promise.all([
+            loadEnvironment(),
+            loadTestEnvironmentModule(
+              context.testEnvironmentModule,
+              onTestEnvironmentFallback,
+            ),
+          ]);
+          const { teardown } = await setup(
+            runtimeGlobal as typeof globalThis,
+            testEnvironment.options || {},
+            { scope },
+            environmentModule,
+          );
+          if (scope === 'file') {
+            cleanupFns.push(() => teardown(runtimeGlobal as typeof globalThis));
+          }
+        }
+        // Pin only after setup succeeded. A setup failure (e.g. an invalid jsdom
+        // option) surfaces as a file-level failure and leaves the worker reusable;
+        // pinning eagerly would make every later same-key task skip setup and run
+        // bare-Node against a config the user asked to be a DOM.
+        if (!isolate) {
+          activeEnvironmentKey = environmentKey;
+        }
+      } finally {
+        tracker?.transition('prepare');
       }
-      const scope = isolate ? 'file' : 'worker';
-      const [{ setup }, environmentModule] = await Promise.all([
-        loadEnvironment(),
-        loadTestEnvironmentModule(
-          context.testEnvironmentModule,
-          onTestEnvironmentFallback,
-        ),
-      ]);
-      const { teardown } = await setup(
-        runtimeGlobal as typeof globalThis,
-        testEnvironment.options || {},
-        { scope },
-        environmentModule,
-      );
-      if (scope === 'file') {
-        cleanupFns.push(() => teardown(runtimeGlobal as typeof globalThis));
-      }
     }
-    // Pin only after setup succeeded. A setup failure (e.g. an invalid jsdom
-    // option) surfaces as a file-level failure and leaves the worker reusable;
-    // pinning eagerly would make every later same-key task skip setup and run
-    // bare-Node against a config the user asked to be a DOM.
-    if (!isVmPool && !isolate) {
-      activeEnvironmentKey = environmentKey;
-    }
-    tracker?.transition('prepare');
 
     if (globals) {
       globalCleanups.push(installGlobalApis(api, runtimeGlobal));
@@ -628,7 +666,9 @@ const preparePool = async (
 
     const rstestContext = {
       global: runtimeGlobal,
-      console: runtimeGlobal.console,
+      // A reused CJS factory captures both the wrapper arguments and the
+      // require closure. Resolve console from the worker global on each call.
+      ...(isVmPool || isolate ? { console: runtimeGlobal.console } : {}),
       Error: runtimeError,
     };
 
@@ -644,7 +684,6 @@ const preparePool = async (
       rpc,
       silentConsoleController,
       api,
-      taskContext,
       vmContext,
       unhandledErrors,
       cleanup: cleanupPreparedPool,
@@ -653,6 +692,7 @@ const preparePool = async (
     try {
       await cleanupPreparedPool(true);
     } catch (cleanupError) {
+      // eslint-disable-next-line preserve-caught-error -- cleanupError is preserved in AggregateError.errors; setting cause duplicates it in walkErrorTree
       throw new AggregateError(
         [error, cleanupError],
         'Failed to prepare and clean up the test runtime.',
@@ -699,10 +739,12 @@ const loadFiles = async ({
     ? loadEsModule
     : (await import('./loadModule')).loadModule;
 
+  const reusesChunks = !isolate && !vmContext;
+
   // A reused worker can hold several projects' runtime chunks at once, so pass
   // the current entry path to every self-scoped cleaner. Only its
   // owning chunk can map that path to a cached module id.
-  if (!isolate && !vmContext) {
+  if (reusesChunks) {
     await loadModule({
       codeContent: `if (global && global.__rstest_cache_cleaners__) {
   global.__rstest_cache_cleaners__.forEach((fn) => fn(${JSON.stringify(normalize(testPath))}));
@@ -717,6 +759,9 @@ const loadFiles = async ({
 
   // run setup files
   tracker?.transition('setupFiles');
+  // Setup files can run in parallel, so no single path fits them. Their chunks
+  // resolve from the setup file that loaded them.
+  setRunningTestPath(undefined);
   // ESM entries statically import the same runtime chunk. Link it once before
   // starting concurrent entry graphs so SourceTextModule never sees it mid-link.
   if (sequence.setupFiles === 'parallel' && outputModule && runtimeDistPath) {
@@ -732,6 +777,10 @@ const loadFiles = async ({
       cacheCompilation: vmContext !== undefined,
     });
   }
+  const finishSetup =
+    reusesChunks && setupEntries.length > 0
+      ? beginSetupExpect(setupEntries)
+      : undefined;
   await runSetupFiles(
     setupEntries,
     async ({ distPath: setupDistPath, testPath: setupTestPath }) => {
@@ -753,9 +802,10 @@ const loadFiles = async ({
       });
     },
     sequence.setupFiles,
-  );
+  ).finally(finishSetup);
 
   tracker?.transition('collect');
+  setRunningTestPath(reusesChunks ? testPath : undefined);
   setFederationDynamicImportOrigin(federation, testPath, runtimeGlobal);
   await loadModule({
     codeContent: getAssetText(assetFiles, distPath),
@@ -793,6 +843,20 @@ export async function runInPool(
   options: RunWorkerOptions['options'],
   lifecycleHooks: RunInPoolLifecycleHooks = {},
 ): Promise<CollectTaskResult | RawTestFileResult> {
+  const taskContext = createNodeTaskContext();
+  const run = () => runFile(options, lifecycleHooks, taskContext);
+  return options.type === 'run' &&
+    !options.context.runtimeConfig.isolate &&
+    !isVmPoolType(options.context.pool)
+    ? runWithFileTaskContext(taskContext, run)
+    : run();
+}
+
+async function runFile(
+  options: RunWorkerOptions['options'],
+  lifecycleHooks: RunInPoolLifecycleHooks,
+  taskContext: TaskContext,
+): Promise<CollectTaskResult | RawTestFileResult> {
   isTeardown = false;
   const {
     entryInfo: { distPath, runtimeDistPath, testPath },
@@ -806,11 +870,51 @@ export async function runInPool(
     },
   } = options;
 
+  // Early exits can skip the normal rejection wait. Worker cleanup can also
+  // schedule new rejections after the file's errors have been collected.
+  let needsTeardownWait = true;
+  const waitForFileRejections = async () => {
+    if (hasActiveTimers()) {
+      await waitForPendingRejections();
+      return;
+    }
+
+    // A reused environment can report late errors at run level. Keep the
+    // timers turn before disposal, for leak detection and for the final file.
+    const { setImmediate: scheduleImmediate } = getRealTimers();
+    if (options.deferTimers && !detectAsyncLeaks && scheduleImmediate) {
+      await new Promise<void>((resolve) => scheduleImmediate(resolve));
+      if (!hasActiveTimers()) {
+        needsTeardownWait = false;
+        return;
+      }
+      await waitForPendingRejections();
+      return;
+    }
+
+    // Neither timer in a nested unref() pair appears in active resources.
+    // Observe timers created during this turn, excluding our own wait.
+    const pending = waitForPendingRejections();
+    needsTeardownWait = false;
+    const hook = createHook({
+      init(_id, type) {
+        if (isTimer(type)) needsTeardownWait = true;
+      },
+    });
+    hook.enable();
+    try {
+      await pending;
+    } finally {
+      hook.disable();
+    }
+  };
+
   let deferredResult: RawTestFileResult | undefined;
   const cleanupWorkerFixtureScope = async (): Promise<unknown> => {
     if (!workerFixtureManager.hasInstances() && !hasWorkerCleanups()) {
       return;
     }
+    needsTeardownWait = true;
     await lifecycleHooks.onWorkerCleanupStart?.(deferredResult);
     let cleanupError: unknown;
     try {
@@ -889,7 +993,9 @@ export async function runInPool(
   );
 
   const teardown = async () => {
-    await new Promise((resolve) => getRealTimers().setTimeout(resolve));
+    if (needsTeardownWait || hasActiveTimers()) {
+      await waitForPendingRejections();
+    }
 
     const errors: unknown[] = [];
     if (isVmPool) {
@@ -918,11 +1024,17 @@ export async function runInPool(
         // files. Its cache-control runtime invalidates setup and the next current
         // entry immediately before that file loads. Evict the finished test entry
         // asset once coverage no longer needs loaded source buffers.
+        // The ESM loader also keeps the shared chunks, so only entry chunks are
+        // compiled for each file. The CommonJS loader needs no entry list: the
+        // kept runtime does not require an installed chunk again.
         const evictAssetPaths =
           !coverageProvider || coverageProvider.needsCollectAssets === false
             ? [distPath]
             : undefined;
-        clearModuleCache(runtimeDistPath, evictAssetPaths);
+        clearModuleCache(runtimeDistPath, evictAssetPaths, [
+          distPath,
+          ...setupEntries.map((entry) => entry.distPath),
+        ]);
       }
     } catch (error) {
       errors.push(error);
@@ -940,9 +1052,7 @@ export async function runInPool(
   };
 
   // Initialize coverage collector if coverage is enabled
-  let coverageProvider: Awaited<
-    ReturnType<typeof import('../../coverage').createCoverageProvider>
-  > | null = null;
+  let coverageProvider: CoverageProvider | null = null;
 
   if (type === 'collect') {
     let collectResult: CollectTaskResult | undefined;
@@ -957,6 +1067,7 @@ export async function runInPool(
         vmContext,
       } = await preparePool(
         options,
+        taskContext,
         undefined,
         lifecycleHooks.onTestEnvironmentFallback,
         lifecycleHooks.onTaskErrorHandlingChange,
@@ -983,7 +1094,7 @@ export async function runInPool(
         runtimeGlobal: rstestContext.global,
       });
       const tests = await runner.collectTests();
-      await waitForPendingRejections();
+      await waitForFileRejections();
       lifecycleHooks.onTaskErrorHandlingChange?.(false);
       collectResult = {
         project,
@@ -1018,7 +1129,6 @@ export async function runInPool(
     return collectResult!;
   }
 
-  let taskContext: TaskContext | undefined;
   const tracker = new PhaseTracker(
     options.context.trace
       ? {
@@ -1054,14 +1164,13 @@ export async function runInPool(
       unhandledErrors,
       interopDefault,
       vmContext,
-      taskContext: preparedTaskContext,
     } = await preparePool(
       options,
+      taskContext,
       tracker,
       lifecycleHooks.onTestEnvironmentFallback,
       lifecycleHooks.onTaskErrorHandlingChange,
     );
-    taskContext = preparedTaskContext;
     processErrorConstructor = rstestContext.Error;
     cleanups.push(cleanup);
     if (detectAsyncLeaks) {
@@ -1081,18 +1190,19 @@ export async function runInPool(
       return runResult;
     }
 
-    if (options.context.runtimeConfig.coverage?.enabled) {
-      const { createCoverageProvider } = await import('../../coverage');
-      coverageProvider = await createCoverageProvider(
-        options.context.runtimeConfig.coverage,
-        options.context.projectRoot,
+    const { coverage } = options.context.runtimeConfig;
+    if (coverage?.enabled) {
+      const reuseModules = !isolate && !isVmPool;
+      coverageProvider = await getWorkerCoverageProvider(
+        coverage,
+        options.context,
+        reuseModules,
       );
-    }
-    if (coverageProvider) {
-      await coverageProvider.init({
+      await coverageProvider?.init({
         // Coverage providers execute in the worker realm, while instrumented
         // code executes in this file's VM realm.
         global: rstestContext.global as typeof globalThis,
+        reuseModules,
       });
     }
 
@@ -1216,12 +1326,16 @@ export async function runInPool(
     let notifyFileCleanup = false;
     let fileCleanupResult: RawTestFileResult | undefined;
     const runnerHooks: RunnerHooks & FileCleanupHooks = {
-      onTestFileReady: (test) => trackRunnerHook(rpc.onTestFileReady(test)),
+      onTestFileReady: options.skipFileReady
+        ? undefined
+        : (test) => trackRunnerHook(rpc.onTestFileReady(test)),
       onTestSuiteStart: (test) =>
         trackRunnerHook(
           (async () => {
             tracker.recordSuiteStart(test);
-            await rpc.onTestSuiteStart(test);
+            if (!options.skipSuiteEvents) {
+              await rpc.onTestSuiteStart(test);
+            }
           })(),
         ),
       onTestSuiteResult: (result) =>
@@ -1235,7 +1349,9 @@ export async function runInPool(
               taskType: 'suite',
               testPath: result.testPath,
             });
-            await rpc.onTestSuiteResult(result);
+            if (!options.skipSuiteEvents) {
+              await rpc.onTestSuiteResult(result);
+            }
           })(),
         ),
       onTestCaseStart: (test) =>
@@ -1303,7 +1419,10 @@ export async function runInPool(
       }
     }
 
-    await waitForPendingRejections();
+    await waitForFileRejections();
+    // Deferred timers can fire during teardown, after the result is sealed
+    // but before the next worker task starts.
+    if (options.deferTimers) markFileCompleted(taskContext);
     lifecycleHooks.onTaskErrorHandlingChange?.(false);
     if (unhandledErrors.length > 0) {
       results.status = 'failed';
@@ -1339,7 +1458,7 @@ export async function runInPool(
     }
     lifecycleHooks.onTaskErrorHandlingChange?.(false);
     tracker.transition('teardown');
-    taskContext?.setFallback(undefined);
+    taskContext.setFallback(undefined);
     asyncLeakDetector?.disable();
     const teardownErrors: unknown[] = [];
     try {

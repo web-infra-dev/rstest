@@ -117,6 +117,11 @@ describe('browser mode - snapshot', () => {
       'browser snapshot > should omit shadow root from snapshots by default',
     );
     expect(content).not.toContain('shadow content');
+    expect(content).toContain(
+      'browser snapshot > captures changes to a DOM fragment 1',
+    );
+    expect(content).toContain('Snapshot Diff:');
+    expect(content).toMatch(/- +Save\n\+ +Saved\n/);
     expect(content).toContain('browser snapshot > should match array snapshot');
     expect(content).toContain(
       'browser snapshot > should match nested object snapshot',
@@ -124,7 +129,7 @@ describe('browser mode - snapshot', () => {
 
     // Count the number of snapshot entries
     const snapshotCount = (content.match(/exports\[/g) || []).length;
-    expect(snapshotCount).toBe(6);
+    expect(snapshotCount).toBe(7);
 
     // Verify stdout reports snapshots written
     expect(cli.stdout).toMatch(/Snapshots.*\d+.*written/);

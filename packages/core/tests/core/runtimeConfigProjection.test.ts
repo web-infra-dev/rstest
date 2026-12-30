@@ -1,14 +1,17 @@
 import { projectRuntimeConfig } from '../../src/core/execution/runtimeConfigProjection';
-import type { InternalProjectContext } from '../../src/types';
+import type { InternalProjectContext, RetryConfig } from '../../src/types';
 import { serializableConfig } from '../../src/utils/helper';
-import { unwrapRegex } from '../../src/utils/regexpWireFormat';
+import {
+  deserializeRuntimeConfig,
+  unwrapRegex,
+} from '../../src/utils/regexpWireFormat';
 
 const baseNormalizedConfig = {
   testNamePattern: undefined as RegExp | string | undefined,
   testTimeout: 5000,
   passWithNoTests: false,
   allowOnly: true,
-  retry: 0,
+  retry: 0 as RetryConfig,
   repeats: 0,
   globals: false,
   clearMocks: false,
@@ -173,5 +176,31 @@ describe('projectRuntimeConfig', () => {
     expect(restored).toBeInstanceOf(RegExp);
     expect((restored as RegExp).source).toBe('foo.*bar');
     expect((restored as RegExp).flags).toBe('i');
+  });
+
+  it('retry.condition RegExp round-trips through serializableConfig, JSON, and deserializeRuntimeConfig idempotently', () => {
+    const config = projectRuntimeConfig(
+      makeProject({
+        retry: { count: 3, delay: 250, condition: /ECONNRESET|timeout/is },
+      }),
+      { envMode: 'static' },
+    );
+    const wired = serializableConfig(config);
+    // Calling serializableConfig again (as browser watch live sync does) must stay idempotent.
+    const wiredAgain = serializableConfig(wired);
+    const parsed = JSON.parse(JSON.stringify(wiredAgain)) as typeof wiredAgain;
+
+    expect(parsed.retry).toEqual({
+      count: 3,
+      delay: 250,
+      condition: 'RSTEST_REGEXP:/ECONNRESET|timeout/is',
+    });
+
+    const restored = deserializeRuntimeConfig(parsed);
+    expect(restored.retry).toEqual({
+      count: 3,
+      delay: 250,
+      condition: /ECONNRESET|timeout/is,
+    });
   });
 });

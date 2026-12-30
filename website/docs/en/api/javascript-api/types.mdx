@@ -30,6 +30,7 @@ import type {
   ExtendConfigFn,
   InlineProjectConfig,
   ProjectConfig,
+  RetryConfig,
   RstestCommand,
   RstestConfig,
   RstestConfigAsyncFn,
@@ -46,6 +47,7 @@ import type {
 - `ExtendConfig` / `ExtendConfigFn`: Return value and callback types accepted by [`extends`](/config/test/extends) and config adapters.
 - `RstestCommand`: Active CLI command (`'watch' | 'run' | 'list' | 'merge-reports'`).
 - `ExpectConfig` / `ExpectPollConfig`: Configuration types for [`expect`](/config/test/expect) and `expect.poll`.
+- `RetryConfig` <ApiMeta sup addedVersion="1.0.2" />: Config-level retry setting (`number | { count?: number; delay?: number; condition?: RegExp }`) accepted by [`retry`](/config/test/retry).
 - `CoverageOptions`: Configuration type for [`coverage`](/config/test/coverage).
 - `BrowserInstanceConfig` / `BrowserExpectConfig` / `BrowserName` / `BrowserViewport`: Browser Mode instance, assertion, browser name, and viewport types.
 
@@ -64,6 +66,7 @@ import type {
   FixtureLifecycle,
   Fixtures,
   MaybePromise,
+  RetryOption,
   Rstest,
   RstestUtilities,
   SuiteContext,
@@ -82,8 +85,9 @@ import type {
 - `RstestUtilities`: Type of the `rs` and `rstest` utility objects.
 - `FakeTimerInstallOpts` <ApiMeta sup addedVersion="1.0.0" />: Options object accepted by [`rs.useFakeTimers`](/api/runtime-api/rstest/fake-timers#rsusefaketimers).
 - `TestContext`: Context object passed to test callbacks and per-test hooks (`TestContext` is exported since `0.10.1`).
-- `SuiteContext` <ApiMeta sup addedVersion="1.0.0" />: Context object passed to `beforeAll` and `afterAll` suite hooks (`{ filepath, meta }`).
+- `SuiteContext` <ApiMeta sup addedVersion="1.0.0" />: Context object passed to `beforeAll` and `afterAll` suite hooks (`{ filepath, project, name?, meta }`; `project` and `name` <ApiMeta sup addedVersion="1.0.2" />).
 - `TestOptions`: Per-test and per-suite options (`timeout`, `retry`, `repeats`, `meta`).
+- `RetryOption` <ApiMeta sup addedVersion="1.0.2" />: Test- and suite-level retry setting (`number | { count?: number; delay?: number; condition?: RegExp | ((error: SerializedError) => boolean) }`) accepted by [`TestOptions.retry`](/api/runtime-api/test-api/test#testoptions) and [`rs.setConfig`](/api/runtime-api/rstest/utilities#rssetconfig).
 - `TestAPIs`: Return type of `test.extend(...)`, exposing `test` modifiers and chained `.extend()`.
 - `TestForFn`: Call signature type of `test.for`.
 - `Describe`: Type of the `describe` API.
@@ -159,12 +163,14 @@ Use these types when building custom reporters or consuming Rstest run results. 
 
 ```ts
 import type {
+  BrowserInfo,
   CoverageMapData,
   Duration,
   Reporter,
   ReporterContext,
   SerializedError,
   SnapshotSummary,
+  TestAttachment,
   TestCaseInfo,
   TestFileInfo,
   TestFileResult,
@@ -183,6 +189,8 @@ import type {
 - `Reporter` / `ReporterContext`: Custom reporter interface and constructor context (`{ rootPath, config }`).
 - `TestFileInfo` / `TestSuiteInfo` / `TestCaseInfo` / `TestInfo`: Discovery and lifecycle task metadata passed to reporter start/ready hooks.
 - `TestResult` / `TestFileResult` / `TestResultStatus`: Per-case, per-suite, and per-file execution results and status union (`'skipped' | 'passed' | 'failed' | 'todo'`).
+- `BrowserInfo` <ApiMeta sup addedVersion="1.0.2" />: Browser identity metadata stored on `TestFileInfo.browser` and `TestFileResult.browser` for files executed in Browser Mode.
+- `TestAttachment` <ApiMeta sup addedVersion="1.0.1" />: On-disk file attachment record stored on `TestResult.attachments`.
 - `TestRunStartPayload` / `TestRunEndPayload` / `TestRunStatus` / `TestRunSummary`: Run-level hook payloads, run status (`'passed' | 'failed' | 'error'`), and aggregate counts.
 - `Duration` / `SerializedError` / `UserConsoleLog`: Phase timings, JSON-serializable errors, and captured stdio log records.
 - `SnapshotSummary` / `CoverageMapData`: Snapshot summary and Istanbul coverage map types.

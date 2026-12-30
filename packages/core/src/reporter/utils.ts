@@ -1,11 +1,15 @@
+import { existsSync } from 'node:fs';
 import type { Agent } from 'package-manager-detector';
 import { resolveCommand } from 'package-manager-detector/commands';
-import { relative } from 'pathe';
+import { isAbsolute, relative, resolve } from 'pathe';
 import { parse as stackTraceParse } from 'stacktrace-parser';
+import stripAnsi from 'strip-ansi';
 import type {
   Duration,
+  RawTestAttachment,
   Reporter,
   SerializedError,
+  TestAttachment,
   TestFileResult,
   TestFileSummary,
   TestResult,
@@ -15,6 +19,8 @@ import type {
 } from '../types';
 import {
   color,
+  DEFAULT_CONFIG_EXTENSIONS,
+  DEFAULT_CONFIG_NAME,
   escapeRegExp,
   formatErrorText,
   logger,
@@ -50,14 +56,16 @@ export const computeSummary = (
   return summary;
 };
 
-type ReportCounts = {
-  testFiles: number;
-  failedFiles: number;
-  tests: number;
-  failedTests: number;
-  passedTests: number;
-  skippedTests: number;
-  todoTests: number;
+export type ReportCounts = {
+  [
+    K in keyof TestRunSummary['files'] as K extends 'total'
+      ? 'testFiles'
+      : `${K}Files`
+  ]: TestRunSummary['files'][K];
+} & {
+  [
+    K in keyof TestFileSummary as K extends 'total' ? 'tests' : `${K}Tests`
+  ]: TestFileSummary[K];
 };
 
 export const toReportCounts = (summary: TestRunSummary): ReportCounts => ({
@@ -68,6 +76,7 @@ export const toReportCounts = (summary: TestRunSummary): ReportCounts => ({
   passedTests: summary.tests.passed,
   skippedTests: summary.tests.skipped,
   todoTests: summary.tests.todo,
+  flakyTests: summary.tests.flaky,
 });
 
 export const formatBuildTime = ({
@@ -106,6 +115,34 @@ export const toReportDuration = (duration: Duration): ReportDuration => ({
  */
 export const reporterFileKey = (project: string, testPath: string): string =>
   `${project}\u0000${testPath}`;
+
+// Only built-ins and the API result collector have fixed hooks. A custom
+// reporter can register more hooks after a worker has started.
+const internalReporters = new WeakSet<Reporter>();
+
+export function markInternalReporter(reporter: Reporter): void {
+  internalReporters.add(reporter);
+}
+
+export function getWorkerReporterOptions(reporters: readonly Reporter[]): {
+  skipFileReady: boolean;
+  skipSuiteEvents: boolean;
+} {
+  let skipFileReady = true;
+  let skipSuiteEvents = true;
+  for (const reporter of reporters) {
+    if (!internalReporters.has(reporter)) {
+      return { skipFileReady: false, skipSuiteEvents: false };
+    }
+    if ('onTestFileReady' in reporter) {
+      skipFileReady = false;
+    }
+    if ('onTestSuiteStart' in reporter || 'onTestSuiteResult' in reporter) {
+      skipSuiteEvents = false;
+    }
+  }
+  return { skipFileReady, skipSuiteEvents };
+}
 
 const reportersSkippingCoveragePayload = new WeakSet<Reporter>();
 
@@ -213,19 +250,15 @@ export const createUnknownFailure = (): SerializedError => ({
   message: 'Unknown error',
 });
 
-const statusColor: Record<TestResultStatus, (str: string) => string> = {
-  failed: color.red,
-  passed: color.green,
-  todo: color.gray,
-  skipped: color.gray,
-};
+const statusColor = {
+  failed: 'red',
+  passed: 'green',
+  todo: 'gray',
+  skipped: 'gray',
+} as const satisfies Record<TestResultStatus, keyof typeof color>;
 
-const statusColorfulStr: Record<TestResultStatus, string> = {
-  failed: statusColor.failed(statusStr.failed),
-  passed: statusColor.passed(statusStr.passed),
-  todo: statusColor.todo(statusStr.todo),
-  skipped: statusColor.skipped(statusStr.skipped),
-};
+const statusIcon = (status: TestResultStatus): string =>
+  color[statusColor[status]](statusStr[status]);
 
 export const logCase = (
   result: TestResult,
@@ -243,7 +276,7 @@ export const logCase = (
   const icon =
     isSlowCase && result.status === 'passed'
       ? color.yellow(statusStr[result.status])
-      : statusColorfulStr[result.status];
+      : statusIcon(result.status);
   const nameStr = result.fullName;
   const duration =
     typeof result.duration !== 'undefined'
@@ -276,6 +309,14 @@ export const logCase = (
       }
     }
   }
+
+  for (const attachment of result.attachments ?? []) {
+    logger.log(
+      color.gray(
+        `    Attachment [${formatAttachmentLabel(attachment)}]: ${attachment.relativePath}`,
+      ),
+    );
+  }
 };
 
 export const getErrorType = (
@@ -302,6 +343,45 @@ export const getRetryErrorLabel = (
   }
 
   return `Retry x${error.retryCount}`;
+};
+
+export const formatAttachmentLabel = (
+  attachment: Pick<RawTestAttachment, 'name' | 'retryCount'>,
+): string => {
+  const retryLabel = getRetryErrorLabel(attachment);
+  return retryLabel ? `${attachment.name} (${retryLabel})` : attachment.name;
+};
+
+export type ReportAttachment = RawTestAttachment;
+
+export const toReportAttachments = (
+  attachments?: TestAttachment[],
+): ReportAttachment[] | undefined =>
+  attachments?.length
+    ? attachments.map(({ relativePath, ...attachment }) => ({
+        ...attachment,
+        path: relativePath,
+      }))
+    : undefined;
+
+export const formatPreviousFailureSummary = (
+  testResult: Pick<TestResult, 'retryErrors' | 'errors'>,
+  maxChars: number,
+  suffix: string,
+): string | undefined => {
+  const seen = new Set<string>();
+  for (const error of testResult.retryErrors || testResult.errors || []) {
+    const message = stripAnsi(error.message).replace(/\s+/g, ' ').trim();
+    if (message) {
+      seen.add(`${getErrorType(error)}: ${message}`);
+    }
+  }
+
+  if (seen.size === 0) {
+    return undefined;
+  }
+
+  return truncateString(Array.from(seen).join('; '), maxChars, suffix);
 };
 
 export const collectFailures = ({
@@ -342,29 +422,129 @@ const quoteShellArg = (value: string, alwaysQuote = false): string => {
   return value;
 };
 
+export type ReproFlags = {
+  root?: string;
+  configPath?: string;
+};
+
+const toCliRelativePath = (
+  baseDir: string,
+  targetPath: string,
+): string | undefined => {
+  const relativePath = relative(baseDir, targetPath);
+  if (!relativePath || isAbsolute(relativePath)) {
+    return undefined;
+  }
+  // `cac` parses bare leading `-` values (e.g. `-ci.mjs`) as CLI flags.
+  return relativePath.startsWith('-') ? `./${relativePath}` : relativePath;
+};
+
+export const resolveReproFlags = ({
+  cwd,
+  cliRoot,
+  configFilePath,
+}: {
+  cwd: string;
+  cliRoot?: string;
+  configFilePath?: string;
+}): ReproFlags => {
+  const isWin32 = process.platform === 'win32';
+  const normalizeForMatch = (p: string) => (isWin32 ? p.toLowerCase() : p);
+
+  const resolvedCwd = resolve(cwd);
+  const resolvedCliRoot = cliRoot ? resolve(cwd, cliRoot) : undefined;
+
+  let root: string | undefined;
+  let configBaseDir = resolvedCwd;
+
+  if (resolvedCliRoot !== undefined) {
+    // Preserve explicit `--root .` so it still overrides any `root` declared
+    // inside the loaded config file.
+    root =
+      normalizeForMatch(resolvedCliRoot) === normalizeForMatch(resolvedCwd)
+        ? '.'
+        : toCliRelativePath(resolvedCwd, resolvedCliRoot);
+    if (!root) {
+      // Cross-drive `--root` cannot be expressed portably; omit `--config` too
+      // so the two flags never point at mismatched base directories.
+      return {};
+    }
+    configBaseDir = resolvedCliRoot;
+  }
+
+  if (!configFilePath) {
+    return root ? { root } : {};
+  }
+
+  const resolvedConfig = resolve(configBaseDir, configFilePath);
+  const target = normalizeForMatch(resolvedConfig);
+
+  for (const ext of DEFAULT_CONFIG_EXTENSIONS) {
+    const candidate = resolve(configBaseDir, `${DEFAULT_CONFIG_NAME}${ext}`);
+    if (normalizeForMatch(candidate) === target) {
+      return root ? { root } : {};
+    }
+    if (existsSync(candidate)) {
+      // An earlier default config in discovery order would shadow `configFilePath`.
+      break;
+    }
+  }
+
+  const configPath = toCliRelativePath(configBaseDir, resolvedConfig);
+  return {
+    ...(root && { root }),
+    ...(configPath && { configPath }),
+  };
+};
+
 export const buildPackageManagerReproCommand = (
   relativePath: string,
   fullName: string,
   agent: Agent,
-  includeTestName = true,
+  {
+    includeTestName = true,
+    root,
+    configPath,
+  }: ReproFlags & {
+    includeTestName?: boolean;
+  } = {},
 ): string => {
-  const args = ['rstest', relativePath];
+  const rstestArgs = [relativePath];
+
+  if (root) {
+    rstestArgs.push('--root', root);
+  }
+
+  if (configPath) {
+    rstestArgs.push('--config', configPath);
+  }
 
   if (includeTestName && fullName) {
-    // `--testNamePattern` is a RegExp, so escape the name to match it literally.
-    args.push('--testNamePattern', escapeRegExp(fullName));
+    // `--testNamePattern` is a RegExp, so escape the name to match it literally
+    // and escape line breaks so single-line Markdown/shell output stays intact.
+    rstestArgs.push(
+      '--testNamePattern',
+      escapeRegExp(fullName).replace(/\r/g, '\\r').replace(/\n/g, '\\n'),
+    );
   }
 
-  const resolved = resolveCommand(agent, 'execute-local', args);
-  if (!resolved) {
-    const formattedArgs = args
-      .map((arg) => quoteShellArg(arg, arg === relativePath))
-      .join(' ');
-    return `npx ${formattedArgs}`;
-  }
+  const args = ['rstest', ...rstestArgs];
+  const resolved = resolveCommand(agent, 'execute-local', args) ?? {
+    command: 'npx',
+    args,
+  };
 
+  // Package managers like yarn v1 insert `--` between `rstest` and the rest of
+  // `args`, so locate the trailing rstest arguments from the end.
+  const tailStart = resolved.args.length - rstestArgs.length;
   const formattedArgs = resolved.args
-    .map((arg) => quoteShellArg(arg, arg === relativePath))
+    .map((arg, index) => {
+      const tailIndex = index - tailStart;
+      const prevArg = tailIndex > 0 ? rstestArgs[tailIndex - 1] : undefined;
+      const alwaysQuote =
+        tailIndex === 0 || prevArg === '--root' || prevArg === '--config';
+      return quoteShellArg(arg, alwaysQuote);
+    })
     .join(' ');
 
   return formattedArgs.length
@@ -374,6 +554,25 @@ export const buildPackageManagerReproCommand = (
 
 export const escapeMarkdownTableCell = (value: string): string => {
   return value.replaceAll('|', '\\|');
+};
+
+// A code span ends at the first backtick run as long as its fence, so the
+// fence has to be longer than any run in the text. CommonMark strips one
+// leading and trailing space when both are present (unless all spaces), so pad
+// multi-backtick spans and values bounded by spaces.
+export const formatInlineCode = (value: string): string => {
+  let longestRun = 0;
+  for (const match of value.matchAll(/`+/g)) {
+    longestRun = Math.max(longestRun, match[0].length);
+  }
+  const fence = '`'.repeat(longestRun + 1);
+  if (
+    longestRun > 0 ||
+    (value.startsWith(' ') && value.endsWith(' ') && /[^ ]/.test(value))
+  ) {
+    return `${fence} ${value} ${fence}`;
+  }
+  return `${fence}${value}${fence}`;
 };
 
 const formatHeapUsed = (heap: number) => {
@@ -386,10 +585,10 @@ export const logFileTitle = (
   alwaysShowTime = false,
   showProjectName = false,
 ): void => {
-  let title = ` ${color.bold(statusColorfulStr[test.status])}`;
+  let title = ` ${color.bold(statusIcon(test.status))}`;
 
   if (showProjectName && test.project) {
-    title += ` ${statusColor[test.status](`[${test.project}]`)}`;
+    title += ` ${color[statusColor[test.status]](`[${test.project}]`)}`;
   }
 
   title += ` ${prettyTestPath(relativePath)}`;

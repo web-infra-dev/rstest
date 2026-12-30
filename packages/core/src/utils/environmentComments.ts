@@ -215,6 +215,7 @@ export const parseEnvironmentComment = (
     } catch (error) {
       throw new Error(
         `Failed to parse test environment options in ${filePath}: ${isError(error) ? error.message : String(error)}`,
+        { cause: error },
       );
     }
   }

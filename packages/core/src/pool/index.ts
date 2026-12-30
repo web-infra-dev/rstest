@@ -1,3 +1,4 @@
+import type { RssTrace } from '../utils/traceRss';
 import { fileURLToPath } from 'node:url';
 import type { SnapshotUpdateState } from '@vitest/snapshot';
 import { dirname, resolve } from 'pathe';
@@ -7,7 +8,6 @@ import type {
   SerializedError,
   InternalContext,
   InternalProjectContext,
-  RuntimeConfig,
   RuntimeRPC,
   RawTestFileResult,
   RawTestInfo,
@@ -22,6 +22,7 @@ import {
   isDeno,
   logger,
   resolveColorEnabled,
+  serializableConfig,
   toError,
 } from '../utils';
 import { toSerializedError } from '../utils/error';
@@ -51,7 +52,7 @@ import {
   type RunnerEventSink,
   sinkToRuntimeRpc,
 } from '../core/execution/runnerEventSink';
-import { reporterFileKey } from '../reporter/utils';
+import { getWorkerReporterOptions, reporterFileKey } from '../reporter/utils';
 import { MAX_OOM_ATTEMPTS, Pool } from './pool';
 import { WorkerOomKillError } from './poolRunner';
 import type { PoolTask, PoolWorkerKind } from './types';
@@ -77,6 +78,7 @@ const getWorkerConfig = (
   });
   return {
     runtimeConfig,
+    ...getWorkerReporterOptions(context.reporters),
     color: resolveColorEnabled(runtimeConfig.env),
     deletedEnvKeys: Object.keys(context.workerEnv).filter(
       (key) => context.workerEnv[key] === undefined,
@@ -84,14 +86,12 @@ const getWorkerConfig = (
   };
 };
 
-const VM_WORKER_CACHE_MAX_BYTES = 64 * 1024 * 1024;
+const WORKER_CACHE_MAX_BYTES = 64 * 1024 * 1024;
 
-const getVmWorkerCacheLimit = (
-  memoryLimit: number | undefined,
-): number | undefined =>
+const getWorkerCacheLimit = (memoryLimit: number | undefined): number =>
   memoryLimit === undefined
-    ? undefined
-    : Math.min(VM_WORKER_CACHE_MAX_BYTES, Math.floor(memoryLimit / 4));
+    ? WORKER_CACHE_MAX_BYTES
+    : Math.min(WORKER_CACHE_MAX_BYTES, Math.floor(memoryLimit / 4));
 
 const getAssetNames = (
   entryInfo: EntryInfo,
@@ -144,9 +144,13 @@ const buildTask = async ({
   index,
   context,
   project,
-  runtimeConfig,
-  deletedEnvKeys,
-  color,
+  workerConfig: {
+    runtimeConfig,
+    deletedEnvKeys,
+    color,
+    skipFileReady,
+    skipSuiteEvents,
+  },
   setupEntries,
   setupAssets,
   assetNames,
@@ -169,9 +173,7 @@ const buildTask = async ({
   index: number;
   context: InternalContext;
   project: InternalProjectContext;
-  runtimeConfig: RuntimeConfig;
-  deletedEnvKeys: string[];
-  color: boolean;
+  workerConfig: ReturnType<typeof getWorkerConfig>;
   setupEntries: EntryInfo[];
   setupAssets: string[];
   assetNames: string[];
@@ -262,10 +264,10 @@ const buildTask = async ({
       type,
       reuseKey: isVmPoolType(workerKind) ? colorEnvKey : environmentKey,
       getKnownCoverageStructures,
-      // Bundle coverage bypasses the VM cache to capture every task's assets.
+      // Bundle coverage bypasses the worker cache to capture every task's assets.
       loadAssets:
         !diskSourceMapPaths &&
-        (!isVmPoolType(workerKind) || captureBundleCoverage) &&
+        (workerCacheLimit === undefined || captureBundleCoverage) &&
         !project.normalizedConfig.federation
           ? () =>
               traceSpan('host:get-assets-by-entry', 'host', getAssets, {
@@ -288,7 +290,9 @@ const buildTask = async ({
           pool: workerKind,
           rootPath: context.rootPath,
           projectRoot: project.rootPath,
-          runtimeConfig,
+          runtimeConfig: supportsBinaryWorkerIPC(workerKind)
+            ? runtimeConfig
+            : serializableConfig(runtimeConfig),
           testEnvironmentModule,
           workerCacheLimit: captureBundleCoverage
             ? undefined
@@ -299,11 +303,13 @@ const buildTask = async ({
         color,
         type,
         setupEntries,
+        skipFileReady,
+        skipSuiteEvents,
         updateSnapshot,
       },
       rpcMethods: {
         ...rpcMethods,
-        // VM pools use this path for their per-worker asset cache; federation
+        // Reused workers use this path for their asset cache; federation
         // also requires lazy delivery.
         getAssetsByEntry: (requestedAssetNames, requestedSourceMapNames) =>
           traceSpan(
@@ -391,8 +397,10 @@ const workerErrorToResult = (
 
 export const createPool = async ({
   context,
+  rss,
 }: {
   context: InternalContext;
+  rss?: RssTrace;
 }): Promise<{
   readonly compileCacheDir: string | undefined;
   runTests: (
@@ -460,9 +468,11 @@ export const createPool = async ({
         poolOptions.memoryLimit !== undefined
       ? parseMemoryLimit(poolOptions.memoryLimit)
       : undefined;
-  const workerCacheLimit = isVmPoolType(workerKind)
-    ? getVmWorkerCacheLimit(memoryLimit)
-    : undefined;
+  // Only a worker that runs more than one file can reuse its assets.
+  const workerCacheLimit =
+    isVmPoolType(workerKind) || isolate === false
+      ? getWorkerCacheLimit(memoryLimit)
+      : undefined;
 
   const { coverage } = context.normalizedConfig;
   // Deserialized bytecode can lose the precise source positions V8 coverage needs.
@@ -484,6 +494,7 @@ export const createPool = async ({
     memoryLimit,
     maxWorkers,
     minWorkers,
+    rss,
     // Node keeps the last value of a single-value flag, so user flags follow
     // host flags; rstest's required flags stay last so users cannot disable them.
     execArgv: [
@@ -526,12 +537,9 @@ export const createPool = async ({
       onEnqueued,
     }) => {
       const projectName = project.name;
-      const { runtimeConfig, deletedEnvKeys, color } = getWorkerConfig(
-        context,
-        project,
-      );
+      const workerConfig = getWorkerConfig(context, project);
       assertWorkerEnvironmentOptions(
-        runtimeConfig.testEnvironment.options,
+        workerConfig.runtimeConfig.testEnvironment.options,
         workerKind,
       );
       const sink = createProjectSink(project);
@@ -566,9 +574,7 @@ export const createPool = async ({
                 index,
                 context,
                 project,
-                runtimeConfig,
-                deletedEnvKeys,
-                color,
+                workerConfig,
                 setupEntries,
                 setupAssets,
                 assetNames,
@@ -589,6 +595,12 @@ export const createPool = async ({
           );
 
           task.onRetry = (attempt, ceiling) => {
+            rss?.record('worker:retry', {
+              ...traceArgs,
+              attempt,
+              ceiling,
+              signal: 'SIGKILL',
+            });
             sink.discardAttempt(entryInfo.testPath);
             logger.warn(
               `${entryInfo.testPath}: worker killed by SIGKILL (likely OOM), attempt ${attempt}/${MAX_OOM_ATTEMPTS}; re-running with concurrency ceiling ${ceiling}`,
@@ -696,12 +708,9 @@ export const createPool = async ({
       project,
       updateSnapshot,
     }) => {
-      const { runtimeConfig, deletedEnvKeys, color } = getWorkerConfig(
-        context,
-        project,
-      );
+      const workerConfig = getWorkerConfig(context, project);
       assertWorkerEnvironmentOptions(
-        runtimeConfig.testEnvironment.options,
+        workerConfig.runtimeConfig.testEnvironment.options,
         workerKind,
       );
       const projectName = project.normalizedConfig.name;
@@ -717,9 +726,7 @@ export const createPool = async ({
             index,
             context,
             project,
-            runtimeConfig,
-            deletedEnvKeys,
-            color,
+            workerConfig,
             setupEntries,
             setupAssets,
             assetNames,

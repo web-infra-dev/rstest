@@ -154,6 +154,24 @@ describe('loadEsModule', () => {
     expect(second.default).toBe(vm.runInContext('globalThis', secondContext));
   });
 
+  it('drops evaluated VM modules on a full cache clear', async () => {
+    const options = {
+      codeContent: 'export default {};',
+      distPath: '/virtual/dist/entry.mjs',
+      testPath: '/virtual/tests/entry.test.ts',
+      rstestContext: {},
+      assetFiles: {},
+      interopDefault: false,
+      vmContext: vm.createContext(),
+    };
+    const first = await loadModule(options);
+    expect(await loadModule(options)).toBe(first);
+
+    clearModuleCache();
+
+    expect(await loadModule(options)).not.toBe(first);
+  });
+
   it('should evaluate external modules in the provided VM context', async () => {
     const vmContext = vm.createContext({});
     const externalPath = fixturePath('vm-external/index.mjs');
@@ -2315,6 +2333,54 @@ describe('loadEsModule', () => {
     delete g.__evalA;
     delete g.__evalB;
     delete g.__evalEntry;
+  });
+
+  it('reuses evaluated shared chunks and reloads entry and failed chunks across files', async () => {
+    const g = globalThis as Record<string, any>;
+    g.__evaluated = [];
+    g.__failShared = true;
+
+    const runtime = '/virtual/dist/runtime.mjs';
+    const shared = '/virtual/dist/shared.mjs';
+    const failing = '/virtual/dist/failing.mjs';
+    const setup = '/virtual/dist/setup.mjs';
+    const entry = '/virtual/dist/entry.mjs';
+
+    const load = (distPath: string, body = '') =>
+      loadModule({
+        codeContent: `${body}\nglobalThis.__evaluated.push('${distPath}');`,
+        distPath,
+        runtimeDistPath: runtime,
+        testPath: distPath,
+        rstestContext: {},
+        assetFiles: {
+          [shared]: `globalThis.__evaluated.push('${shared}');`,
+        },
+        interopDefault: false,
+      });
+    const loadFailing = () =>
+      load(failing, "if (globalThis.__failShared) throw new Error('failed');");
+    const loadFile = async () => {
+      await load(setup, "import './shared.mjs';");
+      await load(entry, "import './shared.mjs';");
+    };
+
+    try {
+      await loadFile();
+      await expect(loadFailing()).rejects.toThrow('failed');
+      expect(g.__evaluated).toEqual([shared, setup, entry]);
+
+      clearModuleCache(runtime, undefined, [entry, setup]);
+      g.__evaluated = [];
+      g.__failShared = false;
+
+      await loadFile();
+      await loadFailing();
+      expect(g.__evaluated).toEqual([setup, entry, failing]);
+    } finally {
+      delete g.__evaluated;
+      delete g.__failShared;
+    }
   });
 
   it('evicts specified entry assets while keeping runtime and shared chunks across files', async () => {

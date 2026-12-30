@@ -1,11 +1,16 @@
 import type { TestSequencer } from '../../types';
 import { sequenceKey } from './resultsCache';
 
-type TestEntry = { testPath: string; size?: number };
+type SequenceEntry = { testPath: string; size?: number };
 type SequenceHint = { duration?: number; failed?: boolean };
 export type SequenceHints = Map<string, SequenceHint>;
 
 const EMPTY_HINT: SequenceHint = {};
+
+const compareBySize = (a: SequenceEntry, b: SequenceEntry) => {
+  const diff = (b.size ?? 0) - (a.size ?? 0);
+  return diff !== 0 ? diff : a.testPath.localeCompare(b.testPath);
+};
 
 /**
  * Perf-first test-file ordering. Pure and deterministic: given the same
@@ -20,17 +25,19 @@ const EMPTY_HINT: SequenceHint = {};
  *      which minimizes worker tail idle for the FIFO pool.
  *   4. `testPath.localeCompare` as the final tie-break for full determinism.
  */
-export const sortTestEntries = <T extends TestEntry>(
+export const sortTestEntries = <T extends SequenceEntry>(
   entries: T[],
   hints: SequenceHints,
   getKey: (testPath: string) => string,
 ): T[] => {
-  const decorated = hints.size
-    ? entries.map((entry) => ({
-        entry,
-        hint: hints.get(getKey(entry.testPath)) ?? EMPTY_HINT,
-      }))
-    : entries.map((entry) => ({ entry, hint: EMPTY_HINT }));
+  if (hints.size === 0) {
+    return entries.slice().sort(compareBySize);
+  }
+
+  const decorated = entries.map((entry) => ({
+    entry,
+    hint: hints.get(getKey(entry.testPath)) ?? EMPTY_HINT,
+  }));
 
   decorated.sort((a, b) => {
     const aFailed = a.hint.failed === true;
@@ -41,21 +48,17 @@ export const sortTestEntries = <T extends TestEntry>(
     const bNew = b.hint.duration == null;
     if (aNew !== bNew) return aNew ? -1 : 1;
 
-    if (aNew) {
-      const sizeDiff = (b.entry.size ?? 0) - (a.entry.size ?? 0);
-      if (sizeDiff !== 0) return sizeDiff;
-    } else {
-      const durationDiff = b.hint.duration! - a.hint.duration!;
-      if (durationDiff !== 0) return durationDiff;
-    }
+    if (aNew) return compareBySize(a.entry, b.entry);
 
+    const durationDiff = b.hint.duration! - a.hint.duration!;
+    if (durationDiff !== 0) return durationDiff;
     return a.entry.testPath.localeCompare(b.entry.testPath);
   });
 
   return decorated.map((d) => d.entry);
 };
 
-export const sequenceTestEntries = async <T extends TestEntry>(
+export const sequenceTestEntries = async <T extends SequenceEntry>(
   entries: T[],
   options: {
     projectName: string;

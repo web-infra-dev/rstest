@@ -1,4 +1,5 @@
 import type {
+  RawTestCaseFailureInfo,
   RawTestCaseInfo,
   RawTestFileInfo,
   RawTestResult,
@@ -27,8 +28,10 @@ export type RunnerHooks = {
 
   /**
    * Called when a test attempt fails, before afterEach hooks and fixture cleanup.
+   * Returning `false` synchronously defers capture so later teardown errors in
+   * the same attempt can re-invoke the hook.
    */
-  onTestCaseFailure?: (test: RawTestCaseInfo) => Promise<void>;
+  onTestCaseFailure?: (test: RawTestCaseFailureInfo) => Promise<void> | false;
 
   /**
    * Called after the test is finished running.

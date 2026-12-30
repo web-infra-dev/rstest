@@ -12,6 +12,27 @@ export const toRelativePath = (file: string, rootPath?: string): string => {
   return file;
 };
 
+export const splitRelativePath = (
+  relativePath: string,
+): { dir: string; name: string } => {
+  const slashIndex = relativePath.lastIndexOf('/');
+  return {
+    dir: slashIndex >= 0 ? relativePath.slice(0, slashIndex) : '',
+    name: slashIndex >= 0 ? relativePath.slice(slashIndex + 1) : relativePath,
+  };
+};
+
+export const rerunPattern = (
+  names: string[],
+  type: 'case' | 'suite',
+): string => {
+  // A literal " > " selects the runner's suite-qualified name format.
+  const separator = ' > ';
+  const fullName = names.filter(Boolean).join(separator);
+  const literal = fullName.replace(/[|\\{}()[\]^$+*?.]/g, '\\$&');
+  return `^${literal}${type === 'suite' ? separator : '$'}`;
+};
+
 export const openInEditor = (file: string): void => {
   const payload = { type: 'open-in-editor', payload: { file } };
   window.parent?.postMessage(payload, '*');

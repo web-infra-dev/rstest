@@ -1,5 +1,5 @@
 diff --git a/index.js b/index.js
-index fa5d67e9e5b98ca10a617b484d25f199b1a6de1b..91e8617424a47c7e4ad28b4bb4518158f13a5b77 100644
+index fa5d67e9e5b98ca10a617b484d25f199b1a6de1b..f412f7b9cca683f4a65c16fbbd4ea719fbf413ab 100644
 --- a/index.js
 +++ b/index.js
 @@ -794,6 +794,17 @@ function inspect(value, opts = {}) {
@@ -39,3 +39,24 @@ index fa5d67e9e5b98ca10a617b484d25f199b1a6de1b..91e8617424a47c7e4ad28b4bb4518158
      value: internalGetPathValue(obj, parsed)
    };
    info.exists = hasProperty(info.parent, info.name);
+@@ -4263,5 +4277,7 @@
+ // lib/chai.js
+-var used = [];
++// Each expect.extend plugin closes over its matchers and their VM context.
++// Deduplicate live plugins without keeping discarded ones alive.
++var used = new WeakSet();
+ function use(fn) {
+   const exports = {
+     use,
+@@ -4273,9 +4289,9 @@ function use(fn) {
+     Assertion,
+     ...should_exports
+   };
+-  if (!~used.indexOf(fn)) {
++  if (!used.has(fn)) {
+     fn(exports, utils_exports);
+-    used.push(fn);
++    used.add(fn);
+   }
+   return exports;
+ }

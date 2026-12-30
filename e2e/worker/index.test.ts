@@ -98,6 +98,103 @@ describe('test worker behavior', () => {
       expect(cli.log).toContain('VM_TEARDOWN_UNCAUGHT');
     },
   );
+
+  it.for(['forks', 'threads'])(
+    'reports late errors from a previous file once at run level (%s)',
+    async (pool, { onTestFinished }) => {
+      const { expectExecFailed, cli } = await runRstestCli({
+        command: 'rstest',
+        args: [
+          'run',
+          '--isolate',
+          'false',
+          '--pool',
+          pool,
+          '--pool.maxWorkers',
+          '1',
+          '--reporters',
+          'json',
+        ],
+        onTestFinished,
+        unsetEnv: ['npm_execpath'],
+        options: { nodeOptions: { cwd: join(fixtureDir, 'lateErrors') } },
+      });
+
+      await expectExecFailed();
+      expect(cli.exec.process?.exitCode).toBe(1);
+      const report = JSON.parse(cli.stdout);
+      expect(report.status).toBe('error');
+      expect(report.summary).toMatchObject({
+        testFiles: 2,
+        failedFiles: 0,
+        passedTests: 2,
+      });
+      expect(report.unhandledErrors).toHaveLength(2);
+      expect(report.unhandledErrors).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            name: 'unhandledRejection',
+            message: 'LATE_REJECTION',
+          }),
+          expect.objectContaining({
+            name: 'uncaughtException',
+            message: 'LATE_EXCEPTION',
+            cause: expect.objectContaining({
+              name: 'TypeError',
+              message: 'LATE_CAUSE',
+            }),
+          }),
+        ]),
+      );
+      expect(cli.stderr).not.toContain('Worker stderr');
+    },
+  );
+
+  it('reports a rejection left by a nested timer without worker cleanup', async () => {
+    const { expectExecFailed, cli } = await runRstestCli({
+      command: 'rstest',
+      args: ['run', 'rejectionInNestedTimer.test.ts', '--pool', 'vmThreads'],
+      options: { nodeOptions: { cwd: fixtureDir } },
+    });
+
+    await expectExecFailed();
+    expect(cli.log).toContain('NESTED_TIMER_REJECTION');
+  });
+
+  it.for(['forks', 'threads', 'vmForks', 'vmThreads'])(
+    'reports a rejection left by nested unreferenced timers (%s)',
+    async (pool) => {
+      const { expectExecFailed, cli } = await runRstestCli({
+        command: 'rstest',
+        args: ['run', 'rejectionInUnrefTimers.test.ts', '--pool', pool],
+        options: { nodeOptions: { cwd: fixtureDir } },
+      });
+
+      await expectExecFailed();
+      expect(cli.log).toContain('UNREF_TIMER_REJECTION');
+      expect(cli.log).toMatch(/Test Files\s+1 failed/);
+    },
+  );
+
+  it.for(['run', 'list'])(
+    'reports a timer rejection left by worker cleanup (%s)',
+    async (command) => {
+      const { expectExecFailed, cli } = await runRstestCli({
+        command: 'rstest',
+        args: [
+          command,
+          'rejectionInWorkerCleanup.test.ts',
+          '--pool',
+          'vmThreads',
+        ],
+        options: { nodeOptions: { cwd: fixtureDir } },
+      });
+
+      await expectExecFailed();
+      expect(cli.log).toContain('WORKER_CLEANUP_REJECTION');
+    },
+  );
+
   it('should output node warnings correctly', async () => {
     const { expectExecSuccess, expectStderrLog, cli } = await runRstestCli({
       command: 'rstest',
@@ -235,6 +332,37 @@ describe('test worker behavior', () => {
   });
 
   it.for(['forks', 'threads', 'vmForks', 'vmThreads'])(
+    'reports a rejection left in a microtask without crashing the worker (%s)',
+    async (pool) => {
+      const { expectExecFailed, cli } = await runRstestCli({
+        command: 'rstest',
+        args: [
+          'run',
+          'rejectionWithoutTimers.test.ts',
+          'rejectionWhileCollecting.test.ts',
+          '--isolate',
+          'false',
+          '--pool',
+          pool,
+          '--pool.maxWorkers',
+          '1',
+        ],
+        options: {
+          nodeOptions: {
+            cwd: fixtureDir,
+          },
+        },
+      });
+
+      await expectExecFailed();
+      expect(cli.log).toMatch(/Test Files\s+2 failed/);
+      expect(cli.log).toContain('unhandledRejection: COLLECT_REJECTION');
+      expect(cli.log).toContain('unhandledRejection: MICROTASK_REJECTION');
+      expect(cli.log).not.toContain('Worker stderr before exit');
+    },
+  );
+
+  it.for(['forks', 'threads', 'vmForks', 'vmThreads'])(
     'reports a rejection left by the last test without crashing the worker (%s)',
     async (pool) => {
       const { expectExecFailed, cli } = await runRstestCli({
@@ -249,6 +377,7 @@ describe('test worker behavior', () => {
 
       await expectExecFailed();
       expect(cli.log).toContain('unhandledRejection: LAST_TEST_REJECTION');
+      expect(cli.log).toContain('unhandledRejection: LAST_TIMER_REJECTION');
       expect(cli.log).not.toContain('Worker stderr before exit');
     },
   );

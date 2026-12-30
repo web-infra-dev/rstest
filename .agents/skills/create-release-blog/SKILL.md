@@ -1,6 +1,7 @@
 ---
 name: create-release-blog
-description: 'Generate a narrative version release blog post from commits within a tag range. Use when the user wants to draft an article-style release blog (overview + a few feature highlights + a short list of minor changes), not a commit-dump release note. Asks the user to multi-select which features to highlight, then writes a bilingual draft under website/docs/{en,zh}/blog/.'
+description: 'Draft a bilingual release blog post under website/docs/{en,zh}/blog/ from commits in a tag range (overview + selected feature highlights).'
+disable-model-invocation: true
 metadata:
   internal: true
 ---
@@ -14,8 +15,8 @@ range. The post is an **article**, not a changelog: an opening overview, a few i
 highlight sections, then a single closing sentence linking to the GitHub release page.
 
 The user will polish the draft manually. Aim for a strong starting point — readable prose,
-real code samples pulled from the actual PRs — not a finished post. The **Style guidance**
-section below defines the voice, wording, and formatting conventions to follow.
+real code samples pulled from the actual PRs — not a finished post. Read `STYLE.md`
+before drafting steps 6–7 for voice, wording, and formatting conventions.
 
 This is **not** a GitHub release-note generator. For that, use the `create-draft-release-notes`
 skill. Release notes enumerate every commit; release blogs select 3–5 features and tell a
@@ -61,7 +62,7 @@ It prints JSON like:
 previous patch, or last tag of the previous major). `latest` is the most recent
 tag below `nextVersion`.
 
-Use `AskUserQuestion` to pick the range start:
+Prompt the user with a multiple-choice question to pick the range start:
 
 - If `sameTierEqualsLatest` is `false` and both are non-null, offer **two** options:
   1. `<sameTier>` — labeled e.g. "Previous minor (v0.9.0)" with a description
@@ -102,7 +103,7 @@ the user in the next step.
 - `breaking` entries come first and are pre-recommended as defaults — breaking changes almost
   always warrant a highlight section.
 - Within `feat`, rank by user-facing significance:
-  - **Scope priority**: `core` > `browser`/`browser-react`/`coverage-istanbul` >
+  - **Scope priority**: `core` > `browser`/`browser-react`/`playwright`/`coverage-istanbul`/`coverage-v8` >
     `adapter-*` > internal/tooling scopes.
   - **PR weight** (signal of size): `gh pr view <N> --json additions,deletions,files`; bigger
     user-facing diffs outrank tiny ones. Discount lockfiles, generated code, and fixture-only
@@ -132,8 +133,7 @@ Then write **one sentence** of user-side value per candidate:
   (one-liner, just a checklist), infer the user impact from the `files` field and the related
   docs path, and say so explicitly: "PR body was thin; summary inferred from changed files."
 
-Present **all** candidates as a numbered markdown list — do not use `AskUserQuestion`, which
-caps at 4 options per question and is too narrow for this step. Format:
+Present **all** candidates as a numbered markdown list (avoid multiple-choice widgets that cap at 4 options). Format:
 
 ```text
 1. **`feat(core): subject`** ([#1234](https://github.com/web-infra-dev/rstest/pull/1234))
@@ -175,13 +175,18 @@ description: 'One-line summary used on the blog list and as OG description.'
 date: YYYY-MM-DD HH:mm:ss
 sidebar: false
 authors:
-  - name: <github-handle>
+  - name: <display-name>
     avatar: 'https://github.com/<github-handle>.png'
+    github: '<github-handle>'
 ---
+
+import { BlogAuthors } from '@rstackjs/doc-ui/blog-authors';
+
+# Announcing Rstest X.Y
 
 _Month Day, Year_
 
-# Announcing Rstest X.Y
+<BlogAuthors />
 
 <img
   src="https://assets.rspack.rs/rstest/rstest-banner-vX-Y.png"
@@ -224,39 +229,13 @@ Rules for frontmatter `authors`:
   `authors`, the blog list shows the generic `Rstest Team`.
 - Ask the user who should be credited and in what order; do **not** infer from `git log`
   or PR authorship.
-- Each entry takes `name` (GitHub handle) and `avatar` (`https://github.com/<handle>.png`).
+- Each entry takes `name` (display name), `avatar` (`https://github.com/<handle>.png`), and `github` (GitHub handle), rendered via `<BlogAuthors />` below the date line.
   Keep the order identical between EN and ZH frontmatter.
 
-Rules for the banner image:
+Rules for the banner and OG images (generation & `pngquant-bin` steps live in `website/scripts/release-image/README.md`):
 
-- Insert the banner **between** the H1 and the greeting. Use `<img>` JSX (not markdown
-  `![alt](url)`) so it can carry an inline `boxShadow` — the shadow separates the lower
-  edge from a white page background in light mode.
-- Do **not** set `width` / `aspectRatio` / `objectFit`. The banner is designed at its
-  intended on-page size; extra constraints crop or shrink the artwork.
-- Asset URL: `https://assets.rspack.rs/rstest/rstest-banner-v<major>-<minor>.png` (no
-  patch segment; blog posts are per-minor). Banners ship via PR against
-  [rstackjs/rstack-design-resources](https://github.com/rstackjs/rstack-design-resources).
-- Generate the banner and OG card together with `pnpm gen:release-image` from `website/`
-  and compress both with `pnpm dlx pngquant-bin` before committing them to
-  design-resources. `website/AGENTS.md` ("Release image generation") owns the exact
-  commands and flags.
-- For a local preview before the CDN asset exists, temporarily copy the banner into
-  a `public` directory under `website/docs/` (create it if absent) and point `src` at
-  `/rstest-banner-v<major>-<minor>.png`. Revert both before opening the PR.
-- Inline style: `{{ boxShadow: '0 2px 6px rgba(0, 0, 0, 0.08)' }}`. No border, no
-  border-radius.
-
-Rules for the OG image:
-
-- The OG card is a **separate** asset from the banner: `rstest-og-image-v<major>-<minor>.png`
-  (2400×1260, 1.91:1 social-share aspect). Do not point `og:image` at the banner — a wide
-  strip renders poorly as a Twitter/Slack card.
-- Per-post override lives in `website/rstack.config.mts` via the top-level `head` function
-  (route-aware). Frontmatter `head` does **not** override the site-wide default reliably:
-  rspress doesn't dedupe `og:image`, so two tags end up in the HTML and scrapers pick the
-  first.
-- Confirm the OG asset resolves before publish (`curl -I`).
+- Insert the banner **below** `<BlogAuthors />` using `<img>` JSX with `style={{ boxShadow: '0 2px 6px rgba(0, 0, 0, 0.08)' }}` (no `width`/`aspectRatio`/`objectFit`/border). Use CDN URL `https://assets.rspack.rs/rstest/rstest-banner-v<major>-<minor>.png` (for local preview only, copy temporarily into `website/docs/public/` and revert before PR).
+- Wire the separate OG card (`rstest-og-image-v<major>-<minor>.png`) via the route-aware `head` function in `website/rstack.config.mts` (not frontmatter `head`, which Rspress does not dedupe) and confirm it resolves (`curl -I`) before publish.
 
 Rules for the intro:
 
@@ -273,8 +252,9 @@ Rules for the intro:
 Rules for the closing release-notes link:
 
 - Close the post with a **single sentence** linking to the GitHub release page for this
-  version. No `## More improvements` heading, no per-PR bullet list — the release page
-  already enumerates everything.
+  version. Only add a brief `## Other improvements` section when a release has a few
+  notable cross-cutting changes that do not warrant full highlight sections — never dump a
+  per-PR changelog, because the release page already enumerates everything.
 - Template: `For a full list of changes, see the [vX.Y.Z release notes](https://github.com/web-infra-dev/rstest/releases/tag/vX.Y.Z).`
   The URL must use the `v`-prefixed tag (`v0.10.0`, not `0.10.0`).
 - Place it as the **last** paragraph of the post, immediately after the last highlight
@@ -292,7 +272,7 @@ Path: `website/docs/zh/blog/announcing-<major>-<minor>.mdx`. Mirror the EN struc
 - Translate **every** heading and prose paragraph. Headings that must be translated include:
   - `# Announcing Rstest X.Y` → `# Rstest X.Y 发布`
   - Each `##` highlight section heading.
-- **Translate the date line** above the title: `_May 14, 2026_` → `_2026 年 5 月 14 日_`.
+- **Translate the date line** below the title: `_May 14, 2026_` → `_2026 年 5 月 14 日_`.
 - **Translate the intro greeting and bullet preamble**: `Rstest X.Y has been released.` →
   `Rstest X.Y 已经发布。` (full-width period, no exclamation). `Notable changes:` →
   `主要变更：`.
@@ -300,14 +280,11 @@ Path: `website/docs/zh/blog/announcing-<major>-<minor>.mdx`. Mirror the EN struc
   `For a full list of changes, see the [vX.Y.Z release notes](URL).` →
   `完整变更请参考 [vX.Y.Z release notes](URL)。`. Keep the link text in English (it
   reads as a proper noun referring to the GitHub page).
-- **Keep technical terms in English** (Rspack, ESM, TypeScript, threads pool, snapshot,
-  worker, pool, cache, build, CLI, CI, TTY, artifact, etc.), per the website's `AGENTS.md`.
-  Do **not** translate them to 工作进程 / 池 / 缓存 / 构建 / 制品 / 命令行 / 持续集成 / 终端 / 快照.
+- Follow `website/AGENTS.md` ("Chinese prose style") for terminology, natural engineering
+  Chinese, and full-width prose punctuation.
 - **Keep code samples, frontmatter `date`, table contents, PR links, and `\{#kebab-case}`
   anchor slugs identical to EN** — the slug match is what makes the intro-bullet links work
   across both locales.
-- Use **full-width punctuation** in prose (，。：；！？「」（）). Half-width is fine inside
-  code, identifiers, and version strings.
 
 ### 8. Wire posts into the blog
 
@@ -328,71 +305,7 @@ Report:
 
 ## Style guidance
 
-### Voice and framing
-
-- **Feature-first leads.** Open every highlight section with what shipped: `Rstest X.Y now
-supports ...` / `Rstest X.Y adds a new ... flag` / `Rstest X.Y has changed the default of
-X from A to B`. Do **not** open with the user's pain (`When you're iterating on a single
-file...`), the abstract benefit (`Test runs have a fixed cost...`), or a narrative bridge
-  between sections (`The other large fixed cost is...`).
-- **No marketing register.** Skip "we're excited", "happy to announce", "huge thanks",
-  banner phrases. A factual greeting + bullets is the entire intro.
-- **Link, don't restate.** When docs exist for the feature, link to them rather than
-  copying explanations into the blog.
-- **Show real code.** A small, runnable snippet beats a paragraph describing it. (See
-  step 5 for sourcing — never invent API shapes.)
-
-### Wording and expression (EN)
-
-- **Subject is the product, not the team.** Never use `We added ...`. Use `You can ...`
-  sparingly for user-action sentences.
-- **Plain, declarative sentences.** Break up em-dash chains; prefer two short sentences over
-  one sentence with three parenthetical clauses. If a sentence has more than one em-dash,
-  it's almost always rewritable.
-- **No informal asides.** No parenthetical jokes, no scare-quoted phrases ("what I'm
-  working on right now"), no `feels slow` / `kind of wasteful`. Stay factual.
-- **Lead code blocks with a concrete action verb.** `To enable it, set ...:` / `You can
-enable it explicitly:` / `Configure as follows:`. Not `Here's an example:` or `Like so:`.
-- **Uniform section-closing reference link.** End each highlight section with a docs link
-  in one of these forms:
-  - `Please refer to [Page name](/path) to learn more.` — when linking to a full docs page.
-  - `... please refer to the [Section name](/path#anchor) section.` — when linking to a
-    specific section, typically appended to a sentence that lists what the section covers.
-    Do not use `See X for details`, `More at X`, or `Full behavior in X`.
-- **Cause-and-effect for opt-outs.** `If you do not need this feature, you can set X to Y to
-disable it.` — direct, no hedging.
-- **Concrete numbers, not vague comparisons.** `About 10× faster` / `approximately halves
-the build phase` / `from 8 s to 0.1 s`. Not `much faster` / `significantly improved`.
-
-### Wording and expression (ZH)
-
-Mirror the EN voice using these ZH conventions:
-
-- **Subject-led leads**: 「Rstest X.Y 现已支持 ...」/「Rstest X.Y 新增了 ...」/「Rstest X.Y
-  已将 X 调整为 Y」. Do not start with「当你 X 时」narrative bridges.
-- **Uniform section closing**: 「请参考 [Page name](/path) 了解更多。」
-- **Code-block intro**: 「要使用 X，将 Y 设置为 Z：」/「可以显式开启：」/「如下：」.
-- **Cause-and-effect**: 「如果你不需要此功能，可以将 X 设置为 Y 来禁用。」
-- **Preferred connectives**: 此时 / 由于 / 对于 / 无需 / 通过 / 得益于 / 受益于 / 现已 / 透传 / 即。
-- Avoid stacking 「——」破折号；用句号断句。Avoid 「我们」 first-person framing.
-- **The date line** uses the form `_2026 年 5 月 14 日_` (use 年/月/日, no leading zero, half-width space between numerals).
-
-### Formatting
-
-- **Heading case (EN)**: sentence-style (`## A new threads pool`, not `## A New Threads
-Pool`), per the website's `AGENTS.md`. Run `pnpm exec rs fmt --check` from the repository root to check.
-- **Section anchors**: every highlight heading takes an explicit `\{#kebab-case}` anchor
-  (e.g. `## A new threads pool \{#threads-pool}`). EN and ZH **must share the same anchor
-  slug** so the intro-bullet links resolve in both locales and cross-locale deep links
-  work. Pick slugs short enough to read in URLs (`#threads-pool`, not `#a-new-threads-pool`).
-- **Code-block titles**: when a snippet maps to a real file path (`rstest.config.ts`,
-  `package.json`, etc.), set `title="<path>"` on the fence so the rendered header shows it.
-- **First mention of a non-core package** uses the GitHub-link form
-  `[@rstest/adapter-rslib](https://github.com/web-infra-dev/rstest/tree/main/packages/adapter-rslib)`,
-  per `website/AGENTS.md`. No backticks around the npm name in links.
-- **Frontmatter date**: use the release date if the user supplies one; otherwise leave a
-  clear `TODO: release date` so it isn't silently wrong. Do **not** set it to the current
-  timestamp.
+Read `STYLE.md` in this skill directory for release-blog-specific EN/ZH voice, wording, anchor, and formatting rules, and `website/AGENTS.md` ("Chinese prose style") for general Chinese docs prose.
 
 ## Resources
 

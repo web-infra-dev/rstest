@@ -3,6 +3,8 @@ import type {
   InternalProjectContext,
   MaybePromise,
   Reporter,
+  RawTestAttachment,
+  RawTestCaseFailureInfo,
   RawTestCaseInfo,
   RawTestFileInfo,
   RawTestFileResult,
@@ -11,6 +13,7 @@ import type {
   RawTestSuiteInfo,
   RawUserConsoleLog,
   RuntimeRPC,
+  TestAttachment,
   TestFileInfo,
   TestFileResult,
   TestInfo,
@@ -131,7 +134,7 @@ interface HostDrivenEvents {
 
 export interface RunnerEventSink extends HostDrivenEvents {
   /** Attempt-local lifecycle hook; it is not exposed to reporters. */
-  onTestCaseFailure(test: RawTestCaseInfo): Promise<void>;
+  onTestCaseFailure(test: RawTestCaseFailureInfo): Promise<void>;
   onTestCaseStart(test: RawTestCaseInfo): Promise<void>;
   onTestFileStart(test: RawTestFileInfo): Promise<void>;
   onTestFileReady(test: RawTestFileInfo): Promise<void>;
@@ -164,15 +167,38 @@ export function createRunnerEventSink(
     relativeTestPathCache.set(testPath, relativeTestPath);
     return relativeTestPath;
   };
-  const enrichTask = <
-    T extends RawTestCaseInfo | RawTestSuiteInfo | RawTestResult,
-  >(
+  const enrichTask = <T extends RawTestCaseInfo | RawTestSuiteInfo>(
     task: T,
   ): T & { fullName: string; relativeTestPath: string } => ({
     fullName: getTaskNameWithPrefix(task),
     relativeTestPath: relativeTestPathFor(task.testPath),
     ...task,
   });
+  const enrichAttachments = (
+    attachments?: RawTestAttachment[],
+  ): TestAttachment[] | undefined =>
+    attachments?.length
+      ? attachments.map((attachment) => ({
+          relativePath: relative(context.rootPath, attachment.path),
+          ...attachment,
+        }))
+      : undefined;
+  const enrichResult = <T extends RawTestResult>(
+    result: T,
+  ): Omit<T, 'attachments'> & {
+    fullName: string;
+    relativeTestPath: string;
+    attachments?: TestAttachment[];
+  } => {
+    const { attachments: rawAttachments, ...rest } = result;
+    const attachments = enrichAttachments(rawAttachments);
+    return {
+      fullName: getTaskNameWithPrefix(rest),
+      relativeTestPath: relativeTestPathFor(rest.testPath),
+      ...rest,
+      ...(attachments && { attachments }),
+    };
+  };
   const enrichInfo = (test: RawTestInfo): TestInfo =>
     test.type === 'suite'
       ? { ...enrichTask(test), tests: test.tests.map(enrichInfo) }
@@ -300,7 +326,7 @@ export function createRunnerEventSink(
     },
     async onTestCaseFailure() {},
     async onTestCaseResult(result) {
-      const enriched = enrichTask(result);
+      const enriched = enrichResult(result);
       context.stateManager.onTestCaseResult(enriched);
       // Reporter delivery is joined per file before `onTestFileResult` (and by
       // `drainReporterHooks` at finalize), so the transport reply never waits
@@ -322,7 +348,7 @@ export function createRunnerEventSink(
       await dispatch('onTestSuiteStart', enriched);
     },
     async onTestSuiteResult(result) {
-      const enriched = enrichTask(result);
+      const enriched = enrichResult(result);
       await dispatch('onTestSuiteResult', enriched);
     },
     async onTestFileResult(result) {
@@ -330,7 +356,7 @@ export function createRunnerEventSink(
         reporterFileKey(result.project, result.testPath),
       );
       if (pending) await joinHooks(() => [pending]);
-      const results = result.results.map(enrichTask);
+      const results = result.results.map(enrichResult);
       const {
         coverageRaw: _coverageRaw,
         traceEvents: _traceEvents,
@@ -338,7 +364,7 @@ export function createRunnerEventSink(
       } = result;
       const enriched: TestFileResult = {
         summary: getFileSummary(results),
-        ...enrichTask(fileResult),
+        ...enrichResult(fileResult),
         results,
       };
       context.stateManager.onTestFileResult(enriched);
@@ -372,7 +398,7 @@ export function createRunnerEventSink(
       return dispatch('onUserConsoleLog', enriched);
     },
     async emitTestCaseResult(result) {
-      const enriched = enrichTask(result);
+      const enriched = enrichResult(result);
       await dispatch('onTestCaseResult', enriched);
       return enriched;
     },

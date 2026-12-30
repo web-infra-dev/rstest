@@ -2,6 +2,8 @@
 description: 通过 Rstest 快照测试捕获并比对序列化的输出，及时发现数据结构或 UI 的意外变化。
 ---
 
+import { ApiMeta } from '@components/ApiMeta';
+
 # 快照测试
 
 快照测试会将值序列化并与已保存的参考快照进行比对。预期内的改动可以更新快照，意外的差异则会让测试失败。
@@ -34,6 +36,42 @@ exports[`component snapshot 1`] = `
 `;
 ```
 
+### 差异快照
+
+<ApiMeta addedVersion="1.0.1" />
+
+使用 `toMatchDiffSnapshot` 记录同一次测试中操作前后的变化。例如，发布文章时，状态应发生变化，ID 应保持不变。如果操作会直接修改原对象，请先保存一份独立的副本。
+
+```ts
+import { expect, test } from '@rstest/core';
+
+test('publish', () => {
+  const before = { id: 7, status: 'draft' };
+  const after = { ...before, status: 'published' };
+  expect(before).toMatchDiffSnapshot(after, {}, 'status');
+});
+```
+
+Rstest 会保存以下快照。后续运行时，Rstest 会将新生成的差异与这段文本对比。
+
+```js
+exports[`publish > status 1`] = `
+"Snapshot Diff:
+- First value
++ Second value
+
+  Object {
+    "id": 7,
+-   "status": "draft",
++   "status": "published",
+  }"
+`;
+```
+
+如果没有可见变化，快照会记录 `Compared values have no visual difference.`。如果要求两个值必须不同，请再加上 `expect(after).not.toEqual(before)`。
+
+如果项目使用了 [snapshot-diff](https://github.com/jest-community/snapshot-diff)，请参阅 [Jest 迁移指南中的替换示例](/guide/migration/jest#从-snapshot-diff-迁移)。
+
 ### 内联快照
 
 对于简短的输出，可以使用 `toMatchInlineSnapshot()` 将快照直接写在测试文件内：
@@ -42,8 +80,8 @@ exports[`component snapshot 1`] = `
 import { expect, test } from '@rstest/core';
 
 test('inline snapshot', () => {
-  const message = 'Hello World';
-  expect(message).toMatchInlineSnapshot(`"Hello World"`);
+  const greeting = 'Hello World';
+  expect(greeting).toMatchInlineSnapshot(`"Hello World"`, 'greeting');
 });
 ```
 
@@ -58,7 +96,10 @@ test('error snapshot', () => {
   const fail = () => {
     throw new Error('Invalid input');
   };
-  expect(fail).toThrowErrorMatchingInlineSnapshot(`[Error: Invalid input]`);
+  expect(fail).toThrowErrorMatchingInlineSnapshot(
+    `[Error: Invalid input]`,
+    'validation',
+  );
 });
 ```
 
@@ -150,7 +191,7 @@ test('serialized snapshot', () => {
 ## 最佳实践
 
 - **控制快照粒度**：只序列化与当前断言相关的字段，时间戳、随机 ID 等易变字段用[属性匹配器](#属性匹配器)或自定义序列化器处理。
-- **为多个快照命名**：同一测试内有多个快照时，传入有区分度的名称：
+- **为多个快照命名**：同一测试内有多个快照时，可以用 `hint` 区分它们。下面第一个断言生成的快照键为 `component state changes > initial state 1`。
 
 ```ts
 test('component state changes', () => {

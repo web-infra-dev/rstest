@@ -70,6 +70,112 @@ describe('node pool e2e', () => {
     },
   );
 
+  it.for(['vmForks', 'vmThreads'] as const)(
+    'releases ESM contexts between files in %s',
+    async (pool, { onTestFinished }) => {
+      const { expectExecSuccess, expectLog } = await runRstestCli({
+        command: process.execPath,
+        args: [
+          '--expose-gc',
+          join(__dirname, '../../packages/core/bin/rstest.js'),
+          'run',
+          'test/isolate',
+          'test/stack',
+          '--reporter',
+          'verbose',
+          '--testEnvironment',
+          'node',
+          '--pool',
+          pool,
+          '--output.module',
+          'true',
+        ],
+        onTestFinished,
+        options: {
+          nodeOptions: {
+            cwd: join(__dirname, 'fixtures'),
+            env: { RSTEST_VM_MODULE_GC: '1' },
+          },
+        },
+      });
+      await expectExecSuccess();
+      expectLog('collects the previous VM global');
+    },
+  );
+
+  // VM pools reuse workers even with `isolate: true`.
+  it.for([
+    { pool: 'forks', isolate: false },
+    { pool: 'threads', isolate: false },
+    { pool: 'vmForks', isolate: true },
+    { pool: 'vmThreads', isolate: true },
+  ])(
+    'does not add an async storage for each file a worker runs: %j',
+    async ({ pool, isolate }, { onTestFinished }) => {
+      // AsyncContextFrame never copies storages, so opt out of it where it is
+      // the default (Node 24 and later).
+      const flag = '--no-async-context-frame';
+      const { cli, expectExecSuccess } = await runRstestCli({
+        command: 'rstest',
+        args: [
+          'run',
+          '--pool',
+          pool,
+          '--pool.maxWorkers',
+          '1',
+          '--isolate',
+          String(isolate),
+        ],
+        onTestFinished,
+        options: {
+          nodeOptions: {
+            cwd: join(__dirname, './fixtures/async-storage'),
+            env: {
+              NODE_OPTIONS: process.allowedNodeEnvironmentFlags.has(flag)
+                ? flag
+                : undefined,
+            },
+          },
+        },
+      });
+
+      await expectExecSuccess();
+      const files = [
+        ...cli.stdout.matchAll(/worker (\d+:\d+) storages (\d+)/g),
+      ];
+      expect(new Set(files.map(([, worker]) => worker)).size).toBe(1);
+      expect(files.map(([, , storages]) => storages)).toEqual(['1', '1']);
+    },
+  );
+
+  it.for(['vmForks', 'vmThreads'] as const)(
+    'reuses CommonJS bytecode backed by worker memory in %s',
+    async (pool, { onTestFinished }) => {
+      const probe = pathToFileURL(
+        join(__dirname, 'fixtures/checkCachedData.mjs'),
+      );
+      const { expectExecSuccess, expectLog } = await runRstestCli({
+        command: 'rstest',
+        args: [
+          'run',
+          'test/isolate',
+          'test/stack',
+          '--testEnvironment',
+          'node',
+          '--pool',
+          pool,
+          '--output.module',
+          'false',
+          `--pool.execArgv=--import=${probe.href}`,
+        ],
+        onTestFinished,
+        options: { nodeOptions: { cwd: join(__dirname, 'fixtures') } },
+      });
+      await expectExecSuccess();
+      expectLog('REUSED_WORKER_BYTECODE');
+    },
+  );
+
   it.for(['vmForks', 'vmThreads'])(
     'preserves a spied builtin namespace with CJS output in %s',
     async (pool, { onTestFinished }) => {

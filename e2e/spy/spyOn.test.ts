@@ -2,6 +2,29 @@ import { describe, expect, it, rstest } from '@rstest/core';
 import * as utils from './fixtures/util';
 
 describe('test spyOn', () => {
+  it('spies on a non-configurable inherited setter without changing the prototype', () => {
+    class Signal {
+      stored = 0;
+      get value() {
+        return this.stored;
+      }
+      set value(next: number) {
+        this.stored = next;
+      }
+    }
+    Object.defineProperty(Signal.prototype, 'value', { configurable: false });
+    const signal = new Signal();
+    const setter = rstest.spyOn(signal, 'value', 'set');
+    signal.value = 2;
+    expect(signal.value).toBe(2);
+    expect(setter).toHaveBeenCalledWith(2);
+    new Signal().value = 3;
+    expect(setter).toHaveBeenCalledTimes(1);
+
+    setter.mockRestore();
+    expect(Object.hasOwn(signal, 'value')).toBe(false);
+  });
+
   it('spyOn', () => {
     const sayHi = () => 'hi';
     const hi = {
@@ -102,5 +125,45 @@ describe('test spyOn', () => {
     expect(hi.sayHi()).toBe('hello');
     // should get the same spy instance
     expect(rstest.spyOn(hi, 'sayHi')).toBeCalled();
+  });
+
+  it('spyOn a Proxy that reports no property descriptor', () => {
+    const greet = () => 'hi';
+    const target = { greet };
+    const proxy = new Proxy(target, {
+      getOwnPropertyDescriptor: () => undefined,
+    });
+
+    const spy = rstest.spyOn(proxy, 'greet');
+    expect(proxy.greet).toBe(spy);
+    expect(proxy.greet()).toBe('hi');
+    expect(spy).toHaveBeenCalledTimes(1);
+
+    spy.mockImplementation(() => 'mocked');
+    expect(proxy.greet()).toBe('mocked');
+
+    spy.mockRestore();
+    expect(proxy.greet).toBe(greet);
+    expect(proxy.greet()).toBe('hi');
+    expect(Object.hasOwn(target, 'greet')).toBe(true);
+  });
+
+  it('spyOn does not read an inherited getter again while installing', () => {
+    let reads = 0;
+    const implementations = [() => 'first', () => 'second', () => 'third'];
+    const proto = {
+      get method() {
+        return implementations[reads++];
+      },
+    };
+    const instance = Object.create(proto) as { method: () => string };
+
+    const spy = rstest.spyOn(instance, 'method');
+    expect(reads).toBe(2);
+    expect(instance.method()).toBe('third');
+    expect(spy).toHaveBeenCalledTimes(1);
+
+    spy.mockRestore();
+    expect(Object.hasOwn(instance, 'method')).toBe(false);
   });
 });

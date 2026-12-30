@@ -1,11 +1,6 @@
 import type { RstestTestState, TestCaseInfo } from '../types';
 import { bgColor, color, POINTER, prettyTestPath, prettyTime } from '../utils';
-import {
-  DurationLabel,
-  formatStatusCounts,
-  TestFileSummaryLabel,
-  TestSummaryLabel,
-} from './summary';
+import { formatStatusCounts, summaryLabel } from './summary';
 import { addToFileSummary, getFileSummary } from '../utils/testSummary';
 import {
   WindowRenderer,
@@ -76,10 +71,12 @@ export class StatusRenderer {
     summary.push('');
 
     if (testModules.length === 0) {
-      summary.push(`${TestFileSummaryLabel} ${runningModules.size} total`);
+      summary.push(
+        `${summaryLabel('Test Files')} ${runningModules.size} total`,
+      );
     } else {
       summary.push(
-        `${TestFileSummaryLabel} ${formatStatusCounts(getFileSummary(testModules), 'ansi', '', false)} ${color.dim('|')} ${runningModules.size + testModules.length} total`,
+        `${summaryLabel('Test Files')} ${formatStatusCounts(getFileSummary(testModules), 'ansi', '', false)} ${color.dim('|')} ${runningModules.size + testModules.length} total`,
       );
     }
 
@@ -89,11 +86,13 @@ export class StatusRenderer {
 
     if (testSummary.total) {
       summary.push(
-        `${TestSummaryLabel} ${formatStatusCounts(testSummary, 'ansi', '', false)}`,
+        `${summaryLabel('Tests')} ${formatStatusCounts(testSummary, 'ansi', '', false)}`,
       );
     }
 
-    summary.push(`${DurationLabel} ${prettyTime(Date.now() - this.startTime)}`);
+    summary.push(
+      `${summaryLabel('Duration')} ${prettyTime(Date.now() - this.startTime)}`,
+    );
 
     summary.push('');
 

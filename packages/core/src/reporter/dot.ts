@@ -21,12 +21,12 @@ const DOT_BY_STATUS = {
   todo: '*',
 } as const satisfies Record<TestResultStatus, string>;
 
-const COLOR_BY_STATUS: Record<TestResultStatus, (message: string) => string> = {
-  failed: color.red,
-  passed: color.green,
-  skipped: color.yellow,
-  todo: color.gray,
-};
+const COLOR_BY_STATUS = {
+  failed: 'red',
+  passed: 'green',
+  skipped: 'yellow',
+  todo: 'gray',
+} as const satisfies Record<TestResultStatus, keyof typeof color>;
 
 export class DotReporter implements Reporter {
   private readonly rootPath: string;
@@ -58,7 +58,9 @@ export class DotReporter implements Reporter {
   }
 
   onTestCaseResult(result: TestResult): void {
-    const marker = COLOR_BY_STATUS[result.status](DOT_BY_STATUS[result.status]);
+    const marker = color[COLOR_BY_STATUS[result.status]](
+      DOT_BY_STATUS[result.status],
+    );
     this.outputStream.write(marker);
     this.currentColumn += 1;
 

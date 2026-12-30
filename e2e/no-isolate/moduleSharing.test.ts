@@ -72,10 +72,36 @@ describe('module state sharing under isolate: false', () => {
     expect(cli.stdout).toContain('PROJECT_B_RAW_LOG');
   });
 
+  // Entry chunks (setup and test files) run their module when they are
+  // evaluated, so each file needs a fresh one. A shared chunk only defines
+  // modules, so a reused worker must not compile it again for every file.
+  it('evaluates a shared chunk once per worker', async ({ onTestFinished }) => {
+    const { cli, expectExecSuccess } = await runRstestCli({
+      command: 'rstest',
+      args: ['run'],
+      onTestFinished,
+      options: {
+        nodeOptions: {
+          cwd: join(__dirname, 'fixtures', 'chunk-reuse'),
+        },
+      },
+    });
+
+    await expectExecSuccess();
+    const files = [
+      ...cli.stdout.matchAll(/pid (\d+): (shared \d+, setup \d+)/g),
+    ];
+    expect(new Set(files.map(([, pid]) => pid)).size).toBe(1);
+    expect(files.map(([, , evaluations]) => evaluations)).toEqual([
+      'shared 1, setup 1',
+      'shared 1, setup 2',
+    ]);
+  });
+
   // Runs the whole `sharing` fixture dir (one worker, isolate: false) and
   // asserts every file passes. The fixtures never assume a file execution order
   // (the runner does not guarantee one); each guard holds whichever way the
-  // files are scheduled. Covers four regressions:
+  // files are scheduled. Covers five regressions:
   // - https://github.com/web-infra-dev/rstest/issues/1373: a module imported by
   //   multiple files is evaluated once per worker (state shared) while setup
   //   still re-runs per file (a/b.test.ts + shared.ts).
@@ -100,23 +126,34 @@ describe('module state sharing under isolate: false', () => {
   //   the first on a reused worker — so `shared.ts` captures the DOM alongside
   //   its eval counter, and its a/b.test.ts peers assert both. The flip side is
   //   that a worker must never serve two environment configs: an environment
-  //   docblock splits this jsdom project in two, and the pool has to shed its
-  //   jsdom worker for the node group (nodeEnvironment.test.ts) while the jsdom
-  //   group keeps sharing modules.
-  it('shares imported module state across files while re-running setup', async ({
-    onTestFinished,
-  }) => {
-    const { expectExecSuccess } = await runRstestCli({
-      command: 'rstest',
-      args: ['run'],
-      onTestFinished,
-      options: {
-        nodeOptions: {
-          cwd: join(__dirname, 'fixtures', 'sharing'),
+  //   docblock splits this jsdom project in two, and the Node group must not
+  //   inherit DOM globals from the jsdom group.
+  // - #2495: a file filter makes both groups enqueue together. Each group has
+  //   multiple files so either can run first without hiding worker churn.
+  it.for(['forks', 'threads'])(
+    'shares module state and reuses one worker per environment in %s',
+    async (pool, { onTestFinished }) => {
+      const { cli, expectExecSuccess } = await runRstestCli({
+        command: 'rstest',
+        args: ['run', '.test.ts', '--pool', pool],
+        onTestFinished,
+        options: {
+          nodeOptions: {
+            cwd: join(__dirname, 'fixtures', 'sharing'),
+          },
         },
-      },
-    });
+      });
 
-    await expectExecSuccess();
-  });
+      await expectExecSuccess();
+      const files = [
+        ...cli.stdout.matchAll(/sharing (node|jsdom) worker (\d+:\d+)/g),
+      ];
+      for (const environment of ['node', 'jsdom']) {
+        const group = files.filter(([, name]) => name === environment);
+        expect(group.length).toBeGreaterThan(1);
+        expect(new Set(group.map(([, , id]) => id)).size).toBe(1);
+      }
+      expect(new Set(files.map(([, , id]) => id)).size).toBe(2);
+    },
+  );
 });

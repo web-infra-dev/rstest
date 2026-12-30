@@ -32,7 +32,7 @@ import {
   setRealTimers,
   runSetupFiles,
   toError,
-  unwrapRegex,
+  deserializeRuntimeConfig,
 } from '@rstest/core/internal/browser-runtime';
 import { normalize } from 'pathe';
 import { toContextKey } from '../pathUtils';
@@ -50,6 +50,7 @@ import {
   getFileTaskId,
   RSTEST_BROWSER_CACHE_CLEANERS_KEY,
   RSTEST_CONFIG_MESSAGE_TYPE,
+  SCREENSHOT_MISMATCH_ERROR_NAME,
 } from '../protocol';
 import {
   captureNativeRandomUUID,
@@ -192,21 +193,13 @@ type GlobalWithRuntimeEnv = typeof globalThis &
 
 const restoreRuntimeConfig = (
   config: BrowserProjectWireRow['runtimeConfig'],
-): RuntimeConfig => {
-  const { testNamePattern } = config;
+): RuntimeConfig =>
   // The browser wire (BrowserRuntimeConfig) omits node-only fields
   // (testEnvironment / coverage / logHeapUsage / detectAsyncLeaks) that the
   // browser runtime never reads. The shared WorkerState / runner types require
   // the full RuntimeConfig shape and runner heap sampling is guarded against
   // the absent logHeapUsage, so widening back here is sound.
-  return {
-    ...config,
-    testNamePattern:
-      typeof testNamePattern === 'string'
-        ? unwrapRegex(testNamePattern)
-        : testNamePattern,
-  } as RuntimeConfig;
-};
+  deserializeRuntimeConfig(config) as RuntimeConfig;
 
 const ensureRuntimeEnv = (env: RuntimeConfig['env'] | undefined): void => {
   const globalRef = globalThis as GlobalWithRuntimeEnv;
@@ -919,20 +912,37 @@ const run = async () => {
           syncCurrentTask();
           dispatchRunnerLifecycle('case-start', test);
         },
-        onTestCaseFailure: async (test) => {
-          if (!projectRuntime.screenshotFailures) return;
-          try {
-            await callBrowserRpc<string>({
-              kind: 'screenshot',
-              locator: { steps: [] },
-              method: 'captureFailure',
-              screenshotTarget: 'page',
-              args: [test.name],
-            });
-          } catch (error) {
-            console.warn('Failed to capture browser test screenshot:', error);
-          }
-        },
+        onTestCaseFailure: projectRuntime.screenshotFailures
+          ? (test) => {
+              if (
+                test.errors?.length &&
+                test.errors.every(
+                  (error) => error.name === SCREENSHOT_MISMATCH_ERROR_NAME,
+                )
+              ) {
+                return false;
+              }
+              return (async () => {
+                try {
+                  await callBrowserRpc<string>({
+                    kind: 'screenshot',
+                    locator: { steps: [] },
+                    method: 'captureFailure',
+                    screenshotTarget: 'page',
+                    args:
+                      test.retryCount === undefined
+                        ? [test.name, test.testId]
+                        : [test.name, test.testId, test.retryCount],
+                  });
+                } catch (error) {
+                  console.warn(
+                    'Failed to capture browser test screenshot:',
+                    error,
+                  );
+                }
+              })();
+            }
+          : undefined,
         onTestCaseResult: async (result) => {
           removeTaskFromStack(result.testId);
           if (result.status === 'failed') {

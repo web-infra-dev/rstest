@@ -25,7 +25,7 @@ Gather the real inputs and ground every claim in something you read **this sessi
 - For external repros, reproduce with the smallest command first (workflow: `testing` → External repro projects).
 - Identify the smallest user-visible behavior, the affected package(s), and the validation path.
 - Behavioral, root-cause, version, or package-name claims must cite `path:line` — never answer from recall.
-- To answer "how does vitest/jest/rsbuild/rspack behave?", read the **latest upstream source, not the built `node_modules` dist**: if a local clone exists (e.g. `~/Projects/vitest`), bring it up to the latest default branch before reading (`git pull` — a `git fetch` alone leaves the working tree stale); otherwise shallow-clone fresh (vitest → `vitest-dev/vitest`; rsbuild/rspack → `web-infra-dev/{rsbuild,rspack}`; `npm view <pkg> repository` finds others). Prefer a subagent for the lookup.
+- To verify upstream dependency behavior (Rspack, Rsbuild, Playwright), read the **latest upstream source, not the built `node_modules` dist**: pull any existing local clone before reading (`git pull` — a `git fetch` alone leaves the working tree stale), or shallow-clone fresh (`web-infra-dev/{rsbuild,rspack}`; `npm view <pkg> repository` finds others). Prefer a subagent for the lookup.
 - If you cannot verify, say so explicitly instead of guessing.
 
 ## Map the blast radius
@@ -41,6 +41,19 @@ Before writing code, determine what the change reaches:
 | Could it affect both Node and browser modes?    | Evaluate both; see Browser Mode Impact                 |
 | Is the config option also present in Rsbuild?   | If yes → adapter sync required; see Adapter Impact     |
 
+### Multi-surface parity fanout
+
+Before writing code for cross-cutting core/CLI/reporter/config changes, check which surfaces must stay aligned:
+
+| Axis               | Surfaces to check                                                                                   |
+| ------------------ | --------------------------------------------------------------------------------------------------- |
+| Runtimes           | `Node` × `Browser` (headed + headless)                                                              |
+| Commands           | `run` × `list` × `watch` × `merge-reports`                                                          |
+| Node pools         | `forks`, `threads`, `vmForks`, `vmThreads`                                                          |
+| Built-in reporters | `default`, `verbose`, `dot`, `junit`, `json`, `github-actions`, `md`, `blob`                        |
+| Public surface     | `@rstest/core`, `@rstest/core/api`, adapters (`rsbuild`/`rslib`/`rspack`), EN/ZH docs + `<ApiMeta>` |
+| PR evidence        | Include a before/after diff table for perf, bundle/dist size, or CI changes                         |
+
 ### Public API / config / CLI checklist
 
 For public API/config/CLI changes, check the full surface in one pass:
@@ -52,13 +65,13 @@ For public API/config/CLI changes, check the full surface in one pass:
 
 ## Implement the minimal Root-Cause fix
 
-Make the smallest **design** change that resolves the root cause — this is where design-scope decisions belong. For in-file code quality (`any`/`as`, defensive checks, one-use abstractions, single source of truth, catch-and-rethrow), defer to the `typescript` skill rather than restating its rules here.
+Make the smallest **design** change that resolves the root cause — this is where design-scope decisions belong (see `.agents/guidelines/architecture.md` and `.agents/guidelines/design-principles.md` for enduring boundaries and trade-offs). For in-file code quality (`any`/`as`, defensive checks, one-use abstractions, single source of truth, catch-and-rethrow), defer to the `typescript` skill rather than restating its rules here.
 
 - Fix at the single origin of the bug with the fewest lines. Find the one source, not N symptoms.
-- Keep VM-only implementations and dependencies behind dynamic imports reached only from VM execution. Shared worker/loader entry points may reference a lightweight bridge or types, but must not eagerly load VM-only implementations or install their side effects in `forks` / `threads`. Check the emitted import graph when changing this boundary; an `if (isVmPool)` inside an eagerly imported implementation does not preserve loading isolation.
-- Do **not** add new config knobs, buffers, heuristics, timeouts, dependencies, abstractions, or mode-specific hacks (e.g. string-replacing the Rspack runtime) unless the user asks. Surface any such need as an explicit decision point or follow-up issue — never take the shortcut silently.
+- **Preserve isomorphism**: keep CLI layered on `@rstest/core/api` and plug browser mode into core via the same hooks/seams as Node (minimize browser-specific branches in `core`). Prefer `import.meta.resolve` over `require.resolve` for module resolution.
+- Do **not** add new public config flags, magic thresholds, buffers, heuristics, timeouts, dependencies, abstractions, or AST/regex/mode-specific hacks (e.g. string-replacing the Rspack runtime) unless root cause demands it or the user asks. Surface any such need as an explicit decision point or follow-up issue — never take the shortcut silently.
 - Before adding a top-level config option, prove the existing channel (`inlineConfig` / run params) cannot express it.
-- When aligning behavior with another tool, match the reference impl as the parity target — read its **source** (the latest upstream clone, per Build Verified Context), not the `node_modules` dist. Don't harden edges beyond it.
+- When aligning public API or user-facing behavior with de facto ecosystem conventions (e.g. Jest/Vitest), verify public docs or observable behavior rather than studying internals, and don't over-harden speculative edge cases.
 
 ## Prove it empirically
 
@@ -70,7 +83,7 @@ Decide _whether_ test work is required here. For test layout, fixture strategy, 
 
 - New feature or config behavior → add or extend an e2e test that exercises the user-facing flow.
 - Bug fix → add a regression test that fails before the fix and passes after it.
-- Internal refactor with no observable behavior change → evaluate whether existing coverage is enough, and note why if no new test is added.
+- Pure deletion or internal refactor already covered by existing tests → do not add reflexive tests; note why if needed.
 
 ### Bug-Fix Tests (Flip-and-Verify)
 
@@ -101,7 +114,7 @@ Not every feature needs browser mode support, but you must **consciously decide*
 
 1. Keep ownership clear: `@rstest/browser` = host/protocol/scheduling/runner/Playwright provider, `@rstest/browser-ui` = container transport bridge and UI.
 2. Update `packages/browser/` if the runtime behavior differs.
-3. Add or update browser e2e coverage via the `testing` skill.
+3. Run affected existing browser e2e suites when shared code changes, and add new browser e2e tests only where browser runtime, transport, or protocol behavior differs from Node (see the `testing` skill).
 4. If the feature requires a new browser fixture, follow the pattern in `e2e/browser-mode/fixtures/`.
 5. If the feature involves React component testing, check `@rstest/browser-react` as well.
 
@@ -111,7 +124,7 @@ Add a brief note in the PR explaining **why** browser mode is unaffected, so rev
 
 ## Adapter impact
 
-If the new or changed configuration option also exists in Rsbuild, check whether the adapters (`@rstest/adapter-rsbuild`, `@rstest/adapter-rslib`) need to transform it.
+If the new or changed configuration option also exists in Rsbuild, Rslib, or Rspack, check whether the adapters (`@rstest/adapter-rsbuild`, `@rstest/adapter-rslib`, `@rstest/adapter-rspack`) need to transform it.
 
 ### When adapters need updates
 
@@ -120,7 +133,7 @@ If the new or changed configuration option also exists in Rsbuild, check whether
 
 ### Testing adapters
 
-- If `@rstest/core` already has an e2e test covering the underlying feature, **do not duplicate it** in the adapter package. Prefer a **unit test** inside the adapter package (`packages/adapter-rsbuild/` or `packages/adapter-rslib/`) that verifies the config transformation logic.
+- If `@rstest/core` already has an e2e test covering the underlying feature, **do not duplicate it** in the adapter package. Prefer a **unit test** inside the adapter package (`packages/adapter-rsbuild/`, `packages/adapter-rslib/`, or `packages/adapter-rspack/`) that verifies the config transformation logic.
 - Only add a separate adapter e2e test (`e2e/adapterTransformImport/`) when the transformation itself has complex behavior that unit tests cannot adequately cover.
 
 ### Adapter docs
@@ -140,7 +153,7 @@ Documentation is not a follow-up task — it ships with the code. **Do not merge
 ### Docs conventions
 
 - Writing style, format, bilingual sync, and `ApiMeta` marker rules are owned by `website/AGENTS.md` — read it before editing docs rather than restating its rules here.
-- **Signature fidelity:** if you changed a public type in `packages/core/src/types/`, or edited a `**Type:**` / `**类型：**` block, run the `api-doc-sync` skill. The doc signatures are hand-written copies of the real types and drift silently (missing overloads, wrong arg order, en/zh divergence); `api-doc-sync` grounds them against source and `tsc`.
+- **Signature fidelity:** whenever you change an exported public type (`packages/core/src/types/`, `packages/core/src/api/types.ts`, or `packages/adapter-*/src/`) or edit a `**Type:**` / `**类型：**` block, verify the documented signature directly against exported source types or built `.d.ts` (never from memory) and keep `en/`, `zh/`, and `<ApiMeta>` markers aligned per `website/AGENTS.md`.
 
 ## Self-Check Before committing
 

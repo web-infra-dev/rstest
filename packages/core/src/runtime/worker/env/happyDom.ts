@@ -50,11 +50,31 @@ const createHappyDOMWindow = (
   return win;
 };
 
+/**
+ * The global `Headers` stays Node's, but happy-dom reads any `Headers` other
+ * than its own as an empty object. Its `Request`, `Response` and `fetch` all
+ * build headers through `win.Headers`, so unpack Node's instances there.
+ */
+const acceptNodeHeaders = (
+  win: InstanceType<HappyDOMModule['Window']>,
+  NodeHeaders: typeof Headers,
+): void => {
+  const HappyDOMHeaders = win.Headers;
+  Object.assign(win, {
+    Headers: class Headers extends HappyDOMHeaders {
+      constructor(init?: ConstructorParameters<typeof HappyDOMHeaders>[0]) {
+        super(init instanceof NodeHeaders ? [...init] : init);
+      }
+    },
+  });
+};
+
 const closeHappyDOMWindow = async (
   win: InstanceType<HappyDOMModule['Window']>,
 ): Promise<void> => {
-  await win.happyDOM.abort();
-  win.close();
+  // Window.close() only closes popups. The detached window owns a browser
+  // page that must be closed to release its frames and document.
+  await win.happyDOM.close();
 };
 
 export const setupEnvironment = async (
@@ -70,6 +90,11 @@ export const setupEnvironment = async (
     options,
     console && global.console ? global.console : undefined,
   );
+  // Under `--no-experimental-fetch` Node has no `Headers`, and happy-dom's own
+  // becomes the global.
+  if (global.Headers) {
+    acceptNodeHeaders(win, global.Headers);
+  }
   const cleanupObjectURLs = installObjectURLTracker(
     win.URL as unknown as typeof URL,
     context,

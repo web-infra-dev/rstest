@@ -1,5 +1,6 @@
 import type { GlobalToken } from 'antd/es/theme/interface';
-import React, { useLayoutEffect, useRef } from 'react';
+import type React from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import type { ViewportSelection } from '../utils/viewport';
 import { clamp, viewportSizeOf } from '../utils/viewport';
 
@@ -72,13 +73,14 @@ export const ViewportFrame: React.FC<ViewportFrameProps> = ({
     <div
       className={
         size
-          ? 'flex h-full w-full items-start justify-center-safe p-4 overflow-auto'
+          ? 'flex h-full w-full items-start justify-start overflow-auto'
           : 'h-full w-full'
       }
+      style={{ background: token.colorBgContainer }}
     >
       <div
         ref={ref}
-        className={size ? 'shrink-0 relative group' : 'h-full w-full'}
+        className={size ? 'group relative shrink-0' : 'h-full w-full'}
         style={
           size
             ? {
@@ -87,7 +89,8 @@ export const ViewportFrame: React.FC<ViewportFrameProps> = ({
                 // Tailwind sets `box-sizing: border-box` globally.
                 // Ensure the configured viewport matches the iframe content box.
                 boxSizing: 'content-box',
-                border: `1px solid ${token.colorBorder}`,
+                borderRight: `1px solid ${token.colorBorder}`,
+                borderBottom: `1px solid ${token.colorBorder}`,
                 borderRadius: 0,
                 background: token.colorBgContainer,
                 // CSS resize only works when overflow is not `visible`.

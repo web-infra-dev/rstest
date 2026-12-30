@@ -2,6 +2,8 @@
 description: Rstest comes with a lightweight CLI that includes commands such as rstest watch and rstest run.
 ---
 
+import { ApiMeta } from '@components/ApiMeta';
+
 # CLI
 
 Rstest comes with a lightweight CLI that includes commands such as [rstest watch](#rstest-watch) and [rstest run](#rstest-run).
@@ -27,6 +29,7 @@ Commands:
   init [project]            Initialize rstest configuration
 
 Options:
+  --color                   Force color output (use --no-color to disable)
   -h, --help                Display this message
   -v, --version             Display version number
 ```
@@ -303,7 +306,17 @@ npx rstest init browser --yes
 
 ## CLI options
 
-Rstest CLI options are registered per command rather than shared globally across every command.
+### Color output
+
+<ApiMeta addedVersion="1.0.1" />
+
+All commands accept `--color` to force color output and `--no-color` to disable it. These flags override `NO_COLOR`, `FORCE_COLOR`, and automatic color detection. They do not change the selected reporter or progress display.
+
+For tools launched by the CLI, `--color` sets `FORCE_COLOR=1` and clears `NO_COLOR`. The `--no-color` flag sets `NO_COLOR=1` and clears `FORCE_COLOR`.
+
+```bash
+npx rstest run --no-color > test.log 2>&1
+```
 
 ### Test commands
 
@@ -314,7 +327,7 @@ Rstest CLI options are registered per command rather than shared globally across
 | `--allowOnly`                       | Allow tests and suites marked with `.only` (default: `false` in CI), see [allowOnly](/config/test/allow-only)                                                                                                                                          |
 | `--bail [number]`                   | Abort the test run after the specified number of test failures, see [bail](/config/test/bail)                                                                                                                                                          |
 | `--browser, --browser.enabled`      | Run tests in Browser Mode, see [browser](/config/test/browser)                                                                                                                                                                                         |
-| `--browser.headless`                | Run browser in headless mode (default: `true` in CI), see [browser](/config/test/browser#headless)                                                                                                                                                     |
+| `--browser.headless`                | Run browser in headless mode (default: `true` in CI, AI agents, or Linux without a display), see [browser](/config/test/browser#headless)                                                                                                              |
 | `--browser.instances <name>`        | Run only the configured browser instances matching these instance names or `browserName` values (`chromium`, `firefox`, or `webkit`); comma-separated or repeatable (default: all configured instances), see [browser](/config/test/browser#instances) |
 | `--browser.port <port>`             | Port for the Browser Mode dev server, see [browser](/config/test/browser#port)                                                                                                                                                                         |
 | `--browser.providerOptions.*`       | Provider-specific browser options, see [browser.providerOptions](/config/test/browser#provideroptions)                                                                                                                                                 |
@@ -368,7 +381,10 @@ Rstest CLI options are registered per command rather than shared globally across
 | `--reporters, --reporter <name>`    | Specify the test reporter(s), see [reporters](/config/test/reporters)                                                                                                                                                                                  |
 | `--resetMocks`                      | Automatically reset mock state before every test, see [resetMocks](/config/test/reset-mocks)                                                                                                                                                           |
 | `--restoreMocks`                    | Restore spied object methods before every test, see [restoreMocks](/config/test/restore-mocks)                                                                                                                                                         |
-| `--retry <retry>`                   | Number of times to retry a test if it fails, see [retry](/config/test/retry)                                                                                                                                                                           |
+| `--retry <times>`                   | Number of times to retry a test if it fails (replaces configured retry options), see [retry](/config/test/retry)                                                                                                                                       |
+| `--retry.condition <pattern>`       | Case-insensitive `RegExp` pattern matching error messages that should trigger a retry, see [retry](/config/test/retry#object-options)                                                                                                                  |
+| `--retry.count <times>`             | Number of times to retry a test if it fails (merges with configured retry options), see [retry](/config/test/retry#object-options)                                                                                                                     |
+| `--retry.delay <ms>`                | Delay in milliseconds between retry attempts, see [retry](/config/test/retry#object-options)                                                                                                                                                           |
 | `-r, --root <root>`                 | Specify the project root directory, see [root](/config/test/root)                                                                                                                                                                                      |
 | `--shard <index/count>`             | Split tests into several shards, see [sharding](#sharding-tests)                                                                                                                                                                                       |
 | `--silent [value]`                  | Silence intercepted test console output, or keep logs only for failed tasks with `passed-only`, see [silent](/config/test/silent)                                                                                                                      |

@@ -372,11 +372,15 @@ describe('coverage v8-specific behavior', () => {
   // `isolate: false` is the variant that proves the fix: b.test.ts then calls
   // the `classify` instance a.test.ts loaded, whose code lives in a.test.ts's
   // chunk. `isolate: true` is the reference.
-  it.for([true, false])(
-    'counts every test file of a worker with isolate: %s',
-    async (isolate, { onTestFinished }) => {
+  it.for([
+    { isolate: true, disableProfiler: true },
+    { isolate: false, disableProfiler: true },
+    { isolate: false, disableProfiler: false },
+  ])(
+    'counts every test file of a worker with isolate: $isolate, disableProfiler: $disableProfiler',
+    async ({ isolate, disableProfiler }, { onTestFinished }) => {
       const sessionFixturePath = join(__dirname, 'fixtures-v8/worker-session');
-      const reportsDirectory = `test-temp-isolate-${isolate}`;
+      const reportsDirectory = `test-temp-isolate-${isolate}-disable-${disableProfiler}`;
       const reportPath = join(sessionFixturePath, reportsDirectory);
       // Without cached durations, files run by bundle size, so the largest,
       // profile.test.ts, runs first and a.test.ts / b.test.ts run after it
@@ -388,6 +392,7 @@ describe('coverage v8-specific behavior', () => {
         command: 'rstest',
         args: [
           'run',
+          ...(disableProfiler ? [] : ['test/a.test.ts', 'test/b.test.ts']),
           '--isolate',
           String(isolate),
           '--reporter',
@@ -408,7 +413,11 @@ describe('coverage v8-specific behavior', () => {
         .split('\n')
         .map((line) => line.match(/test\/(\w+)\.test\.ts/)?.[1])
         .filter(Boolean);
-      expect(fileOrder[0]).toBe('profile');
+      if (disableProfiler) {
+        expect(fileOrder[0]).toBe('profile');
+      } else {
+        expect(fileOrder).not.toContain('profile');
+      }
 
       const coverage = fs.readJsonSync(
         join(reportPath, 'coverage-final.json'),

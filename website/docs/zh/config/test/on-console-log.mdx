@@ -7,7 +7,9 @@ description: 在测试输出的 console 日志打印前拦截并过滤。
 - **类型：** `(content: string, type: 'stdout' | 'stderr') => boolean | void`
 - **默认值：** `undefined`
 
-在 Rstest 打印测试中的 `console` 输出前拦截日志。返回 `false` 会屏蔽该条日志；返回 `true` 或 `undefined` 则正常输出。
+在 Rstest 打印测试中的 `console` 输出前拦截日志。
+
+Rstest 按 [`extends`](/config/test/extends) 声明顺序调用各个过滤函数，最后调用本地配置的过滤函数。任一函数返回 `false` 时，Rstest 会屏蔽该条日志并跳过后续函数。返回 `true` 或 `undefined` 时，Rstest 会将相同的日志内容和输出流类型传给下一个函数。所有函数都放行后才会打印日志。
 
 这是一个全局配置项，只能在根配置中设置，无法在 [`projects`](/config/test/projects) 中按项目覆盖。
 

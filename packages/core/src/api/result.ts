@@ -1,4 +1,7 @@
-import { markReporterSkipsStreamFlush } from '../reporter/utils';
+import {
+  markInternalReporter,
+  markReporterSkipsStreamFlush,
+} from '../reporter/utils';
 import type { InternalContext, Reporter } from '../types';
 import type { TestRunResult, WatchOptions } from './types';
 
@@ -45,22 +48,26 @@ export function createResultReporter(
     }
   });
 
+  const reporter: Reporter = {
+    onTestRunEnd({ getSourcemap: _getSourcemap, ...payload }) {
+      captured = {
+        ...payload,
+        // The next watch cycle mutates the reporter's live arrays.
+        results: [...payload.results],
+        testResults: [...payload.testResults],
+      };
+    },
+    onExit() {
+      captured = undefined;
+      resolveResult = undefined;
+      removeCycleEndListener();
+    },
+  };
+  markInternalReporter(reporter);
+  markReporterSkipsStreamFlush(reporter);
+
   return {
-    reporter: markReporterSkipsStreamFlush({
-      onTestRunEnd({ getSourcemap: _getSourcemap, ...payload }) {
-        captured = {
-          ...payload,
-          // The next watch cycle mutates the reporter's live arrays.
-          results: [...payload.results],
-          testResults: [...payload.testResults],
-        };
-      },
-      onExit() {
-        captured = undefined;
-        resolveResult = undefined;
-        removeCycleEndListener();
-      },
-    }),
+    reporter,
     nextResult: () =>
       new Promise<TestRunResult>((resolve) => {
         resolveResult = resolve;

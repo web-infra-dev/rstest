@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import {
+  type BrowserInfo,
   type BrowserTestRunOptions,
   type BrowserTestRunResult,
   buildBrowserCoverageMap,
@@ -26,6 +27,7 @@ import {
   logWatchReadyMessage,
   PhaseTracker,
   type RunnerEventSink,
+  type RawTestAttachment,
   type RawTestFileResult,
   type RawTestResult,
   type RawUserConsoleLog,
@@ -366,11 +368,12 @@ export const runBrowserController = async (
   // node projects keep a single unattributed entry. This is the reporter
   // run-start list.
   const rowsByProject = groupRowsByProject(projectRuntimeConfigs);
-  // Core sees each row as its own project, named by `row.reportedName`: every
-  // payload handed to core carries that name and no browser. Client payloads
-  // name their `(project, instance)` row instead, so the host translates them
-  // here and keys its own per-file maps by reported name too — a client
-  // payload and the core payload it leads to then address the same entry.
+  // Core routes each row as its own project, named by `row.reportedName`:
+  // every payload handed to core carries that name as `project`. Client
+  // payloads name their `(project, instance)` row instead, so the host
+  // translates them here and keys its own per-file maps by reported name too
+  // — a client payload and the core payload it leads to then address the same
+  // entry.
   const rowOf = (file: { projectName: string; instanceName?: string }) =>
     rowsByProject
       .get(file.projectName)
@@ -927,6 +930,7 @@ export const runBrowserController = async (
     string,
     Record<ScreenshotMatchOutcome | 'unmatched', number>
   >();
+  const attachmentsByFile = new Map<string, Map<string, RawTestAttachment[]>>();
   const initialSnapshotUpdate =
     options?.updateSnapshot ?? context.snapshotManager.options.updateSnapshot;
   let currentUpdateSnapshot = initialSnapshotUpdate;
@@ -1106,6 +1110,8 @@ export const runBrowserController = async (
         })
       : undefined;
     const screenshotBrowserName = screenshotRow?.browserName ?? browserName;
+    const isScreenshotMatcher =
+      request.kind === 'screenshot' && request.method !== 'captureFailure';
     const screenshotConfig = screenshotRow?.expect?.toMatchScreenshot;
     const {
       comparatorOptions,
@@ -1113,16 +1119,16 @@ export const runBrowserController = async (
       resolveScreenshotPath,
       ...matcherDefaults
     } = screenshotConfig ?? {};
-    const assertionScreenshotOptions = request.args[1] as
-      ScreenshotMatchOptions | undefined;
-    const screenshotOptions =
-      request.kind === 'screenshot'
-        ? {
-            ...matcherDefaults,
-            ...comparatorOptions,
-            ...assertionScreenshotOptions,
-          }
-        : undefined;
+    const assertionScreenshotOptions = isScreenshotMatcher
+      ? (request.args[1] as ScreenshotMatchOptions | undefined)
+      : undefined;
+    const screenshotOptions = isScreenshotMatcher
+      ? {
+          ...matcherDefaults,
+          ...comparatorOptions,
+          ...assertionScreenshotOptions,
+        }
+      : undefined;
     if (
       screenshotOptions &&
       assertionScreenshotOptions?.maxDiffPixels !== undefined &&
@@ -1137,7 +1143,7 @@ export const runBrowserController = async (
       delete screenshotOptions.maxDiffPixels;
     }
     const dispatchRequest =
-      screenshotOptions && request.kind === 'screenshot'
+      screenshotOptions && isScreenshotMatcher
         ? {
             ...request,
             args: [
@@ -1187,15 +1193,21 @@ export const runBrowserController = async (
         if (request.method === 'captureFailure') {
           const result = await dispatch();
           const project = projectByName.get(request.projectName);
-          const testName = request.args[0];
+          const [testName, testId, retryCount] = request.args;
           if (
             !project ||
             typeof testName !== 'string' ||
+            typeof testId !== 'string' ||
+            (retryCount !== undefined &&
+              (typeof retryCount !== 'number' ||
+                !Number.isInteger(retryCount) ||
+                retryCount < 0)) ||
             typeof result !== 'string'
           ) {
             throw new Error('Invalid failed-test screenshot response.');
           }
-          await failureScreenshotCleanups.get(fileKeyOf(request));
+          const key = fileKeyOf(request);
+          await failureScreenshotCleanups.get(key);
           const filepath = await saveFailureScreenshot({
             projectRoot: project.rootPath,
             projectName: request.projectName,
@@ -1204,7 +1216,22 @@ export const runBrowserController = async (
             instanceName: screenshotRow?.instanceName ?? request.instanceName,
             image: Buffer.from(result, 'base64'),
           });
-          logger.info(`Saved failed browser test screenshot: ${filepath}`);
+          if (isRunCurrent && !isRunCurrent()) {
+            return;
+          }
+          let fileAttachments = attachmentsByFile.get(key);
+          if (!fileAttachments) {
+            fileAttachments = new Map();
+            attachmentsByFile.set(key, fileAttachments);
+          }
+          const caseAttachments = fileAttachments.get(testId) ?? [];
+          caseAttachments.push({
+            name: 'screenshot',
+            path: filepath,
+            contentType: 'image/png',
+            ...(retryCount !== undefined && { retryCount }),
+          });
+          fileAttachments.set(testId, caseAttachments);
           return;
         }
         const [testName] = request.args;
@@ -1290,7 +1317,7 @@ export const runBrowserController = async (
         };
         counts.unmatched += 1;
         screenshotCountsByFile.set(key, counts);
-        if (error.comparison) throw error;
+        throw error;
       }
       // birpc serializes thrown Errors as `{}` over JSON; throw a string instead.
       if (error instanceof Error) {
@@ -1360,6 +1387,20 @@ export const runBrowserController = async (
       }),
     ]),
   );
+  const browserInfoByReportedName = new Map<string, BrowserInfo>(
+    projectRuntimeConfigs.map((row) => [
+      row.reportedName,
+      {
+        name: row.browserName,
+        provider: projectByName.get(row.name)!.normalizedConfig.browser
+          .provider,
+        instanceName: row.instanceName,
+      },
+    ]),
+  );
+  const browserInfoForProjectName = (projectName: string): BrowserInfo => ({
+    ...browserInfoByReportedName.get(projectName)!,
+  });
   // Every per-file wire payload carries its owning project name, so routing
   // never derives a project from a test path — concurrent projects can run the
   // same file, and a path-keyed lookup would attribute events to the wrong one.
@@ -1539,6 +1580,7 @@ export const runBrowserController = async (
     const project = reportedNameOf(payload);
     const fileKey = reporterFileKey(project, payload.testPath);
     screenshotCountsByFile.delete(fileKey);
+    attachmentsByFile.delete(fileKey);
     if (phaseTrackers) {
       const tracker = new PhaseTracker({
         trace: { testPath: payload.testPath, project },
@@ -1550,10 +1592,12 @@ export const runBrowserController = async (
     // The client sends `{ testPath, projectName, instanceName }`; the sink
     // adapter builds the `TestFileInfo` the reporters and stateManager expect,
     // under the row's reported project name.
-    await sinkForProjectName(project).onTestFileStart({
+    const sink = sinkForProjectName(project);
+    await sink.onTestFileStart({
       testId: getFileTaskId(payload.testPath),
       testPath: payload.testPath,
       project,
+      browser: browserInfoForProjectName(project),
       tests: [],
     });
   };
@@ -1564,7 +1608,11 @@ export const runBrowserController = async (
     phaseTrackers
       ?.get(reporterFileKey(payload.project, payload.testPath))
       ?.transition('tests');
-    await sinkForProjectName(payload.project).onTestFileReady(payload);
+    const sink = sinkForProjectName(payload.project);
+    await sink.onTestFileReady({
+      ...payload,
+      browser: browserInfoForProjectName(payload.project),
+    });
   };
 
   const handleTestSuiteStart = async (
@@ -1605,16 +1653,31 @@ export const runBrowserController = async (
     sinkForProjectName(payload.project).onTestCaseStart(payload);
   };
 
+  const mergeCaseAttachments = (
+    payload: RawTestResult,
+    caseAttachments?: RawTestAttachment[],
+  ): RawTestResult =>
+    caseAttachments?.length
+      ? {
+          ...payload,
+          attachments: payload.attachments
+            ? [...payload.attachments, ...caseAttachments]
+            : [...caseAttachments],
+        }
+      : payload;
+
   const handleTestCaseResult = async (
     payload: RawTestResult,
   ): Promise<void> => {
+    const fileKey = reporterFileKey(payload.project, payload.testPath);
     const result = await sinkForProjectName(payload.project).onTestCaseResult(
-      payload,
+      mergeCaseAttachments(
+        payload,
+        attachmentsByFile.get(fileKey)?.get(payload.testId),
+      ),
     );
     caseResults.push(result);
-    phaseTrackers
-      ?.get(reporterFileKey(payload.project, payload.testPath))
-      ?.recordCaseResult(payload);
+    phaseTrackers?.get(fileKey)?.recordCaseResult(payload);
 
     silentConsoleControllerForProjectName(
       payload.project,
@@ -1631,6 +1694,16 @@ export const runBrowserController = async (
     payload: RawTestFileResult,
   ): Promise<void> => {
     const key = reporterFileKey(payload.project, payload.testPath);
+    const fileAttachments = attachmentsByFile.get(key);
+    attachmentsByFile.delete(key);
+    if (fileAttachments) {
+      payload.results = payload.results.map((caseResult) =>
+        mergeCaseAttachments(
+          caseResult,
+          fileAttachments.get(caseResult.testId),
+        ),
+      );
+    }
     const screenshotCounts = screenshotCountsByFile.get(key);
     screenshotCountsByFile.delete(key);
     if (screenshotCounts) {
@@ -1672,9 +1745,11 @@ export const runBrowserController = async (
       testPath: payload.testPath,
     });
 
-    const result = await sinkForProjectName(payload.project).onTestFileResult(
-      payload,
-    );
+    const sink = sinkForProjectName(payload.project);
+    const result = await sink.onTestFileResult({
+      ...payload,
+      browser: browserInfoForProjectName(payload.project),
+    });
     reporterResults.push(result);
     context.updateReporterResultState([result], result.results);
   };

@@ -12,6 +12,14 @@ import { toError } from '../utils/helper';
 /** Attempts per file when fork workers are killed by SIGKILL; the last runs alone. */
 export const MAX_OOM_ATTEMPTS = 3;
 
+type SlotWaiter = {
+  task: PoolTask;
+  retry: boolean;
+  exclusive: boolean;
+  resolve: (runner: PoolRunner) => void;
+  reject: (error: Error) => void;
+};
+
 /**
  * Deliberately minimal scheduler — matches the prior tinypool behavior:
  *   - one task per worker at a time (concurrentTasksPerWorker=1)
@@ -34,13 +42,8 @@ export class Pool {
    */
   private readonly stoppingRunners = new Set<PoolRunner>();
   private readonly stoppingPromises = new Set<Promise<void>>();
-  private readonly workerStopErrors: Error[] = [];
-  private readonly slotWaiters: Array<{
-    task: PoolTask;
-    exclusive: boolean;
-    resolve: (runner: PoolRunner) => void;
-    reject: (error: Error) => void;
-  }> = [];
+  private readonly workerErrors: Error[] = [];
+  private readonly slotWaiters: SlotWaiter[] = [];
   private ceiling: number;
   private epoch = 0;
   // A kill halves the ceiling only if its runner was claimed in the current
@@ -83,6 +86,18 @@ export class Pool {
         // Dispatch observes the same start promise, including startup failures.
         void this.prewarmed.start('prime').catch(() => undefined);
       }
+    }
+    if (options.rss) {
+      options.rss.getPoolState = () => ({
+        queued: this.slotWaiters.length,
+        prewarmed: this.prewarmed ? 1 : 0,
+        // A claimed slot can still be starting or loading assets.
+        assigned: this.activeRunners.size,
+        idle: this.idleRunners.length,
+        stopping: this.stoppingRunners.size,
+        ceiling: this.ceiling,
+      });
+      options.rss.record('pool:create');
     }
   }
 
@@ -129,7 +144,7 @@ export class Pool {
 
   async drainWorkerStopErrors(): Promise<Error[]> {
     await Promise.all([...this.stoppingPromises]);
-    return this.workerStopErrors.splice(0);
+    return this.workerErrors.splice(0);
   }
 
   async collectTests(task: PoolTask): Promise<CollectTaskResult> {
@@ -156,7 +171,15 @@ export class Pool {
         const pendingResult = runner[op === 'run' ? 'runTest' : 'collectTests'](
           {
             ...task,
-            options: { ...task.options, assets: assets ?? task.options.assets },
+            options: {
+              ...task.options,
+              assets: assets ?? task.options.assets,
+              deferTimers:
+                op === 'run' &&
+                !this.options.isolate &&
+                (task.worker === 'forks' || task.worker === 'threads') &&
+                this.slotWaiters[0]?.task.reuseKey === task.reuseKey,
+            },
           },
         );
         // IPC has taken ownership; the pending attempt must not retain bytes.
@@ -195,11 +218,12 @@ export class Pool {
     return new Promise((resolve, reject) => {
       const waiter = {
         task,
+        retry: attempt > 1,
         exclusive: attempt === MAX_OOM_ATTEMPTS,
         resolve,
         reject,
       };
-      if (attempt > 1) this.slotWaiters.unshift(waiter);
+      if (waiter.retry) this.slotWaiters.unshift(waiter);
       else this.slotWaiters.push(waiter);
       this.wakeWaiters();
     });
@@ -219,13 +243,19 @@ export class Pool {
       this.compileCacheDir,
       readOnlyCache,
     );
+    const { rss } = this.options;
     const runner = new PoolRunner(worker, {
       workerId,
+      recordRss: rss
+        ? (event, args) =>
+            rss.record(event, { workerId, pool: workerKind, ...args })
+        : undefined,
       environmentKey,
       reuseKey,
       memoryLimit: this.options.memoryLimit,
       memoryMetric: workerKind === 'forks' ? 'rss' : 'heapUsed',
       onTestEnvironmentFallback: this.handleTestEnvironmentFallback,
+      onUnhandledError: (error) => this.workerErrors.push(error),
       onOomKill:
         workerKind === 'forks' || workerKind === 'vmForks'
           ? () => {
@@ -246,9 +276,35 @@ export class Pool {
     return runner;
   }
 
+  /**
+   * The next waiter to serve. A reused worker runs only tasks that match it, so
+   * a task that fits an idle worker goes first. Projects that enqueue at the
+   * same time (with coverage, a file filter or a shard) otherwise alternate
+   * their environments at the head, and nearly every task sheds an idle worker.
+   */
+  private nextWaiter(): SlotWaiter {
+    const head = this.slotWaiters[0]!;
+    if (head.retry || this.idleRunners.length === 0) {
+      return head;
+    }
+    return (
+      this.slotWaiters.find(({ task }) =>
+        this.idleRunners.some(
+          (idle) =>
+            idle.lastEnvironmentKey === task.options.environmentKey ||
+            idle.reuseKey === task.reuseKey,
+        ),
+      ) ?? head
+    );
+  }
+
+  private removeWaiter(waiter: SlotWaiter): void {
+    this.slotWaiters.splice(this.slotWaiters.indexOf(waiter), 1);
+  }
+
   private wakeWaiters(): void {
     while (this.slotWaiters.length > 0 && !this.isClosing && !this.isClosed) {
-      const waiter = this.slotWaiters[0]!;
+      const waiter = this.nextWaiter();
       const { task, exclusive } = waiter;
       const {
         reuseKey,
@@ -287,7 +343,7 @@ export class Pool {
           this.claimEpochs.set(reuse, this.epoch);
           this.activeRunners.add(reuse);
           if (exclusive) this.exclusiveRunner = reuse;
-          this.slotWaiters.shift();
+          this.removeWaiter(waiter);
           waiter.resolve(reuse);
           continue;
         }
@@ -320,7 +376,7 @@ export class Pool {
       this.claimEpochs.set(runner, this.epoch);
       this.activeRunners.add(runner);
       if (exclusive) this.exclusiveRunner = runner;
-      this.slotWaiters.shift();
+      this.removeWaiter(waiter);
       // Queue start before close can queue stop. Dispatch observes the same
       // promise and retains the runner on startup failure for ordered retry.
       void runner
@@ -421,7 +477,7 @@ export class Pool {
     const stopPromise: Promise<void> = runner
       .stop(options)
       .catch((error: unknown) => {
-        this.workerStopErrors.push(toError(error));
+        this.workerErrors.push(toError(error));
       })
       .finally(() => {
         this.stoppingRunners.delete(runner);
@@ -469,10 +525,11 @@ export class Pool {
   }
 
   async close(): Promise<void> {
-    // Memoize the stop work (not error throwing) so concurrent or repeated
-    // callers share one teardown and only the first caller consumes stop errors.
+    // Memoize teardown so only the first caller drains pending worker stop and
+    // completed-file late errors once at run level, never failing another file.
     if (!this.closePromise) {
       this.closePromise = (async () => {
+        this.options.rss?.record('pool:close:start');
         this.interrupt();
         if (this.prewarmed) {
           this.disposeRunnerInBackground(this.prewarmed, { force: true });
@@ -482,7 +539,7 @@ export class Pool {
         await Promise.all(
           runners.map((runner) =>
             runner.stop().catch((error: unknown) => {
-              this.workerStopErrors.push(toError(error));
+              this.workerErrors.push(toError(error));
             }),
           ),
         );
@@ -495,10 +552,14 @@ export class Pool {
         this.activeRunners.clear();
         this.isClosed = true;
         this.compileCache?.cleanup();
+        if (this.options.rss) {
+          this.options.rss.record('pool:close:end');
+          this.options.rss.getPoolState = undefined;
+        }
       })();
     }
     await this.closePromise;
-    const errors = this.workerStopErrors.splice(0);
+    const errors = this.workerErrors.splice(0);
     if (errors.length === 1) throw errors[0];
     if (errors.length > 1) {
       throw new AggregateError(errors, 'Failed to stop test workers.');

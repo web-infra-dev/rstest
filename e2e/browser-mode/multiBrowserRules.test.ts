@@ -51,8 +51,7 @@ describe('browser mode - multi-browser launch rules', () => {
       });
       await expectExecSuccess();
 
-      const jsonStart = cli.stdout.indexOf('[\n');
-      expect(JSON.parse(cli.stdout.slice(jsonStart))).toEqual([
+      expect(JSON.parse(cli.stdout)).toEqual([
         expect.objectContaining({
           name: 'Chromium at 820px with locale en-GB',
           project: 'rstest (chromium)',

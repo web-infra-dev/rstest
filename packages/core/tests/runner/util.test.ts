@@ -67,6 +67,99 @@ it('test formatName', () => {
   expect(formatName('%j', { a: { b: 1 } }, 0)).toBe('{"a":{"b":1}}');
 });
 
+it('reads $ keys with letters outside ASCII in each names', () => {
+  expect(formatName('$naïve', { naïve: 1 }, 0)).toBe('1');
+  expect(formatName('$名前 is $年齢', { 名前: 'Ada', 年齢: 36 }, 0)).toBe(
+    'Ada is 36',
+  );
+  expect(formatName('$café.price', { café: { price: 3 } }, 0)).toBe('3');
+});
+
+it('keeps text next to an ASCII key unless the full key exists', () => {
+  expect(formatName('共$count个', { count: 3 }, 0)).toBe('共3个');
+  expect(formatName('共$count个', { count: 3, count个: 7 }, 0)).toBe('共7');
+  expect(formatName('$count个', { count: 3, count个: undefined }, 0)).toBe(
+    'undefined',
+  );
+  expect(formatName('$missing个', {}, 0)).toBe('undefined');
+  expect(formatName('$a和$b', { a: 1, b: 2 }, 0)).toBe('1和2');
+});
+
+it('reads a proxy-backed ASCII prefix once before a suffix', () => {
+  let reads = 0;
+  const task = new Proxy(
+    {},
+    {
+      get(_, key) {
+        if (key !== 'ms') return undefined;
+        reads++;
+        return 0;
+      },
+    },
+  );
+  expect(formatName('耗时$task.ms毫秒', { task }, 0)).toBe('耗时0毫秒');
+  expect(reads).toBe(1);
+});
+
+it('reads a proxy-backed Unicode key once before another placeholder', () => {
+  let reads = 0;
+  const row = new Proxy(
+    { na: 2, b: 3 },
+    {
+      get(target, key) {
+        if (key !== 'naïve') return Reflect.get(target, key);
+        reads++;
+        return 1;
+      },
+    },
+  );
+  expect(formatName('$naïve$b', row, 0)).toBe('13');
+  expect(reads).toBe(1);
+});
+
+it('keeps later placeholders when a dotted key cannot be resolved', () => {
+  const title = '$task.ms毫秒和$count个';
+  for (const row of [{}, { task: undefined }, { task: null }, { task: {} }]) {
+    expect(formatName(title, { ...row, count: 3 }, 0)).toBe(
+      'undefined毫秒和3个',
+    );
+  }
+  expect(
+    formatName('$missing个和$item.count个', { item: { count: 3 } }, 0),
+  ).toBe('undefined个和3个');
+});
+
+it('keeps a Unicode key intact before the next placeholder', () => {
+  const title = '$task.時間$count个';
+  expect(formatName(title, { task: null, count: 3 }, 0)).toBe('undefined3个');
+  expect(formatName(title, { task: { 時間: 4 }, count: 3 }, 0)).toBe('43个');
+  expect(formatName('$naïve$b', { naïve: 1, na: 2, b: 3 }, 0)).toBe('13');
+});
+
+it('prefers a full key containing $ even when its value is undefined', () => {
+  const task = { ms: 4, ms毫秒和$count个: undefined };
+  expect(formatName('$task.ms毫秒和$count个', { task, count: 3 }, 0)).toBe(
+    'undefined',
+  );
+});
+
+it('reads a nested key with a suffix without invoking its parent getter twice', () => {
+  let reads = 0;
+  const row = {
+    get task() {
+      reads++;
+      return { ms: 4 };
+    },
+  };
+  expect(formatName('耗时$task.ms毫秒.', row, 0)).toBe('耗时4毫秒.');
+  expect(reads).toBe(1);
+});
+
+it('leaves a period that ends the sentence out of the $ key', () => {
+  expect(formatName('returns $value.', { value: 1 }, 0)).toBe('returns 1.');
+  expect(formatName('$a.b. Next', { a: { b: 2 } }, 0)).toBe('2. Next');
+});
+
 it('formats %s, %o, %O and %c in each names like util.format', () => {
   class Named {
     toString() {

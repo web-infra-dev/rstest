@@ -20,6 +20,22 @@ describe('test projects', () => {
     selected.expectStderrLog('Project name "beta" is already used');
   });
 
+  it('rejects project names that collide once sanitized', async () => {
+    const { expectExecFailed, expectStderrLog } = await runRstestCli({
+      command: 'rstest',
+      args: ['run'],
+      options: {
+        nodeOptions: { cwd: join(__dirname, 'fixtures-colliding-names') },
+      },
+    });
+    await expectExecFailed();
+    // The two projects are named in resolution order, which is the order
+    // their configs finish loading in.
+    expectStderrLog(
+      /Project names ("web app" and "web\.app"|"web\.app" and "web app") are both used as "web_app"/,
+    );
+  });
+
   describe('merge configs', () => {
     it('replays exclusions onto every file-based project', async () => {
       const { cli, expectExecSuccess } = await runRstestCli({

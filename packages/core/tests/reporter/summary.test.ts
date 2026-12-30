@@ -330,4 +330,79 @@ describe('DefaultReporter summary streams', () => {
     expect(stdoutText).toContain('Tests 1 passed');
     expect(stdoutText).toContain('Duration 500ms (build 100ms, tests 300ms)');
   });
+
+  it('prints failure attachments on stderr in the failure summary', async () => {
+    const testResult: TestResult = {
+      status: 'failed',
+      name: 'should render',
+      fullName: 'should render',
+      testPath: '/test/root/example.test.ts',
+      relativeTestPath: 'example.test.ts',
+      duration: 200,
+      errors: [
+        { message: 'expected true to be false', name: 'AssertionError' },
+      ],
+      attachments: [
+        {
+          name: 'screenshot',
+          path: '/test/root/.rstest/screenshots/first.png',
+          relativePath: '.rstest/screenshots/first.png',
+          contentType: 'image/png',
+          retryCount: 0,
+        },
+        {
+          name: 'screenshot',
+          path: '/test/root/.rstest/screenshots/second.png',
+          relativePath: '.rstest/screenshots/second.png',
+          contentType: 'image/png',
+          retryCount: 1,
+        },
+      ],
+      project: 'default',
+      testId: 'case-1',
+    };
+    const fileResult: TestFileResult = {
+      status: 'failed',
+      name: 'example.test.ts',
+      fullName: 'example.test.ts',
+      testPath: '/test/root/example.test.ts',
+      relativeTestPath: 'example.test.ts',
+      duration: 300,
+      results: [testResult],
+      project: 'default',
+      testId: 'file-1',
+      summary: {
+        total: 1,
+        passed: 0,
+        failed: 1,
+        skipped: 0,
+        todo: 0,
+        flaky: 0,
+      },
+    };
+    const { stderr } = spyOnConsole();
+
+    const reporter = new DefaultReporter({
+      rootPath: '/test/root',
+      config: baseConfig,
+      options: {},
+      testState: createTestState([fileResult]),
+    });
+
+    await reporter.onTestRunEnd({
+      ...emptyRunEndPayload,
+      results: [fileResult],
+      testResults: [testResult],
+      duration,
+      summary: computeSummary([fileResult]),
+    });
+
+    const stderrText = stripVTControlCharacters(stderr.join('\n'));
+    expect(stderrText).toContain(
+      '  Attachment [screenshot]: .rstest/screenshots/first.png',
+    );
+    expect(stderrText).toContain(
+      '  Attachment [screenshot (Retry x1)]: .rstest/screenshots/second.png',
+    );
+  });
 });

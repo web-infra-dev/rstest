@@ -1,7 +1,8 @@
-import { DISPATCH_MESSAGE_TYPE, DISPATCH_RPC_BRIDGE_NAME } from './protocol';
 import type {
   BrowserDispatchRequest,
   BrowserHostConfig,
+  DISPATCH_MESSAGE_TYPE,
+  DISPATCH_RPC_BRIDGE_NAME,
   RunnerEnvelope,
 } from './protocol';
 

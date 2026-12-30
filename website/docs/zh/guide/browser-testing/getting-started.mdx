@@ -71,9 +71,7 @@ npx @rstest/core init browser --yes
 
 下载用于运行测试的 Playwright 浏览器二进制文件：
 
-```bash
-npx playwright install chromium
-```
+<PackageManagerTabs command="playwright install chromium" exec />
 
 也可以安装 Firefox、WebKit 或全部浏览器：
 
@@ -132,7 +130,7 @@ test('counter increments on click', async () => {
 
 ## headless vs headed 模式
 
-默认情况下，浏览器模式在 CI 环境自动使用 headless 模式，在本地开发默认使用 headed 模式（显示浏览器窗口）。可通过 [`browser.headless`](/config/test/browser#headless) 或 `--browser.headless` 显式覆盖。
+默认情况下，浏览器模式在 CI、AI Agent 或无图形界面的 Linux 环境（未设置 `DISPLAY` 和 `WAYLAND_DISPLAY`）下自动使用 headless 模式，其他本地环境默认使用 headed 模式（显示浏览器窗口）。可通过 [`browser.headless`](/config/test/browser#headless) 或 `--browser.headless` / `--no-browser.headless` 显式覆盖。
 
 在 headed 窗口中，**Preview** 会展示正在运行的测试页面。运行结束后，**Results** 自动打开第一个失败结果；全部通过时显示运行摘要。选择文件可以查看其中的用例和耗时。Watch 重跑结束后会回到你手动选择的文件、用例和视图。
 

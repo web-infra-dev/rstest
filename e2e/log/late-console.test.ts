@@ -6,6 +6,34 @@ import { runRstestCli } from '../scripts';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
+it.for(['forks', 'threads'])(
+  'releases the previous file console with CommonJS output in %s',
+  async (pool, { onTestFinished }) => {
+    const { expectExecSuccess, expectLog } = await runRstestCli({
+      command: process.execPath,
+      args: [
+        '--expose-gc',
+        join(__dirname, '../../packages/core/bin/rstest.js'),
+        'run',
+        '--pool',
+        pool,
+        '--pool.maxWorkers',
+        '1',
+        '--isolate',
+        'false',
+        '--output.module',
+        'false',
+      ],
+      onTestFinished,
+      options: {
+        nodeOptions: { cwd: join(__dirname, 'fixtures/reused-console') },
+      },
+    });
+    await expectExecSuccess();
+    expectLog('LOG_FROM_SHARED_MODULE');
+  },
+);
+
 // Regression test for https://github.com/web-infra-dev/rstest/issues/1367.
 // `a.test.ts` captures a `console` reference and flushes it from `setTimeout`s
 // that outlive the file. With `isolate: false` every file shares one worker, so

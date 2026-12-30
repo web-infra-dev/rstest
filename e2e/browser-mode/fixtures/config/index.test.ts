@@ -2,6 +2,11 @@
 import { ALIASED_VALUE } from '@test-alias';
 import { expect as rstestExpect } from '@rstest/core';
 
+declare const __EXPECTED_BROWSER_HEADLESS__: boolean | null;
+declare const __GET_RSTEST_CONFIG_BROWSER_HEADLESS__: boolean | undefined;
+declare const __GET_RSTEST_CONFIG_BROWSER_SCREENSHOT_FAILURES__:
+  boolean | { clean?: boolean } | undefined;
+
 // This test uses globals: true config
 describe('globals config', () => {
   it('should have global describe and it', () => {
@@ -15,6 +20,16 @@ describe('globals config', () => {
     expect(typeof window).toBe('object');
     expect(typeof document).toBe('object');
     expect(typeof navigator).toBe('object');
+    if (__EXPECTED_BROWSER_HEADLESS__ !== null) {
+      expect(__GET_RSTEST_CONFIG_BROWSER_HEADLESS__).toBe(
+        __EXPECTED_BROWSER_HEADLESS__,
+      );
+      expect(__GET_RSTEST_CONFIG_BROWSER_SCREENSHOT_FAILURES__).toBe(
+        __EXPECTED_BROWSER_HEADLESS__,
+      );
+      // Headless runs in a top-level page; headed runs inside the Browser UI iframe.
+      expect(window === window.top).toBe(__EXPECTED_BROWSER_HEADLESS__);
+    }
   });
 });
 

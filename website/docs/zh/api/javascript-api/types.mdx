@@ -30,6 +30,7 @@ import type {
   ExtendConfigFn,
   InlineProjectConfig,
   ProjectConfig,
+  RetryConfig,
   RstestCommand,
   RstestConfig,
   RstestConfigAsyncFn,
@@ -46,6 +47,7 @@ import type {
 - `ExtendConfig` / `ExtendConfigFn`：[`extends`](/config/test/extends) 与配置适配器使用的返回值和回调函数类型。
 - `RstestCommand`：当前执行的 CLI 命令（`'watch' | 'run' | 'list' | 'merge-reports'`）。
 - `ExpectConfig` / `ExpectPollConfig`：[`expect`](/config/test/expect) 与 `expect.poll` 的配置类型。
+- `RetryConfig` <ApiMeta sup addedVersion="1.0.2" />：配置级重试选项类型（`number | { count?: number; delay?: number; condition?: RegExp }`），用于 [`retry`](/config/test/retry)。
 - `CoverageOptions`：[`coverage`](/config/test/coverage) 的配置类型。
 - `BrowserInstanceConfig` / `BrowserExpectConfig` / `BrowserName` / `BrowserViewport`：Browser Mode 实例、断言、浏览器名称与视口配置类型。
 
@@ -64,6 +66,7 @@ import type {
   FixtureLifecycle,
   Fixtures,
   MaybePromise,
+  RetryOption,
   Rstest,
   RstestUtilities,
   SuiteContext,
@@ -82,8 +85,9 @@ import type {
 - `RstestUtilities`：`rs` 与 `rstest` 工具对象的类型。
 - `FakeTimerInstallOpts` <ApiMeta sup addedVersion="1.0.0" />：[`rs.useFakeTimers`](/api/runtime-api/rstest/fake-timers#rsusefaketimers) 接受的配置对象类型。
 - `TestContext`：传给测试回调和测试级 Hook 的上下文对象（自 `0.10.1` 起作为公开类型导出）。
-- `SuiteContext` <ApiMeta sup addedVersion="1.0.0" />：传给 `beforeAll` 和 `afterAll` 套件级 Hook 的上下文对象（`{ filepath, meta }`）。
+- `SuiteContext` <ApiMeta sup addedVersion="1.0.0" />：传给 `beforeAll` 和 `afterAll` 套件级 Hook 的上下文对象（`{ filepath, project, name?, meta }`；`project` 与 `name` <ApiMeta sup addedVersion="1.0.2" />）。
 - `TestOptions`：测试级与套件级选项（`timeout`、`retry`、`repeats`、`meta`）。
+- `RetryOption` <ApiMeta sup addedVersion="1.0.2" />：测试级与套件级重试选项类型（`number | { count?: number; delay?: number; condition?: RegExp | ((error: SerializedError) => boolean) }`），用于 [`TestOptions.retry`](/api/runtime-api/test-api/test#testoptions) 与 [`rs.setConfig`](/api/runtime-api/rstest/utilities#rssetconfig)。
 - `TestAPIs`：`test.extend(...)` 的返回值类型，包含 `test` 修饰符和链式 `.extend()`。
 - `TestForFn`：`test.for` 的调用签名类型。
 - `Describe`：`describe` API 的类型。
@@ -159,12 +163,14 @@ mockedUserApi.loadUser.mockResolvedValue({ name: 'Jack' });
 
 ```ts
 import type {
+  BrowserInfo,
   CoverageMapData,
   Duration,
   Reporter,
   ReporterContext,
   SerializedError,
   SnapshotSummary,
+  TestAttachment,
   TestCaseInfo,
   TestFileInfo,
   TestFileResult,
@@ -183,6 +189,8 @@ import type {
 - `Reporter` / `ReporterContext`：自定义 Reporter 接口及其构造函数上下文（`{ rootPath, config }`）。
 - `TestFileInfo` / `TestSuiteInfo` / `TestCaseInfo` / `TestInfo`：传给 Reporter 开始与就绪 Hook 的任务信息。
 - `TestResult` / `TestFileResult` / `TestResultStatus`：用例、套件和文件级的执行结果，以及状态联合类型（`'skipped' | 'passed' | 'failed' | 'todo'`）。
+- `BrowserInfo` <ApiMeta sup addedVersion="1.0.2" />：Browser Mode 中测试文件的浏览器标识信息，存储在 `TestFileInfo.browser` 和 `TestFileResult.browser` 上。
+- `TestAttachment` <ApiMeta sup addedVersion="1.0.1" />：存储在 `TestResult.attachments` 中的磁盘附件记录类型。
 - `TestRunStartPayload` / `TestRunEndPayload` / `TestRunStatus` / `TestRunSummary`：运行级 Hook 参数、运行状态（`'passed' | 'failed' | 'error'`）及统计汇总。
 - `Duration` / `SerializedError` / `UserConsoleLog`：各阶段耗时、可 JSON 序列化的错误对象和捕获的 stdio 日志。
 - `SnapshotSummary` / `CoverageMapData`：快照汇总与 Istanbul 覆盖率映射类型。

@@ -13,10 +13,10 @@ export type {
   BrowserViewport,
 } from '@rstest/core/internal/browser';
 import type {
-  BrowserRuntimeConfig,
   RawTestFileResult,
   RawTestInfo,
   RawTestResult,
+  SerializedBrowserRuntimeConfig,
 } from '@rstest/core/internal/browser-runtime';
 import type { SnapshotUpdateState } from '@vitest/snapshot';
 import type { ViewportSize } from './viewport';
@@ -53,6 +53,7 @@ export const DISPATCH_NAMESPACE_COMMANDS = 'commands';
 export const DISPATCH_NAMESPACE_FILE_CLEANUP = 'file-cleanup';
 export const DISPATCH_NAMESPACE_SNAPSHOT = 'snapshot';
 export const DISPATCH_METHOD_RPC = 'rpc';
+export const SCREENSHOT_MISMATCH_ERROR_NAME = 'ScreenshotMismatchError';
 
 /**
  * Property names disallowed as custom command names because they collide with
@@ -78,7 +79,7 @@ export type CommandDispatchInvokeResult = {
   valueJson?: string;
 };
 
-type SerializedRuntimeConfig = BrowserRuntimeConfig;
+type SerializedRuntimeConfig = SerializedBrowserRuntimeConfig;
 
 /**
  * The `file:` task id core's runner assigns a file. Kept as a dependency-free
@@ -107,8 +108,7 @@ export type BrowserProjectRuntime = {
   /**
    * The project name the row reports to core under (core's resolved instance
    * project name): every payload core receives from this row carries it as
-   * `project` and no browser, so core and reporters see each row as its own
-   * project.
+   * `project`, so core and reporters route each row as its own project.
    */
   reportedName: string;
   /**
@@ -438,6 +438,7 @@ export type BrowserDispatchResponse = {
   runToken?: number;
   result?: unknown;
   error?: string;
+  errorName?: string;
   screenshotComparison?: ScreenshotComparison;
   screenshotComparisonId?: string;
   stale?: boolean;

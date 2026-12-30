@@ -74,8 +74,13 @@ export class HostDispatchRouter {
         requestId: request.requestId,
         runToken,
         error: toErrorMessage(error),
-        ...(error instanceof ScreenshotMismatchError && error.comparison
-          ? { screenshotComparison: error.comparison }
+        ...(error instanceof ScreenshotMismatchError
+          ? {
+              errorName: error.name,
+              ...(error.comparison
+                ? { screenshotComparison: error.comparison }
+                : {}),
+            }
           : {}),
       };
     }

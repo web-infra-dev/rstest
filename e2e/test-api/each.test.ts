@@ -167,6 +167,38 @@ it.for([{ id: caseId }])('custom id $id', () => {
   expect(expect.getState().currentTestName).toBe('custom id 42');
 });
 
+it.each([{ naïve: 1, 名前: 'Ada' }])('$naïve and $名前', () => {
+  expect(expect.getState().currentTestName).toBe('1 and Ada');
+});
+
+it.each([{ count: 3, task: { ms: 4 } }])(
+  '共$count个，耗时$task.ms毫秒.',
+  () => {
+    expect(expect.getState().currentTestName).toBe('共3个，耗时4毫秒.');
+  },
+);
+
+const proxyRow = new Proxy(
+  {},
+  {
+    get: (_, key) => (key === 'count' ? 3 : undefined),
+  },
+);
+it.each([proxyRow])('共$count个', () => {
+  expect(expect.getState().currentTestName).toBe('共3个');
+});
+
+it.each([
+  { task: null, count: 3 },
+  { task: {}, count: 7 },
+])('$task.ms毫秒和$count个', ({ count }) => {
+  expect(expect.getState().currentTestName).toBe(`undefined毫秒和${count}个`);
+});
+
+it.for([{ value: 1 }])('returns $value.', () => {
+  expect(expect.getState().currentTestName).toBe('returns 1.');
+});
+
 const growing: unknown[] = [
   {
     toJSON() {

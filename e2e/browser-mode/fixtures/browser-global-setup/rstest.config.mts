@@ -43,6 +43,9 @@ export default defineConfig({
           const { options } =
             'compilers' in compiler ? compiler.compilers[0]! : compiler;
           console.log(
+            `[${target}] compareBeforeEmit: ${options.output.compareBeforeEmit}`,
+          );
+          console.log(
             `[${target}] incremental: ${Boolean(options.incremental)}`,
           );
         });

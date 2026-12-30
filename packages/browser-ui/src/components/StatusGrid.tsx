@@ -1,5 +1,7 @@
-import { Tag } from 'antd';
-import React, { memo } from 'react';
+import { Tooltip } from 'antd';
+import { CheckCircle2, CircleDashed, Loader, XCircle } from 'lucide-react';
+import type React from 'react';
+import { memo } from 'react';
 
 /* cspell:ignore nums */
 export type StatusCounts = {
@@ -10,64 +12,101 @@ export type StatusCounts = {
   skipped: number;
 };
 
-/**
- * Status indicator with Vercel-inspired design.
- */
+type StatusItem = {
+  key: 'passed' | 'failed' | 'skipped' | 'running';
+  count: number;
+  active: boolean;
+  icon: React.ReactNode;
+  iconColor: string;
+  countColor: string;
+  tooltip: string;
+  pulse?: boolean;
+};
+
 export const StatusGrid: React.FC<{
   counts: StatusCounts;
   isRunning: boolean;
 }> = memo(({ counts, isRunning }) => {
-  const items = [
-    { key: 'passed', label: 'passed', color: 'green' },
-    { key: 'failed', label: 'failed', color: 'red' },
-    { key: 'running', label: 'running', color: 'amber' },
-  ] as const;
-
-  // If some files are running but no test cases have reported yet
   const isFileLoading = isRunning && counts.running === 0;
+  const hasPassed = counts.passed > 0;
+  const hasFailed = counts.failed > 0;
+
+  const items: StatusItem[] = [
+    {
+      key: 'passed',
+      count: counts.passed,
+      active: hasPassed,
+      icon: <CheckCircle2 size={14} strokeWidth={2} />,
+      iconColor: hasPassed ? 'var(--ds-green-700)' : 'var(--accents-4)',
+      countColor: hasPassed ? 'var(--ds-green-900)' : 'var(--muted-foreground)',
+      tooltip: `${counts.passed} passed`,
+    },
+    {
+      key: 'failed',
+      count: counts.failed,
+      active: hasFailed,
+      icon: <XCircle size={14} strokeWidth={2} />,
+      iconColor: hasFailed ? 'var(--ds-red-800)' : 'var(--accents-4)',
+      countColor: hasFailed ? 'var(--ds-red-900)' : 'var(--muted-foreground)',
+      tooltip: `${counts.failed} failed`,
+    },
+  ];
+
+  if (counts.skipped > 0) {
+    items.push({
+      key: 'skipped',
+      count: counts.skipped,
+      active: true,
+      icon: <CircleDashed size={14} strokeWidth={2} />,
+      iconColor: 'var(--accents-5)',
+      countColor: 'var(--muted-foreground)',
+      tooltip: `${counts.skipped} skipped`,
+    });
+  }
+
+  if (counts.running > 0 || isFileLoading) {
+    items.push({
+      key: 'running',
+      count: counts.running,
+      active: true,
+      icon: <Loader size={14} strokeWidth={2} className="animate-spin" />,
+      iconColor: 'var(--ds-amber-700)',
+      countColor: 'var(--ds-amber-900)',
+      tooltip: isFileLoading ? 'Running tests...' : `${counts.running} running`,
+      pulse: isFileLoading,
+    });
+  }
 
   return (
-    <div className="flex h-6 cursor-default select-none items-center">
-      <div className="flex items-center gap-1.5">
-        {items.map((item) => {
-          const count = counts[item.key];
-          const isRunningItem = item.key === 'running';
-
-          return (
-            <Tag
-              key={item.label}
-              className={`m-0 flex items-center gap-1 px-2 py-0 border-0 ${isRunningItem && isFileLoading ? 'animate-pulse' : ''}`}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                backgroundColor: `var(--ds-${item.color}-200)`,
-                color: `var(--ds-${item.color}-900)`,
-                borderRadius: '100px',
-                fontSize: '11px',
-                height: '20px',
-                lineHeight: 'normal',
-                fontWeight: 700,
-              }}
+    <div className="flex cursor-default select-none items-center gap-3 text-[12px] leading-none">
+      {items.map((item, index) => (
+        <Tooltip
+          key={item.key}
+          title={item.tooltip}
+          placement={index === 0 ? 'topLeft' : 'top'}
+          mouseLeaveDelay={0}
+        >
+          <span
+            aria-label={item.tooltip}
+            className={`inline-flex items-center gap-1.5 transition-opacity ${
+              item.pulse ? 'animate-pulse' : ''
+            } ${item.active ? '' : 'opacity-60'}`}
+          >
+            <span
+              className="inline-flex shrink-0 items-center"
+              style={{ color: item.iconColor }}
             >
-              <span
-                className="font-mono"
-                style={{
-                  fontVariantNumeric: 'tabular-nums',
-                  fontWeight: 'inherit',
-                }}
-              >
-                {count}
-              </span>
-              <span
-                className="text-[10px] uppercase tracking-wider"
-                style={{ fontWeight: 'inherit' }}
-              >
-                {item.label}
-              </span>
-            </Tag>
-          );
-        })}
-      </div>
+              {item.icon}
+            </span>
+            <span
+              className="font-mono font-semibold tabular-nums"
+              style={{ color: item.countColor }}
+            >
+              {item.count}
+            </span>
+          </span>
+        </Tooltip>
+      ))}
     </div>
   );
 });

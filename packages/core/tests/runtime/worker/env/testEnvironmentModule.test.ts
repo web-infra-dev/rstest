@@ -18,7 +18,7 @@ ${jsdomClass}
 `;
 
 describe('loadTestEnvironmentModule', () => {
-  it('loads the prebundle when its exports are valid', async () => {
+  it('loads supported jsdom without constructing a probe DOM', async () => {
     await withTempDir('rstest-env-loader-', async (root) => {
       const resolvedPath = writeModule(
         root,
@@ -30,11 +30,9 @@ describe('loadTestEnvironmentModule', () => {
         'bundle.mjs',
         createJSDOMModule(`export class JSDOM {
           static source = "bundle";
-          window = {
-            document: { documentElement: {} },
-            getComputedStyle() {},
-            close() {},
-          };
+          constructor() {
+            throw new Error("should not instantiate a supported jsdom");
+          }
         }`),
       );
 
@@ -52,7 +50,7 @@ describe('loadTestEnvironmentModule', () => {
       expect(
         (loaded.module.JSDOM as unknown as { source: string }).source,
       ).toBe('bundle');
-      expect(fs.existsSync(`${bundlePath}.probe-ok`)).toBe(true);
+      expect(fs.existsSync(`${bundlePath}.probe-ok`)).toBe(false);
       expect(
         await loadTestEnvironmentModule({
           name: 'jsdom',
@@ -88,6 +86,7 @@ describe('loadTestEnvironmentModule', () => {
         packageName: 'jsdom',
         resolvedPath,
         bundlePath,
+        probeJsdom: true,
       });
 
       if (loaded?.name !== 'jsdom') {
@@ -124,6 +123,7 @@ describe('loadTestEnvironmentModule', () => {
         packageName: 'jsdom',
         resolvedPath,
         bundlePath,
+        probeJsdom: true,
       });
 
       if (loaded?.name !== 'jsdom') {

@@ -2,6 +2,7 @@ import type {
   Clock as FakeTimerClock,
   Config as FakeTimerInstallOpts,
 } from '@sinonjs/fake-timers';
+import type { RetryOption } from './api';
 import type { FunctionLike, MaybePromise, Truthy } from './utils';
 import type { RuntimeConfig } from './worker';
 
@@ -64,9 +65,11 @@ type RuntimeOptions = Partial<
     | 'resetMocks'
     | 'restoreMocks'
     | 'maxConcurrency'
-    | 'retry'
+    | 'repeats'
   >
->;
+> & {
+  retry?: RetryOption;
+};
 
 export type MockContext<T extends FunctionLike = FunctionLike> = {
   /**
@@ -574,9 +577,13 @@ export interface RstestUtilities {
   setConfig: (config: RuntimeOptions) => void;
 
   /**
-   * get runtime config for the current test.
+   * Get runtime config for the current test.
    */
-  getConfig: () => RuntimeOptions & Pick<RuntimeConfig, 'expect'>;
+  getConfig: () => RuntimeOptions &
+    Pick<RuntimeConfig, 'expect'> & {
+      /** Name of the current project. */
+      project: string;
+    };
   /**
    * Returns the remaining time for the active test or hook operation.
    *

@@ -2,6 +2,7 @@ import { AssertionError } from 'node:assert';
 import { stripVTControlCharacters } from 'node:util';
 import { compileFunction } from 'node:vm';
 import { describe, expect, it, onTestFinished, rs } from '@rstest/core';
+import { resolve } from 'pathe';
 import { createListTestsError } from '../../src/api/listTestsError';
 import {
   formatStack,
@@ -128,6 +129,62 @@ describe('error helpers', () => {
       '/project/src/config.ts',
       '/project/src/index.test.ts',
     ]);
+  });
+
+  it('ignores the active core dist directory without matching temp bundles or unrelated paths', async () => {
+    const coreDistDir = resolve(import.meta.dirname, '../../dist');
+    const tempBundle = `${coreDistDir}/.rstest-temp/example.test.mjs`;
+    const getSourcemap = rs.fn(async (file: string) =>
+      file === tempBundle
+        ? {
+            version: 3 as const,
+            names: [],
+            sources: ['/project/tests/example.test.ts'],
+            mappings: 'AAAA',
+          }
+        : null,
+    );
+
+    const frames = await parseErrorStacktrace({
+      stack: [
+        'Error: boom',
+        `    at runTask (${coreDistDir}/d~2.js:10:5)`,
+        `    at runApi (${coreDistDir}/api/index.js:4:2)`,
+        `    at testBody (${tempBundle}:1:1)`,
+        '    at userFn (/external/rstest/packages/core/dist/index.js:8:3)',
+      ].join('\n'),
+      getSourcemap,
+    });
+
+    expect(frames.map((frame) => frame.file)).toEqual([
+      '/project/tests/example.test.ts',
+      '/external/rstest/packages/core/dist/index.js',
+    ]);
+    expect(getSourcemap).toHaveBeenCalledTimes(2);
+    expect(getSourcemap).not.toHaveBeenCalledWith(`${coreDistDir}/d~2.js`);
+    expect(getSourcemap).not.toHaveBeenCalledWith(
+      `${coreDistDir}/api/index.js`,
+    );
+  });
+
+  it('normalizes Windows separators before sourcemap lookup', async () => {
+    const getSourcemap = rs.fn(async () => null);
+    const frames = await parseErrorStacktrace({
+      stack: [
+        'Error: boom',
+        '    at runTask (D:\\project\\node_modules\\@rstest\\core\\dist\\d~2.js:12:4)',
+        '    at userTest (d:\\project\\e2e\\example.test.ts:5:9)',
+      ].join('\n'),
+      getSourcemap,
+    });
+
+    expect(frames.map((frame) => frame.file)).toEqual([
+      'd:\\project\\e2e\\example.test.ts',
+    ]);
+    expect(getSourcemap).toHaveBeenCalledTimes(1);
+    expect(getSourcemap).toHaveBeenCalledWith(
+      'd:\\project\\e2e\\example.test.ts',
+    );
   });
 
   it('source-maps a module frame in a bundle with a Windows path', async () => {

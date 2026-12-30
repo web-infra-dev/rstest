@@ -9,10 +9,12 @@ import type {
   DescribeAPI,
   DescribeEachFn,
   DescribeForFn,
+  FixtureContextParamIndex,
   Fixtures,
   Location,
   MaybePromise,
   NormalizedFixtures,
+  RetryOption,
   RunnerAPI,
   RuntimeConfig,
   Test,
@@ -58,6 +60,19 @@ type TaskRegistrationFn<Name> = (
   arg2?: ((...args: any[]) => any) | TestOptions,
   arg3?: ((...args: any[]) => any) | number,
 ) => void;
+
+const normalizeFrameFile = (file: string): string => {
+  const path = file.startsWith('file://') ? fileURLToPath(file) : file;
+  // testPath is always unix path style, so convert filename the same way
+  return normalize(path);
+};
+
+const invokeFrameMethod = (frame: object, key: string): unknown => {
+  const method: unknown = Reflect.get(frame, key);
+  return typeof method === 'function'
+    ? Reflect.apply(method, frame, [])
+    : undefined;
+};
 
 const isPromiseLike = (value: unknown): value is PromiseLike<unknown> =>
   value !== null &&
@@ -141,20 +156,48 @@ export class RunnerRuntime {
    */
   getLocation(): Location | undefined {
     if (!this.runtimeConfig.includeTaskLocation) return undefined;
-    const stack = new Error().stack;
-    if (stack) {
-      const frames = stackTraceParse(stack);
-      for (const frame of frames) {
-        let filename = frame.file ?? '';
-        if (filename.startsWith('file://')) filename = fileURLToPath(filename);
-        // testPath is always unix path style, so convert filename with same way
-        filename = normalize(filename);
-        if (filename === this.testPath) {
-          const line = frame.lineNumber;
-          const column = frame.column;
-          if (line != null && column != null) return { line, column };
+    try {
+      const stack: unknown = new Error().stack;
+      if (typeof stack === 'string') {
+        for (const frame of stackTraceParse(stack)) {
+          if (!frame.file || normalizeFrameFile(frame.file) !== this.testPath) {
+            continue;
+          }
+          if (frame.lineNumber != null && frame.column != null) {
+            return { line: frame.lineNumber, column: frame.column };
+          }
+        }
+        return undefined;
+      }
+
+      if (Array.isArray(stack)) {
+        for (const frame of stack) {
+          if (typeof frame !== 'object' || frame === null) continue;
+          const file =
+            invokeFrameMethod(frame, 'getScriptNameOrSourceURL') ||
+            invokeFrameMethod(frame, 'getFileName');
+          if (
+            typeof file !== 'string' ||
+            !file ||
+            normalizeFrameFile(file) !== this.testPath
+          ) {
+            continue;
+          }
+          const line = invokeFrameMethod(frame, 'getLineNumber');
+          const column = invokeFrameMethod(frame, 'getColumnNumber');
+          if (
+            typeof line === 'number' &&
+            Number.isFinite(line) &&
+            typeof column === 'number' &&
+            Number.isFinite(column)
+          ) {
+            return { line, column };
+          }
         }
       }
+    } catch {
+      // Location capture is best-effort; a throwing `Error.prepareStackTrace`
+      // or frozen `Object.prototype` must not abort test collection.
     }
     return undefined;
   }
@@ -252,7 +295,7 @@ export class RunnerRuntime {
     concurrent?: boolean;
     sequential?: boolean;
     timeout?: number;
-    retry?: number;
+    retry?: RetryOption;
     repeats?: number;
     meta?: TaskMeta;
     location?: Location;
@@ -469,6 +512,7 @@ export class RunnerRuntime {
     name,
     fn,
     originalFn = fn,
+    fixtureContextParamIndex,
     fixtures,
     // Left undefined when the caller omits it; `addTest` resolves the effective
     // timeout (explicit > enclosing suite > config.testTimeout).
@@ -487,9 +531,10 @@ export class RunnerRuntime {
     name: string;
     fixtures?: NormalizedFixtures;
     originalFn?: TestCallbackFn;
+    fixtureContextParamIndex?: FixtureContextParamIndex;
     fn?: TestCallbackFn;
     timeout?: number;
-    retry?: number;
+    retry?: RetryOption;
     repeats?: number;
     meta?: TaskMeta;
     runMode?: TestRunMode;
@@ -505,6 +550,7 @@ export class RunnerRuntime {
       project: this.project,
       name,
       originalFn,
+      fixtureContextParamIndex,
       fn,
       stackTraceError:
         stackTraceError ?? new Error(SYNTHETIC_STACK_ERROR_MESSAGE),
@@ -520,7 +566,6 @@ export class RunnerRuntime {
       each,
       fails,
       onFinished: [],
-      onFailed: [],
       location,
       testPath: this.testPath,
       context: undefined!,
@@ -600,6 +645,7 @@ export class RunnerRuntime {
     ...options
   }: {
     cases: readonly unknown[];
+    fixtures?: NormalizedFixtures;
     runMode?: TestRunMode;
     fails?: boolean;
     concurrent?: boolean;
@@ -621,6 +667,7 @@ export class RunnerRuntime {
         this.it({
           name: formatName(name, param, i),
           originalFn: fn,
+          fixtureContextParamIndex: null,
           fn: (context) =>
             shouldPassContext ? fn?.(...params, context) : fn?.(...params),
           timeout,
@@ -641,6 +688,7 @@ export class RunnerRuntime {
     ...options
   }: {
     cases: readonly unknown[];
+    fixtures?: NormalizedFixtures;
     fails?: boolean;
     runMode?: TestRunMode;
     concurrent?: boolean;
@@ -657,6 +705,7 @@ export class RunnerRuntime {
         this.it({
           name: formatName(name, param, i),
           originalFn: fn,
+          fixtureContextParamIndex: 1,
           fn: (context) => fn?.(param, context),
           timeout,
           retry,

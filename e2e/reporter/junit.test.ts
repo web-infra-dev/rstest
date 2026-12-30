@@ -14,6 +14,9 @@ it('junit', async () => {
 
   await cli.exec;
   expect(cli.exec.process?.exitCode).toBe(1);
+  expect(cli.stdout.startsWith('<?xml version="1.0" encoding="UTF-8"?>')).toBe(
+    true,
+  );
 
   const logs = cli.stdout.split('\n').filter(Boolean);
 

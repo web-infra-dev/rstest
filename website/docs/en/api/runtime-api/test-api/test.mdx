@@ -3,6 +3,8 @@ title: Test
 description: Define test cases with test (alias it), options, parameterized tables, chainable modifiers, and test.extend fixtures.
 ---
 
+import { ApiMeta } from '@components/ApiMeta';
+
 # Test
 
 `test` (alias: `it`) defines a test case and supports per-test options, parameterized runs, chainable modifiers, and custom fixtures via `test.extend`.
@@ -50,9 +52,25 @@ test('runs within 3s', async () => {
 `TestOptions` fields:
 
 - `timeout?: number` — per-test timeout in milliseconds. Overrides [`test.testTimeout`](/config/test/test-timeout).
-- `retry?: number` — re-runs the test up to this many times on failure, stopping on the first pass. Overrides [`test.retry`](/config/test/retry).
+- `retry?: RetryOption` — re-runs the test on failure, stopping on the first pass. Accepts a number or `{ count?: number; delay?: number; condition?: RegExp | ((error: SerializedError) => boolean) }` <ApiMeta sup addedVersion="1.0.2" />. Replaces enclosing suite and [`test.retry`](/config/test/retry) config as a whole.
 - `repeats?: number` — additional runs for this test after the initial run. Overrides [`test.repeats`](/config/test/repeats); see that page for lifecycle and retry interaction.
 - `meta?: TaskMeta` — added in `0.11.1`. Initial JSON-serializable metadata for the test result. Inside a `describe` with `meta`, the test inherits a copy of the suite metadata and test-level keys override inherited keys.
+
+```ts
+test(
+  'retries transient network errors',
+  {
+    retry: {
+      count: 3,
+      delay: 200,
+      condition: (error) => error.message.includes('ECONNRESET'),
+    },
+  },
+  async () => {
+    /* ... */
+  },
+);
+```
 
 `TaskMeta` and `TaskMetaValue` are exported from `@rstest/core`:
 
@@ -575,12 +593,16 @@ export interface TestContext {
     id: string;
     /** Test name provided by the user. */
     name: string;
+    /** Name of the owning project when provided by the runner. Added in 1.0.2. */
+    project?: string;
     /** Absolute path of the current test file when provided by the runner. Added in 0.11.1. */
     filepath?: string;
     /** Absolute path of the current project's root directory when provided by the runner. Added in 0.11.1. */
     projectRoot?: string;
     /** Current retry index, starting at 0 for the initial attempt. Added in 0.11.6. */
     retryCount: number;
+    /** Current repeat index, starting at 0 for the initial run. Added in 1.0.2. */
+    repeatCount: number;
     /** Result of the current test, undefined if not finished yet (same shape as TestResult without fullName/relativeTestPath). */
     result?: RawTestResult;
     /** Mutable metadata copied to the current test result. Added in 0.11.1. */
@@ -605,7 +627,11 @@ export interface TestContext {
 }
 ```
 
+`context.task.project` <ApiMeta sup addedVersion="1.0.2" /> holds the owning project name (matching `TestFileResult.project`).
+
 `context.task.retryCount` starts at `0` for the initial attempt, increments on each retry, and resets to `0` for each `repeats` run.
+
+`context.task.repeatCount` <ApiMeta sup addedVersion="1.0.2" /> starts at `0` for the initial run and increments on each `repeats` run.
 
 #### signal
 

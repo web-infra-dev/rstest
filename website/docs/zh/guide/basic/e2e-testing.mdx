@@ -298,15 +298,15 @@ Locator 断言面向 Playwright 的 [`Locator`](https://playwright.dev/docs/api/
 - `toBeEditable(options?)`
 - `toBeFocused(options?)`
 - `toBeEmpty(options?)`
-- `toBeInViewport(options?)`——支持 `{ timeout?: number; ratio?: number }`，`ratio` 用于指定元素在视口内的最小可见比例。
+- `toBeInViewport(options?)`：支持 `{ timeout?: number; ratio?: number }`，`ratio` 用于指定元素在视口内的最小可见比例。
 - `toContainText(expected, options?)`
-- `toHaveAttribute(name, expected?, options?)`——省略 `expected`（如 `toHaveAttribute('disabled')`）时，仅检查属性是否存在。
+- `toHaveAttribute(name, expected?, options?)`：省略 `expected`（如 `toHaveAttribute('disabled')`）时，仅检查属性是否存在。
 - `toHaveClass(expected, options?)`
 - `toHaveCSS(propertyName, expected, options?)`
 - `toHaveCount(expected, options?)`
 - `toHaveId(expected, options?)`
 - `toHaveJSProperty(name, expected, options?)`
-- `toHaveText(expected, options?)`——`expected` 支持 `string | RegExp | (string | RegExp)[]`；传入数组时，会按顺序校验匹配元素的数量和各自的文本。
+- `toHaveText(expected, options?)`：`expected` 支持 `string | RegExp | (string | RegExp)[]`；传入数组时，会按顺序校验匹配元素的数量和各自的文本。
 - `toHaveValue(expected, options?)`
 
 Page 断言：

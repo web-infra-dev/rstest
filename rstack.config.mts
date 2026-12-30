@@ -55,10 +55,16 @@ define.lint(({ js, ts }) => [
     },
     rules: {
       '@typescript-eslint/ban-ts-comment': 'off',
+      // Allow `typeof import(...)` for ambient `.d.ts` files, lazy worker
+      // loaders, and `rs.requireActual`/`importActual` tests.
+      '@typescript-eslint/consistent-type-imports': [
+        'error',
+        { prefer: 'type-imports', disallowTypeAnnotations: false },
+      ],
       '@typescript-eslint/no-explicit-any': 'off',
       '@typescript-eslint/no-require-imports': 'off',
       'prefer-const': 'off',
-      'preserve-caught-error': 'off',
+      'preserve-caught-error': 'error',
     },
   },
   {

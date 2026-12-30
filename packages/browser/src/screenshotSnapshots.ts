@@ -11,10 +11,11 @@ import {
   resolve,
 } from 'pathe';
 import { PNG } from 'pngjs';
-import type {
-  BrowserScreenshotConfig,
-  ScreenshotComparison,
-  ScreenshotMatchOptions,
+import {
+  SCREENSHOT_MISMATCH_ERROR_NAME,
+  type BrowserScreenshotConfig,
+  type ScreenshotComparison,
+  type ScreenshotMatchOptions,
 } from './protocol';
 import { createRegionDiff } from './screenshotDiff';
 import type { ScreenshotMatchOutcome } from './rpcProtocol';
@@ -24,7 +25,7 @@ export class ScreenshotMismatchError extends Error {
 
   constructor(message: string, comparison?: ScreenshotComparison) {
     super(message);
-    this.name = 'ScreenshotMismatchError';
+    this.name = SCREENSHOT_MISMATCH_ERROR_NAME;
     this.comparison = comparison;
   }
 }

@@ -2,6 +2,8 @@
 description: Rstest 提供了一个轻量级的命令行工具，包含 rstest watch 和 rstest run 等命令。
 ---
 
+import { ApiMeta } from '@components/ApiMeta';
+
 # 命令行工具
 
 Rstest 提供了一个轻量级的命令行工具，包含 [rstest watch](#rstest-watch) 和 [rstest run](#rstest-run) 等命令。
@@ -27,6 +29,7 @@ Commands:
   init [project]            Initialize rstest configuration
 
 Options:
+  --color                   Force color output (use --no-color to disable)
   -h, --help                Display this message
   -v, --version             Display version number
 ```
@@ -303,7 +306,17 @@ npx rstest init browser --yes
 
 ## CLI 选项
 
-Rstest CLI 参数按命令注册，并不是所有命令共享同一套参数。
+### 输出颜色
+
+<ApiMeta addedVersion="1.0.1" />
+
+所有命令都支持用 `--color` 强制开启彩色输出，或用 `--no-color` 关闭颜色。这两个参数优先于 `NO_COLOR`、`FORCE_COLOR` 和自动颜色检测，不影响 Reporter 的选择或进度显示方式。
+
+为了让 CLI 启动的工具使用相同的颜色设置，`--color` 会设置 `FORCE_COLOR=1` 并清除 `NO_COLOR`，`--no-color` 会设置 `NO_COLOR=1` 并清除 `FORCE_COLOR`。
+
+```bash
+npx rstest run --no-color > test.log 2>&1
+```
 
 ### 测试命令
 
@@ -314,7 +327,7 @@ Rstest CLI 参数按命令注册，并不是所有命令共享同一套参数。
 | `--allowOnly`                       | 允许运行标记了 `.only` 的测试和套件（CI 环境默认：`false`），详见 [allowOnly](/config/test/allow-only)                                                                                |
 | `--bail [number]`                   | 指定个数的测试失败后停止运行，详见 [bail](/config/test/bail)                                                                                                                          |
 | `--browser, --browser.enabled`      | 在浏览器模式下运行测试，详见 [browser](/config/test/browser)                                                                                                                          |
-| `--browser.headless`                | 以 headless 模式（无界面）运行浏览器（CI 环境默认：`true`），详见 [browser](/config/test/browser#headless)                                                                            |
+| `--browser.headless`                | 以 headless 模式运行浏览器（CI、AI Agent 或无图形界面的 Linux 环境默认：`true`），详见 [browser](/config/test/browser#headless)                                                       |
 | `--browser.instances <name>`        | 仅运行实例名或 `browserName`（`chromium`、`firefox`、`webkit`）匹配的已配置浏览器实例；支持逗号分隔或重复传入（默认：所有已配置实例），详见 [browser](/config/test/browser#instances) |
 | `--browser.port <port>`             | 浏览器模式开发服务器的端口，详见 [browser](/config/test/browser#port)                                                                                                                 |
 | `--browser.providerOptions.*`       | 传给浏览器 Provider 的额外选项，详见 [browser.providerOptions](/config/test/browser#provideroptions)                                                                                  |
@@ -335,7 +348,7 @@ Rstest CLI 参数按命令注册，并不是所有命令共享同一套参数。
 | `--coverage.reporters <reporter>`   | 指定一个或多个覆盖率 Reporter（可重复传入），详见 [coverage.reporters](/config/test/coverage#reporters)                                                                               |
 | `--coverage.reportOnFailure`        | 测试失败时仍生成覆盖率报告，详见 [coverage.reportOnFailure](/config/test/coverage#reportonfailure)                                                                                    |
 | `--coverage.reportsDirectory <dir>` | 指定覆盖率报告目录，详见 [coverage.reportsDirectory](/config/test/coverage#reportsdirectory)                                                                                          |
-| `--detectAsyncLeaks`                | 检测测试结束后仍然存活的异步资源，详见 [detectAsyncLeaks](/config/test/detect-async-leaks)                                                                                            |
+| `--detectAsyncLeaks`                | 检测测试结束后未释放的异步资源，详见 [detectAsyncLeaks](/config/test/detect-async-leaks)                                                                                              |
 | `--dev.writeToDisk`                 | 将测试临时文件写入磁盘，详见 [dev.writeToDisk](/config/build/dev#devwritetodisk)                                                                                                      |
 | `--disableConsoleIntercept`         | 禁用 console 拦截，详见 [disableConsoleIntercept](/config/test/disable-console-intercept)                                                                                             |
 | `--exclude <exclude>`               | 排除指定文件，详见 [exclude](/config/test/exclude)                                                                                                                                    |
@@ -368,7 +381,10 @@ Rstest CLI 参数按命令注册，并不是所有命令共享同一套参数。
 | `--reporters, --reporter <name>`    | 指定一个或多个测试 Reporter，详见 [reporters](/config/test/reporters)                                                                                                                 |
 | `--resetMocks`                      | 每个测试前自动重置 mock 状态，详见 [resetMocks](/config/test/reset-mocks)                                                                                                             |
 | `--restoreMocks`                    | 每个测试前恢复被 spy 替换的对象方法，详见 [restoreMocks](/config/test/restore-mocks)                                                                                                  |
-| `--retry <retry>`                   | 测试失败时重试次数，详见 [retry](/config/test/retry)                                                                                                                                  |
+| `--retry <times>`                   | 测试失败时重试次数（整体替换配置文件中的 retry 选项），详见 [retry](/config/test/retry)                                                                                               |
+| `--retry.condition <pattern>`       | 触发重试的错误消息正则（忽略大小写），详见 [retry](/config/test/retry#object-options)                                                                                                 |
+| `--retry.count <times>`             | 测试失败时重试次数（与配置文件中的 retry 选项合并），详见 [retry](/config/test/retry#object-options)                                                                                  |
+| `--retry.delay <ms>`                | 每次重试前的等待时间（毫秒），详见 [retry](/config/test/retry#object-options)                                                                                                         |
 | `-r, --root <root>`                 | 指定项目根目录，详见 [root](/config/test/root)                                                                                                                                        |
 | `--shard <index/count>`             | 将测试拆分为多个分片运行，详见 [测试分片](#sharding-tests)                                                                                                                            |
 | `--silent [value]`                  | 隐藏被拦截的测试 console 输出，或设为 `passed-only` 仅保留失败任务的日志，详见 [silent](/config/test/silent)                                                                          |

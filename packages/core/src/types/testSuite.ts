@@ -2,10 +2,11 @@ import type { SnapshotResult } from '@vitest/snapshot';
 import type { FileCoverageData } from 'istanbul-lib-coverage';
 import type {
   NormalizedFixtures,
-  OnTestFailedHandler,
   OnTestFinishedHandler,
+  RetryOption,
   TestContext,
 } from './api';
+import type { BrowserName } from './config';
 import type { ConsoleStreamType, MaybePromise, TestPath } from './utils';
 
 export type TestRunMode = 'run' | 'skip' | 'todo' | 'only';
@@ -68,13 +69,22 @@ export type RawTestCaseInfo = {
   runMode: TestRunMode;
 };
 
+export type RawTestCaseFailureInfo = RawTestCaseInfo & {
+  retryCount?: number;
+  errors?: SerializedError[];
+};
+
 export type TestCaseInfo = RawTestCaseInfo & {
   fullName: string;
   relativeTestPath: string;
 };
 
+export type FixtureContextParamIndex = 0 | 1 | null;
+
 export type TestCase = RawTestCaseInfo & {
   originalFn?: (context: TestContext) => void | Promise<void>;
+  /** @internal Parameter index of the fixture context (`0` for `test`, `1` for `test.for`, `null` for `test.each`). */
+  fixtureContextParamIndex?: FixtureContextParamIndex;
   fn?: (context: TestContext) => void | Promise<void>;
   fails?: boolean;
   each?: boolean;
@@ -87,17 +97,21 @@ export type TestCase = RawTestCaseInfo & {
   context: TestContext;
   only?: boolean;
   /**
-   * Per-test override for the number of retries on failure. When undefined,
+   * Per-test override for retry behavior on failure. When undefined,
    * the runner falls back to `runtimeConfig.retry`.
    */
-  retry?: number;
+  retry?: RetryOption;
   /**
    * Number of additional runs to perform on top of the first run; any failure
    * short-circuits remaining repeats. Falls back to `runtimeConfig.repeats`.
    */
   repeats?: number;
+  /**
+   * @internal Rebound to a fresh per-attempt array by `TestRunner` so async
+   * assertion checks (`@vitest/expect`, `expect.poll`, snapshot matchers) stay
+   * scoped to the active attempt.
+   */
   onFinished: OnTestFinishedHandler[];
-  onFailed: OnTestFailedHandler[];
   /**
    * Store promises (from async expects) to wait for them before finishing the test
    */
@@ -113,7 +127,13 @@ export type TestCase = RawTestCaseInfo & {
 } & ActiveTimeoutContext;
 
 export interface SuiteContext {
+  /** Absolute path of the current test file. */
   filepath: TestPath;
+  /** Name of the owning project. */
+  project: string;
+  /** Suite name from `describe`, or `undefined` for file-level hooks. */
+  name?: string;
+  /** Mutable metadata for the current suite. */
   meta: TaskMeta;
 }
 
@@ -174,7 +194,7 @@ export type TestSuite = RawTestSuiteInfo & {
    * descendants.
    */
   timeout?: number;
-  retry?: number;
+  retry?: RetryOption;
   repeats?: number;
   /** nested cases and suite could in a suite */
   tests: Test[];
@@ -197,10 +217,21 @@ export type RawTestInfo =
 
 export type TestInfo = TestCaseInfo | (TestSuiteInfo & { tests: TestInfo[] });
 
+export type BrowserInfo = {
+  /** Browser engine name (`'chromium' | 'firefox' | 'webkit'`). */
+  name: BrowserName;
+  /** Browser provider name (e.g. `'playwright'`). */
+  provider: string;
+  /** Effective instance name (`browser.instances[].name`, or `name` when omitted). */
+  instanceName: string;
+};
+
 export type RawTestFileInfo<Info extends RawTestInfo = RawTestInfo> = {
   testId: string;
   testPath: TestPath;
   project: string;
+  /** Browser identity metadata for files executed in Browser Mode. Absent in Node mode. */
+  browser?: BrowserInfo;
   tests: Info[];
 };
 
@@ -233,6 +264,19 @@ export interface SerializedError {
   errors?: SerializedError[];
 }
 
+export interface TestAttachment {
+  name: string;
+  /** Absolute path to the attachment file on disk. */
+  path: string;
+  /** POSIX path relative to `rootPath`. */
+  relativePath: string;
+  contentType?: string;
+  /** Zero-based attempt index when `retry > 0` (mirrors `SerializedError.retryCount`). */
+  retryCount?: number;
+}
+
+export type RawTestAttachment = Omit<TestAttachment, 'relativePath'>;
+
 export type RawTestResult = {
   testId: string;
   status: TestResultStatus;
@@ -243,16 +287,19 @@ export type RawTestResult = {
   errors?: SerializedError[];
   retryErrors?: SerializedError[];
   retryCount?: number;
+  repeatCount?: number;
   project: string;
   /** Best-effort: semantics may change independently of the stable reporter contract. */
   meta?: TaskMeta;
   /** Best-effort: semantics may change independently of the stable reporter contract. */
   heap?: number;
+  attachments?: RawTestAttachment[];
 };
 
-export type TestResult = RawTestResult & {
+export type TestResult = Omit<RawTestResult, 'attachments'> & {
   fullName: string;
   relativeTestPath: string;
+  attachments?: TestAttachment[];
 };
 
 export type TestFileSummary = {
@@ -264,19 +311,23 @@ export type TestFileSummary = {
   flaky: number;
 };
 
-type BaseTestFileResult<Result extends RawTestResult = RawTestResult> =
-  RawTestResult & {
-    /**
-     * Node pool loading time in milliseconds: worker-side assets, setup files,
-     * test module evaluation and collection. Excludes worker/environment startup
-     * and teardown. Absent when loading did not start or in browser mode.
-     */
-    loadDuration?: number;
-    results: Result[];
-    snapshotResult?: SnapshotResult;
-    /** Best-effort: semantics may change independently of the stable reporter contract. */
-    coverage?: Record<string, FileCoverageData>;
-  };
+type BaseTestFileResult<
+  Result extends RawTestResult = RawTestResult,
+  Base extends RawTestResult = RawTestResult,
+> = Base & {
+  /**
+   * Node pool loading time in milliseconds: worker-side assets, setup files,
+   * test module evaluation and collection. Excludes worker/environment startup
+   * and teardown. Absent when loading did not start or in browser mode.
+   */
+  loadDuration?: number;
+  /** Browser identity metadata for files executed in Browser Mode. Absent in Node mode. */
+  browser?: BrowserInfo;
+  results: Result[];
+  snapshotResult?: SnapshotResult;
+  /** Best-effort: semantics may change independently of the stable reporter contract. */
+  coverage?: Record<string, FileCoverageData>;
+};
 
 export type RawTestFileResult<Result extends RawTestResult = RawTestResult> =
   BaseTestFileResult<Result> & {
@@ -295,10 +346,9 @@ export type RawTestFileResult<Result extends RawTestResult = RawTestResult> =
     traceEvents?: import('../utils/trace').TraceEvent[];
   };
 
-export type TestFileResult = BaseTestFileResult<TestResult> &
-  TestResult & {
-    summary: TestFileSummary;
-  };
+export type TestFileResult = BaseTestFileResult<TestResult, TestResult> & {
+  summary: TestFileSummary;
+};
 
 export type RawUserConsoleLog = {
   content: string;

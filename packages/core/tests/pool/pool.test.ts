@@ -61,6 +61,33 @@ const createTask = (
 // ── basic run ───────────────────────────────────────────────────────────────
 
 describe('Pool - basic', () => {
+  it('samples queue and reuse state without retaining the closed pool', async () => {
+    const rss: NonNullable<PoolOptions['rss']> = {
+      record: rs.fn(),
+      close: rs.fn(),
+    };
+    const pool = new Pool(
+      createPoolOptions({ maxWorkers: 1, minWorkers: 1, isolate: false, rss }),
+    );
+    try {
+      const files = [pool.runTest(createTask()), pool.runTest(createTask())];
+      expect(rss.getPoolState?.()).toMatchObject({
+        assigned: 1,
+        queued: 1,
+        idle: 0,
+      });
+      await Promise.all(files);
+      expect(rss.getPoolState?.()).toMatchObject({
+        assigned: 0,
+        queued: 0,
+        idle: 1,
+      });
+    } finally {
+      await pool.close();
+    }
+    expect(rss.getPoolState).toBeUndefined();
+  });
+
   it('samples known structures after queued tasks acquire a slot', async () => {
     const pool = new Pool(createPoolOptions({ maxWorkers: 1 }));
     let knownCoverageStructures: KnownCoverageStructure[] = [];
@@ -300,6 +327,32 @@ describe('Pool - isolate', () => {
       expect((nodeAgain as any)._workerIdentity).toBe(
         (node as any)._workerIdentity,
       );
+    } finally {
+      await pool.close();
+    }
+  });
+
+  it('keeps a worker when queued tasks alternate between environments', async () => {
+    const pool = new Pool(
+      createPoolOptions({ isolate: false, minWorkers: 1, maxWorkers: 1 }),
+    );
+    try {
+      const environments = ['node', 'jsdom', 'node', 'jsdom', 'node', 'jsdom'];
+      const results = await Promise.all(
+        environments.map((environment) =>
+          pool.runTest(createTask('run', undefined, environment)),
+        ),
+      );
+      const identities = results.map((result) =>
+        Reflect.get(result, '_workerIdentity'),
+      );
+
+      // One worker per environment, not one per switch.
+      expect(new Set(identities).size).toBe(2);
+      expect(identities[2]).toBe(identities[0]);
+      expect(identities[4]).toBe(identities[0]);
+      expect(identities[3]).toBe(identities[1]);
+      expect(identities[5]).toBe(identities[1]);
     } finally {
       await pool.close();
     }

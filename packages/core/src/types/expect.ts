@@ -28,19 +28,32 @@ import type { MockInstance } from './mock';
 
 type SnapshotMatcher<T> = {
   <U extends { [P in keyof T]: any }>(
-    snapshot: Partial<U>,
-    message?: string,
+    properties: Partial<U>,
+    hint?: string,
   ): void;
-  (message?: string): void;
+  (hint?: string): void;
 };
+
+export interface DiffSnapshotOptions {
+  /** Show unchanged lines outside the context of each change. @default false */
+  expand?: boolean;
+  /** Number of unchanged lines around each change when collapsed. @default 5 */
+  contextLines?: number;
+  /** Label for the original value. @default 'First value' */
+  aAnnotation?: string;
+  /** Label for the updated value. @default 'Second value' */
+  bAnnotation?: string;
+  /** Omit line numbers from collapsed diff headers. @default false */
+  stablePatchmarks?: boolean;
+}
 
 type InlineSnapshotMatcher<T> = {
   <U extends { [P in keyof T]: any }>(
     properties: Partial<U>,
     snapshot?: string,
-    message?: string,
+    hint?: string,
   ): void;
-  (message?: string): void;
+  (snapshot?: string, hint?: string): void;
 };
 
 type ExpectPollOptions = ExpectPollConfig & {
@@ -87,6 +100,7 @@ export type PromisifyAssertion<T> = Omit<
 export type ExpectPollUnsupportedMatchers =
   | 'matchSnapshot'
   | 'toMatchSnapshot'
+  | 'toMatchDiffSnapshot'
   | 'toMatchInlineSnapshot'
   | 'toThrowErrorMatchingSnapshot'
   | 'toThrowErrorMatchingInlineSnapshot'
@@ -135,27 +149,45 @@ export interface Assertion<T = any> extends VitestAssertionBase<T> {
   calledBefore: CallOrderMatcher;
   calledAfter: CallOrderMatcher;
 
-  // Snapshots are extended in @vitest/snapshot and are not part of @vitest/expect
+  /** Alias for `toMatchSnapshot`. */
   matchSnapshot: SnapshotMatcher<T>;
+  /** Compares the value with a saved snapshot. A trailing `hint` labels its key. */
   toMatchSnapshot: SnapshotMatcher<T>;
+  /**
+   * Compares the diff from the received value to `after` with a saved snapshot.
+   * Use `toMatchSnapshot` to capture the complete result instead.
+   *
+   * @param after - Value after the operation.
+   * @param options - Diff labels, context lines, and formatting.
+   * @param hint - Optional name appended to the test name in the snapshot key.
+   *
+   * @example
+   * expect('draft').toMatchDiffSnapshot('published', {}, 'status');
+   */
+  toMatchDiffSnapshot: (
+    after: unknown,
+    options?: DiffSnapshotOptions,
+    hint?: string,
+  ) => void;
+  /** Compares the value with an inline snapshot. A trailing `hint` labels mismatches. */
   toMatchInlineSnapshot: InlineSnapshotMatcher<T>;
 
   /**
    * Checks that an error thrown by a function matches a previously recorded snapshot.
    *
-   * @param message - Optional custom error message.
+   * @param hint - Optional name appended to the test name in the snapshot key.
    *
    * @example
    * expect(functionWithError).toThrowErrorMatchingSnapshot();
    */
-  toThrowErrorMatchingSnapshot: (message?: string) => void;
+  toThrowErrorMatchingSnapshot: (hint?: string) => void;
 
   /**
    * Checks that an error thrown by a function matches an inline snapshot within the test file.
    * Useful for keeping snapshots close to the test code.
    *
    * @param snapshot - Optional inline snapshot string to match.
-   * @param message - Optional custom error message.
+   * @param hint - Optional label shown when the snapshot mismatches.
    *
    * @example
    * const throwError = () => { throw new Error('Error occurred') };
@@ -163,7 +195,7 @@ export interface Assertion<T = any> extends VitestAssertionBase<T> {
    */
   toThrowErrorMatchingInlineSnapshot: (
     snapshot?: string,
-    message?: string,
+    hint?: string,
   ) => void;
 
   /**
@@ -171,12 +203,12 @@ export interface Assertion<T = any> extends VitestAssertionBase<T> {
    * Useful for cases where snapshot content is large or needs to be shared across tests.
    *
    * @param filepath - Path to the snapshot file.
-   * @param message - Optional custom error message.
+   * @param hint - Optional label shown when the snapshot mismatches.
    *
    * @example
    * await expect(largeData).toMatchFileSnapshot('path/to/snapshot.json');
    */
-  toMatchFileSnapshot: (filepath: string, message?: string) => Promise<void>;
+  toMatchFileSnapshot: (filepath: string, hint?: string) => Promise<void>;
 
   /**
    * Verifies that a promise resolves.

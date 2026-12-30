@@ -1,12 +1,14 @@
 import cac, { type CAC, type Command } from 'cac';
 import { relative } from 'pathe';
 import type { RstestWatcher, RunOptions } from '../api/types';
+import type { RstestConfig } from '../types';
 import {
   bgColor,
   color,
   determineAgent,
   filterProjects,
   formatError,
+  getAbsolutePath,
   isTTY,
 } from '../utils';
 import { flushOutputStreams, logger } from '../utils/logger';
@@ -15,7 +17,7 @@ import type { PackageInstallerConfirm } from '../utils/packageInstaller';
 import { setHostExitCode } from './exitCode';
 import type { CommonOptions } from './init';
 import { renderListTests, type ListCommandOptions } from './listRenderer';
-import { showRstest } from './prepare';
+import { setCliColor, shouldOmitCliBanner, showRstest } from './prepare';
 
 let cliPrompts: Promise<typeof import('@clack/prompts')> | undefined;
 const cliPackageInstallerConfirm: PackageInstallerConfirm = async (options) => {
@@ -147,7 +149,13 @@ const runtimeOptionDefinitions: OptionDefinition[] = [
   ],
   ['--hideSkippedTests', 'Hide skipped tests from the output'],
   ['--hideSkippedTestFiles', 'Hide skipped test files from the output'],
-  ['--retry <retry>', 'Number of times to retry a test if it fails'],
+  ['--retry <times>', 'Number of times to retry a test if it fails'],
+  ['--retry.count <times>', 'Number of times to retry a test if it fails'],
+  ['--retry.delay <ms>', 'Delay in milliseconds between retry attempts'],
+  [
+    '--retry.condition <pattern>',
+    'RegExp pattern to match error messages that should trigger a retry',
+  ],
   [
     '--repeats <repeats>',
     'Number of additional runs for each individual test, not the file or suite',
@@ -180,7 +188,10 @@ const runtimeOptionDefinitions: OptionDefinition[] = [
     '--browser.instances <name>',
     'Run only the configured browser instances matching these instance names or browserName values (chromium, firefox, webkit) — comma-separated and/or repeat the flag (default: all configured instances)',
   ],
-  ['--browser.headless', 'Run browser in headless mode (default: true in CI)'],
+  [
+    '--browser.headless',
+    'Run browser in headless mode (default: true in CI, AI agents, or Linux without a display)',
+  ],
   [screenshotFlag, 'Save a screenshot when a browser test fails'],
   [
     screenshotCleanFlag,
@@ -531,8 +542,165 @@ const normalizeBrowserCliArgs = (argv: string[]): string[] => {
     : normalized.concat(argv.slice(separator));
 };
 
+type RawRetryCliValues = {
+  retry?: (string | undefined)[];
+  count?: (string | undefined)[];
+  delay?: (string | undefined)[];
+  condition?: (string | undefined)[];
+};
+
+const retryFlagToKey = new Map<string, keyof RawRetryCliValues>([
+  ['--retry', 'retry'],
+  ['--retry.count', 'count'],
+  ['--retry.delay', 'delay'],
+  ['--retry.condition', 'condition'],
+]);
+
+const normalizeRetryCliArgs = (argv: string[]): string[] => {
+  const separator = argv.indexOf('--');
+  const args = separator === -1 ? argv : argv.slice(0, separator);
+  const hasRetryNestedOption = args.some(
+    (arg, index) => index >= 2 && arg.startsWith('--retry.'),
+  );
+
+  if (hasRetryNestedOption) {
+    for (let i = 2; i < args.length; i++) {
+      const option = args[i]!.split('=', 1)[0];
+      if (option?.startsWith('--retry.') && !retryFlagToKey.has(option)) {
+        throw new Error(`Unknown option \`${option}\``);
+      }
+    }
+  }
+
+  let changed = false;
+  const normalized: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    let arg = args[i]!;
+    if (i >= 2 && hasRetryNestedOption) {
+      if (arg === '--retry') {
+        arg = '--retry.count';
+        changed = true;
+      } else if (arg.startsWith('--retry=')) {
+        arg = `--retry.count=${arg.slice('--retry='.length)}`;
+        changed = true;
+      }
+    }
+    // `cac`'s `mri` treats empty `=` values (`--flag=`) as missing and steals
+    // the next positional argument; splitting keeps the empty token attached.
+    if (i >= 2 && arg.endsWith('=') && retryFlagToKey.has(arg.slice(0, -1))) {
+      normalized.push(arg.slice(0, -1), '');
+      changed = true;
+    } else {
+      normalized.push(arg);
+    }
+  }
+
+  if (!changed) {
+    return argv;
+  }
+
+  return separator === -1
+    ? normalized
+    : normalized.concat(argv.slice(separator));
+};
+
+const collectRawRetryCliValues = (argv: string[]): RawRetryCliValues => {
+  const separator = argv.indexOf('--');
+  const end = separator === -1 ? argv.length : separator;
+  const collected: RawRetryCliValues = {};
+
+  for (let i = 2; i < end; i++) {
+    const arg = argv[i]!;
+    if (arg.startsWith('--no-retry')) {
+      const negatedKey = retryFlagToKey.get(arg.replace(/^--no-/, '--'));
+      if (negatedKey) {
+        collected[negatedKey] = [undefined];
+      }
+      continue;
+    }
+
+    const eqIndex = arg.indexOf('=');
+    const flag = eqIndex === -1 ? arg : arg.slice(0, eqIndex);
+    const key = retryFlagToKey.get(flag);
+    if (!key) {
+      continue;
+    }
+
+    const rawValue =
+      eqIndex !== -1
+        ? arg.slice(eqIndex + 1)
+        : i + 1 < end && !argv[i + 1]!.startsWith('-')
+          ? argv[++i]!
+          : undefined;
+    (collected[key] ??= []).push(rawValue);
+  }
+
+  return collected;
+};
+
+const restoreRawRetryValue = (
+  parsedValue: unknown,
+  rawValues: (string | undefined)[] | undefined,
+  mode: 'all' | 'blank',
+): unknown => {
+  if (!rawValues?.length) {
+    return parsedValue;
+  }
+  const restoreOne = (value: unknown, raw: string | undefined): unknown => {
+    if (raw === undefined || typeof value === 'boolean') {
+      return value;
+    }
+    // Keep raw tokens for `--retry.condition` (`0042`, `+500`) and blank values
+    // for numeric flags (`""`, `"  "`) before `cac` numeric coercion mangles them.
+    return mode === 'all' || raw.trim() === '' ? raw : value;
+  };
+  return Array.isArray(parsedValue)
+    ? parsedValue.map((value, index) => restoreOne(value, rawValues[index]))
+    : restoreOne(parsedValue, rawValues[0]);
+};
+
+const restoreRawRetryCliValues = (
+  options: Record<string, unknown>,
+  rawValues: RawRetryCliValues,
+): void => {
+  if (rawValues.retry) {
+    options.retry = restoreRawRetryValue(
+      options.retry,
+      rawValues.retry,
+      'blank',
+    );
+    return;
+  }
+  const retryOption = options.retry;
+  if (
+    typeof retryOption !== 'object' ||
+    retryOption === null ||
+    Array.isArray(retryOption)
+  ) {
+    return;
+  }
+  const retry = retryOption as Record<string, unknown>;
+  if (rawValues.count) {
+    retry.count = restoreRawRetryValue(retry.count, rawValues.count, 'blank');
+  }
+  if (rawValues.delay) {
+    retry.delay = restoreRawRetryValue(retry.delay, rawValues.delay, 'blank');
+  }
+  if (rawValues.condition) {
+    retry.condition = restoreRawRetryValue(
+      retry.condition,
+      rawValues.condition,
+      'all',
+    );
+  }
+};
+
 const normalizeCliArgs = (argv: string[]): string[] =>
-  normalizePoolCliArgs(normalizeBrowserCliArgs(normalizeCoverageCliArgs(argv)));
+  normalizeRetryCliArgs(
+    normalizePoolCliArgs(
+      normalizeBrowserCliArgs(normalizeCoverageCliArgs(argv)),
+    ),
+  );
 
 const allowedWildcardOptions = {
   browser: new Set([
@@ -592,10 +760,20 @@ const normalizeMixedCliOptions = (cli: CAC): void => {
 
   cli.parse = ((argv, options) => {
     const run = options?.run !== false;
-    const parsed = originalParse(normalizeCliArgs(argv ?? process.argv), {
+    const normalizedArgv = normalizeCliArgs(argv ?? process.argv);
+    const parsed = originalParse(normalizedArgv, {
       ...options,
       run: false,
     });
+    restoreRawRetryCliValues(
+      parsed.options as Record<string, unknown>,
+      collectRawRetryCliValues(normalizedArgv),
+    );
+    if (run && parsed.options.color !== undefined) {
+      const { color: flag } = parsed.options;
+      setCliColor(Array.isArray(flag) ? flag.at(-1) : flag);
+      delete parsed.options.color;
+    }
     validateWildcardOptions(parsed.options as Record<string, unknown>);
     validateRequiredDotOptionValues(cli);
     if (run) {
@@ -641,6 +819,7 @@ const createCliRstest = async (options: CommonOptions) => {
   ] = await Promise.all([import('./init'), import('../api/createRstest')]);
   const cwd = process.cwd();
   const loaded = await loadCliConfig(options, cwd);
+  const cliRoot = options.root ? getAbsolutePath(cwd, options.root) : undefined;
   // Instance-level flags are written to the base config before creation.
   // Every other flag replays per project through run().
   if (options.teardownTimeout !== undefined) {
@@ -652,7 +831,7 @@ const createCliRstest = async (options: CommonOptions) => {
   applyAgentReporterDefault(loaded.content, options);
   const rstest = await createRstestInstance(
     { cwd, config: loaded, configLoader: options.configLoader },
-    { embedded: false, ...cliHostRuntime() },
+    { embedded: false, cliRoot, ...cliHostRuntime() },
   );
   return { rstest, loaded };
 };
@@ -670,6 +849,12 @@ const toRunOptions = (options: CommonOptions): RunOptions => {
   return runOptions as RunOptions;
 };
 
+const showBannerIfNeeded = (reporters: RstestConfig['reporters']): void => {
+  if (!determineAgent().isAgent && !shouldOmitCliBanner(reporters)) {
+    showRstest();
+  }
+};
+
 const runOnce = async ({
   options,
   filters,
@@ -680,6 +865,7 @@ const runOnce = async ({
   const unexpectedlyExitHandler = (err: unknown) => handleUnexpectedExit(err);
   try {
     const { rstest } = await createCliRstest(options);
+    showBannerIfNeeded(options.reporters ?? rstest.context.config.reporters);
     process.on('uncaughtException', unexpectedlyExitHandler);
     process.on('unhandledRejection', unexpectedlyExitHandler);
     await rstest.run({
@@ -709,9 +895,11 @@ const runOnce = async ({
 const runWatch = async ({
   options,
   filters,
+  isRestart = false,
 }: {
   options: CommonOptions;
   filters: string[];
+  isRestart?: boolean;
 }): Promise<void> => {
   // A related selection is resolved once here and frozen for the whole session,
   // so under watch later edits stay invisible and an empty resolution yields a
@@ -733,6 +921,9 @@ const runWatch = async ({
       createCliRstest(options),
       import('./restart'),
     ]);
+    if (!isRestart) {
+      showBannerIfNeeded(options.reporters ?? rstest.context.config.reporters);
+    }
     process.on('uncaughtException', handleUnexpectedExit);
     process.on('unhandledRejection', handleUnexpectedExit);
     let startup: Promise<RstestWatcher> | undefined;
@@ -764,7 +955,7 @@ const runWatch = async ({
           .catch((error) =>
             logger.log(color.red(`Error during cleanup: ${error}`)),
           );
-        await runWatch({ options, filters });
+        await runWatch({ options, filters, isRestart: true });
       },
     });
     const {
@@ -785,6 +976,7 @@ const runWatch = async ({
 
 export function createCli(): CAC {
   const cli = cac('rstest');
+  cli.option('--color', 'Force color output (use --no-color to disable)');
 
   // Internal parser-helper wildcards, hidden from every command's help.
   const hiddenHelpPrefixes = ['--source.*', '--dev.*', '--output.*'];
@@ -818,9 +1010,6 @@ export function createCli(): CAC {
         watch?: boolean;
       },
     ) => {
-      if (!determineAgent().isAgent) {
-        showRstest();
-      }
       if (options.watch) {
         await runWatch({ options, filters });
       } else {
@@ -835,9 +1024,6 @@ export function createCli(): CAC {
   );
   applyRuntimeCommandOptions(runCommand);
   runCommand.action(async (filters: string[], options: CommonOptions) => {
-    if (!determineAgent().isAgent) {
-      showRstest();
-    }
     await runOnce({ options, filters });
   });
 
@@ -847,9 +1033,6 @@ export function createCli(): CAC {
   );
   applyRuntimeCommandOptions(watchCommand);
   watchCommand.action(async (filters: string[], options: CommonOptions) => {
-    if (!determineAgent().isAgent) {
-      showRstest();
-    }
     await runWatch({ options, filters });
   });
 
@@ -936,9 +1119,6 @@ export function createCli(): CAC {
       path: string | undefined,
       options: CommonOptions & { cleanup?: boolean },
     ) => {
-      if (!determineAgent().isAgent) {
-        showRstest();
-      }
       try {
         const [
           { loadCliConfig, applyAgentReporterDefault, mergeWithCLIOptions },
@@ -959,6 +1139,7 @@ export function createCli(): CAC {
           { cwd, config: loaded, configLoader: options.configLoader },
           { embedded: false, ...cliHostRuntime() },
         );
+        showBannerIfNeeded(rstest.context.config.reporters);
 
         // No payload-status check: `onExitCodeChange` already mirrored every
         // exit-code raise (including reporter failures after the payload).

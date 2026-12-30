@@ -2,6 +2,8 @@
 description: Rstest 提供的运行时工具函数，用于模拟环境变量与全局变量、动态修改运行时配置以及异步轮询。
 ---
 
+import { ApiMeta } from '@components/ApiMeta';
+
 # Utilities
 
 `rs`（别名 `rstest`）上提供的运行时工具函数，用于模拟环境变量与全局变量、修改运行时配置以及异步轮询等待条件满足。
@@ -118,13 +120,14 @@ type RuntimeOptions = {
   resetMocks?: boolean;
   restoreMocks?: boolean;
   maxConcurrency?: number;
-  retry?: number;
+  retry?: RetryOption;
+  repeats?: number;
 };
 
 type SetConfig = (config: RuntimeOptions) => void;
 ```
 
-动态更新当前测试文件的运行时配置。
+动态更新当前测试文件的运行时配置，支持配置 `repeats` <ApiMeta sup addedVersion="1.0.2" />。
 
 ```ts
 rs.setConfig({ testTimeout: 1000, retry: 2 });
@@ -148,6 +151,7 @@ rs.resetConfig();
 
 ```ts
 type GetConfig = () => RuntimeOptions & {
+  project: string;
   expect: {
     poll: {
       interval: number;
@@ -157,9 +161,7 @@ type GetConfig = () => RuntimeOptions & {
 };
 ```
 
-获取当前测试文件的运行时配置。
-
-返回值还包含合并后的 `expect.poll` 配置副本；修改该副本不会影响运行时配置。
+获取当前测试文件的运行时配置，包含 `repeats` <ApiMeta sup addedVersion="1.0.2" />、当前 `project` 名称 <ApiMeta sup addedVersion="1.0.2" />（与 `TestFileResult.project` 一致，例如[多浏览器的 Reporter 表现](/config/test/browser#多浏览器的-reporter-表现)中格式化后的名称）以及合并后的 `expect.poll` 配置副本。`project` 不能通过 `rs.setConfig` 修改，且修改返回对象不会影响运行时配置。
 
 ```ts
 const config = rs.getConfig();

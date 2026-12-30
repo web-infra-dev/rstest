@@ -15,12 +15,14 @@
  * - Title
  *   - Always printed.
  *   - `# Rstest Test Execution Report`
+ *   - Followed by `Test run interrupted (<signal>).` when `interruptedBy` is set.
  *
  * - Summary
  *   - Always printed.
  *   - `## Summary` followed by a fenced `json` block.
- *   - Contains: status, counts (testFiles, failedFiles, tests, failedTests,
- *     passedTests, skippedTests, todoTests), durationMs, snapshot.
+ *   - Contains: status, optional interruptedBy, counts (testFiles, failedFiles,
+ *     tests, failedTests, passedTests, skippedTests, todoTests, flakyTests),
+ *     durationMs, snapshot.
  *
  * - Tests
  *   - Printed when `options.testLists === 'always'`, or when
@@ -42,7 +44,7 @@
  *       - Prints truncation note with counts.
  *       - Prints `### Failure List` with all failures in minimal format:
  *         `- [FXX] <title>` followed by nested `type`, `message`, `expected`,
- *         `actual`, `repro` fields.
+ *         `actual`, and inline-code `repro` fields.
  *       - Prints `### Failure Details (first N)` heading before detailed blocks.
  *     - For each displayed failure (up to `options.failures.max`):
  *       - `### [FXX] <testPath> :: <fullName>` heading.
@@ -50,16 +52,24 @@
  *       - `details:` JSON block containing testPath, project, fullName, status,
  *         duration, retryCount, errors array (each with type, message,
  *         expected/actual when no diff, topFrame or stackFrames based on
- *         `options.stack`, and `cause` when the error has one), and
- *         candidateFiles (when enabled and available). A `cause` holds the
- *         type, message, topFrame or stackFrames, and `cause` of the error
- *         it wraps.
+ *         `options.stack`, and `cause` when the error has one),
+ *         candidateFiles (when enabled and available), and attachments (when
+ *         present). A `cause` holds the type, message, topFrame or
+ *         stackFrames, and `cause` of the error it wraps.
  *       - `diff:` diff block per error (only when error has diff; expected/actual
  *         omitted from JSON in this case).
  *       - `codeFrame (error N):` text block per error (when
  *         `options.codeFrame.enabled === true` and topFrame has file/line).
  *       - `console:` text block (when `options.console.enabled === true` and
  *         logs exist for this test path).
+ *
+ * - Flaky Tests
+ *   - Printed only when `options.flaky.enabled === true`, `options.flaky.max > 0`,
+ *     and at least one test passed after retry (`status === 'passed' && retryCount > 0`).
+ *   - Lists up to `options.flaky.max` flaky tests with retry count, optional
+ *     `previousFailure` summary, optional `attachments` list, and optional
+ *     inline-code `repro` command (when `options.reproduction !== false`),
+ *     followed by a truncation note when additional flaky tests are omitted.
  *
  * - Unhandled Errors
  *   - Printed only when `options.errors.unhandled === true` and
@@ -100,17 +110,24 @@ import {
   stackIgnores,
 } from '../utils/error';
 import { detectPackageManagerAgent } from '../utils/packageInstaller';
+import { isFlakyResult } from '../utils/testSummary';
+import { formatInterruptedRun } from './summary';
 import {
   buildPackageManagerReproCommand,
   collectFailures,
   createUnknownFailure,
   ensureSingleBlankLine,
   type FailureItem,
+  formatAttachmentLabel,
+  formatInlineCode,
+  formatPreviousFailureSummary,
   getErrorType,
   PerFileEventBuffer,
   pushFencedBlock,
   pushHeading,
+  type ReproFlags,
   stringifyJson,
+  toReportAttachments,
   toReportCounts,
   toReportDuration,
   truncateString,
@@ -129,6 +146,11 @@ type HeaderOptions = {
 };
 
 type FailuresOptions = {
+  max: number;
+};
+
+type FlakyResolved = {
+  enabled: boolean;
   max: number;
 };
 
@@ -163,6 +185,7 @@ type ResolvedOptions = {
   reproduction: false | 'file' | 'file+name';
   testLists: TestListsMode;
   failures: FailuresOptions;
+  flaky: FlakyResolved;
   codeFrame: CodeFrameResolved;
   stack: StackMode;
   candidateFiles: CandidateFilesResolved;
@@ -189,6 +212,10 @@ const defaultOptions: ResolvedOptions = {
   testLists: 'auto',
   failures: {
     max: 50,
+  },
+  flaky: {
+    enabled: true,
+    max: 20,
   },
   codeFrame: {
     enabled: true,
@@ -264,7 +291,13 @@ const resolveToggleOption = <T extends Record<string, unknown>>(
   if (input === false) return { ...disabled };
   const base = preset ? { ...defaults, ...preset } : defaults;
   if (input === true || input === undefined) return { ...base };
-  return { ...base, ...input };
+  const resolved = { ...base };
+  for (const [key, value] of Object.entries(input)) {
+    if (value !== undefined) {
+      resolved[key as keyof T] = value as T[keyof T];
+    }
+  }
+  return resolved;
 };
 
 /** @internal Exported for testing only. */
@@ -291,6 +324,10 @@ export const resolveOptions = (
         preset.failures?.max ??
         defaultOptions.failures.max,
     },
+    flaky: resolveToggleOption(userOptions.flaky, defaultOptions.flaky, {
+      ...defaultOptions.flaky,
+      enabled: false,
+    }),
     codeFrame: resolveToggleOption(
       userOptions.codeFrame,
       defaultOptions.codeFrame,
@@ -513,23 +550,11 @@ const stringifyYamlValue = (value: unknown): string => {
   return JSON.stringify(value);
 };
 
-const buildReproCommand = (
-  relativePath: string,
-  fullName: string,
-  reproMode: ResolvedOptions['reproduction'],
-  agent: Parameters<typeof buildPackageManagerReproCommand>[2],
-): string =>
-  buildPackageManagerReproCommand(
-    relativePath,
-    fullName,
-    agent,
-    reproMode === 'file+name',
-  );
-
 export class MdReporter implements Reporter {
   protected rootPath: string;
   protected config: NormalizedConfig;
   private readonly fileFilters: string[];
+  private readonly reproFlags?: ReproFlags;
   private readonly options: ResolvedOptions;
   private readonly logs = new PerFileEventBuffer<string>();
 
@@ -539,18 +564,32 @@ export class MdReporter implements Reporter {
     options,
     testState,
     fileFilters,
+    reproFlags,
   }: {
     rootPath: string;
     config: NormalizedConfig;
     options: MdReporterOptions;
     testState: RstestTestState;
     fileFilters?: string[];
+    reproFlags?: ReproFlags;
   }) {
     this.rootPath = rootPath;
     this.config = config;
     void testState;
     this.fileFilters = fileFilters ?? [];
+    this.reproFlags = reproFlags;
     this.options = resolveOptions(options);
+  }
+
+  private buildReproCommand(
+    relativePath: string,
+    fullName: string,
+    agent: Parameters<typeof buildPackageManagerReproCommand>[2],
+  ): string {
+    return buildPackageManagerReproCommand(relativePath, fullName, agent, {
+      ...this.reproFlags,
+      includeTestName: this.options.reproduction === 'file+name',
+    });
   }
 
   private isFocusedRun({
@@ -740,6 +779,61 @@ export class MdReporter implements Reporter {
     };
   }
 
+  private renderFlakySection(
+    lines: string[],
+    flakyTests: TestResult[],
+    packageManagerAgent: Parameters<typeof buildPackageManagerReproCommand>[2],
+  ): void {
+    const maxFlaky = Math.max(0, this.options.flaky.max);
+    if (!flakyTests.length || maxFlaky === 0) return;
+
+    pushHeading(lines, 2, 'Flaky Tests');
+
+    for (const flakyTest of flakyTests.slice(0, maxFlaky)) {
+      const { relativeTestPath, fullName, retryCount } = flakyTest;
+      const title = fullName
+        ? `${relativeTestPath} :: ${fullName}`
+        : relativeTestPath;
+      lines.push(`- ${title} (retry x${retryCount})`);
+
+      const previousFailure = formatPreviousFailureSummary(
+        flakyTest,
+        FAILURE_LIST_VALUE_MAX_CHARS,
+        TRUNCATION_SUFFIX,
+      );
+      if (previousFailure) {
+        lines.push(`  - previousFailure: ${previousFailure}`);
+      }
+
+      if (flakyTest.attachments?.length) {
+        const items = flakyTest.attachments.map(
+          (attachment) =>
+            `${formatAttachmentLabel(attachment)}: ${formatInlineCode(attachment.relativePath)}`,
+        );
+        lines.push(`  - attachments: ${items.join(', ')}`);
+      }
+
+      if (this.options.reproduction) {
+        lines.push(
+          `  - repro: ${formatInlineCode(
+            this.buildReproCommand(
+              relativeTestPath,
+              fullName,
+              packageManagerAgent,
+            ),
+          )}`,
+        );
+      }
+    }
+
+    if (flakyTests.length > maxFlaky) {
+      ensureSingleBlankLine(lines);
+      lines.push(
+        `Note: list truncated (showing ${maxFlaky} of ${flakyTests.length}).`,
+      );
+    }
+  }
+
   private renderUnhandledErrors(
     lines: string[],
     errors: SerializedError[],
@@ -769,18 +863,30 @@ export class MdReporter implements Reporter {
     unhandledErrors,
     summary,
     status,
+    interruptedBy,
   }: TestRunEndPayload): Promise<void> {
     const rootPath = this.rootPath || process.cwd();
-    // A watch session drops deleted files from the result snapshot; the buffered
-    // logs have no such signal of their own, so the reported file set prunes
-    // them and the buffer stays bounded across a long session.
-    this.logs.prune(results);
+    // Watch drops deleted files from the result snapshot; interrupted runs are
+    // terminal one-shot exits whose in-flight files may not be in results.
+    if (!interruptedBy) {
+      this.logs.prune(results);
+    }
     const failures = collectFailures({ results, testResults });
+    const flakyTests =
+      this.options.flaky.enabled && this.options.flaky.max > 0
+        ? testResults.filter(isFlakyResult)
+        : [];
+    const packageManagerAgent =
+      this.options.reproduction &&
+      (failures.length > 0 || flakyTests.length > 0)
+        ? await detectPackageManagerAgent(rootPath)
+        : 'npm';
 
     const focusedRun = this.isFocusedRun({ testResults });
 
     const summaryPayload: Record<string, unknown> = {
       status,
+      ...(interruptedBy && { interruptedBy }),
       counts: toReportCounts(summary),
       durationMs: toReportDuration(duration),
     };
@@ -790,6 +896,9 @@ export class MdReporter implements Reporter {
     const lines: string[] = [];
     this.renderFrontMatter(lines);
     pushHeading(lines, 1, 'Rstest Test Execution Report');
+    if (interruptedBy) {
+      lines.push(formatInterruptedRun(interruptedBy));
+    }
     pushHeading(lines, 2, 'Summary');
     pushFencedBlock(lines, 'json', stringifyJson(summaryPayload));
 
@@ -817,9 +926,6 @@ export class MdReporter implements Reporter {
         lines.push('Note: all tests passed. Lists omitted for brevity.');
       }
     } else {
-      const packageManagerAgent = this.options.reproduction
-        ? await detectPackageManagerAgent(rootPath)
-        : 'npm';
       const maxFailures = Math.max(0, this.options.failures.max);
       const shouldTruncate = failures.length > maxFailures;
       const displayedFailures = shouldTruncate
@@ -873,11 +979,12 @@ export class MdReporter implements Reporter {
 
           if (this.options.reproduction) {
             lines.push(
-              `  - repro: ${buildReproCommand(
-                relativePath,
-                fullName,
-                this.options.reproduction,
-                packageManagerAgent,
+              `  - repro: ${formatInlineCode(
+                this.buildReproCommand(
+                  relativePath,
+                  fullName,
+                  packageManagerAgent,
+                ),
               )}`,
             );
           }
@@ -899,12 +1006,7 @@ export class MdReporter implements Reporter {
           pushFencedBlock(
             lines,
             'bash',
-            buildReproCommand(
-              relativePath,
-              fullName,
-              this.options.reproduction,
-              packageManagerAgent,
-            ),
+            this.buildReproCommand(relativePath, fullName, packageManagerAgent),
           );
         }
 
@@ -950,6 +1052,7 @@ export class MdReporter implements Reporter {
             };
           }),
           candidateFiles: candidateFiles.length ? candidateFiles : undefined,
+          attachments: toReportAttachments(failure.test.attachments),
         };
 
         lines.push('details:');
@@ -1010,6 +1113,8 @@ export class MdReporter implements Reporter {
         }
       }
     }
+
+    this.renderFlakySection(lines, flakyTests, packageManagerAgent);
 
     this.renderUnhandledErrors(lines, unhandledErrors);
 

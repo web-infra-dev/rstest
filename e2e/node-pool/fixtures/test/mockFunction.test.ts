@@ -29,6 +29,20 @@ it('creates standalone mocks with the same helper realm as other mocks', () => {
   expect(mock()).toBe(7);
 });
 
+it.each(['standalone', 'with implementation'])(
+  'records the exact call receiver for a mock (%s)',
+  (kind) => {
+    const mock = kind === 'standalone' ? rs.fn() : rs.fn(() => 1);
+    mock.mockReturnThis();
+
+    expect(mock()).toBeUndefined();
+    expect(mock.call(null)).toBeNull();
+    expect(mock.apply('text', [])).toBe('text');
+    expect(mock.call(globalThis)).toBe(globalThis);
+    expect(mock.mock.contexts).toEqual([undefined, null, 'text', globalThis]);
+  },
+);
+
 it('preserves VM constructors and cleanup dispatch for a standalone mock', () => {
   if (!process.env.RSTEST_EXPECT_VM) return;
 

@@ -12,13 +12,14 @@ describe('Spy', () => {
     expect(mock).toHaveResolvedWith('ok');
   });
 
-  it('records errors thrown while inspecting a returned value', () => {
-    const error = new Error('tag getter');
-    const mock = rstest.fn(() => ({
-      get [Symbol.toStringTag]() {
+  it('records errors thrown by the then getter of a returned Promise', () => {
+    const error = new Error('then getter');
+    const promise = Object.defineProperty(Promise.resolve(), 'then', {
+      get() {
         throw error;
       },
-    }));
+    });
+    const mock = rstest.fn(() => promise);
 
     expect(mock).toThrow(error);
     expect(mock.mock.results).toEqual([{ type: 'throw', value: error }]);

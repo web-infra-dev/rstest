@@ -68,8 +68,8 @@ describe('console log', () => {
     expect(logs.filter((log) => log.startsWith('I'))).toEqual([]);
   });
 
-  it('should pass the stream type as the second onConsoleLog argument', async () => {
-    const { cli } = await runRstestCli({
+  it('filters console output by content in a preset and stream type locally', async () => {
+    const { cli, expectExecSuccess } = await runRstestCli({
       command: 'rstest',
       args: ['run', 'log.test', '-c', 'consoleLogStderr.config.ts'],
       options: {
@@ -79,15 +79,11 @@ describe('console log', () => {
       },
     });
 
-    await cli.exec;
-    const logs = cli.stdout.split('\n').filter(Boolean);
-
-    // stdout logs (console.log / console.info) are kept.
-    expect(logs.some((log) => log.includes("I'm log"))).toBeTruthy();
-    expect(logs.some((log) => log.includes("I'm info"))).toBeTruthy();
-    // stderr logs (console.warn / console.error) are silenced via `type`.
-    expect(logs.some((log) => log.includes("I'm warn"))).toBeFalsy();
-    expect(logs.some((log) => log.includes("I'm error"))).toBeFalsy();
+    await expectExecSuccess();
+    expect(cli.log).toContain("I'm log");
+    expect(cli.log).not.toContain("I'm info");
+    expect(cli.log).not.toContain("I'm warn");
+    expect(cli.log).not.toContain("I'm error");
   });
 
   it('should onConsoleLog will not take effect when disableConsoleIntercept', async () => {

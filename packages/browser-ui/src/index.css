@@ -4,56 +4,57 @@
 @import 'tailwindcss/theme.css' layer(theme);
 @import 'tailwindcss/utilities.css' layer(utilities);
 
-.ant-typography.font-mono {
-  font-family: var(--font-mono);
-}
-
 :root {
   --font-mono:
     'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
     'Liberation Mono', 'Courier New', monospace;
-  /* Core Backgrounds */
+
+  /* Core Surfaces (Light) */
   --background: #ffffff;
-  --foreground: #000000;
+  --surface: #fafafa;
+  --surface-elevated: #ffffff;
+  --surface-hover: rgba(9, 9, 11, 0.045);
+  --surface-selected: rgba(37, 99, 235, 0.09);
+  --foreground: #09090b;
 
-  /* Geist Gray Scale (Accents) */
-  --ds-gray-100: #fafafa;
-  --ds-gray-200: #eaeaea;
-  --ds-gray-300: #999999;
-  --ds-gray-400: #888888;
-  --ds-gray-500: #666666;
-  --ds-gray-600: #444444;
-  --ds-gray-700: #333333;
-  --ds-gray-800: #111111;
-  --ds-gray-900: #000000;
-  --ds-gray-1000: #000000;
+  /* Neutral Scale (Light) */
+  --ds-gray-100: #f4f4f5;
+  --ds-gray-200: #e4e4e7;
+  --ds-gray-300: #d4d4d8;
+  --ds-gray-400: #a1a1aa;
+  --ds-gray-500: #71717a;
+  --ds-gray-600: #52525b;
+  --ds-gray-700: #3f3f46;
+  --ds-gray-800: #27272a;
+  --ds-gray-900: #18181b;
+  --ds-gray-1000: #09090b;
 
-  /* Geist Red Scale (Light) */
-  --ds-red-100: #fff0f0;
-  --ds-red-200: #ffebeb;
-  --ds-red-300: #ffe6e6;
-  --ds-red-700: #e5484d;
-  --ds-red-800: #da2f35;
-  --ds-red-900: #cb2a2f;
+  /* Red Scale (Light) */
+  --ds-red-100: #fef2f2;
+  --ds-red-200: #fee2e2;
+  --ds-red-300: #fecaca;
+  --ds-red-700: #dc2626;
+  --ds-red-800: #dc2626;
+  --ds-red-900: #b91c1c;
 
-  /* Geist Green Scale (Light) */
-  --ds-green-100: #effbef;
-  --ds-green-200: #ebfaeb;
-  --ds-green-300: #daf6da;
-  --ds-green-700: #45a557;
-  --ds-green-800: #398e4a;
-  --ds-green-900: #297a3a;
+  /* Green Scale (Light) */
+  --ds-green-100: #f0fdf4;
+  --ds-green-200: #dcfce7;
+  --ds-green-300: #bbf7d0;
+  --ds-green-700: #16a34a;
+  --ds-green-800: #15803d;
+  --ds-green-900: #166534;
 
-  /* Geist Amber Scale (Light) */
-  --ds-amber-100: #fff6e6;
-  --ds-amber-200: #fff4d6;
-  --ds-amber-300: #fef0cd;
-  --ds-amber-700: #ffb224;
-  --ds-amber-800: #ff990a;
-  --ds-amber-900: #a35200;
+  /* Amber Scale (Light) */
+  --ds-amber-100: #fffbeb;
+  --ds-amber-200: #fef3c7;
+  --ds-amber-300: #fde68a;
+  --ds-amber-700: #d97706;
+  --ds-amber-800: #b45309;
+  --ds-amber-900: #92400e;
 
-  /* Geist Blue Scale (Light) */
-  --ds-blue-700: #0070f3;
+  /* Blue Scale (Light) */
+  --ds-blue-700: #2563eb;
 
   /* Semantic Mappings */
   --accents-1: var(--ds-gray-100);
@@ -65,60 +66,71 @@
   --accents-7: var(--ds-gray-700);
   --accents-8: var(--ds-gray-800);
 
-  --border: var(--accents-2);
-  --muted: var(--accents-1);
-  --muted-foreground: var(--accents-5);
+  --border: #e4e4e7;
+  --border-subtle: #f0f0f2;
+  --muted: #f4f4f5;
+  --muted-foreground: #71717a;
   --primary: var(--foreground);
   --success: var(--ds-green-700);
   --error: var(--ds-red-800);
   --warning: var(--ds-amber-700);
+
+  --tree-guide: rgba(9, 9, 11, 0.08);
+  --diff-add-bg: rgba(22, 163, 74, 0.1);
+  --diff-del-bg: rgba(220, 38, 38, 0.1);
+  --checker-a: #f4f4f5;
+  --checker-b: #e4e4e7;
 
   color-scheme: light;
 }
 
 [data-theme='dark'] {
-  /* Core Backgrounds */
-  --background: #000000;
-  --foreground: #ffffff;
+  /* Core Surfaces (Dark) */
+  --background: #09090b;
+  --surface: #111114;
+  --surface-elevated: #18181c;
+  --surface-hover: rgba(255, 255, 255, 0.055);
+  --surface-selected: rgba(59, 130, 246, 0.16);
+  --foreground: #f4f4f5;
 
-  /* Geist Gray Scale (Accents) */
-  --ds-gray-100: #111111;
-  --ds-gray-200: #333333;
-  --ds-gray-300: #444444;
-  --ds-gray-400: #666666;
-  --ds-gray-500: #888888;
-  --ds-gray-600: #999999;
-  --ds-gray-700: #eaeaea;
-  --ds-gray-800: #fafafa;
-  --ds-gray-900: #ffffff;
+  /* Neutral Scale (Dark) */
+  --ds-gray-100: #18181b;
+  --ds-gray-200: #27272a;
+  --ds-gray-300: #3f3f46;
+  --ds-gray-400: #52525b;
+  --ds-gray-500: #71717a;
+  --ds-gray-600: #a1a1aa;
+  --ds-gray-700: #d4d4d8;
+  --ds-gray-800: #e4e4e7;
+  --ds-gray-900: #f4f4f5;
   --ds-gray-1000: #ffffff;
 
-  /* Geist Red Scale (Dark) */
-  --ds-red-100: #2a1314;
-  --ds-red-200: #3c1618;
-  --ds-red-300: #561a1e;
-  --ds-red-700: #e5484d;
-  --ds-red-800: #d93036;
-  --ds-red-900: #ff6166;
+  /* Red Scale (Dark) */
+  --ds-red-100: rgba(239, 68, 68, 0.1);
+  --ds-red-200: rgba(239, 68, 68, 0.16);
+  --ds-red-300: rgba(239, 68, 68, 0.28);
+  --ds-red-700: #ef4444;
+  --ds-red-800: #ef4444;
+  --ds-red-900: #f87171;
 
-  /* Geist Green Scale (Dark) */
-  --ds-green-100: #0b2212;
-  --ds-green-200: #0f2e18;
-  --ds-green-300: #12361b;
-  --ds-green-700: #45a557;
-  --ds-green-800: #398e4a;
-  --ds-green-900: #62c073;
+  /* Green Scale (Dark) */
+  --ds-green-100: rgba(34, 197, 94, 0.1);
+  --ds-green-200: rgba(34, 197, 94, 0.15);
+  --ds-green-300: rgba(34, 197, 94, 0.28);
+  --ds-green-700: #22c55e;
+  --ds-green-800: #22c55e;
+  --ds-green-900: #4ade80;
 
-  /* Geist Amber Scale (Dark) */
-  --ds-amber-100: #291800;
-  --ds-amber-200: #331b00;
-  --ds-amber-300: #4d2a00;
-  --ds-amber-700: #ffb224;
-  --ds-amber-800: #ff990a;
-  --ds-amber-900: #f2a20d;
+  /* Amber Scale (Dark) */
+  --ds-amber-100: rgba(245, 158, 11, 0.1);
+  --ds-amber-200: rgba(245, 158, 11, 0.15);
+  --ds-amber-300: rgba(245, 158, 11, 0.28);
+  --ds-amber-700: #f59e0b;
+  --ds-amber-800: #f59e0b;
+  --ds-amber-900: #fbbf24;
 
-  /* Geist Blue Scale (Dark) */
-  --ds-blue-700: #0070f3;
+  /* Blue Scale (Dark) */
+  --ds-blue-700: #3b82f6;
 
   /* Semantic Mappings */
   --accents-1: var(--ds-gray-100);
@@ -130,13 +142,20 @@
   --accents-7: var(--ds-gray-700);
   --accents-8: var(--ds-gray-800);
 
-  --border: var(--accents-2);
-  --muted: var(--accents-1);
-  --muted-foreground: var(--accents-5);
+  --border: #232329;
+  --border-subtle: #1c1c22;
+  --muted: #16161a;
+  --muted-foreground: #8a8a96;
   --primary: var(--foreground);
   --success: var(--ds-green-700);
   --error: var(--ds-red-800);
   --warning: var(--ds-amber-700);
+
+  --tree-guide: rgba(255, 255, 255, 0.08);
+  --diff-add-bg: rgba(34, 197, 94, 0.14);
+  --diff-del-bg: rgba(239, 68, 68, 0.14);
+  --checker-a: #18181c;
+  --checker-b: #222228;
 
   color-scheme: dark;
 }
@@ -153,21 +172,218 @@ body {
     system-ui,
     -apple-system,
     sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   background: var(--background);
   color: var(--foreground);
   overflow: hidden;
 }
 
-/* Ant Design Input Customization - Fallback to variables where theme might not reach */
-.ant-input-affix-wrapper:focus,
-.ant-input-affix-wrapper-focused {
-  border-color: var(--foreground);
-  box-shadow: 0 0 0 1px var(--foreground);
+/* Thin subtle scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--accents-2) transparent;
 }
 
-/* Ant Design Tree Customization */
-.ant-tree .ant-tree-node-content-wrapper.ant-tree-node-selected {
+/* Search input focus polish */
+.rstest-search-input.ant-input-affix-wrapper {
+  height: 28px;
+  padding: 0 7px;
+  font-size: 12px;
+  background: var(--muted);
+  border-color: var(--border);
+  transition:
+    border-color 150ms ease,
+    background-color 150ms ease,
+    box-shadow 150ms ease;
+}
+
+.rstest-search-input.ant-input-affix-wrapper .ant-input {
+  font-size: 12px;
+}
+
+.rstest-search-input.ant-input-affix-wrapper .ant-input-prefix {
+  margin-inline-end: 6px;
+}
+
+.rstest-search-input.ant-input-affix-wrapper:hover {
+  border-color: var(--accents-3);
+}
+
+.rstest-search-input.ant-input-affix-wrapper:focus,
+.rstest-search-input.ant-input-affix-wrapper-focused {
+  background: var(--surface-elevated);
+  border-color: var(--ds-blue-700);
+  box-shadow: 0 0 0 2px var(--surface-selected);
+}
+
+/* Compact IDE-style Tree geometry & hierarchy */
+.rstest-tree.ant-tree {
+  background: transparent;
   transition: none;
+}
+
+.rstest-tree.ant-tree .ant-tree-treenode {
+  align-items: center;
+  padding: 0 3px 0 0;
+  margin-bottom: 2px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.rstest-tree.ant-tree .ant-tree-treenode[aria-hidden='true'] {
+  margin-bottom: 0;
+  padding: 0;
+}
+
+.rstest-tree.ant-tree .ant-tree-treenode:hover {
+  background-color: var(--surface-hover);
+}
+
+.rstest-tree.ant-tree .ant-tree-treenode.ant-tree-treenode-selected {
+  background-color: var(--surface-selected);
+  transition: none;
+}
+
+.rstest-tree.ant-tree
+  .ant-tree-treenode.ant-tree-treenode-leaf.ant-tree-treenode-unselectable {
+  cursor: default;
+}
+
+.rstest-tree.ant-tree
+  .ant-tree-treenode.ant-tree-treenode-leaf.ant-tree-treenode-unselectable:hover {
+  background-color: transparent;
+}
+
+.rstest-tree.ant-tree .ant-tree-indent {
+  align-self: stretch;
+  display: flex;
+}
+
+.rstest-tree.ant-tree .ant-tree-indent-unit {
+  position: relative;
+  align-self: stretch;
+}
+
+/* Vertical indent guide aligned directly under parent 14px chevron center */
+.rstest-tree.ant-tree .ant-tree-indent-unit::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: -2px;
+  left: 6.5px;
+  width: 1px;
+  background: var(--tree-guide);
+  pointer-events: none;
+}
+
+.rstest-tree.ant-tree .ant-tree-switcher {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+  height: 26px;
+  color: var(--muted-foreground);
+  transition: color 120ms ease;
+}
+
+.rstest-tree.ant-tree .ant-tree-treenode:hover .ant-tree-switcher {
+  color: var(--foreground);
+}
+
+.rstest-tree.ant-tree .ant-tree-switcher::before {
+  display: none;
+}
+
+.rstest-tree.ant-tree .ant-tree-node-content-wrapper {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: 26px;
+  padding: 0 0 0 2px;
+  border-radius: 0;
+  background-color: transparent;
+  color: var(--accents-7);
+  transition: none;
+}
+
+.rstest-tree.ant-tree .ant-tree-node-content-wrapper:hover {
+  background-color: transparent;
+}
+
+.rstest-tree.ant-tree .ant-tree-title {
+  display: block;
+  min-width: 0;
+  width: 100%;
+}
+
+/* Restore readable text and clickable cursor on non-selectable expandable nodes (suites/projects) */
+.rstest-tree.ant-tree
+  .ant-tree-treenode-unselectable
+  .ant-tree-node-content-wrapper {
+  color: var(--foreground);
+  cursor: pointer;
+}
+
+.rstest-tree.ant-tree
+  .ant-tree-treenode-leaf.ant-tree-treenode-unselectable
+  .ant-tree-node-content-wrapper {
+  cursor: default;
+}
+
+.rstest-tree.ant-tree .ant-tree-node-content-wrapper.ant-tree-node-selected {
+  background-color: transparent;
+  color: var(--foreground);
+}
+
+.rstest-tree.ant-tree .rstest-tree-actions {
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+
+.rstest-tree.ant-tree .ant-tree-treenode:hover .rstest-tree-actions,
+.rstest-tree.ant-tree .rstest-tree-actions:focus-within {
+  opacity: 1;
+}
+
+/* Crisp hairline Splitter divider */
+.rstest-splitter.ant-splitter
+  > .ant-splitter-bar
+  .ant-splitter-bar-dragger::before {
+  background-color: var(--border);
+  transition: background-color 150ms ease;
+}
+
+.rstest-splitter.ant-splitter
+  > .ant-splitter-bar
+  .ant-splitter-bar-dragger:hover::before,
+.rstest-splitter.ant-splitter
+  > .ant-splitter-bar
+  .ant-splitter-bar-dragger-active::before {
+  background-color: var(--ds-blue-700);
+}
+
+.rstest-splitter.ant-splitter
+  > .ant-splitter-bar
+  .ant-splitter-bar-dragger::after {
+  display: none;
+}
+
+/* Subtle checkerboard for screenshot comparisons */
+.rstest-checkerboard {
+  background-color: var(--checker-a);
+  background-image:
+    linear-gradient(45deg, var(--checker-b) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--checker-b) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--checker-b) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--checker-b) 75%);
+  background-size: 12px 12px;
+  background-position:
+    0 0,
+    0 6px,
+    6px -6px,
+    -6px 0;
 }
 
 /* Flash effect for status icon transitions (flashbang style) */

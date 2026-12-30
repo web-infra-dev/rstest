@@ -5,7 +5,11 @@ import type {
   RsbuildConfig,
   RsbuildInstance,
 } from '@rsbuild/core';
-import { clonePlainConfig, mergeRstestConfig } from '../../config';
+import {
+  clonePlainConfig,
+  mergeRstestConfig,
+  sanitizeRetryConfig,
+} from '../../config';
 import type {
   EnvironmentWithOptions,
   InternalContext,
@@ -406,6 +410,8 @@ const normalizeMutableConfigFields = (
     } satisfies EnvironmentWithOptions;
   }
 
+  config.retry = sanitizeRetryConfig(config.retry) ?? 0;
+
   const buildCache = config.performance?.buildCache;
   if (buildCache) {
     config.performance ??= {};
@@ -566,6 +572,24 @@ export const getRsbuildEnvironmentConfig = (
   },
 });
 
+export const buildRsbuildEnvironments = <T>(
+  projects: readonly InternalProjectContext[],
+  getEnvironmentConfig: (project: InternalProjectContext) => T,
+): Record<string, T> => {
+  const environments = new Map<string, T>();
+  for (const project of projects) {
+    // Reject duplicate keys rather than silently collapsing two projects into
+    // one Rsbuild environment.
+    if (environments.has(project.environmentName)) {
+      throw new Error(
+        `Duplicate Rsbuild environment name "${project.environmentName}" for project "${project.name}".`,
+      );
+    }
+    environments.set(project.environmentName, getEnvironmentConfig(project));
+  }
+  return Object.fromEntries(environments);
+};
+
 const createRstestExposeAPI = (
   context: InternalContext,
   project: InternalProjectContext,
@@ -690,12 +714,7 @@ export const initModifyRstestConfigHooks = (
 
       return {
         ...config,
-        environments: Object.fromEntries(
-          projects.map((project) => [
-            project.environmentName,
-            getEnvironmentConfig(project),
-          ]),
-        ),
+        environments: buildRsbuildEnvironments(projects, getEnvironmentConfig),
       };
     },
   });
