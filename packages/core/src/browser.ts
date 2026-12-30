@@ -112,6 +112,7 @@ export type {
   RuntimeConfig,
   SerializedError,
   Test,
+  TestFileBrowserInfo,
   TestFileResult,
   TestResult,
   UserConsoleLog,

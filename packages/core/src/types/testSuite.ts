@@ -5,6 +5,7 @@ import type {
   OnTestFinishedHandler,
   TestContext,
 } from './api';
+import type { BrowserName } from './config';
 import type { ConsoleStreamType, MaybePromise, TestPath } from './utils';
 
 export type TestRunMode = 'run' | 'skip' | 'todo' | 'only';
@@ -292,6 +293,15 @@ export type TestFileSummary = {
   flaky: number;
 };
 
+export type TestFileBrowserInfo = {
+  /** Browser engine name (`'chromium' | 'firefox' | 'webkit'`). */
+  name: BrowserName;
+  /** Browser provider name (e.g. `'playwright'`). */
+  provider: string;
+  /** Effective instance name (`browser.instances[].name`, or `name` when omitted). */
+  instanceName: string;
+};
+
 type BaseTestFileResult<
   Result extends RawTestResult = RawTestResult,
   Base extends RawTestResult = RawTestResult,
@@ -302,6 +312,8 @@ type BaseTestFileResult<
    * and teardown. Absent when loading did not start or in browser mode.
    */
   loadDuration?: number;
+  /** Browser identity metadata for files executed in Browser Mode. Absent in Node mode. */
+  browser?: TestFileBrowserInfo;
   results: Result[];
   snapshotResult?: SnapshotResult;
   /** Best-effort: semantics may change independently of the stable reporter contract. */

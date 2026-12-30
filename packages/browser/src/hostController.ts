@@ -37,6 +37,7 @@ import {
   type SerializedError,
   toError,
   toSelectedTestFile,
+  type TestFileBrowserInfo,
   type TestFileResult,
   type TestResult,
 } from '@rstest/core/internal/browser';
@@ -1386,6 +1387,17 @@ export const runBrowserController = async (
       }),
     ]),
   );
+  const browserInfoByReportedName = new Map<string, TestFileBrowserInfo>(
+    projectRuntimeConfigs.map((row) => [
+      row.reportedName,
+      {
+        name: row.browserName,
+        provider: projectByName.get(row.name)!.normalizedConfig.browser
+          .provider,
+        instanceName: row.instanceName,
+      },
+    ]),
+  );
   // Every per-file wire payload carries its owning project name, so routing
   // never derives a project from a test path — concurrent projects can run the
   // same file, and a path-keyed lookup would attribute events to the wrong one.
@@ -1724,9 +1736,12 @@ export const runBrowserController = async (
       testPath: payload.testPath,
     });
 
-    const result = await sinkForProjectName(payload.project).onTestFileResult(
-      payload,
-    );
+    const sink = sinkForProjectName(payload.project);
+    const browser = browserInfoByReportedName.get(payload.project)!;
+    const result = await sink.onTestFileResult({
+      ...payload,
+      browser: { ...browser },
+    });
     reporterResults.push(result);
     context.updateReporterResultState([result], result.results);
   };

@@ -186,6 +186,7 @@ export type {
   TestContext,
   TestAPIs,
   TestForFn,
+  TestFileBrowserInfo,
   TestFileInfo,
   TestFileResult,
   TestInfo,

@@ -582,4 +582,42 @@ describe('createRunnerEventSink', () => {
       },
     ]);
   });
+
+  it('preserves browser metadata on TestFileResult and omits it for Node results', async () => {
+    const { context, projectConfig, calls } = makeContext();
+    const sink = createRunnerEventSink(context, projectConfig);
+
+    const browserInfo = {
+      name: 'chromium' as const,
+      provider: 'playwright',
+      instanceName: 'mobile',
+    };
+    const browserFile = await sink.onTestFileResult({
+      testId: 'file:/root/web.test.ts',
+      testPath: '/root/web.test.ts',
+      project: 'web (mobile)',
+      name: '',
+      status: 'passed',
+      browser: browserInfo,
+      results: [],
+    });
+
+    expect(browserFile.project).toBe('web (mobile)');
+    expect(browserFile.browser).toEqual(browserInfo);
+    expect(calls.reporterFileResult[0]).toEqual(browserFile);
+    expect(calls.stateFileResult[0]).toEqual(browserFile);
+
+    const nodeFile = await sink.onTestFileResult({
+      testId: 'file:/root/node.test.ts',
+      testPath: '/root/node.test.ts',
+      project: 'node',
+      name: '',
+      status: 'passed',
+      results: [],
+    });
+
+    expect(nodeFile.project).toBe('node');
+    expect(nodeFile.browser).toBeUndefined();
+    expect(nodeFile).not.toHaveProperty('browser');
+  });
 });

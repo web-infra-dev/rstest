@@ -161,6 +161,7 @@ describe('public types and built-in reporter options', () => {
         type RstestConfig,
         type SuiteContext,
         type TestContext,
+        type TestFileBrowserInfo,
         type TestFileResult,
         type TestResult,
       } from '@rstest/core';
@@ -363,6 +364,8 @@ describe('public types and built-in reporter options', () => {
         void fileResult.coverageRaw;
         // @ts-expect-error traceEvents is stripped at the pool boundary
         void fileResult.traceEvents;
+        const browserInfo: TestFileBrowserInfo | undefined = fileResult.browser;
+        return browserInfo;
       };
       export const readRepeatCount = (
         ctx: TestContext,
@@ -749,6 +752,7 @@ describe('public types and built-in reporter options', () => {
           SnapshotSummary as CoreSnapshotSummary,
           TaskMeta as CoreTaskMeta,
           TestAttachment as CoreTestAttachment,
+          TestFileBrowserInfo as CoreTestFileBrowserInfo,
           TestFileResult as CoreTestFileResult,
           TestResult as CoreTestResult,
           TestResultStatus as CoreTestResultStatus,
@@ -809,6 +813,12 @@ describe('public types and built-in reporter options', () => {
           >,
           AssertTrue<
             ExactSame<CoreTestFileResult, TestRunResult['results'][number]>
+          >,
+          AssertTrue<
+            ExactSame<
+              CoreTestFileBrowserInfo,
+              NonNullable<TestRunResult['results'][number]['browser']>
+            >
           >,
           AssertTrue<
             ExactSame<CoreTestResult, TestRunResult['testResults'][number]>

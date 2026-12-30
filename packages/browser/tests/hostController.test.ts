@@ -1,0 +1,295 @@
+import { describe, expect, it, rs } from '@rstest/core';
+import type { BrowserInstanceConfig } from '@rstest/core';
+import {
+  createFileCleanupTimeoutResult,
+  type InternalContext,
+  type InternalProjectContext,
+  type RawTestFileResult,
+  type TestFileResult,
+} from '@rstest/core/internal/browser';
+import {
+  buildBrowserRuntimeRows as actualBuildBrowserRuntimeRows,
+  getBrowserProjects as actualGetBrowserProjects,
+} from '../src/browserRsbuild' with { rstest: 'importActual' };
+import {
+  type BrowserRuntime,
+  createBrowserRuntime,
+  resolveProjectEntries,
+} from '../src/browserRsbuild';
+import { createHeadlessScheduler } from '../src/headlessScheduler';
+import { runBrowserController } from '../src/hostController';
+import { DISPATCH_NAMESPACE_RUNNER, getFileTaskId } from '../src/protocol';
+import { makeSkippedFileResult } from '../src/schedulerSeam';
+
+rs.mock('../src/browserRsbuild', () => ({
+  buildBrowserRuntimeRows: actualBuildBrowserRuntimeRows,
+  getBrowserProjects: actualGetBrowserProjects,
+  createBrowserRuntime: rs.fn(),
+  destroyBrowserRuntime: rs.fn(async () => {}),
+  resolveProjectEntries: rs.fn(),
+}));
+
+rs.mock('../src/headlessScheduler', () => ({
+  createHeadlessScheduler: rs.fn(),
+}));
+
+const mockCreateBrowserRuntime = rs.mocked(createBrowserRuntime);
+const mockResolveProjectEntries = rs.mocked(resolveProjectEntries);
+const mockedCreateHeadlessScheduler = rs.mocked(createHeadlessScheduler);
+
+const makeBrowserProject = (
+  name: string,
+  instances?: BrowserInstanceConfig[],
+): InternalProjectContext =>
+  ({
+    name,
+    rootPath: `/workspace/${name}`,
+    environmentName: name,
+    normalizedConfig: {
+      name,
+      testTimeout: 5_000,
+      disableConsoleIntercept: false,
+      silent: false,
+      plugins: [],
+      browser: {
+        enabled: true,
+        provider: 'playwright',
+        headless: true,
+        screenshotFailures: false,
+        providerOptions: {},
+        ...(instances ? { instances } : {}),
+      },
+    },
+  }) as unknown as InternalProjectContext;
+
+const makeRawFileResult = (
+  project: string,
+  testPath: string,
+  overrides: Partial<RawTestFileResult> = {},
+): RawTestFileResult => ({
+  testId: getFileTaskId(testPath),
+  status: 'passed',
+  name: '',
+  testPath,
+  project,
+  results: [],
+  ...overrides,
+});
+
+describe('runBrowserController browser metadata', () => {
+  it('attaches structured browser identity for default-named, custom-named, and synthetic file results', async () => {
+    const webProject = makeBrowserProject('web');
+    const appProject = makeBrowserProject('app', [
+      { browserName: 'firefox' },
+      { name: 'mobile', browserName: 'chromium' },
+    ]);
+
+    const projectEntries = [
+      {
+        project: webProject,
+        testFiles: ['/workspace/web/a.test.ts', '/workspace/web/b.test.ts'],
+        setupFiles: [],
+        virtualModules: {},
+      },
+      {
+        project: appProject,
+        testFiles: [
+          '/workspace/app/main.test.ts',
+          '/workspace/app/bailed.test.ts',
+          '/workspace/app/timeout.test.ts',
+        ],
+        setupFiles: [],
+        virtualModules: {},
+      },
+    ];
+
+    mockResolveProjectEntries.mockResolvedValue(projectEntries);
+    mockCreateBrowserRuntime.mockImplementation(
+      async ({
+        launchSpecs,
+        tempDir,
+      }: {
+        launchSpecs: BrowserRuntime['launchSpecs'];
+        tempDir: string;
+      }) =>
+        ({
+          projectEntries,
+          launchSpecs,
+          projectServers: new Map(),
+          containerServer: { origin: 'http://127.0.0.1:4000' },
+          dispatchHandlers: new Map(),
+          setContainerOptions: () => {},
+          watchState: {},
+          launchPool: {},
+          tempDir,
+        }) as unknown as BrowserRuntime,
+    );
+
+    mockedCreateHeadlessScheduler.mockImplementation(
+      async ({ createDispatchRouter, handlers }) => {
+        const router = createDispatchRouter();
+
+        const dispatchComplete = async (
+          requestId: string,
+          payload: RawTestFileResult,
+        ) => {
+          const response = await router.dispatch({
+            requestId,
+            namespace: DISPATCH_NAMESPACE_RUNNER,
+            method: 'file-complete',
+            args: payload,
+          });
+          expect(response.error).toBeUndefined();
+        };
+
+        await dispatchComplete(
+          'req-web-a',
+          makeRawFileResult('web', '/workspace/web/a.test.ts'),
+        );
+        await dispatchComplete(
+          'req-web-b',
+          makeRawFileResult('web', '/workspace/web/b.test.ts'),
+        );
+        await dispatchComplete(
+          'req-app-firefox',
+          makeRawFileResult('app (firefox)', '/workspace/app/main.test.ts'),
+        );
+        await dispatchComplete(
+          'req-app-mobile',
+          makeRawFileResult('app (mobile)', '/workspace/app/main.test.ts', {
+            // Host must overwrite any client-supplied browser metadata.
+            browser: {
+              name: 'webkit',
+              provider: 'spoofed',
+              instanceName: 'spoofed',
+            },
+          }),
+        );
+        await handlers.handleTestFileComplete(
+          makeSkippedFileResult(
+            '/workspace/app/bailed.test.ts',
+            'app (mobile)',
+          ),
+        );
+        await handlers.handleTestFileComplete(
+          createFileCleanupTimeoutResult({
+            message: 'File fixture cleanup timed out',
+            projectName: 'app (firefox)',
+            testPath: '/workspace/app/timeout.test.ts',
+          }),
+        );
+
+        return {
+          testTime: 5,
+          runScope: async () => [],
+        };
+      },
+    );
+
+    const reportedFiles: TestFileResult[] = [];
+    const context = {
+      command: 'run',
+      rootPath: '/workspace',
+      projects: [webProject, appProject],
+      reporters: [
+        {
+          onTestFileResult(file: TestFileResult) {
+            reportedFiles.push(file);
+          },
+        },
+      ],
+      normalizedConfig: {
+        output: { distPath: { root: 'dist/.rstest-temp' } },
+      },
+      snapshotManager: {
+        options: { updateSnapshot: 'none' },
+        add: () => {},
+      },
+      stateManager: {
+        onTestFileStart: () => {},
+        onTestCaseStart: () => {},
+        onTestCaseResult: () => {},
+        onTestFileResult: () => {},
+        getCountOfFailedTests: () => 0,
+      },
+      updateReporterResultState: () => {},
+    } as unknown as InternalContext;
+
+    const runResult = await runBrowserController(context, {
+      projects: [webProject, appProject],
+    });
+
+    const summary = reportedFiles.map((file) => ({
+      project: file.project,
+      testPath: file.testPath,
+      status: file.status,
+      browser: file.browser,
+    }));
+
+    expect(summary).toEqual([
+      {
+        project: 'web',
+        testPath: '/workspace/web/a.test.ts',
+        status: 'passed',
+        browser: {
+          name: 'chromium',
+          provider: 'playwright',
+          instanceName: 'chromium',
+        },
+      },
+      {
+        project: 'web',
+        testPath: '/workspace/web/b.test.ts',
+        status: 'passed',
+        browser: {
+          name: 'chromium',
+          provider: 'playwright',
+          instanceName: 'chromium',
+        },
+      },
+      {
+        project: 'app (firefox)',
+        testPath: '/workspace/app/main.test.ts',
+        status: 'passed',
+        browser: {
+          name: 'firefox',
+          provider: 'playwright',
+          instanceName: 'firefox',
+        },
+      },
+      {
+        project: 'app (mobile)',
+        testPath: '/workspace/app/main.test.ts',
+        status: 'passed',
+        browser: {
+          name: 'chromium',
+          provider: 'playwright',
+          instanceName: 'mobile',
+        },
+      },
+      {
+        project: 'app (mobile)',
+        testPath: '/workspace/app/bailed.test.ts',
+        status: 'skipped',
+        browser: {
+          name: 'chromium',
+          provider: 'playwright',
+          instanceName: 'mobile',
+        },
+      },
+      {
+        project: 'app (firefox)',
+        testPath: '/workspace/app/timeout.test.ts',
+        status: 'failed',
+        browser: {
+          name: 'firefox',
+          provider: 'playwright',
+          instanceName: 'firefox',
+        },
+      },
+    ]);
+
+    expect(runResult?.results).toEqual(reportedFiles);
+    expect(reportedFiles[0]?.browser).not.toBe(reportedFiles[1]?.browser);
+  });
+});
