@@ -164,6 +164,12 @@ describe('@rstest/playwright expect', () => {
     const getCurrentTimeout = rstest
       .spyOn(rstest, 'getCurrentTimeout')
       .mockReturnValue(20);
+    // Advance the clock on each read to catch any extra clock read between
+    // deadline setup and starting the first attempt.
+    let now = 1000;
+    const getRealSystemTime = rstest
+      .spyOn(rstest, 'getRealSystemTime')
+      .mockImplementation(() => now++);
     const locator = {
       ...createLocator({ texts: ['Hello'] }),
       isVisible: () => new Promise<boolean>(() => {}),
@@ -174,6 +180,7 @@ describe('@rstest/playwright expect', () => {
         expect(locator).toBeVisible({ timeout: 100 }),
       ).rejects.toThrow('Playwright assertion timed out after 20ms.');
     } finally {
+      getRealSystemTime.mockRestore();
       getCurrentTimeout.mockRestore();
     }
   });

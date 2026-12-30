@@ -342,7 +342,7 @@ const waitForExpectation = async (
   let firstAttempt = true;
 
   while (true) {
-    const remaining = deadline - getRealNow();
+    const remaining = firstAttempt ? timeout : deadline - getRealNow();
     if (!firstAttempt && remaining <= 0) {
       break;
     }
@@ -359,6 +359,7 @@ const waitForExpectation = async (
       }
 
       lastError ??= timeoutError;
+      break;
     } catch (error) {
       lastError = error;
     }
