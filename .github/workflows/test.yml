@@ -42,6 +42,7 @@ jobs:
       actions: read
     outputs:
       changed: ${{ github.event_name == 'schedule' && (steps.nightly.outputs.should_skip != 'true' && 'true' || 'false') || steps.changes.outputs.changed }}
+      deps: ${{ github.event_name != 'schedule' && steps.deps_changes.outputs.deps || 'false' }}
       # On main pushes and full runs, replace Ubuntu Node 24 with Node 20 and 26.
       run_extra_node_versions: ${{ github.event_name == 'push' || github.event_name == 'schedule' || startsWith(github.event.pull_request.title, 'release:') || inputs.fullRun }}
       # Full 4x4 sweep (all 4 e2e scripts on all 4 legs): nightly, release PR, or manual fullRun.
@@ -85,6 +86,20 @@ jobs:
               - "!**/dictionary.txt"
               - "!website/**"
               - "!benchmarks/**"
+
+      # Separate step: `changes` uses `predicate-quantifier: 'every'` for
+      # exclusions, whereas `deps` needs the default `'some'` for inclusions.
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        if: github.event_name != 'schedule'
+        id: deps_changes
+        with:
+          filters: |
+            deps:
+              - "pnpm-lock.yaml"
+              - "pnpm-workspace.yaml"
+              - "**/package.json"
+              - ".npmrc"
+              - "patches/**"
 
   # ======== lint ========
   lint:
@@ -146,10 +161,12 @@ jobs:
         run: pnpm run check-unused
 
       - name: Check pnpm Dedupe
+        # Gate on dependency/lockfile changes so upstream npm releases do not break unrelated PRs.
         # Keep dedupe last: `pnpm dedupe --check` may leave pnpm's modules
         # state needing a reconcile. If another `pnpm run ...` follows it,
         # pnpm can enter its implicit install path and rerun lifecycle scripts
         # such as the root `prepare`.
+        if: needs.prepare.outputs.deps == 'true'
         run: pnpm dedupe --check --config.minimum-release-age=0
 
   # ======== ut ========
