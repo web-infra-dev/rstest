@@ -365,6 +365,7 @@ test('attaches Playwright trace artifacts to task.result.attachments', () => {
     id: 'test-1',
     name: 'trace test',
     retryCount: 0,
+    repeatCount: 0,
     meta: {},
   };
 

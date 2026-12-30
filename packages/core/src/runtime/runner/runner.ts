@@ -315,7 +315,7 @@ export class TestRunner {
       test: TestCase,
       parentHooks: ParentHooks,
       retryCount: number,
-      repeat: number,
+      repeatCount: number,
       hasRetry: boolean,
     ): Promise<RawTestResult> => {
       if (test.runMode === 'skip') {
@@ -355,7 +355,7 @@ export class TestRunner {
         // A retry or a repeat runs the same test again. Drop the snapshot state
         // of the previous attempt, so the snapshot counter restarts and
         // `toMatchSnapshot()` resolves to the same keys on every attempt.
-        if (retryCount > 0 || repeat > 0) {
+        if (retryCount > 0 || repeatCount > 0) {
           snapshotClient.clearTest(testPath, test.testId);
         }
 
@@ -380,6 +380,7 @@ export class TestRunner {
             snapshotClient.getSnapshotState(testPath),
             fixtureCleanups,
             retryCount,
+            repeatCount,
           );
         attemptHooks = currentAttempt;
         const { context } = attemptHooks;
@@ -587,6 +588,7 @@ export class TestRunner {
         const afterEachGroups = parentHooks.afterEachListeners;
 
         const testResult = result;
+        testResult.repeatCount = repeatCount;
         context.task.result = testResult;
         // Run this attempt's cleanups as the final group.
         for (let i = 0; i <= afterEachGroups.length; i++) {
@@ -1034,6 +1036,9 @@ export class TestRunner {
 
             result.duration = Math.round(monotonicNow() - start);
             result.retryCount = totalRetryCount;
+            if (result.status === 'skipped') {
+              delete result.repeatCount;
+            }
             if (result.status === 'passed' && retryErrors.length > 0) {
               result.retryErrors = retryErrors;
             }
@@ -1195,6 +1200,7 @@ export class TestRunner {
   private createTestContext(
     test: TestCase,
     retryCount: number,
+    repeatCount: number,
   ): { context: TestContext; attemptHooks: AttemptHookState } {
     const context = (() => {
       throw new Error('done() callback is deprecated, use promise instead');
@@ -1221,6 +1227,7 @@ export class TestRunner {
       filepath: this.nativeTestPath,
       projectRoot: this.nativeProjectRoot,
       retryCount,
+      repeatCount,
       get meta() {
         return (test.meta ??= {});
       },
@@ -1337,6 +1344,7 @@ export class TestRunner {
     snapshotState: SnapshotState,
     fixtureCleanups: (() => Promise<void>)[],
     retryCount: number,
+    repeatCount: number,
   ): { fixtureResolver: FixtureResolver; attemptHooks: AttemptHookState } {
     // @vitest/expect records soft failures on the test object; each attempt must
     // start clean because retry history is preserved separately in retryErrors.
@@ -1351,7 +1359,11 @@ export class TestRunner {
       rstestCurrentTestConcurrent: test.concurrent || test.inConcurrentScope,
     });
 
-    const { context, attemptHooks } = this.createTestContext(test, retryCount);
+    const { context, attemptHooks } = this.createTestContext(
+      test,
+      retryCount,
+      repeatCount,
+    );
     this._currentAttempt = attemptHooks;
     test.onFinished = attemptHooks.onFinished;
 
