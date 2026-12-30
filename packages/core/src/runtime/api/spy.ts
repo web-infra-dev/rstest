@@ -133,6 +133,32 @@ const createSpyState = (
 ) => {
   let creationOrder = 0;
   let callOrder = 0;
+  // Tracks which class implementation each mock used to construct a Promise so
+  // internal `then.call` observation lets `Symbol.species` construct derived
+  // instances without recursing, recording synthetic calls, or consuming `once`.
+  const promiseConstructors = new MockWeakMap<
+    object,
+    MockWeakMap<SpyEntry, FunctionLike>
+  >();
+  const activeClassBuilds: Array<{ entry: SpyEntry; impl: FunctionLike }> = [];
+  let observedPromise: object | undefined;
+
+  const recordPromiseConstructors = (built: object) => {
+    let constructors = promiseConstructors.get(built);
+    if (!constructors) {
+      constructors = new MockWeakMap();
+      promiseConstructors.set(built, constructors);
+    }
+    let childEntry: SpyEntry | undefined;
+    for (let i = activeClassBuilds.length - 1; i >= 0; i--) {
+      const frame = activeClassBuilds[i]!;
+      if (childEntry && spyEntries.get(frame.impl) !== childEntry) break;
+      if (!constructors.has(frame.entry)) {
+        constructors.set(frame.entry, frame.impl);
+      }
+      childEntry = frame.entry;
+    }
+  };
   // An overwritten property no longer keeps its spy alive, but its target
   // still needs the original descriptor until the spy is restored.
   const restoresByTarget = new MockWeakMap<object, Set<() => void>>();
@@ -715,6 +741,7 @@ const createSpyState = (
     }
 
     let classBuilder: ClassBuilder | undefined;
+    let observing = false;
     function ownsInstance(value: object): boolean {
       return classBuilder
         ? classBuilder.ownsInstance(value)
@@ -737,6 +764,17 @@ const createSpyState = (
     };
 
     function willCall(this: unknown, ...args: Parameters<T>) {
+      if (observedPromise && new.target) {
+        const constructors = promiseConstructors.get(observedPromise);
+        const speciesImpl = constructors?.get(entry);
+        if (constructors && speciesImpl) {
+          const derived = classBuilder!.build(speciesImpl, args, new.target);
+          if (!promiseConstructors.has(derived)) {
+            promiseConstructors.set(derived, constructors);
+          }
+          return derived as ReturnType<T>;
+        }
+      }
       // A call that settles after `mockClear` must not write into the new state.
       const mockState = history(true);
       const order = ++callOrder;
@@ -763,7 +801,14 @@ const createSpyState = (
               isolatePrototype: automockClass ? isolateMethods : undefined,
               ownsMockInstance,
             });
-            const built = classBuilder.build(impl, args, new.target);
+            activeClassBuilds[activeClassBuilds.length] = { entry, impl };
+            let built: object;
+            try {
+              built = classBuilder.build(impl, args, new.target);
+              if (isPromise(built)) recordPromiseConstructors(built);
+            } finally {
+              activeClassBuilds.length--;
+            }
             instance = built as ReturnType<T>;
             mockState.instances[callIndex] = built as ReturnType<T>;
             mockState.contexts[callIndex] = built as ThisParameterType<T>;
@@ -776,7 +821,7 @@ const createSpyState = (
         const isObject =
           (typeof result === 'object' && result !== null) ||
           typeof result === 'function';
-        if (isObject && isPromise(result)) {
+        if (isObject && !observing && isPromise(result)) {
           const then: unknown = Reflect.get(result, 'then');
           if (typeof then === 'function') {
             const { settledResults } = mockState;
@@ -787,12 +832,20 @@ const createSpyState = (
               settledResults[callIndex] = result;
               if (parentSettled) parentSettled[parentIndex] = result;
             };
-            void then.call(
-              result,
-              (value: Awaited<ReturnType<T>>) =>
-                settle({ type: 'fulfilled', value }),
-              (error: unknown) => settle({ type: 'rejected', value: error }),
-            );
+            const previousObserved = observedPromise;
+            observing = true;
+            observedPromise = result;
+            try {
+              void then.call(
+                result,
+                (value: Awaited<ReturnType<T>>) =>
+                  settle({ type: 'fulfilled', value }),
+                (error: unknown) => settle({ type: 'rejected', value: error }),
+              );
+            } finally {
+              observing = false;
+              observedPromise = previousObserved;
+            }
           }
         }
         mockState.results[callIndex] = {

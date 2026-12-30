@@ -3,6 +3,46 @@ import { MockWeakMap, MockWeakSet } from './mockRegistry';
 
 const { isPrototypeOf } = Object.prototype;
 
+// `Object` ignores its argument when `new.target !== Object`, treating it as a
+// subclass construction. Detect `%Object%` across realms via its intrinsic
+// prototype chain (`Object -> Function.prototype -> Object.prototype -> null`).
+const isObjectConstructor = (fn: unknown): boolean => {
+  if (fn === Object) return true;
+  if (typeof fn !== 'function') return false;
+  const proto: unknown = Object.getOwnPropertyDescriptor(
+    fn,
+    'prototype',
+  )?.value;
+  if (
+    typeof proto !== 'object' ||
+    proto === null ||
+    Object.getPrototypeOf(proto) !== null
+  ) {
+    return false;
+  }
+  const fnProto: unknown = Object.getPrototypeOf(fn);
+  return fnProto !== null && Object.getPrototypeOf(fnProto) === proto;
+};
+
+const isObjectPrototype = (value: object): boolean => {
+  if (value === Object.prototype) return true;
+  if (Object.getPrototypeOf(value) !== null) return false;
+  return isObjectConstructor(
+    Object.getOwnPropertyDescriptor(value, 'constructor')?.value,
+  );
+};
+
+// Checks whether `parent` defines `key` above `Object.prototype` so omitted
+// methods like `toString` or `valueOf` keep their auto-mocked fallback.
+const hasDefinedMember = (parent: object, key: PropertyKey): boolean => {
+  let current: object | null = parent;
+  while (current && !isObjectPrototype(current)) {
+    if (Object.hasOwn(current, key)) return true;
+    current = Object.getPrototypeOf(current) as object | null;
+  }
+  return false;
+};
+
 // Classes and built-in constructors have a read-only `prototype`, unlike plain
 // functions. This also recognizes a class from another realm.
 export const isClassConstructor = (fn: FunctionLike): boolean =>
@@ -51,7 +91,7 @@ export const createClassBuilder = ({
   const createPrototype = (parent: object): object => {
     const prototype: object = Object.create(parent);
     for (const key of Reflect.ownKeys(mock.prototype)) {
-      if (key in prototype) continue;
+      if (key === 'constructor' || hasDefinedMember(parent, key)) continue;
       Object.defineProperty(
         prototype,
         key,
@@ -136,7 +176,11 @@ export const createClassBuilder = ({
       let target = newTarget;
       if (root) {
         linkSubclass(root, isOriginal ? undefined : implementation);
-      } else if (isDirect && isOriginal) {
+      } else if (
+        isDirect &&
+        isOriginal &&
+        !isObjectConstructor(implementation)
+      ) {
         // Built-ins such as Promise create derived objects through `constructor`.
         // An assigned prototype can belong to a real class, so leave it alone.
         const owner = mock.prototype.constructor;
