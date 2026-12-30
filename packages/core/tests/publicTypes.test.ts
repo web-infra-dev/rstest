@@ -375,11 +375,29 @@ describe('public types and built-in reporter options', () => {
         let saved: SuiteContext | undefined;
         beforeAll((ctx) => {
           saved = ctx;
+          const project: string = ctx.project;
+          const name: string | undefined = ctx.name;
+          void project;
+          void name;
+          // @ts-expect-error SuiteContext does not expose tasks
+          void ctx.tasks;
         });
         return saved;
       }
       export const acceptSuiteContext = (ctx: SuiteContext): SuiteContext =>
         ctx;
+      export function readRuntimeMetadata(ctx: TestContext) {
+        const config = rs.getConfig();
+        const project: string = config.project;
+        const repeats: number | undefined = config.repeats;
+        const taskProject: string | undefined = ctx.task.project;
+        rs.setConfig({ repeats: 2 });
+        rs.setConfig({
+          // @ts-expect-error project is read-only and cannot be set via rs.setConfig
+          project: 'other',
+        });
+        return { project, repeats, taskProject };
+      }
       export function makeFakeTimerOpts(now: number) {
         const opts: NonNullable<Parameters<typeof rs.useFakeTimers>[0]> = {
           now,

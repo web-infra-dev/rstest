@@ -26,6 +26,30 @@ describe('rstest utilities per-file reset', () => {
     });
   });
 
+  it('exposes project and repeats in getConfig and restores repeats on resetConfig', async () => {
+    const rs = await createUtilities({
+      project: 'web',
+      runtimeConfig: { repeats: 2 },
+    });
+
+    expect(rs.getConfig()).toMatchObject({
+      project: 'web',
+      repeats: 2,
+    });
+
+    rs.setConfig({ repeats: 5 });
+    expect(rs.getConfig()).toMatchObject({
+      project: 'web',
+      repeats: 5,
+    });
+
+    rs.resetConfig();
+    expect(rs.getConfig()).toMatchObject({
+      project: 'web',
+      repeats: 2,
+    });
+  });
+
   it('preserves mocks on file initialization until VM disposal is requested', async () => {
     const rs = await createUtilities();
     const target = { method: () => 'original' };

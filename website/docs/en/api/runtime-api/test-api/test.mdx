@@ -577,6 +577,8 @@ export interface TestContext {
     id: string;
     /** Test name provided by the user. */
     name: string;
+    /** Name of the owning project when provided by the runner. Added in 1.0.2. */
+    project?: string;
     /** Absolute path of the current test file when provided by the runner. Added in 0.11.1. */
     filepath?: string;
     /** Absolute path of the current project's root directory when provided by the runner. Added in 0.11.1. */
@@ -608,6 +610,8 @@ export interface TestContext {
   ) => void;
 }
 ```
+
+`context.task.project` <ApiMeta sup addedVersion="1.0.2" /> holds the owning project name (matching `TestFileResult.project`).
 
 `context.task.retryCount` starts at `0` for the initial attempt, increments on each retry, and resets to `0` for each `repeats` run.
 

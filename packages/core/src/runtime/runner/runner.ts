@@ -270,7 +270,6 @@ export class TestRunner {
         passWithNoTests,
         allowOnly,
         retry,
-        repeats: defaultRepeats,
         maxConcurrency,
         bail,
         sequence,
@@ -837,6 +836,8 @@ export class TestRunner {
               // `ctx.filepath` is user-facing; expose the OS-native path
               // so it matches `__filename`/`import.meta.filename` (#1465).
               filepath: this.nativeTestPath,
+              project: test.project,
+              ...(test.name !== ROOT_SUITE_NAME && { name: test.name }),
               get meta() {
                 return (test.meta ??= {});
               },
@@ -946,7 +947,7 @@ export class TestRunner {
             // loop always runs at least once. Without this, an invalid
             // `repeats` value would silently report the case as skipped.
             const repeats = sanitizeAttemptCount(
-              test.repeats ?? defaultRepeats,
+              test.repeats ?? state.runtimeConfig.repeats,
             );
             let totalRetryCount = 0;
             // `retryErrors` aggregates every failed attempt across all
@@ -1224,6 +1225,7 @@ export class TestRunner {
     context.task = {
       id: test.testId,
       name: test.name,
+      project: test.project,
       filepath: this.nativeTestPath,
       projectRoot: this.nativeProjectRoot,
       retryCount,

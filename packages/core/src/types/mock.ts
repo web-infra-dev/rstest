@@ -65,6 +65,7 @@ type RuntimeOptions = Partial<
     | 'restoreMocks'
     | 'maxConcurrency'
     | 'retry'
+    | 'repeats'
   >
 >;
 
@@ -574,9 +575,13 @@ export interface RstestUtilities {
   setConfig: (config: RuntimeOptions) => void;
 
   /**
-   * get runtime config for the current test.
+   * Get runtime config for the current test.
    */
-  getConfig: () => RuntimeOptions & Pick<RuntimeConfig, 'expect'>;
+  getConfig: () => RuntimeOptions &
+    Pick<RuntimeConfig, 'expect'> & {
+      /** Name of the current project. */
+      project: string;
+    };
   /**
    * Returns the remaining time for the active test or hook operation.
    *

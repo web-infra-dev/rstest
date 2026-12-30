@@ -2,6 +2,8 @@
 description: Runtime utility functions provided by Rstest for stubbing environment variables and globals, updating runtime config, and polling async conditions.
 ---
 
+import { ApiMeta } from '@components/ApiMeta';
+
 # Utilities
 
 Runtime utilities on `rs` (`rstest`) for stubbing environment variables and globals, modifying runtime config, and polling async conditions.
@@ -119,12 +121,13 @@ type RuntimeOptions = {
   restoreMocks?: boolean;
   maxConcurrency?: number;
   retry?: number;
+  repeats?: number;
 };
 
 type SetConfig = (config: RuntimeOptions) => void;
 ```
 
-Updates the runtime configuration for the current test file.
+Updates the runtime configuration for the current test file. Supports `repeats` <ApiMeta sup addedVersion="1.0.2" />.
 
 ```ts
 rs.setConfig({ testTimeout: 1000, retry: 2 });
@@ -148,6 +151,7 @@ Resets runtime configuration fields modified by [`rs.setConfig`](#rssetconfig) b
 
 ```ts
 type GetConfig = () => RuntimeOptions & {
+  project: string;
   expect: {
     poll: {
       interval: number;
@@ -157,9 +161,7 @@ type GetConfig = () => RuntimeOptions & {
 };
 ```
 
-Returns the active runtime configuration for the current test file.
-
-The return value also includes a copy of the resolved `expect.poll` configuration. Mutating this copy does not affect runtime behavior.
+Returns the active runtime configuration for the current test file, including `repeats` <ApiMeta sup addedVersion="1.0.2" />, the current `project` name <ApiMeta sup addedVersion="1.0.2" /> (matching `TestFileResult.project`, such as formatted names in [Multi-browser reporting](/config/test/browser#multi-browser-reporting)), and a copy of the resolved `expect.poll` configuration. `project` cannot be changed via `rs.setConfig`, and mutating the returned object does not affect runtime behavior.
 
 ```ts
 const config = rs.getConfig();
