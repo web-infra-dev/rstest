@@ -63,6 +63,9 @@ import {
 const RealAbortController = AbortController;
 // Keep the await boundary between groups without creating a promise per empty group.
 const resolvedPromise = Promise.resolve();
+// Internal post-verdict cleanup seam for first-party integrations (such as
+// `@rstest/playwright`) that need final `task.result` after `test.fails` inversion.
+const ON_TEST_FINALIZED_SYMBOL = Symbol.for('rstest.test.onFinalized');
 
 const resolveRetryOptions = (
   retry: RetryOption | undefined,
@@ -140,7 +143,9 @@ type AttemptHookState = {
   context: TestContext;
   onFinished: OnTestFinishedHandler[];
   onFailed: OnTestFailedHandler[];
+  onFinalized: OnTestFinishedHandler[];
   tearingDown: boolean;
+  finalizing: boolean;
   closed: boolean;
 };
 
@@ -519,89 +524,49 @@ export class TestRunner {
               })
             : undefined;
 
-          if (test.fails) {
-            try {
-              if (runTest) {
-                await this.runWithActiveTimeout(test, runTest, () =>
-                  runTest(context),
-                );
-              }
-              this.afterRunTest(test);
-
+          try {
+            if (runTest) {
+              await this.runWithActiveTimeout(test, runTest, () =>
+                runTest(context),
+              );
+            }
+            this.afterRunTest(test);
+            result = {
+              testId: test.testId,
+              project,
+              parentNames: test.parentNames,
+              name: test.name,
+              status: 'passed' as const,
+              testPath,
+              meta: test.meta,
+            };
+          } catch (error) {
+            if (error instanceof TestSkipError) {
+              skipped = true;
+              result = skipResult();
+            } else {
               result = {
                 testId: test.testId,
+                project,
                 status: 'failed' as const,
                 parentNames: test.parentNames,
                 name: test.name,
-                testPath,
-                project,
-                meta: test.meta,
-                errors: [
-                  {
-                    message: 'Expect test to fail',
-                  },
-                ],
-              };
-            } catch (error) {
-              if (error instanceof TestSkipError) {
-                skipped = true;
-                result = skipResult();
-              } else {
-                result = {
-                  testId: test.testId,
-                  project,
-                  status: 'passed' as const,
-                  parentNames: test.parentNames,
-                  name: test.name,
-                  testPath,
-                  meta: test.meta,
-                };
-              }
-            }
-          } else {
-            try {
-              if (runTest) {
-                await this.runWithActiveTimeout(test, runTest, () =>
-                  runTest(context),
-                );
-              }
-              this.afterRunTest(test);
-              result = {
-                testId: test.testId,
-                project,
-                parentNames: test.parentNames,
-                name: test.name,
-                status: 'passed' as const,
+                // `expect.soft` failures recorded before the test threw are
+                // reported first, then the value it threw, as Vitest does.
+                errors: await formatTestErrors(
+                  error instanceof SoftAssertionErrors
+                    ? error.errors
+                    : [...(getSoftAssertionErrors(test) ?? []), error],
+                  test,
+                ),
                 testPath,
                 meta: test.meta,
               };
-            } catch (error) {
-              if (error instanceof TestSkipError) {
-                skipped = true;
-                result = skipResult();
-              } else {
-                result = {
-                  testId: test.testId,
-                  project,
-                  status: 'failed' as const,
-                  parentNames: test.parentNames,
-                  name: test.name,
-                  // `expect.soft` failures recorded before the test threw are
-                  // reported first, then the value it threw, as Vitest does.
-                  errors: await formatTestErrors(
-                    error instanceof SoftAssertionErrors
-                      ? error.errors
-                      : [...(getSoftAssertionErrors(test) ?? []), error],
-                    test,
-                  ),
-                  testPath,
-                  meta: test.meta,
-                };
-              }
             }
           }
         }
 
+        const testResult = result;
         let failureScreenshotCaptured = false;
         const captureFailedAttempt = async () => {
           if (failureScreenshotCaptured) return;
@@ -615,14 +580,39 @@ export class TestRunner {
             runMode: test.runMode,
             meta: test.meta,
             ...(hasRetry && { retryCount }),
-            ...(result?.errors && { errors: [...result.errors] }),
+            ...(testResult.errors && { errors: [...testResult.errors] }),
           });
           if (pending === false) return;
           // Latch before awaiting so parallel teardown errors only invoke the hook once.
           failureScreenshotCaptured = true;
           await pending;
         };
-        if (result?.status === 'failed') {
+        const shouldInvertFailure = () => Boolean(test.fails && !skipped);
+        const recordAttemptFailure = async (
+          error: unknown,
+          allowFailureCapture: boolean,
+        ) => {
+          testResult.status = 'failed';
+          testResult.errors ??= [];
+          testResult.errors.push(...(await formatTestError(error)));
+          context.task.result = testResult;
+          if (allowFailureCapture) {
+            await captureFailedAttempt();
+          }
+        };
+        const recordTeardownFailure = async (error: unknown) => {
+          if (error instanceof TestSkipError) {
+            if (testResult.status !== 'failed') {
+              skipped = true;
+              testResult.status = 'skipped';
+              context.task.result = testResult;
+            }
+            return;
+          }
+          await recordAttemptFailure(error, !shouldInvertFailure());
+        };
+
+        if (!shouldInvertFailure() && testResult.status === 'failed') {
           await captureFailedAttempt();
         }
 
@@ -633,7 +623,6 @@ export class TestRunner {
         }
         const afterEachGroups = parentHooks.afterEachListeners;
 
-        const testResult = result;
         testResult.repeatCount = repeatCount;
         context.task.result = testResult;
         // Run this attempt's cleanups as the final group.
@@ -656,15 +645,7 @@ export class TestRunner {
               ) {
                 return;
               }
-              testResult.status = 'failed';
-              testResult.errors ??= [];
-              testResult.errors.push(
-                ...(await formatTestError(hookResult.error)),
-              );
-              context.task.result = testResult;
-              if (!failureScreenshotCaptured) {
-                await captureFailedAttempt();
-              }
+              await recordTeardownFailure(hookResult.error);
               return hookResult.phase !== 'callback';
             },
           );
@@ -679,13 +660,7 @@ export class TestRunner {
             try {
               await fn();
             } catch (error) {
-              result.status = 'failed';
-              result.errors ??= [];
-              result.errors.push(...(await formatTestError(error)));
-              context.task.result = result;
-              if (!failureScreenshotCaptured) {
-                await captureFailedAttempt();
-              }
+              await recordTeardownFailure(error);
             }
           }
         } finally {
@@ -696,37 +671,67 @@ export class TestRunner {
           try {
             await this.runWithActiveTimeout(test, fn, () => fn(context));
           } catch (error) {
-            result.status = 'failed';
-            result.errors ??= [];
-            result.errors.push(...(await formatTestError(error)));
-            context.task.result = result;
-            if (!failureScreenshotCaptured) {
-              await captureFailedAttempt();
-            }
+            await recordTeardownFailure(error);
           }
         }
 
-        if (skipped) {
-          snapshotClient.skipTest(testPath, getTaskNameWithPrefix(test));
-        }
-
-        if (result.status === 'failed') {
-          for (const fn of [...attemptHooks.onFailed].reverse()) {
+        const onFailedListeners = attemptHooks.onFailed;
+        let onFailedRan = false;
+        const runOnFailedHooks = async () => {
+          if (onFailedRan) {
+            return;
+          }
+          onFailedRan = true;
+          for (const fn of [...onFailedListeners].reverse()) {
             try {
               await this.runWithActiveTimeout(test, fn, () => fn(context));
             } catch (error) {
-              result.errors ??= [];
-              result.errors.push(...(await formatTestError(error)));
-              if (!failureScreenshotCaptured) {
-                await captureFailedAttempt();
-              }
+              await recordTeardownFailure(error);
             }
           }
-          // should not be updated for snapshots that have not been run when the test run fails
+        };
+
+        if (testResult.status === 'failed') {
+          await runOnFailedHooks();
+        }
+
+        // Invert `test.fails` after teardown and `onTestFailed` so user hooks
+        // observe consistent raw status before the final attempt outcome.
+        if (shouldInvertFailure()) {
+          if (testResult.status === 'failed') {
+            testResult.status = 'passed';
+            delete testResult.errors;
+          } else {
+            testResult.status = 'failed';
+            testResult.errors = [{ message: 'Expect test to fail' }];
+            await captureFailedAttempt();
+          }
+          context.task.result = testResult;
+        }
+
+        // Run post-verdict internal cleanup hooks in LIFO order so resource
+        // teardown observes the final attempt status and errors.
+        attemptHooks.finalizing = true;
+        let finalizedFailed = false;
+        for (const fn of [...attemptHooks.onFinalized].reverse()) {
+          try {
+            await this.runWithActiveTimeout(test, fn, () => fn(context));
+          } catch (error) {
+            finalizedFailed = true;
+            await recordAttemptFailure(error, true);
+          }
+        }
+
+        if (finalizedFailed && !shouldInvertFailure()) {
+          await runOnFailedHooks();
+        }
+
+        if (skipped || testResult.status === 'failed') {
+          // should not be updated for snapshots that have not been run when the test run fails or is skipped
           snapshotClient.skipTest(testPath, getTaskNameWithPrefix(test));
         }
 
-        result.meta = test.meta;
+        testResult.meta = test.meta;
 
         // Close before async task cleanup so late callbacks on this attempt's
         // context are ignored immediately rather than racing with retries.
@@ -735,7 +740,7 @@ export class TestRunner {
         const cleanup = hooks.onTaskCleanup?.();
         if (cleanup) await cleanup;
 
-        return result;
+        return testResult;
       } finally {
         if (attemptHooks) {
           this.closeAttemptHooks(test, attemptHooks);
@@ -1225,6 +1230,7 @@ export class TestRunner {
     attempt.closed = true;
     attempt.onFinished.length = 0;
     attempt.onFailed.length = 0;
+    attempt.onFinalized.length = 0;
     if (test.onFinished === attempt.onFinished) {
       test.onFinished = [];
     }
@@ -1297,7 +1303,9 @@ export class TestRunner {
       context,
       onFinished: [],
       onFailed: [],
+      onFinalized: [],
       tearingDown: false,
+      finalizing: false,
       closed: false,
     };
     const abortController = new RealAbortController();
@@ -1323,6 +1331,10 @@ export class TestRunner {
         test.meta = cloneTaskMeta(value);
       },
     };
+    Object.defineProperty(context.task, ON_TEST_FINALIZED_SYMBOL, {
+      value: (fn: OnTestFinishedHandler, timeout?: number) =>
+        this.registerOnTestFinalized(attemptHooks, fn, timeout),
+    });
 
     Object.defineProperty(context, 'expect', {
       get: () => {
@@ -1425,6 +1437,26 @@ export class TestRunner {
         stackTraceError: new Error(SYNTHETIC_STACK_ERROR_MESSAGE),
       }),
     );
+  }
+
+  private registerOnTestFinalized(
+    attempt: AttemptHookState,
+    fn: OnTestFinishedHandler,
+    timeout?: number,
+  ): boolean {
+    if (attempt.closed || attempt.finalizing) {
+      return false;
+    }
+    attempt.onFinalized.push(
+      wrapTimeout({
+        name: 'test cleanup hook',
+        fn,
+        timeout: timeout ?? this.workerState!.runtimeConfig.hookTimeout,
+        onTimeout: (error) => this.abortContextSignal(attempt.context, error),
+        stackTraceError: new Error(SYNTHETIC_STACK_ERROR_MESSAGE),
+      }),
+    );
+    return true;
   }
 
   private beforeRunTest(
