@@ -31,15 +31,16 @@ describe('browser mode - watch', () => {
         '--browser.screenshotFailures=false',
       ],
     });
-    const ready = 'Waiting for file changes...';
+    // An unrelated rebuild can print the ready banner before this cycle ends.
+    const cycleFinished = /Test Files[\s\S]*Waiting for file changes\.\.\./;
     try {
-      await cli.waitForStdout(ready);
+      await cli.waitForStdout(cycleFinished);
       expect(cli.stdout).toContain('Test Files 2 passed');
 
       cli.resetStd();
       fs.delete(file);
       await cli.waitForStderr('Sequencing failed');
-      await cli.waitForStdout(ready);
+      await cli.waitForStdout(cycleFinished);
       expect(cli.stdout).toContain('Test Files 1 passed');
 
       cli.resetStd();
@@ -48,13 +49,13 @@ describe('browser mode - watch', () => {
         "import { test } from '@rstest/core'; test('restored', () => { throw new Error('restored failure') });",
       );
       await cli.waitForStderr('restored failure');
-      await cli.waitForStdout(ready);
+      await cli.waitForStdout(cycleFinished);
       expect(cli.stdout).toMatch(/Test Files\s+1 failed \| 1 passed/);
 
       cli.resetStd();
       cli.exec.process!.stdin!.write('f');
       await cli.waitForStderr('restored failure');
-      await cli.waitForStdout(ready);
+      await cli.waitForStdout(cycleFinished);
       expect(cli.stdout).toContain('another.test.ts');
     } finally {
       await killCliProcessTree(cli);
