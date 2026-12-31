@@ -1,0 +1,49 @@
+name: CI macOS
+
+on:
+  pull_request:
+    branches: [main]
+    types: [labeled]
+
+# Only join the PR-scoped concurrency group when `ci:macos` is present on an
+# open PR. PRs without `ci:macos` use a run-unique group with
+# `cancel-in-progress: false` so unrelated labeling never cancels an active run,
+# and the group stays separate from `test.yml` so labeling cannot cancel an
+# in-progress `Test` job.
+concurrency:
+  group: >-
+    ${{ github.event.pull_request.state == 'open' && contains(github.event.pull_request.labels.*.name, 'ci:macos')
+      && format('ci-macos-{0}', github.event.pull_request.number)
+      || format('ci-macos-noop-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event.pull_request.state == 'open' && contains(github.event.pull_request.labels.*.name, 'ci:macos') }}
+
+permissions:
+  contents: read
+
+env:
+  # Configure Node.js memory limit to 6GB (default GitHub Actions limit is 7GB)
+  NODE_OPTIONS: --max-old-space-size=6144
+
+jobs:
+  ci-macos:
+    # Gate on `contains(labels, 'ci:macos')` rather than `event.label.name == 'ci:macos'`:
+    # GitHub evaluates only the latest check suite per workflow, so skipping on an
+    # unrelated label while `ci:macos` is present would drop a failed `e2e-macos-24`
+    # from this workflow's latest suite and fall back to `Test`'s `skipped` check.
+    # The dynamic name also keeps PRs without `ci:macos` (e.g. `release:` PRs
+    # failing `e2e-macos-24` in `Test`) from emitting a `skipped` `e2e-macos-24`.
+    name: ${{ github.event.pull_request.state == 'open' && contains(github.event.pull_request.labels.*.name, 'ci:macos') && 'e2e-macos-24' || 'ci-macos-skip' }}
+    if: github.event.pull_request.state == 'open' && contains(github.event.pull_request.labels.*.name, 'ci:macos')
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 1
+
+      - name: Run E2E
+        uses: ./.github/actions/run-e2e
+        with:
+          node-version: '24'
+          run-secondary-modes: ${{ startsWith(github.event.pull_request.title, 'release:') }}
