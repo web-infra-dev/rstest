@@ -1318,6 +1318,105 @@ describe('initSpy spyOn on objects that report no property descriptor', () => {
       await window.happyDOM.close();
     }
   });
+
+  it('restores an inherited method when the Proxy refuses deletion', () => {
+    const proto = {
+      greet() {
+        return 'hi';
+      },
+    };
+    const createNonDeletingProxy = () =>
+      new Proxy(Object.create(proto) as { greet: () => string }, {
+        getOwnPropertyDescriptor: () => undefined,
+        deleteProperty: () => false,
+      });
+
+    const { spyOn, restoreAllSpies, isMockFunction } = initSpy();
+    const proxy = createNonDeletingProxy();
+
+    // Mocking twice with a wrapper calling the original must not recurse.
+    for (let i = 0; i < 2; i++) {
+      const original = proxy.greet.bind(proxy);
+      const spy = spyOn(proxy, 'greet').mockImplementation(() => original());
+      expect(proxy.greet()).toBe('hi');
+      expect(spy).toHaveBeenCalledTimes(1);
+      spy.mockRestore();
+      expect(proxy.greet).not.toBe(spy);
+      expect(isMockFunction(proxy.greet)).toBe(false);
+    }
+
+    // Repeated restore of an already-restored spy must not clobber a newer spy.
+    const first = spyOn(proxy, 'greet').mockReturnValue('first');
+    first.mockRestore();
+    const second = spyOn(proxy, 'greet').mockReturnValue('second');
+    first.mockRestore();
+    expect(proxy.greet).toBe(second);
+    expect(proxy.greet()).toBe('second');
+
+    restoreAllSpies();
+    expect(proxy.greet).not.toBe(second);
+    expect(isMockFunction(proxy.greet)).toBe(false);
+    expect(proxy.greet()).toBe('hi');
+
+    // VM-realm spies install realmSpy (entry.mock), not the host proxy.
+    const context = runInNewContext('globalThis', {}) as Record<
+      string,
+      unknown
+    >;
+    const vmSpy = initSpy(
+      () => '',
+      () => context,
+    );
+    const vmProxy = createNonDeletingProxy();
+    const realmSpy = vmSpy.spyOn(vmProxy, 'greet').mockReturnValue('vm');
+    expect(vmProxy.greet()).toBe('vm');
+    realmSpy.mockRestore();
+    expect(vmProxy.greet).not.toBe(realmSpy);
+    expect(vmSpy.isMockFunction(vmProxy.greet)).toBe(false);
+    expect(vmProxy.greet()).toBe('hi');
+  });
+
+  it('keeps an inherited fresh-closure getter intact when restoring a hidden-descriptor Proxy', () => {
+    const { spyOn } = initSpy();
+    const proto = {
+      get method() {
+        return () => 'hi';
+      },
+    };
+    const target = Object.create(proto) as { method: () => string };
+    const proxy = hideDescriptors(target);
+
+    const spy = spyOn(proxy, 'method');
+    expect(proxy.method()).toBe('hi');
+    expect(spy).toHaveBeenCalledTimes(1);
+
+    spy.mockRestore();
+    expect(Object.hasOwn(target, 'method')).toBe(false);
+    expect(proxy.method()).toBe('hi');
+  });
+
+  it("restores happy-dom's localStorage.getItem across repeated mocks that call the original", async () => {
+    const { Window } = await import('happy-dom');
+    const window = new Window();
+    try {
+      const { spyOn, isMockFunction } = initSpy();
+      const { localStorage } = window;
+
+      for (let i = 0; i < 2; i++) {
+        const original = localStorage.getItem.bind(localStorage);
+        const spy = spyOn(localStorage, 'getItem').mockImplementation((key) =>
+          original(key),
+        );
+        expect(localStorage.getItem('theme')).toBeNull();
+        expect(spy).toHaveBeenCalledTimes(1);
+        spy.mockRestore();
+        expect(localStorage.getItem).not.toBe(spy);
+        expect(isMockFunction(localStorage.getItem)).toBe(false);
+      }
+    } finally {
+      await window.happyDOM.close();
+    }
+  });
 });
 
 describe('initSpy spyOn and inherited getters', () => {

@@ -506,7 +506,9 @@ const createSpyState = (
     // A normal object that inherits the method gets an own copy from tinyspy,
     // so its descriptor is readable now. Only when it is still missing does
     // the object hide its descriptors: tinyspy then treats the property as
-    // inherited and its restore deletes it, so put the original back.
+    // inherited and its restore deletes it, which either removes an own method
+    // or leaves the spy in place if the Proxy rejects deletion (e.g. happy-dom
+    // Storage), so put the original back in both cases.
     const hasHiddenDescriptor =
       reportsNoDescriptor &&
       Object.getOwnPropertyDescriptor(obj!, propertyName) === undefined;
@@ -514,7 +516,10 @@ const createSpyState = (
       const tinyspyRestore = restore;
       restore = () => {
         tinyspyRestore();
-        if (!Reflect.has(obj!, propertyName)) {
+        if (
+          !Reflect.has(obj!, propertyName) ||
+          Reflect.get(obj!, propertyName) === entry.mock
+        ) {
           // tinyspy already read the original while installing the spy.
           Object.defineProperty(obj!, propertyName, {
             value: spyState.getOriginal(),
