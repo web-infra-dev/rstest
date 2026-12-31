@@ -73,7 +73,7 @@ export const createMockRuntimePlugin = (
     api.modifyBundlerChain((chain) => {
       chain.module
         .rule('rstest-mock-module-doppelgangers')
-        .test(/\.(?:js|jsx|mjs|cjs|ts|tsx|mts|cts)$/)
+        .test(/\.(?:js|jsx|mjs|cjs|ts|tsx|mts|cts|json)$/)
         .with({ rstest: 'importActual' })
         .use('import-actual-loader')
         .loader(path.resolve(__dirname, './importActualLoader.mjs'))

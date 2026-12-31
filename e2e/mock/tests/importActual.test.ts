@@ -3,6 +3,8 @@ import axiosActual from 'axios' with { rstest: 'importActual' };
 import axios from 'axios';
 import { b as bActual } from '../src/b' with { rstest: 'importActual' };
 import { b } from '../src/b';
+import dataActual from '../src/data.json' with { rstest: 'importActual' };
+import data from '../src/data.json';
 
 // #region axios
 rs.mock('axios');
@@ -11,6 +13,7 @@ afterAll(() => {
   rs.doUnmock('../src/b');
   rs.doUnmock('../src/c');
   rs.doUnmock('../src/d');
+  rs.doUnmock('../src/data.json');
 });
 
 it('mocked axios (axios is externalized)', async () => {
@@ -54,6 +57,24 @@ it('use `rs.importActual` to import actual ../src/b', async () => {
   const { b: bRsActual } =
     await rs.importActual<typeof import('../src/b')>('../src/b');
   expect(bRsActual).toBe(2);
+});
+// #endregion
+
+// #region ../src/data.json
+rs.mock('../src/data.json', () => {
+  return { ...dataActual, a: 100 };
+});
+
+it('mocked ../src/data.json keeps actual values via `importActual`', async () => {
+  expect(data.a).toBe(100);
+  expect(data.b).toBe(2);
+  expect(dataActual).toEqual({ a: 1, b: 2 });
+
+  const actual =
+    await rs.importActual<typeof import('../src/data.json')>(
+      '../src/data.json',
+    );
+  expect(actual).toEqual({ a: 1, b: 2 });
 });
 // #endregion
 
