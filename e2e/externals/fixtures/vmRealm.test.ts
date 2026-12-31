@@ -8,6 +8,8 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 // @ts-expect-error: the package is copied into node_modules by the e2e harness
 import * as vmExternal from 'test-vm-external/index.mjs';
+// @ts-ignore: the package is copied into node_modules by the e2e harness
+import externalJson, { label } from 'test-vm-external/data.json';
 
 const {
   verifyCompositeFileSystem,
@@ -232,6 +234,8 @@ it('executes external modules in the test VM realm', async () => {
     wasm: 42,
     wasmFunction: true,
   });
+  expect(label).toBe('external-json');
+  expect(externalJson).toBe(vmExternal.getMetadata());
   // Callback arguments and synchronous native throws retain their host realm.
   await expect(verifyBuiltinCallback()).resolves.toEqual({
     isVmError: false,
