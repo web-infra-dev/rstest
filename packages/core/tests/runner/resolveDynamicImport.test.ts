@@ -298,6 +298,110 @@ describe('VM bundled dynamic import adaptation', () => {
     });
   });
 
+  it.each(['bundled-first', 'external-first'] as const)(
+    'exposes named JSON exports on VM links (%s) without leaking to external JSON imports',
+    async (order) => {
+      const { getVmExternalModules } = await loadVmExternalModules();
+      const context = createContext({});
+      const loader = getVmExternalModules(context);
+      await withTempDir('rstest-json-link-', async (dir) => {
+        const modulePath = pathToFileURL(join(dir, 'data.json')).href;
+        writeFileSync(join(dir, 'data.json'), '{"greeting":"Hello"}');
+
+        const loadExternal = () =>
+          loader.import(modulePath, true, false, { type: 'json' });
+        const external =
+          order === 'external-first' ? await loadExternal() : undefined;
+
+        const linked = await finalizeDynamicImport({
+          modulePath,
+          importAttributes: {},
+          interopDefault: true,
+          returnModule: true,
+          vmContext: context,
+        });
+        const linkedAgain = await finalizeDynamicImport({
+          modulePath,
+          importAttributes: {},
+          interopDefault: true,
+          returnModule: true,
+          vmContext: context,
+        });
+
+        const externalNamespace = Object(external ?? (await loadExternal()));
+
+        expect(linkedAgain).toBe(linked);
+        expect(Object.keys(linked.namespace).sort()).toEqual([
+          'default',
+          'greeting',
+        ]);
+        expect(linked.namespace.greeting).toBe('Hello');
+        expect(linked.namespace.default).toBe(externalNamespace.default);
+        expect(Object.keys(externalNamespace)).toEqual(['default']);
+        await expect(
+          loader.import(modulePath, true, false),
+        ).rejects.toMatchObject({
+          code: 'ERR_IMPORT_ATTRIBUTE_MISSING',
+        });
+      });
+    },
+  );
+
+  it.each(['native', 'vm'] as const)(
+    'preserves array own properties and null default on %s JSON links',
+    async (mode) => {
+      const vmContext = mode === 'vm' ? createContext({}) : undefined;
+      await withTempDir(`rstest-json-${mode}-`, async (dir) => {
+        const arrayPath = pathToFileURL(join(dir, 'array.json')).href;
+        writeFileSync(join(dir, 'array.json'), '["a","b"]');
+        const nullPath = pathToFileURL(join(dir, 'null.json')).href;
+        writeFileSync(join(dir, 'null.json'), 'null');
+
+        const arrayLinked = await finalizeDynamicImport({
+          modulePath: arrayPath,
+          importAttributes: {},
+          interopDefault: true,
+          returnModule: true,
+          vmContext,
+        });
+        expect(Object.keys(arrayLinked.namespace).sort()).toEqual([
+          '0',
+          '1',
+          'default',
+          'length',
+        ]);
+        expect(arrayLinked.namespace.length).toBe(2);
+        expect(arrayLinked.namespace[0]).toBe('a');
+        expect(arrayLinked.namespace[1]).toBe('b');
+        expect(arrayLinked.namespace.default).toEqual(['a', 'b']);
+
+        if (vmContext) {
+          const { getVmExternalModules } = await loadVmExternalModules();
+          const external = Object(
+            await getVmExternalModules(vmContext).import(
+              arrayPath,
+              true,
+              false,
+              { type: 'json' },
+            ),
+          );
+          expect(arrayLinked.namespace.default).toBe(external.default);
+          expect(Object.keys(external)).toEqual(['default']);
+        }
+
+        const nullLinked = await finalizeDynamicImport({
+          modulePath: nullPath,
+          importAttributes: {},
+          interopDefault: true,
+          returnModule: true,
+          vmContext,
+        });
+        expect(Object.keys(nullLinked.namespace)).toEqual(['default']);
+        expect(nullLinked.namespace.default).toBeNull();
+      });
+    },
+  );
+
   it.each([true, false])(
     'preserves CJS graph exports with interopDefault %s',
     async (interopDefault) => {

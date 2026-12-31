@@ -147,8 +147,9 @@ export const createVmContextCache = <T>(): VmContextCache<T> => {
 // per resolved id structurally eliminates the race (mirrors vitest#7741).
 const syntheticModuleCache = createVmContextCache<vm.SyntheticModule>();
 
-// The bundled module record changes on re-mock and is unique to its VM realm.
-const mockSyntheticModules = new WeakMap<object, vm.SyntheticModule>();
+// Keyed per-object entries (re-mockable module records and adapted VM JSON
+// namespaces) stay separate from the path-keyed canonical module cache.
+const keyedSyntheticModules = new WeakMap<object, vm.SyntheticModule>();
 
 export const getOrCreateSyntheticModule = (
   something: Record<string, any>,
@@ -156,11 +157,11 @@ export const getOrCreateSyntheticModule = (
   defaultExport?: unknown,
   context?: vm.Context,
   moduleExports?: { value: unknown },
-  mockRecord?: object,
+  cacheKey?: object,
 ): vm.SyntheticModule => {
   const cache = syntheticModuleCache.get(context);
-  const cached = mockRecord
-    ? mockSyntheticModules.get(mockRecord)
+  const cached = cacheKey
+    ? keyedSyntheticModules.get(cacheKey)
     : cache.get(resolvedId);
   if (cached) {
     return cached;
@@ -175,9 +176,11 @@ export const getOrCreateSyntheticModule = (
     ...namedKeys,
     ...(moduleExports ? ['module.exports'] : []),
   ];
-  const resolvedDefault = hasDefault
-    ? (defaultExport ?? something.default)
-    : undefined;
+  let resolvedDefault: unknown;
+  if (hasDefault) {
+    resolvedDefault =
+      defaultExport !== undefined ? defaultExport : something.default;
+  }
 
   const syntheticModule = new vm.SyntheticModule(
     exports,
@@ -199,7 +202,7 @@ export const getOrCreateSyntheticModule = (
     },
   );
 
-  if (mockRecord) mockSyntheticModules.set(mockRecord, syntheticModule);
+  if (cacheKey) keyedSyntheticModules.set(cacheKey, syntheticModule);
   else cache.set(resolvedId, syntheticModule);
   return syntheticModule;
 };
@@ -220,7 +223,7 @@ export const asModule = async (
   resolvedId: string,
   defaultExport?: unknown,
   context?: vm.Context,
-  mockRecord?: object,
+  cacheKey?: object,
 ): Promise<vm.SyntheticModule> => {
   const syntheticModule = getOrCreateSyntheticModule(
     something,
@@ -228,7 +231,7 @@ export const asModule = async (
     defaultExport,
     context,
     undefined,
-    mockRecord,
+    cacheKey,
   );
   if (syntheticModule.status === 'unlinked') {
     await syntheticModule.link(() => {

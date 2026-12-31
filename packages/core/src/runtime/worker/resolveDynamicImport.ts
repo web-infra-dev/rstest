@@ -263,27 +263,30 @@ export const finalizeDynamicImport = async ({
   const vmModules = vmContext
     ? (await loadVmExternalModules()).getVmExternalModules(vmContext)
     : undefined;
+  const returnVmModule = Boolean(vmModules && returnModule && !isJson);
   const importedModule = vmModules
     ? await vmModules.import(
         modulePath,
         interopDefault,
-        returnModule === true,
+        returnVmModule,
         resolvedAttributes,
       )
     : await import(modulePath, { with: resolvedAttributes });
 
   // VM link callbacks must retain the canonical module and its graph identity.
-  // Bundled import() values use the same compatibility view as native pools.
-  if (vmModules && returnModule) return importedModule;
+  // Bundled JSON links still expose top-level properties like native pools,
+  // cached separately so external-to-external JSON keeps its default-only graph.
+  if (returnVmModule) return importedModule;
 
   if (isJson) {
     // `await import(jsonPath)` should return `{ default: jsonExports, ...jsonExports }`.
     return returnModule
       ? asModule(
-          importedModule.default,
+          Object(importedModule.default),
           modulePath,
           importedModule.default,
           vmContext,
+          vmModules ? importedModule : undefined,
         )
       : withDefaultExport(importedModule.default);
   }

@@ -34,6 +34,7 @@ const requiredMetadata = require('./data.json');
 const commonJsPaths = require('./path-helper.cjs');
 
 export const loadRstest = () => import('@rstest/core');
+export const getMetadata = () => metadata;
 
 export const inspectCreateRequireParent = () => {
   const child = require('./bundle-child.cjs');

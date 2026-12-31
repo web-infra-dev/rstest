@@ -8,6 +8,6 @@ export default defineConfig({
   },
   output: {
     bundleDependencies: true,
-    externals: ['test-vm-external/index.mjs'],
+    externals: ['test-vm-external/index.mjs', 'test-vm-external/data.json'],
   },
 });
