@@ -2,6 +2,7 @@ name: '🐞 Bug Report'
 description: Report a Bug to Rstest
 title: '[Bug]: '
 type: Bug
+labels: ['needs:triage']
 body:
   - type: markdown
     attributes:
@@ -37,7 +38,7 @@ body:
     id: repro
     attributes:
       label: Reproduce link
-      description: 'Please provide a simplest reproduction of the problem (minimal demo without redundant dependencies). You can create it on CodePen ([<kbd>⌘</kbd>Click here to open the template](https://codepen.io/Justineo/pen/yLbxxOR)), or provide the URL of the project:'
+      description: 'Please provide a minimal reproduction of the problem (without redundant dependencies). You can create one with the [StackBlitz template](https://stackblitz.com/~/github.com/rstackjs/rstest-stackblitz-example), or provide the URL of a minimal GitHub repository:'
       placeholder: paste link here
     validations:
       required: true
@@ -49,7 +50,7 @@ body:
       description: Please provide the simplest steps so that we can quickly reproduce the problem.
       placeholder: |
         for example:
-        1. execute `pnpm dev`
+        1. execute `pnpm test`
         2. find the error message in the console
     validations:
       required: true
