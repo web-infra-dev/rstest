@@ -34,12 +34,17 @@ body:
     validations:
       required: true
 
-  - type: input
+  - type: textarea
     id: repro
     attributes:
-      label: Reproduce link
-      description: 'Please provide a minimal reproduction of the problem (without redundant dependencies). You can create one with the [StackBlitz template](https://stackblitz.com/~/github.com/rstackjs/rstest-stackblitz-example), or provide the URL of a minimal GitHub repository:'
-      placeholder: paste link here
+      label: Reproduction
+      description: 'Please provide a minimal reproduction of the problem (without redundant dependencies). You can share a link using the [StackBlitz template](https://stackblitz.com/~/github.com/rstackjs/rstest-stackblitz-example) or a minimal GitHub repository, or paste a minimal self-contained code snippet (using code fences) if the bug is straightforward to reproduce.'
+      placeholder: |
+        Paste a reproduction link (StackBlitz or GitHub repo), or a minimal code snippet:
+
+        ```ts
+        // minimal reproduction
+        ```
     validations:
       required: true
 
