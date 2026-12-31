@@ -14,6 +14,7 @@ import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import vm from 'node:vm';
 import { asModule } from '../../src/runtime/worker/interop';
+import { RSTEST_REGISTER_MOCK_LOOKUP } from '../../src/runtime/worker/runtimeHooks';
 import {
   appendSourceURL,
   clearModuleCache,
@@ -2485,5 +2486,312 @@ describe('loadEsModule', () => {
         process.versions.bun = originalBunVersion;
       }
     }
+  });
+
+  describe('staggered external linking', () => {
+    const withTempFiles = async (
+      prefix: string,
+      files: Record<string, string>,
+      run: (file: (name: string) => string) => Promise<void>,
+    ) => {
+      const directory = mkdtempSync(join(tmpdir(), prefix));
+      try {
+        for (const [name, content] of Object.entries(files)) {
+          writeFileSync(join(directory, name), content);
+        }
+        await run((name) => join(directory, name));
+      } finally {
+        rmSync(directory, { recursive: true, force: true });
+      }
+    };
+
+    it.for(['esm-first', 'cjs-first'] as const)(
+      'avoids require(esm) race across 3+ sibling externals in %s order',
+      async (order) => {
+        await withTempFiles(
+          `rstest-require-esm-${order}-`,
+          {
+            'first.mjs': "export const first = 'ok';\n",
+            'shared.mjs': `export const marker = { order: ${JSON.stringify(order)} };\n`,
+            'esm-consumer.mjs':
+              "import { marker } from './shared.mjs';\nexport const fromEsm = marker;\n",
+            'cjs-consumer.cjs':
+              "const { marker } = require('./shared.mjs');\nmodule.exports = { fromCjs: marker };\n",
+          },
+          async (file) => {
+            const imports =
+              order === 'esm-first'
+                ? [
+                    `import { first } from ${JSON.stringify(file('first.mjs'))};`,
+                    `import { fromEsm } from ${JSON.stringify(file('esm-consumer.mjs'))};`,
+                    `import cjs from ${JSON.stringify(file('cjs-consumer.cjs'))};`,
+                  ]
+                : [
+                    `import { first } from ${JSON.stringify(file('first.mjs'))};`,
+                    `import cjs from ${JSON.stringify(file('cjs-consumer.cjs'))};`,
+                    `import { fromEsm } from ${JSON.stringify(file('esm-consumer.mjs'))};`,
+                  ];
+
+            const mod = await loadModule({
+              codeContent: [
+                ...imports,
+                'export default { first, fromEsm, fromCjs: cjs.fromCjs };',
+              ].join('\n'),
+              distPath: `/virtual/dist/require-esm-${order}.mjs`,
+              testPath: __filename,
+              rstestContext: {},
+              assetFiles: {},
+              interopDefault: true,
+            });
+
+            expect(mod.default.first).toBe('ok');
+            expect(mod.default.fromEsm).toBe(mod.default.fromCjs);
+            expect(mod.default.fromEsm.order).toBe(order);
+          },
+        );
+      },
+    );
+
+    it('avoids require(esm) race when CJS consumer is loaded transitively through an ESM external', async () => {
+      await withTempFiles(
+        'rstest-require-esm-transitive-',
+        {
+          'shared.mjs': "export const shared = { source: 'transitive' };\n",
+          'middle.mjs': "export { shared } from './shared.mjs';\n",
+          'esm-a.mjs':
+            "import { shared } from './middle.mjs';\nexport const fromA = shared;\n",
+          'cjs-dep.cjs':
+            "const { shared } = require('./shared.mjs');\nmodule.exports = { shared };\n",
+          'esm-b.mjs':
+            "import cjsDep from './cjs-dep.cjs';\nexport const fromB = cjsDep.shared;\n",
+        },
+        async (file) => {
+          const mod = await loadModule({
+            codeContent: [
+              `import { fromA } from ${JSON.stringify(file('esm-a.mjs'))};`,
+              `import { fromB } from ${JSON.stringify(file('esm-b.mjs'))};`,
+              'export default { fromA, fromB };',
+            ].join('\n'),
+            distPath: '/virtual/dist/require-esm-transitive.mjs',
+            testPath: __filename,
+            rstestContext: {},
+            assetFiles: {},
+            interopDefault: true,
+          });
+
+          expect(mod.default.fromA).toBe(mod.default.fromB);
+          expect(mod.default.fromA.source).toBe('transitive');
+        },
+      );
+    });
+
+    it('does not deadlock cooperative sibling external top-level await', async () => {
+      await withTempFiles(
+        'rstest-sibling-tla-',
+        {
+          'gate.mjs': [
+            'let release;',
+            'export const gate = new Promise((resolve) => {',
+            '  release = resolve;',
+            '});',
+            "export const openGate = () => release('opened');",
+          ].join('\n'),
+          'waiter.mjs': [
+            "import { gate } from './gate.mjs';",
+            'let timer;',
+            'export const result = await Promise.race([',
+            '  gate,',
+            '  new Promise((_, reject) => {',
+            "    timer = setTimeout(() => reject(new Error('sibling TLA deadlocked')), 2_000);",
+            '  }),',
+            ']).finally(() => clearTimeout(timer));',
+          ].join('\n'),
+          'opener.mjs': [
+            "import { openGate } from './gate.mjs';",
+            'openGate();',
+            'export const opened = true;',
+          ].join('\n'),
+        },
+        async (file) => {
+          const mod = await loadModule({
+            codeContent: [
+              `import { result } from ${JSON.stringify(file('waiter.mjs'))};`,
+              `import { opened } from ${JSON.stringify(file('opener.mjs'))};`,
+              'export default { result, opened };',
+            ].join('\n'),
+            distPath: '/virtual/dist/sibling-tla.mjs',
+            testPath: __filename,
+            rstestContext: {},
+            assetFiles: {},
+            interopDefault: false,
+          });
+
+          expect(mod.default).toEqual({ result: 'opened', opened: true });
+        },
+      );
+    });
+
+    it('avoids require(esm) race across sibling and nested local chunks', async () => {
+      await withTempFiles(
+        'rstest-cross-chunk-race-',
+        {
+          'shared.mjs': "export const marker = { scope: 'cross-chunk' };\n",
+          'esm-consumer.mjs':
+            "import { marker } from './shared.mjs';\nexport const fromEsm = marker;\n",
+          'cjs-consumer.cjs':
+            "const { marker } = require('./shared.mjs');\nmodule.exports = { fromCjs: marker };\n",
+        },
+        async (file) => {
+          const mod = await loadModule({
+            codeContent: [
+              "import { fromEsm } from './nested/esm-chunk.mjs';",
+              "import { fromCjs } from './nested/cjs-chunk.mjs';",
+              'export default { fromEsm, fromCjs };',
+            ].join('\n'),
+            distPath: '/virtual/dist/cross-chunk-entry.mjs',
+            testPath: __filename,
+            rstestContext: {},
+            assetFiles: {
+              '/virtual/dist/nested/esm-chunk.mjs':
+                "export { fromEsm } from './esm-leaf.mjs';\n",
+              '/virtual/dist/nested/esm-leaf.mjs': `export { fromEsm } from ${JSON.stringify(file('esm-consumer.mjs'))};\n`,
+              '/virtual/dist/nested/cjs-chunk.mjs': [
+                `import cjs from ${JSON.stringify(file('cjs-consumer.cjs'))};`,
+                'export const fromCjs = cjs.fromCjs;',
+              ].join('\n'),
+            },
+            interopDefault: true,
+          });
+
+          expect(mod.default.fromEsm).toBe(mod.default.fromCjs);
+          expect(mod.default.fromEsm.scope).toBe('cross-chunk');
+        },
+      );
+    });
+
+    it('keeps static imports actual and preserves dynamic mock and importActual behavior', async () => {
+      await withTempFiles(
+        'rstest-mock-import-actual-',
+        {
+          'shared.mjs': "export const value = 'actual';\n",
+          'esm-consumer.mjs':
+            "import { value } from './shared.mjs';\nexport const label = value;\n",
+          'cjs-consumer.cjs':
+            "const { value } = require('./shared.mjs');\nmodule.exports = { label: value };\n",
+        },
+        async (file) => {
+          const esmPath = file('esm-consumer.mjs');
+          const runtimeDistPath = '/virtual/dist/mock-runtime.mjs';
+
+          await loadModule({
+            codeContent: [
+              `import.meta[${JSON.stringify(RSTEST_REGISTER_MOCK_LOOKUP)}]((request) => {`,
+              `  if (request === ${JSON.stringify(esmPath)}) {`,
+              "    return { exports: { __esModule: true, label: 'mocked' }, record: {} };",
+              '  }',
+              '});',
+              'export {};',
+            ].join('\n'),
+            distPath: runtimeDistPath,
+            runtimeDistPath,
+            testPath: __filename,
+            rstestContext: {},
+            assetFiles: {},
+            interopDefault: true,
+          });
+
+          const mod = await loadModule({
+            codeContent: [
+              `import { label as staticActual } from ${JSON.stringify(esmPath)} with { rstest: 'importActual' };`,
+              `import cjs from ${JSON.stringify(file('cjs-consumer.cjs'))};`,
+              `const dynamicMocked = await import(${JSON.stringify(esmPath)});`,
+              `const dynamicActual = await import(${JSON.stringify(esmPath)}, { with: { rstest: 'importActual' } });`,
+              'export default {',
+              '  staticActual,',
+              '  fromCjs: cjs.label,',
+              '  dynamicMocked: dynamicMocked.label,',
+              '  dynamicActual: dynamicActual.label,',
+              '};',
+            ].join('\n'),
+            distPath: '/virtual/dist/mock-entry.mjs',
+            runtimeDistPath,
+            testPath: __filename,
+            rstestContext: {},
+            assetFiles: {},
+            interopDefault: true,
+          });
+
+          expect(mod.default).toEqual({
+            staticActual: 'actual',
+            fromCjs: 'actual',
+            dynamicMocked: 'mocked',
+            dynamicActual: 'actual',
+          });
+        },
+      );
+    });
+
+    it('does not stall subsequent siblings or emit unhandled rejections when an earlier external fails', async () => {
+      const unhandled: unknown[] = [];
+      const onUnhandled = (reason: unknown) => {
+        unhandled.push(reason);
+      };
+      let resolveSibling!: () => void;
+      const siblingLoaded = new Promise<void>((resolve) => {
+        resolveSibling = resolve;
+      });
+      const g = globalThis as Record<string, unknown>;
+      g.__onSiblingLoaded = resolveSibling;
+      process.on('unhandledRejection', onUnhandled);
+
+      try {
+        await withTempFiles(
+          'rstest-external-reject-',
+          {
+            'failing.mjs': "throw new Error('external boom');\n",
+            'sibling.mjs':
+              "globalThis.__onSiblingLoaded?.();\nexport const ok = 'ok';\n",
+          },
+          async (file) => {
+            await expect(
+              loadModule({
+                codeContent: [
+                  `import ${JSON.stringify(file('failing.mjs'))};`,
+                  `import ${JSON.stringify(file('missing.mjs'))};`,
+                  `import ${JSON.stringify(file('sibling.mjs'))};`,
+                  'export default true;',
+                ].join('\n'),
+                distPath: '/virtual/dist/failing-entry.mjs',
+                testPath: __filename,
+                rstestContext: {},
+                assetFiles: {},
+                interopDefault: false,
+              }),
+            ).rejects.toThrow(/external boom|missing\.mjs/);
+
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            await Promise.race([
+              siblingLoaded,
+              new Promise((_, reject) => {
+                timer = setTimeout(
+                  () =>
+                    reject(
+                      new Error('subsequent sibling stalled after failure'),
+                    ),
+                  2_000,
+                );
+              }),
+            ]).finally(() => clearTimeout(timer));
+
+            // Flush a turn so Node emits any delayed unhandledRejection events.
+            await new Promise((resolve) => setImmediate(resolve));
+            expect(unhandled).toEqual([]);
+          },
+        );
+      } finally {
+        process.off('unhandledRejection', onUnhandled);
+        delete g.__onSiblingLoaded;
+      }
+    });
   });
 });

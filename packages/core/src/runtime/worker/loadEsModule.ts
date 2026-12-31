@@ -100,6 +100,7 @@ const defineRstestDynamicImport =
     runtimeDistPath,
     vmContext,
     cacheCompilation,
+    scheduleExternalImport,
   }: {
     esmMode: EsmMode;
     assetFiles: AssetFiles;
@@ -111,6 +112,7 @@ const defineRstestDynamicImport =
     interopDefault: boolean;
     vmContext?: vm.Context;
     cacheCompilation: boolean;
+    scheduleExternalImport?: <T>(start: () => Promise<T>) => Promise<T>;
   }) =>
   async (
     specifier: string,
@@ -184,21 +186,30 @@ const defineRstestDynamicImport =
       }
     }
 
-    return finalizeDynamicImport({
-      modulePath: resolveImportSpecifier({
-        specifier,
-        origin,
-        testPath,
-        vmContext,
-      }),
-      importAttributes,
-      interopDefault,
-      returnModule,
+    const modulePath = resolveImportSpecifier({
+      specifier,
+      origin,
+      testPath,
       vmContext,
     });
+    const finalize = () =>
+      finalizeDynamicImport({
+        modulePath,
+        importAttributes,
+        interopDefault,
+        returnModule,
+        vmContext,
+      });
+    return scheduleExternalImport && modulePath.startsWith('file:')
+      ? scheduleExternalImport(finalize)
+      : finalize();
   };
 
 const esmCaches = createVmContextCache<SourceTextModule>();
+
+// Capture before tests can stub process.nextTick without loading node:process
+// as an ESM builtin (syncBuiltinESMExports would otherwise retain VM guards).
+const nativeNextTick = process.nextTick.bind(process);
 
 // Cache only V8's parse/compile metadata; SourceTextModule instances remain
 // tied to the VM context that evaluated them.
@@ -382,23 +393,44 @@ export const loadModule = async ({
   if (esmMode === EsmMode.Unlinked) return esm;
 
   if (esm.status === 'unlinked') {
-    await esm.link((specifier, referencingModule, extra) =>
-      defineRstestDynamicImport({
+    let scheduleExternalImport:
+      (<T>(start: () => Promise<T>) => Promise<T>) | undefined;
+    if (!vmContext && !isBun()) {
+      // vm.SourceTextModule.link() invokes callbacks concurrently; stagger
+      // native file: external starts by one nextTick so sync link/instantiate
+      // microtasks finish before a sibling CJS external can require() a shared
+      // ES module.
+      let turn = Promise.resolve();
+      scheduleExternalImport = async <T>(start: () => Promise<T>) => {
+        const current = turn;
+        turn = current.then(
+          () => new Promise<void>((resolve) => nativeNextTick(resolve)),
+        );
+        await current;
+        return start();
+      };
+    }
+
+    await esm.link((specifier, referencingModule, extra) => {
+      const referencingDistPath =
+        referencingModule.identifier || distPath || testPath;
+      return defineRstestDynamicImport({
         assetFiles,
         testPath,
-        distPath: distPath || testPath,
+        distPath: referencingDistPath,
         runtimeDistPath,
         interopDefault,
         returnModule: true,
         esmMode: EsmMode.Unlinked,
         vmContext,
         cacheCompilation,
+        scheduleExternalImport,
       })(
         specifier,
         extra.attributes as unknown as ImportCallOptions,
-        isRelativePath(specifier) ? referencingModule.identifier : undefined,
-      ),
-    );
+        isRelativePath(specifier) ? referencingDistPath : undefined,
+      );
+    });
   }
 
   if (esm.status !== 'evaluated' && esm.status !== 'evaluating') {
