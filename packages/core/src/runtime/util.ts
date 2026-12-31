@@ -285,18 +285,11 @@ export const formatName = (
     return normalizeName(template);
   }
 
-  let templateStr = template;
-
-  if (['%%', '%#', '%$'].some((flag) => templateStr.includes(flag))) {
-    // '%%' single percent sign ('%')
-    // '%#' match index (0 based) of the test case
-    // '%$' match index (1 based) of the test case
-    templateStr = templateStr
-      .replace(/%%/g, '__rstest_escaped_%__')
-      .replace(/%#/g, `${index}`)
-      .replace(/%\$/g, `${index + 1}`)
-      .replace(/__rstest_escaped_%__/g, '%%');
-  }
+  // Leave escaped percents for formatTemplate and replace the two row indices.
+  const templateStr = template.replace(/%%|%#|%\$/g, (specifier) => {
+    if (specifier === '%%') return specifier;
+    return String(specifier === '%#' ? index : index + 1);
+  });
 
   return formatTemplate(templateStr, param);
 };

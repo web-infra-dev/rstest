@@ -308,3 +308,9 @@ it.for([wideRow])('wide row %o', () => {
   expect(name).toContain('wide row { k0: 0, k1: 1,');
   expect(name.endsWith(', … }')).toBe(true);
 });
+
+it.each([['row']])('__rstest_escaped_%__ %% %s %# %$', () => {
+  expect(expect.getState().currentTestName).toBe(
+    '__rstest_escaped_%__ % row 0 1',
+  );
+});
