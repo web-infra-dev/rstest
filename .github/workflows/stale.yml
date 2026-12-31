@@ -1,0 +1,43 @@
+name: Stale
+
+on:
+  schedule:
+    # Daily at 02:23 UTC (10:23 UTC+8, off-peak minute)
+    - cron: '23 2 * * *'
+
+permissions: {}
+
+jobs:
+  close-needs-reproduction:
+    if: github.repository == 'web-infra-dev/rstest'
+    runs-on: ubuntu-slim
+    permissions:
+      issues: write
+    steps:
+      - name: Close inactive needs:reproduction issues
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const cutoff = Date.now() - 14 * 24 * 60 * 60 * 1000;
+            const body = [
+              'Closing this issue due to inactivity while waiting for a minimal reproduction.',
+              '',
+              'Please feel free to comment with a minimal reproduction (see [why reproductions are required](https://antfu.me/posts/why-reproductions-are-required)) and we will be happy to reopen and take another look!',
+            ].join('\n');
+
+            const issues = await github.paginate(github.rest.issues.listForRepo, {
+              owner,
+              repo,
+              state: 'open',
+              labels: 'needs:reproduction',
+              per_page: 100,
+            });
+
+            for (const issue of issues) {
+              if (issue.pull_request || issue.locked) continue;
+              if (!(Date.parse(issue.updated_at) <= cutoff)) continue;
+              const params = { owner, repo, issue_number: issue.number };
+              await github.rest.issues.createComment({ ...params, body });
+              await github.rest.issues.update({ ...params, state: 'closed', state_reason: 'not_planned' });
+            }

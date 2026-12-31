@@ -3,9 +3,10 @@ name: Test
 on:
   pull_request:
     branches: [main]
-    # Include `labeled` so applying `ci:macos` to an open PR (or via `gh pr
-    # create --label`) immediately schedules the expanded macOS e2e matrix.
-    types: [opened, synchronize, reopened, labeled]
+    # Keep `labeled` out of `Test` so arbitrary PR labels never cancel or
+    # re-run the full matrix; adding `ci:macos` to an already-open PR is
+    # handled separately by `.github/workflows/ci-macos.yml`.
+    types: [opened, synchronize, reopened]
 
   push:
     branches: [main]
@@ -86,6 +87,10 @@ jobs:
               - "!**/dictionary.txt"
               - "!website/**"
               - "!benchmarks/**"
+              - "!.github/ISSUE_TEMPLATE/**"
+              - "!.github/PULL_REQUEST_TEMPLATE.md"
+              - "!.github/FUNDING.yml"
+              - "!.github/renovate.json5"
 
       # Separate step: `changes` uses `predicate-quantifier: 'every'` for
       # exclusions, whereas `deps` needs the default `'some'` for inclusions.
@@ -480,6 +485,8 @@ jobs:
                   repo,
                   title: TITLE,
                   body: issueBody,
+                  labels: ['needs:triage'],
+                  type: 'Bug',
                 });
               }
             } else if (existing) {
