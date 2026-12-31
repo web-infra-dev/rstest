@@ -38,13 +38,8 @@ body:
     id: repro
     attributes:
       label: Reproduction
-      description: 'Please provide a minimal reproduction of the problem (without redundant dependencies). You can share a link using the [StackBlitz template](https://stackblitz.com/~/github.com/rstackjs/rstest-stackblitz-example) or a minimal GitHub repository, or paste a minimal self-contained code snippet (using code fences) if the bug is straightforward to reproduce.'
-      placeholder: |
-        Paste a reproduction link (StackBlitz or GitHub repo), or a minimal code snippet:
-
-        ```ts
-        // minimal reproduction
-        ```
+      description: 'Please provide a minimal reproduction of the problem (without redundant dependencies). You can share a link using the [StackBlitz template](https://stackblitz.com/~/github.com/rstackjs/rstest-stackblitz-example) or a minimal GitHub repository, or paste minimal self-contained code snippet(s) if the bug is straightforward to reproduce.'
+      placeholder: Paste a StackBlitz / GitHub repo link, or minimal code snippet(s)
     validations:
       required: true
 
