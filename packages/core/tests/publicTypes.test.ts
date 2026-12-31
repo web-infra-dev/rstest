@@ -11,17 +11,24 @@ import type { LoadConfigOptions } from '@rsbuild/core';
 import { dirname, join, resolve } from 'pathe';
 import type { CreateRstestOptions } from '../src/api/types';
 import type { loadConfig } from '../src/config';
+import { initSpy } from '../src/runtime/api/spy';
 import type {
   BuiltinReporterOptions,
   DotReporterOptions,
   GithubActionsReporterOptions,
   JUnitReporterOptions,
+  Mock,
 } from '../src/types';
 import { withTempDir } from './helpers/tempDir';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const coreDir = resolve(repoRoot, 'packages/core');
 const tscBin = resolve(repoRoot, 'node_modules/typescript/bin/tsc');
+
+type ExactSame<A, B> =
+  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
+    ? true
+    : false;
 
 const linkPackage = (tmpDir: string, pkgName: string, target: string): void => {
   const linkPath = join(tmpDir, 'node_modules', pkgName);
@@ -107,10 +114,6 @@ describe('public types and built-in reporter options', () => {
   });
 
   it('keeps configLoader aligned with @rsbuild/core LoadConfigOptions', () => {
-    type ExactSame<A, B> =
-      (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
-        ? true
-        : false;
     type AssertTrue<T extends true> = T;
     type LoadConfigParams = NonNullable<Parameters<typeof loadConfig>[0]>;
     type Checks = [
@@ -126,6 +129,37 @@ describe('public types and built-in reporter options', () => {
     ];
     const checks: Checks = [true, true];
     expect(checks).toEqual([true, true]);
+  });
+
+  it('infers exact function and class mock types from rs.fn', () => {
+    class Client {
+      constructor(readonly url: string) {}
+    }
+    const { fn } = initSpy();
+    const getText = fn(() => 'text');
+    const MockClient = fn(Client);
+    const client = new MockClient('/a');
+    const impl = MockClient.getMockImplementation();
+    const constructed = impl === Client ? new impl('/b') : undefined;
+    const chained = MockClient.mockClear().mockImplementation(Client);
+
+    const checks: [
+      ExactSame<ReturnType<typeof fn>, Mock>,
+      ExactSame<ReturnType<typeof fn<() => string>>, Mock<() => string>>,
+      ExactSame<typeof getText, Mock<() => string>>,
+      ExactSame<ConstructorParameters<typeof MockClient>, [url: string]>,
+      ExactSame<typeof client, Client>,
+      ExactSame<typeof constructed, Client | undefined>,
+      ExactSame<typeof chained, typeof MockClient>,
+    ] = [true, true, true, true, true, true, true];
+
+    expect(checks).toEqual([true, true, true, true, true, true, true]);
+    expect([getText(), client.url, constructed?.url, chained]).toEqual([
+      'text',
+      '/a',
+      '/b',
+      MockClient,
+    ]);
   });
 
   it('emits declarations cleanly for @rstest/core public APIs under declaration + strict', async () => {
@@ -151,7 +185,9 @@ describe('public types and built-in reporter options', () => {
         type InlineProjectConfig,
         type MatcherState,
         type Mock,
+        type MockClassInstance,
         type MockContext,
+        type MockImplementation,
         type MockInstance,
         type MockResult,
         type MockSettledResult,
@@ -441,6 +477,150 @@ describe('public types and built-in reporter options', () => {
       export const explicitFakeTimerOpts: FakeTimerInstallOpts = { now: 0 };
       export function getMockContext(mock: MockInstance) {
         return mock.mock;
+      }
+      export class PublicClient {
+        status = 'idle';
+        static create() {
+          return new PublicClient('/created');
+        }
+        constructor(readonly url: string) {}
+      }
+      export const PublicMockClient = rs.fn(PublicClient);
+      export const PublicMockMap = rs.fn(Map);
+      export const PublicClassSpy: MockClassInstance<typeof PublicClient> =
+        rs.spyOn({ PublicClient }, 'PublicClient');
+      export function verifyGenericMocks<T extends (...args: any[]) => any>(
+        m: Mock<T>,
+        s: MockInstance<T>,
+        obj: { method: T },
+        fn: T,
+        ...args: Parameters<T>
+      ) {
+        const asSpy: MockInstance<T> = m;
+        const spied: MockInstance<T> = rs.spyOn(obj, 'method');
+        const calls: Parameters<T>[] = spied.mock.calls;
+        const instances: ReturnType<T>[] = spied.mock.instances;
+        const old = s.getMockImplementation();
+        const result: ReturnType<T> | undefined = old?.(...args);
+        if (old) s.mockImplementation(old);
+        const wrapped = rs
+          .fn<T>()
+          .mockImplementation((...a) => fn(...a));
+        s.mockImplementation((...a) => fn(...a));
+        s.mockImplementationOnce((...a) => fn(...a));
+        s.withImplementation(
+          (...a) => fn(...a),
+          () => {},
+        );
+        spied.mockImplementation((...a) => obj.method(...a));
+        return { asSpy, calls, instances, result, wrapped };
+      }
+      export function verifyBareAndIndexedMocks(
+        m: MockInstance,
+        unknownVal: unknown,
+        lookup: ((key: string) => number) & Record<string, number>,
+      ) {
+        m.mockImplementation((x) => x);
+        m.mockImplementationOnce((x) => x);
+        m.withImplementation(
+          (x) => x,
+          () => {},
+        );
+        m.mockImplementation(PublicClient);
+        // @ts-expect-error non-callable value is rejected on bare MockInstance
+        m.mockImplementation(42);
+        // @ts-expect-error non-callable value is rejected on mockImplementationOnce
+        m.mockImplementationOnce(42);
+        // @ts-expect-error non-callable value is rejected on withImplementation
+        m.withImplementation(42, () => {});
+        const bareCalls: any[][] = m.mock.calls;
+        const bareLast: any[] | undefined = m.mock.lastCall;
+        if (rs.isMockFunction(unknownVal)) {
+          unknownVal.mockImplementation((x) => x);
+          // @ts-expect-error non-callable value is rejected after isMockFunction narrowing
+          unknownVal.mockImplementation(42);
+        }
+        const indexed = rs.fn(lookup);
+        const indexedCalls: [string][] = indexed.mock.calls;
+        const indexedLast: [string] | undefined = indexed.mock.lastCall;
+        const indexedRes: number | undefined =
+          indexed.getMockImplementation()?.('a');
+        // @ts-expect-error index signature value type must not leak into mockImplementation
+        indexed.mockImplementation(1);
+        return { bareCalls, bareLast, indexedCalls, indexedLast, indexedRes };
+      }
+      export function verifyClassMockTypes() {
+        const resetTrackedMock = (mock: MockInstance) => mock.mockReset();
+        const client = new PublicMockClient('/a');
+        const created = PublicMockClient.create();
+        const mapVal: number = new PublicMockMap([['k', 1]]).get('k')!;
+        const fnMock = rs.fn((x: number) => String(x));
+        const fnSpy = rs.spyOn({ fn: (x: number) => String(x) }, 'fn');
+        const fnSpyRes: string | undefined = fnSpy.getMockImplementation()?.(1);
+        const mockedFn = rs.mocked(fnMock);
+        const mockedFnDeep = rs.mocked(fnMock, true);
+        const mockedRes: [string, string] = [mockedFn(1), mockedFnDeep(1)];
+        const untyped = rs.fn().mockImplementation(PublicClient);
+        resetTrackedMock(PublicMockClient);
+        resetTrackedMock(PublicClassSpy);
+        resetTrackedMock(rs.mockObject({ PublicClient }).PublicClient);
+        resetTrackedMock(rs.mocked(PublicClient));
+        resetTrackedMock(fnMock);
+        resetTrackedMock(fnSpy);
+        expect(PublicMockClient).toHaveBeenCalledBefore(PublicClassSpy);
+        const fnImplType: MockImplementation<(x: number) => string> = (x) =>
+          String(x);
+        const classImplType: MockImplementation<typeof PublicClient> =
+          PublicClient;
+        const classImpl = PublicMockClient.getMockImplementation();
+        const narrowed =
+          classImpl === PublicClient ? new classImpl('/b') : undefined;
+
+        // @ts-expect-error class mock cannot be invoked without new
+        void (() => PublicMockClient('/a'));
+        // @ts-expect-error class mock implementation cannot be bare-called without narrowing
+        void (() => classImpl?.('/a'));
+        // @ts-expect-error class mock rejects incompatible factory return type
+        void (() => PublicMockClient.mockImplementation(() => 'wrong'));
+        // @ts-expect-error ordinary function mock rejects void implementation
+        void (() => fnMock.mockImplementation(() => {}));
+        // @ts-expect-error rs.mocked(fn) preserves strict return-type checks
+        void (() => mockedFn.mockImplementation(() => {}));
+        // @ts-expect-error rs.mocked(fn, true) preserves strict return-type checks
+        void (() => mockedFnDeep.mockImplementation(() => {}));
+
+        PublicMockClient.mockImplementation(function (
+          this: PublicClient,
+          url: string,
+        ) {
+          this.status = url;
+        });
+        PublicMockClient.mockImplementationOnce(function (url) {
+          this.status = url;
+        });
+        PublicMockClient.withImplementation(
+          function (this: PublicClient, url: string) {
+            this.status = url;
+          },
+          () => {},
+        );
+        PublicClassSpy.mockImplementation(function (
+          this: PublicClient,
+          url: string,
+        ) {
+          this.status = url;
+        });
+        return {
+          client,
+          created,
+          mapVal,
+          fnSpyRes,
+          mockedRes,
+          untyped,
+          fnImplType,
+          classImplType,
+          narrowed,
+        };
       }
       export function getMockResults(
         mock: Mock<(a: number) => Promise<string>>,

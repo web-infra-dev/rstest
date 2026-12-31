@@ -6,7 +6,7 @@ overviewHeaders: [2, 3]
 
 # Mock instance
 
-`MockInstance` 是所有 mock 和 spy 实例的类型，提供用于控制和检查 mock 状态的方法与属性。
+`MockInstance<T>` 是所有 mock 和 spy 实例的类型，提供用于控制和检查 mock 状态的方法与属性。对于类 mock（`MockClassInstance<T>`），调用参数使用 `ConstructorParameters<T>`，实例、`this` 上下文与结果使用 `InstanceType<T>`，且实现额外接受在 `this` 上初始化并返回 `void` 的函数（`function (this: InstanceType<T>, ...args)`）。
 
 ## getMockName
 
@@ -89,7 +89,7 @@ expect(obj.foo()).toBe(1);
 
 - **类型：** `() => NormalizedProcedure<T> | undefined`
 
-返回当前的 mock 实现函数（如有），其中 `NormalizedProcedure<T>` 为 `(...args: Parameters<T>) => ReturnType<T>`。
+返回当前的 mock 实现（如有），其中 `NormalizedProcedure<T>` 为 `(...args: Parameters<T>) => ReturnType<T>`。在类 mock（`MockClassInstance<T>`）上，返回类型为 `MockImplementation<T> | undefined`，使用 `new` 调用前需先收窄类型。
 
 ```ts
 const fn = rs.fn(() => 123);
@@ -98,20 +98,34 @@ const impl = fn.getMockImplementation();
 
 ## mockImplementation
 
-- **类型：** `(fn: NormalizedProcedure<T>) => this`
+- **类型：** `(fn: MockImplementation<T>) => this`
 
-为 mock 设置实现函数。
+为 mock 设置实现。`MockImplementation<T>` 接受签名匹配的函数或类构造函数（在类 mock 上，函数也可以在 `this` 上初始化并返回 `void`）。
 
 ```ts
 const fn = rs.fn();
 fn.mockImplementation((a: number, b: number) => a + b);
 ```
 
+传入类时，使用 `new` 调用 mock 会创建该类的实例：
+
+```ts
+class FakeClient {
+  send() {
+    return 'fake';
+  }
+}
+
+const MockClient = rs.fn();
+MockClient.mockImplementation(FakeClient);
+expect(new MockClient().send()).toBe('fake');
+```
+
 ## mockImplementationOnce
 
-- **类型：** `(fn: NormalizedProcedure<T>) => this`
+- **类型：** `(fn: MockImplementation<T>) => this`
 
-仅为下一次调用设置实现函数。
+仅为下一次调用设置实现。
 
 ```ts
 const fn = rs.fn();
@@ -122,7 +136,7 @@ fn(); // 返回 undefined
 
 ## withImplementation
 
-- **类型：** `<T2>(fn: NormalizedProcedure<T>, callback: () => T2) => T2 extends Promise<unknown> ? Promise<this> : this`
+- **类型：** `<T2>(fn: MockImplementation<T>, callback: () => T2) => T2 extends Promise<unknown> ? Promise<this> : this`
 
 在 `callback` 执行期间临时替换 mock 的实现函数，执行完毕后恢复原实现（包括之前排队的 `mockImplementationOnce`）。返回该 mock 实例；当 `callback` 返回 Promise 时，返回 resolve 为该实例的 Promise。
 

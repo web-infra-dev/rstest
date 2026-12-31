@@ -14,6 +14,7 @@ Rstest 基于 [tinyspy](https://github.com/tinylibs/tinyspy) 提供用于创建 
 
 ```ts
 type FunctionLike = (...args: any) => any;
+type Constructor<T = any> = new (...args: any[]) => T;
 
 export interface Mock<
   T extends FunctionLike = FunctionLike,
@@ -22,7 +23,17 @@ export interface Mock<
   (...args: Parameters<T>): ReturnType<T>;
 }
 
-export type MockFn = <T extends FunctionLike = FunctionLike>(fn?: T) => Mock<T>;
+export type MockFn = {
+  <T extends FunctionLike = FunctionLike>(fn?: T): Mock<T>;
+  <T extends Constructor<I>, I>(
+    fn: T,
+  ): T &
+    MockClassInstance<T> & {
+      new (...args: ConstructorParameters<T>): InstanceType<T>;
+      prototype: InstanceType<T>;
+    };
+  (fn?: FunctionLike): Mock;
+};
 ```
 
 创建一个 mock 函数，可传入可选的默认实现 `fn`。
@@ -38,17 +49,42 @@ expect(res).toBe('hi bob');
 expect(sayHi).toHaveBeenCalledTimes(1);
 ```
 
+`fn` 也可以是类。使用 `new` 调用 mock 时，会创建该类的实例：
+
+```ts
+class Client {
+  constructor(readonly url: string) {}
+}
+
+const MockClient = rs.fn(Client);
+const client = new MockClient('/api');
+
+expect(client.url).toBe('/api');
+expect(MockClient).toHaveBeenCalledWith('/api');
+```
+
 ## rs.spyOn
 
 - **别名：** `rstest.spyOn`
 - **类型：**
 
 ```ts
-export type SpyFn = <T extends Record<string, any>, K extends keyof T>(
-  obj: T,
-  methodName: K,
-  accessType?: 'get' | 'set',
-) => MockInstance<T[K]>;
+export type SpyFn = {
+  <T extends Record<string, any>, K extends keyof T>(
+    obj: T & Record<K, FunctionLike>,
+    methodName: K,
+    accessType?: 'get' | 'set',
+  ): MockInstance<T[K]>;
+  <T extends Record<string, any>, K extends keyof T>(
+    obj: T & Record<K, Constructor>,
+    methodName: K,
+  ): MockClassInstance<T[K]>;
+  <T extends Record<string, any>, K extends keyof T>(
+    obj: T,
+    methodName: K,
+    accessType?: 'get' | 'set',
+  ): MockInstance<T[K]>;
+};
 ```
 
 为对象的方法或属性访问器（通过 `accessType` 指定 `'get'` 或 `'set'`）创建 spy，并在被覆盖前保持原实现。

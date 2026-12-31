@@ -366,6 +366,68 @@ describe('mockObject automock', () => {
     expect(result.a.mock.calls).toHaveLength(1);
     expect(result.b.mock.calls).toHaveLength(0);
   });
+
+  it('preserves omitted methods and Object.prototype fallbacks on replaced auto-mocked classes', () => {
+    const { run, isMockFunction } = make('automock');
+    class Token {
+      constructor(_label?: string) {}
+      connect() {
+        return 'real';
+      }
+      close() {
+        return 'closed';
+      }
+      toString() {
+        return 'real';
+      }
+      valueOf() {
+        return 0;
+      }
+    }
+    const { Token: MockToken } = run({ Token });
+    rs.mocked(MockToken).mockImplementation(
+      class {
+        constructor(label = '') {
+          rs.mocked((this as unknown as Token).close).mockReturnValue(label);
+          rs.mocked(this.toString).mockReturnValue(label);
+          rs.mocked(this.valueOf).mockReturnValue(label.length);
+        }
+        connect() {
+          return 'fake';
+        }
+      } as typeof Token,
+    );
+
+    const first = new MockToken('first');
+    const second = new MockToken('second');
+    expect(first.connect()).toBe('fake');
+    expect(first.close()).toBe('first');
+    expect(second.close()).toBe('second');
+    expect(first.close).toHaveBeenCalledTimes(1);
+    expect(MockToken.prototype.close()).toBeUndefined();
+    expect(isMockFunction(first.toString)).toBe(true);
+    expect(first.toString()).toBe('first');
+    expect(first.valueOf()).toBe(5);
+    expect(second.toString()).toBe('second');
+
+    class LocalToken extends MockToken {}
+    const local = new LocalToken('local');
+    expect(local.connect()).toBe('fake');
+    expect(local.close()).toBe('local');
+    expect(local.toString()).toBe('local');
+
+    rs.mocked(MockToken).mockImplementation(
+      class {
+        toString() {
+          return 'override';
+        }
+      } as typeof Token,
+    );
+    const overridden = new MockToken();
+    expect(isMockFunction(overridden.toString)).toBe(false);
+    expect(overridden.toString()).toBe('override');
+    expect(isMockFunction(overridden.valueOf)).toBe(true);
+  });
 });
 
 describe('mockObject autospy', () => {
@@ -509,5 +571,23 @@ describe('mockObject autospy', () => {
 
     expect(result.a.mock.calls).toHaveLength(1);
     expect(result.b.mock.calls).toHaveLength(0);
+  });
+
+  it('replaces a spied class without modifying the original', () => {
+    const { run } = make('autospy');
+    class Client {
+      connect() {
+        return 'client';
+      }
+    }
+    class FakeClient {
+      connect() {
+        return 'fake';
+      }
+    }
+    const { Client: SpiedClient } = run({ Client });
+    rs.mocked(SpiedClient).mockImplementation(FakeClient);
+    expect(new SpiedClient().connect()).toBe('fake');
+    expect(new Client().connect()).toBe('client');
   });
 });

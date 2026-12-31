@@ -14,10 +14,16 @@ import type {
   NormalizedProcedure,
   RstestUtilities,
 } from '../../types';
+import {
+  createClassBuilder,
+  isClassConstructor,
+  type ClassBuilder,
+} from './classImplementation';
 import type { CreateMockInstanceFn, InstanceMethodFactory } from './mockObject';
 import {
   MockRegistry,
   MockWeakMap,
+  MockWeakSet,
   vmMockFactories,
   type RealmMockFactory,
 } from './mockRegistry';
@@ -67,7 +73,10 @@ type SpyEntry = {
   mock: MockInstance;
   history: (recordCall?: boolean) => MockHistory;
   peekImplementation: () => FunctionLike | undefined;
+  nextImplementation: (peeked: SpyEntry[]) => FunctionLike | undefined;
+  clearPendingOriginal: () => void;
   takeImplementation: () => FunctionLike | undefined;
+  ownsInstance: (value: object) => boolean;
 };
 
 function recordCall<T extends FunctionLike>(
@@ -89,6 +98,7 @@ function recordCall<T extends FunctionLike>(
 const emptyPropertySource: object = Object.create(null);
 const { set: reflectSet } = Reflect;
 const { hasOwn } = Object;
+const { isPrototypeOf } = Object.prototype;
 
 function defineSpyHook(state: object, name: string, value: FunctionLike) {
   Object.defineProperty(state, name, {
@@ -123,6 +133,32 @@ const createSpyState = (
 ) => {
   let creationOrder = 0;
   let callOrder = 0;
+  // Tracks which class implementation each mock used to construct a Promise so
+  // internal `then.call` observation lets `Symbol.species` construct derived
+  // instances without recursing, recording synthetic calls, or consuming `once`.
+  const promiseConstructors = new MockWeakMap<
+    object,
+    MockWeakMap<SpyEntry, FunctionLike>
+  >();
+  const activeClassBuilds: Array<{ entry: SpyEntry; impl: FunctionLike }> = [];
+  let observedPromise: object | undefined;
+
+  const recordPromiseConstructors = (built: object) => {
+    let constructors = promiseConstructors.get(built);
+    if (!constructors) {
+      constructors = new MockWeakMap();
+      promiseConstructors.set(built, constructors);
+    }
+    let childEntry: SpyEntry | undefined;
+    for (let i = activeClassBuilds.length - 1; i >= 0; i--) {
+      const frame = activeClassBuilds[i]!;
+      if (childEntry && spyEntries.get(frame.impl) !== childEntry) break;
+      if (!constructors.has(frame.entry)) {
+        constructors.set(frame.entry, frame.impl);
+      }
+      childEntry = frame.entry;
+    }
+  };
   // An overwritten property no longer keeps its spy alive, but its target
   // still needs the original descriptor until the spy is restored.
   const restoresByTarget = new MockWeakMap<object, Set<() => void>>();
@@ -133,6 +169,24 @@ const createSpyState = (
   >();
   const realmMockFactories = new MockWeakMap<object, RealmMockFactory>();
   const spyEntries = new MockWeakMap<FunctionLike, SpyEntry>();
+
+  // Another mock can be the implementation and run a class itself.
+  const buildsClass = (firstEntry: SpyEntry, peeked: SpyEntry[]): boolean => {
+    const seen = new MockWeakSet<SpyEntry>();
+    let entry: SpyEntry | undefined = firstEntry;
+    while (entry) {
+      if (seen.has(entry)) return false;
+      seen.add(entry);
+      const next = entry.nextImplementation(peeked);
+      if (!next) return false;
+      if (isClassConstructor(next)) return true;
+      entry = spyEntries.get(next);
+    }
+    return false;
+  };
+
+  const ownsMockInstance = (fn: FunctionLike, value: object): boolean =>
+    spyEntries.get(fn)?.ownsInstance(value) ?? false;
 
   // A transparent proxy and its target must resolve to the same method mock.
   const instanceFactories = new MockWeakMap<object, InstanceMethodFactory>();
@@ -408,7 +462,10 @@ const createSpyState = (
       order: 0,
       history,
       peekImplementation,
+      nextImplementation,
+      clearPendingOriginal,
       takeImplementation,
+      ownsInstance,
     };
     let mockName = mockFn?.name;
     function history(recordCall = false): MockHistory<T> {
@@ -441,6 +498,9 @@ const createSpyState = (
     };
 
     const spyState = getInternalState(spyImpl);
+    // Captured once on spy creation so class-builder bookkeeping does not
+    // re-invoke getter-backed spied properties.
+    const originalImplementation = mockFn ?? spyState.impl;
     let restore = spyState.restore;
 
     // A normal object that inherits the method gets an own copy from tinyspy,
@@ -568,12 +628,12 @@ const createSpyState = (
 
     setMethod('withImplementation', withImplementation);
 
-    setInternalMethod('mockImplementation', (fn) => {
+    setInternalMethod('mockImplementation', (fn: FunctionLike) => {
       config().implementation = fn;
       return spyFn;
     });
 
-    setInternalMethod('mockImplementationOnce', (fn) => {
+    setInternalMethod('mockImplementationOnce', (fn: FunctionLike) => {
       config().once.push(fn);
       return spyFn;
     });
@@ -634,17 +694,87 @@ const createSpyState = (
       );
     }
 
-    function takeImplementation(): FunctionLike | undefined {
-      const current = project.configs.get(entry);
-      return current?.once.length
-        ? current.once.shift()
-        : (current?.implementation ??
-            parent?.takeImplementation() ??
-            mockFn ??
-            spyState.getOriginal());
+    let pendingOriginal:
+      | { type: 'return'; value: FunctionLike | undefined }
+      | { type: 'throw'; error: unknown }
+      | undefined;
+
+    function clearPendingOriginal(): void {
+      pendingOriginal = undefined;
     }
 
+    function nextImplementation(peeked: SpyEntry[]): FunctionLike | undefined {
+      const current = project.configs.get(entry);
+      if (current?.once.length) return current.once[0];
+      const configured =
+        current?.implementation ?? parent?.nextImplementation(peeked) ?? mockFn;
+      if (configured !== undefined) return configured;
+      // Cache a getter-backed `getOriginal()` read (including throws) for the
+      // immediately following `takeImplementation()` so nested `new` calls
+      // evaluate user getters once and still record inner call/throw history.
+      if (!pendingOriginal) {
+        try {
+          pendingOriginal = { type: 'return', value: spyState.getOriginal() };
+        } catch (error) {
+          pendingOriginal = { type: 'throw', error };
+        }
+        peeked[peeked.length] = entry;
+      }
+      return pendingOriginal.type === 'return'
+        ? pendingOriginal.value
+        : undefined;
+    }
+
+    function takeImplementation(): FunctionLike | undefined {
+      const pending = pendingOriginal;
+      pendingOriginal = undefined;
+      const current = project.configs.get(entry);
+      if (current?.once.length) return current.once.shift();
+      const configured =
+        current?.implementation ?? parent?.takeImplementation() ?? mockFn;
+      if (configured !== undefined) return configured;
+      if (pending) {
+        if (pending.type === 'throw') throw pending.error;
+        return pending.value;
+      }
+      return spyState.getOriginal();
+    }
+
+    let classBuilder: ClassBuilder | undefined;
+    let observing = false;
+    function ownsInstance(value: object): boolean {
+      return classBuilder
+        ? classBuilder.ownsInstance(value)
+        : isPrototypeOf.call(entry.mock.prototype, value);
+    }
+    const isolateMethods = (instance: object) => {
+      // The first method read can happen after a shared worker switches projects.
+      const scope = { project: projectMocks(), global: getRuntimeGlobal() };
+      const token = Object.freeze({});
+      Object.defineProperty(instance, instanceKey, {
+        configurable: true,
+        value: token,
+      });
+      instanceFactories.set(token, (key, method) => {
+        const parent = spyEntries.get(method);
+        return parent
+          ? wrapSpy(undefined, String(key), undefined, { parent, scope })
+          : method;
+      });
+    };
+
     function willCall(this: unknown, ...args: Parameters<T>) {
+      if (observedPromise && new.target) {
+        const constructors = promiseConstructors.get(observedPromise);
+        const speciesImpl = constructors?.get(entry);
+        if (constructors && speciesImpl) {
+          const derived = classBuilder!.build(speciesImpl, args, new.target);
+          if (!promiseConstructors.has(derived)) {
+            promiseConstructors.set(derived, constructors);
+          }
+          return derived as ReturnType<T>;
+        }
+      }
       // A call that settles after `mockClear` must not write into the new state.
       const mockState = history(true);
       const order = ++callOrder;
@@ -653,28 +783,45 @@ const createSpyState = (
       const parentIndex = parentState
         ? recordCall(parentState, args, this, order)
         : 0;
+      let peeked: SpyEntry[] | undefined;
       try {
-        if (new.target && automockClass) {
-          // The first method read can happen after a shared worker switches projects.
-          const scope = { project: projectMocks(), global: getRuntimeGlobal() };
-          const token = Object.freeze({});
-          Object.defineProperty(this, instanceKey, {
-            configurable: true,
-            value: token,
-          });
-          instanceFactories.set(token, (key, method) => {
-            const parent = spyEntries.get(method);
-            return parent
-              ? wrapSpy(undefined, String(key), undefined, { parent, scope })
-              : method;
-          });
-        }
         const impl = takeImplementation();
-        const result: ReturnType<T> = impl?.apply(this, args);
+        let instance: ReturnType<T> | undefined;
+        if (new.target) {
+          let isClass = Boolean(impl && isClassConstructor(impl));
+          if (impl && !isClass) {
+            const implEntry = spyEntries.get(impl);
+            if (implEntry) isClass = buildsClass(implEntry, (peeked = []));
+          }
+          if (impl && isClass) {
+            classBuilder ??= createClassBuilder({
+              mock: entry.mock,
+              spy: spyImpl,
+              original: originalImplementation,
+              isolatePrototype: automockClass ? isolateMethods : undefined,
+              ownsMockInstance,
+            });
+            activeClassBuilds[activeClassBuilds.length] = { entry, impl };
+            let built: object;
+            try {
+              built = classBuilder.build(impl, args, new.target);
+              if (isPromise(built)) recordPromiseConstructors(built);
+            } finally {
+              activeClassBuilds.length--;
+            }
+            instance = built as ReturnType<T>;
+            mockState.instances[callIndex] = built as ReturnType<T>;
+            mockState.contexts[callIndex] = built as ThisParameterType<T>;
+          } else {
+            classBuilder?.unlinkSubclass(new.target);
+            if (automockClass) isolateMethods(this as object);
+          }
+        }
+        const result: ReturnType<T> = instance ?? impl?.apply(this, args);
         const isObject =
           (typeof result === 'object' && result !== null) ||
           typeof result === 'function';
-        if (isObject && isPromise(result)) {
+        if (isObject && !observing && isPromise(result)) {
           const then: unknown = Reflect.get(result, 'then');
           if (typeof then === 'function') {
             const { settledResults } = mockState;
@@ -685,12 +832,20 @@ const createSpyState = (
               settledResults[callIndex] = result;
               if (parentSettled) parentSettled[parentIndex] = result;
             };
-            void then.call(
-              result,
-              (value: Awaited<ReturnType<T>>) =>
-                settle({ type: 'fulfilled', value }),
-              (error: unknown) => settle({ type: 'rejected', value: error }),
-            );
+            const previousObserved = observedPromise;
+            observing = true;
+            observedPromise = result;
+            try {
+              void then.call(
+                result,
+                (value: Awaited<ReturnType<T>>) =>
+                  settle({ type: 'fulfilled', value }),
+                (error: unknown) => settle({ type: 'rejected', value: error }),
+              );
+            } finally {
+              observing = false;
+              observedPromise = previousObserved;
+            }
           }
         }
         mockState.results[callIndex] = {
@@ -703,7 +858,14 @@ const createSpyState = (
         mockState.results[callIndex] = { type: 'throw', value: error };
         throw error;
       } finally {
+        if (peeked) {
+          for (let i = 0; i < peeked.length; i++) {
+            peeked[i]!.clearPendingOriginal();
+          }
+        }
         if (parentState) {
+          parentState.instances[parentIndex] = mockState.instances[callIndex]!;
+          parentState.contexts[parentIndex] = mockState.contexts[callIndex]!;
           parentState.results[parentIndex] = mockState.results[callIndex]!;
         }
       }
@@ -955,7 +1117,7 @@ export const initSpy = (
     return wrapSpy(undefined, 'rstest.fn()', mockFn);
   };
 
-  const spyOn = <T extends Record<string, any>, K extends keyof T>(
+  const spyOn = (<T extends Record<string, any>, K extends keyof T>(
     obj: T,
     methodName: K,
     accessType?: 'get' | 'set',
@@ -1012,7 +1174,7 @@ export const initSpy = (
       undefined,
       { registerRestore: true },
     );
-  };
+  }) as RstestUtilities['spyOn'];
 
   /**
    * Creates a mock instance for use with mockObject.

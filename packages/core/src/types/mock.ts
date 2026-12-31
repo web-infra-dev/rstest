@@ -75,7 +75,7 @@ export type MockContext<T extends FunctionLike = FunctionLike> = {
   /**
    * List of the call arguments of all calls that have been made to the mock.
    */
-  calls: Parameters<T>[];
+  calls: MockParameters<T>[];
   /**
    * List of all the object instances that have been instantiated from the mock.
    */
@@ -94,7 +94,7 @@ export type MockContext<T extends FunctionLike = FunctionLike> = {
    * List of the call arguments of the last call that was made to the mock.
    * If the function was not called, it will return `undefined`.
    */
-  lastCall: Parameters<T> | undefined;
+  lastCall: MockParameters<T> | undefined;
   /**
    * List of the results of all calls that have been made to the mock.
    */
@@ -107,12 +107,57 @@ export type MockContext<T extends FunctionLike = FunctionLike> = {
 };
 
 type Procedure = (...args: any[]) => any;
+// Type for class constructors
+type Constructor<T = any> = new (...args: any[]) => T;
+type IsAny<T> = 0 extends 1 & T ? true : false;
+
 // pick a single function type from function overloads, unions, etc...
 export type NormalizedProcedure<T extends Procedure> = (
   ...args: Parameters<T>
 ) => ReturnType<T>;
 
-export interface MockInstance<T extends FunctionLike = FunctionLike> {
+// Bare `MockInstance` defaults to `T = any` so `MockClassInstance` stays
+// assignable to `MockInstance` helpers, while keeping `calls`, `lastCall`,
+// `getMockImplementation()`, and `mockImplementation()` strict for every
+// concrete or generic `T extends FunctionLike`.
+type MockParameters<T extends FunctionLike> =
+  IsAny<T> extends true ? any[] & Parameters<T> : Parameters<T>;
+
+type MockGetImplementation<T extends FunctionLike> =
+  IsAny<T> extends true ? any : NormalizedProcedure<T>;
+
+type ClassProcedure<T extends Constructor> = (
+  this: InstanceType<T>,
+  ...args: ConstructorParameters<T>
+) => InstanceType<T>;
+
+type ClassMockImplementation<T extends Constructor> =
+  | (new (...args: ConstructorParameters<T>) => InstanceType<T>)
+  | ((
+      this: InstanceType<T>,
+      ...args: ConstructorParameters<T>
+    ) => InstanceType<T> | void);
+
+type FunctionMockImplementation<T extends Procedure> =
+  | ((
+      ...args: Parameters<IsAny<T> extends true ? Procedure : T>
+    ) => ReturnType<T>)
+  | (IsAny<T> extends true
+      ? Constructor
+      : T extends Constructor
+        ? new (...args: ConstructorParameters<T>) => InstanceType<T>
+        : new (...args: Parameters<T>) => ReturnType<T>);
+
+// A class can implement a mock that is called with `new`.
+export type MockImplementation<
+  T extends Procedure | Constructor = Procedure | Constructor,
+> = T extends Procedure
+  ? FunctionMockImplementation<T>
+  : T extends Constructor
+    ? ClassMockImplementation<T>
+    : NormalizedProcedure<FunctionLike>;
+
+interface MockInstanceBase<T extends FunctionLike = FunctionLike> {
   _isMockFunction: true;
   /**
    * Returns the mock name string set by calling `.mockName()`
@@ -139,25 +184,6 @@ export interface MockInstance<T extends FunctionLike = FunctionLike> {
    * Restores the mock when it leaves a `using` scope.
    */
   [Symbol.dispose](): void;
-  /**
-   * Returns current mock implementation if there is one.
-   */
-  getMockImplementation(): NormalizedProcedure<T> | undefined;
-  /**
-   * Accepts a function that should be used as the implementation of the mock.
-   */
-  mockImplementation(fn: NormalizedProcedure<T>): this;
-  /**
-   * Accepts a function that will be used as an implementation of the mock for one call to the mocked function.
-   */
-  mockImplementationOnce(fn: NormalizedProcedure<T>): this;
-  /**
-   * Accepts a function which should be temporarily used as the implementation of the mock while the callback is being executed.
-   */
-  withImplementation<T2>(
-    fn: NormalizedProcedure<T>,
-    callback: () => T2,
-  ): T2 extends Promise<unknown> ? Promise<this> : this;
   /**
    * Return the `this` context from the method without invoking the actual implementation.
    */
@@ -196,6 +222,54 @@ export interface MockInstance<T extends FunctionLike = FunctionLike> {
   mockRejectedValueOnce(error: unknown): this;
 }
 
+export interface MockInstance<
+  T extends FunctionLike = any,
+> extends MockInstanceBase<T> {
+  /**
+   * Returns current mock implementation if there is one.
+   */
+  getMockImplementation(): MockGetImplementation<T> | undefined;
+  /**
+   * Accepts a function or class that should be used as the implementation of the mock.
+   */
+  mockImplementation(fn: FunctionMockImplementation<T>): this;
+  /**
+   * Accepts a function or class that will be used as an implementation of the mock for one call to the mocked function.
+   */
+  mockImplementationOnce(fn: FunctionMockImplementation<T>): this;
+  /**
+   * Accepts a function or class which should be temporarily used as the implementation of the mock while the callback is being executed.
+   */
+  withImplementation<T2>(
+    fn: FunctionMockImplementation<T>,
+    callback: () => T2,
+  ): T2 extends Promise<unknown> ? Promise<this> : this;
+}
+
+export interface MockClassInstance<
+  T extends Constructor = Constructor,
+> extends MockInstanceBase<ClassProcedure<T>> {
+  /**
+   * Returns current mock implementation if there is one.
+   */
+  getMockImplementation(): ClassMockImplementation<T> | undefined;
+  /**
+   * Accepts a function or class that should be used as the implementation of the mock.
+   */
+  mockImplementation(fn: ClassMockImplementation<T>): this;
+  /**
+   * Accepts a function or class that will be used as an implementation of the mock for one call to the mocked function.
+   */
+  mockImplementationOnce(fn: ClassMockImplementation<T>): this;
+  /**
+   * Accepts a function or class which should be temporarily used as the implementation of the mock while the callback is being executed.
+   */
+  withImplementation<T2>(
+    fn: ClassMockImplementation<T>,
+    callback: () => T2,
+  ): T2 extends Promise<unknown> ? Promise<this> : this;
+}
+
 export interface Mock<
   T extends FunctionLike = FunctionLike,
 > extends MockInstance<T> {
@@ -203,7 +277,13 @@ export interface Mock<
   (...args: Parameters<T>): ReturnType<T>;
 }
 
-export type MockFn = <T extends FunctionLike = FunctionLike>(fn?: T) => Mock<T>;
+export type MockFn = {
+  <T extends FunctionLike = FunctionLike>(fn?: T): Mock<T>;
+  // The second type parameter keeps `typeof rs.fn<Signature>` off this overload.
+  <T extends Constructor<I>, I>(fn: T): T & MockedClassBase<T>;
+  // `ReturnType<typeof rs.fn>` reads the last overload and must stay `Mock`.
+  (fn?: FunctionLike): Mock;
+};
 
 export type WaitForCallback<T> = () => MaybePromise<T>;
 
@@ -251,13 +331,8 @@ export type MockModuleOptions =
 // Helper types for mocking
 type MockProcedure = (...args: any[]) => any;
 
-// Type for class constructors
-type Constructor<T = any> = new (...args: any[]) => T;
-
 // Mocked class constructor type - preserves both the constructor signature and mock capabilities
-type MockedClassBase<T extends Constructor> = Mock<
-  (...args: ConstructorParameters<T>) => InstanceType<T>
-> & {
+type MockedClassBase<T extends Constructor> = MockClassInstance<T> & {
   new (...args: ConstructorParameters<T>): InstanceType<T>;
   prototype: InstanceType<T>;
 };
@@ -312,18 +387,18 @@ export type MockedObjectDeep<T> = {
     : T[K];
 } & { [K in Properties<T>]: MaybeMockedDeep<T[K]> };
 
-export type Mocked<T> = T extends Constructor
-  ? MockedClass<T>
-  : T extends MockProcedure
-    ? MockedFunction<T>
+export type Mocked<T> = T extends MockProcedure
+  ? MockedFunction<T>
+  : T extends Constructor
+    ? MockedClass<T>
     : T extends object
       ? MockedObject<T>
       : T;
 
-export type MaybeMockedDeep<T> = T extends Constructor
-  ? MockedClassDeep<T>
-  : T extends MockProcedure
-    ? MockedFunctionDeep<T>
+export type MaybeMockedDeep<T> = T extends MockProcedure
+  ? MockedFunctionDeep<T>
+  : T extends Constructor
+    ? MockedClassDeep<T>
     : T extends object
       ? MockedObjectDeep<T>
       : T;
@@ -347,11 +422,22 @@ export interface RstestUtilities {
   /**
    * Creates a spy on a method of an object
    */
-  spyOn: <T extends Record<string, any>, K extends keyof T>(
-    obj: T,
-    methodName: K,
-    accessType?: 'get' | 'set',
-  ) => MockInstance<T[K]>;
+  spyOn: {
+    <T extends Record<string, any>, K extends keyof T>(
+      obj: T & Record<K, FunctionLike>,
+      methodName: K,
+      accessType?: 'get' | 'set',
+    ): MockInstance<T[K]>;
+    <T extends Record<string, any>, K extends keyof T>(
+      obj: T & Record<K, Constructor>,
+      methodName: K,
+    ): MockClassInstance<T[K]>;
+    <T extends Record<string, any>, K extends keyof T>(
+      obj: T,
+      methodName: K,
+      accessType?: 'get' | 'set',
+    ): MockInstance<T[K]>;
+  };
 
   /**
    * Determines if the given function is a mocked function.

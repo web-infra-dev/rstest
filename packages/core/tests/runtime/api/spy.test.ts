@@ -361,8 +361,12 @@ describe('initSpy fn()', () => {
     expect(mock()).toBe(promise);
     expect(then).toHaveBeenCalledTimes(1);
     await promise;
+    await Promise.resolve();
     expect(mock.mock.settledResults).toEqual([
       { type: 'fulfilled', value: 'ok' },
+    ]);
+    expect(then.mock.settledResults).toEqual([
+      { type: 'fulfilled', value: undefined },
     ]);
   });
 
@@ -1337,5 +1341,434 @@ describe('initSpy spyOn and inherited getters', () => {
 
     spy.mockRestore();
     expect(Object.hasOwn(instance, 'method')).toBe(false);
+  });
+});
+
+describe('initSpy class implementations', () => {
+  class Client {
+    status = 'client';
+    constructor(readonly url: string) {}
+    connect() {
+      return `client ${this.url}`;
+    }
+  }
+
+  class FakeClient {
+    status = 'fake';
+    constructor(readonly url: string) {}
+    connect() {
+      return `fake ${this.url}`;
+    }
+  }
+
+  const unrelated = { ok: true };
+  class Redirect {
+    constructor() {
+      return unrelated;
+    }
+  }
+
+  it('constructs mocked and spied classes, supports once/withImplementation, and handles throws and bare calls', () => {
+    const { fn, spyOn } = initSpy();
+
+    // Direct fn(Class), call recording, and bare call rejection.
+    const MockClient = fn(Client);
+    const client = new MockClient('/a');
+    expect(client.status).toBe('client');
+    expect(client.connect()).toBe('client /a');
+    expect(client).toBeInstanceOf(MockClient);
+    expect(client).toBeInstanceOf(Client);
+    expect(MockClient.mock.calls).toEqual([['/a']]);
+    expect(MockClient.mock.instances).toEqual([client]);
+    expect(MockClient.mock.contexts).toEqual([client]);
+    expect(MockClient.mock.results).toEqual([
+      { type: 'return', value: client },
+    ]);
+    expect(() =>
+      // @ts-expect-error class mocks require new
+      MockClient('/a'),
+    ).toThrow(TypeError);
+
+    // spyOn override, reset, and restore.
+    const api = { Client };
+    const spy = spyOn(api, 'Client');
+    expect(new api.Client('/a').connect()).toBe('client /a');
+    spy.mockImplementation(FakeClient);
+    const fake = new api.Client('/b');
+    expect(fake.connect()).toBe('fake /b');
+    expect(fake).toBeInstanceOf(api.Client);
+    spy.mockReset();
+    expect(new api.Client('/c').connect()).toBe('client /c');
+    spy.mockRestore();
+    expect(api.Client).toBe(Client);
+
+    // Once, withImplementation, fallback initializer, and instance isolation.
+    const fallback = fn(function (this: { status: string }) {
+      this.status = 'function';
+    } as (url: string) => any);
+    fallback.mockImplementationOnce(Client);
+    const onceInst = new fallback('/a');
+    let scopedInst!: FakeClient;
+    fallback.withImplementation(FakeClient, () => {
+      scopedInst = new fallback('/b');
+    });
+    const fnInst = new fallback('/c');
+    fallback.mockReset();
+    expect(onceInst.connect()).toBe('client /a');
+    expect(onceInst).toBeInstanceOf(Client);
+    expect(onceInst).toBeInstanceOf(fallback);
+    expect(scopedInst.connect()).toBe('fake /b');
+    expect(fnInst.status).toBe('function');
+    expect(fnInst).not.toHaveProperty('connect');
+    expect(fnInst).not.toBeInstanceOf(FakeClient);
+
+    // Assigned prototype stays untouched, constructor throws record, custom Symbol.hasInstance is skipped, non-class object returns pass through.
+    const assigned = fn();
+    assigned.prototype = Client.prototype;
+    assigned.mockImplementation(FakeClient);
+    expect(new assigned('/a').connect()).toBe('fake /a');
+    expect(new Client('/a').connect()).toBe('client /a');
+    expect(Object.getPrototypeOf(Client.prototype)).toBe(Object.prototype);
+
+    const boom = new Error('refused');
+    const Throwing = fn(
+      class {
+        constructor() {
+          throw boom;
+        }
+      },
+    );
+    expect(() => new Throwing()).toThrow(boom);
+    expect(Throwing.mock.results).toEqual([{ type: 'throw', value: boom }]);
+
+    class Strict {
+      status = 'strict';
+      static [Symbol.hasInstance](): boolean {
+        throw new Error('unexpected instanceof');
+      }
+    }
+    const MockStrict = fn().mockImplementation(Strict);
+    expect(new MockStrict().status).toBe('strict');
+    expect(new MockStrict()).toBeInstanceOf(MockStrict);
+    expect(new (fn(Strict))().status).toBe('strict');
+
+    const plain = { url: '/p' };
+    expect(new (fn(() => plain))()).toBe(plain);
+    expect(new (fn().mockReturnValue(plain))()).toBe(plain);
+  });
+
+  it('supports subclass super calls, relinking, and preserves instanceof on earlier instances', () => {
+    const { fn } = initSpy();
+    const Mock = fn(Client);
+    class RetryClient extends Mock {
+      override connect() {
+        return `retry ${super.connect()}`;
+      }
+    }
+
+    const first = new RetryClient('/a');
+    expect(first.connect()).toBe('retry client /a');
+    Mock.mockImplementationOnce(FakeClient);
+    const second = new RetryClient('/b');
+    new Mock('/c');
+    Mock.mockReset();
+    new Mock('/d');
+
+    expect(second.connect()).toBe('retry fake /b');
+    expect(first).toBeInstanceOf(RetryClient);
+    expect(first).toBeInstanceOf(Mock);
+    expect(second).toBeInstanceOf(RetryClient);
+    expect(second).toBeInstanceOf(Mock);
+    expect(new FakeClient('/e')).not.toBeInstanceOf(Mock);
+    expect(new RetryClient('/f').connect()).toBe('retry client /f');
+
+    Mock.mockImplementationOnce(Redirect as unknown as typeof Client);
+    const returned = new RetryClient('/g');
+    expect(returned).toBe(unrelated);
+    expect(returned).not.toBeInstanceOf(RetryClient);
+    expect(returned).not.toBeInstanceOf(Mock);
+    expect(first).toBeInstanceOf(Mock);
+    expect(second).toBeInstanceOf(Mock);
+
+    // Unlinks subclass back to Mock.prototype when overridden by a plain function.
+    Mock.mockImplementationOnce(function (this: Client) {
+      this.status = 'init';
+    });
+    const initialized = new RetryClient('/h');
+    expect(initialized.status).toBe('init');
+    expect(initialized.connect()).toBe('retry client undefined');
+  });
+
+  it('delegates to nested mocks in FIFO order, guards cycles, and excludes unrelated return values', () => {
+    const { fn, spyOn } = initSpy();
+
+    // Nested spied class via original implementation.
+    const api = { Client };
+    const inner = spyOn(api, 'Client');
+    const outer = fn().mockImplementation(api.Client);
+    const built = new outer('/a') as Client;
+    expect(built).toBeInstanceOf(Client);
+    expect(built).toBeInstanceOf(api.Client);
+    expect(built).toBeInstanceOf(outer);
+    expect(built.connect()).toBe('client /a');
+    expect(inner.mock.instances).toEqual([built]);
+    expect(outer.mock.instances).toEqual([built]);
+
+    // Mixed once-implementations in both orders (class->fn and fn->class).
+    const classFirst = fn()
+      .mockImplementationOnce(Client)
+      .mockImplementationOnce(function (this: { status?: string }) {
+        this.status = 'offline';
+      });
+    const outerClassFirst = fn().mockImplementation(classFirst);
+    const first = new outerClassFirst('/a') as Client;
+    const second = new outerClassFirst('/b') as { status?: string };
+    expect(first).toBeInstanceOf(Client);
+    expect(first).toBeInstanceOf(outerClassFirst);
+    expect(second.status).toBe('offline');
+    expect(second).toBeInstanceOf(outerClassFirst);
+    expect(second).not.toBeInstanceOf(Client);
+    expect(outerClassFirst.mock.instances).toEqual([first, second]);
+
+    const plain = { status: 'plain' };
+    const fnFirst = fn()
+      .mockImplementationOnce(() => plain)
+      .mockImplementationOnce(Client);
+    const outerFnFirst = fn().mockImplementation(fnFirst);
+    const plainRes = new outerFnFirst('/c');
+    const classRes = new outerFnFirst('/d') as Client;
+    expect(plainRes).toBe(plain);
+    expect(plainRes).not.toBeInstanceOf(outerFnFirst);
+    expect(classRes).toBeInstanceOf(Client);
+    expect(classRes).toBeInstanceOf(outerFnFirst);
+    expect(fnFirst.mock.results).toEqual([
+      { type: 'return', value: plain },
+      { type: 'return', value: classRes },
+    ]);
+
+    // Cyclic mock references do not overflow.
+    const a = fn();
+    const b = fn().mockImplementation(() => ({ done: true }));
+    a.mockImplementation(b);
+    b.mockImplementationOnce(() => ({ ok: true })).mockImplementationOnce(a);
+    expect(new a()).toEqual({ ok: true });
+    expect(new a()).toEqual({ done: true });
+
+    // Unrelated object returned by nested class mock is not marked instanceof outer.
+    for (const innerRedirect of [
+      fn(Redirect),
+      fn().mockImplementation(Redirect),
+    ]) {
+      const outerRedirect = fn().mockImplementation(innerRedirect);
+      const res = new outerRedirect();
+      expect(res).toBe(unrelated);
+      expect(res).not.toBeInstanceOf(innerRedirect);
+      expect(res).not.toBeInstanceOf(outerRedirect);
+    }
+  });
+
+  it('evaluates getter-backed spied constructors at most once, skips overrides, and records getter throws', () => {
+    const { fn, spyOn } = initSpy();
+
+    let fnReads = 0;
+    const fnApi = {
+      get Original() {
+        fnReads++;
+        return function Original() {};
+      },
+    };
+    spyOn(fnApi, 'Original');
+    const outerFn = fn().mockImplementation(fnApi.Original);
+    fnReads = 0;
+    new outerFn();
+    expect(fnReads).toBe(1);
+
+    let classReads = 0;
+    let fail = false;
+    const failure = new Error('unavailable');
+    const classApi = {
+      get Client() {
+        classReads++;
+        if (fail) throw failure;
+        return Client;
+      },
+    };
+    const inner = spyOn(classApi, 'Client');
+    const outer = fn().mockImplementation(classApi.Client);
+    classReads = 0;
+    expect((new outer('/g') as Client).connect()).toBe('client /g');
+    expect(classReads).toBe(1);
+
+    fail = true;
+    expect(() => new outer('/err')).toThrow(failure);
+    expect(classReads).toBe(2);
+    expect(inner.mock.results[1]).toEqual({ type: 'throw', value: failure });
+    expect(outer.mock.results[1]).toEqual({ type: 'throw', value: failure });
+
+    inner.mockImplementation(FakeClient);
+    expect(new classApi.Client('/h').connect()).toBe('fake /h');
+    expect(classReads).toBe(2);
+  });
+
+  it('constructs built-in classes and preserves Object argument and subclass semantics', async () => {
+    const { fn, spyOn } = initSpy();
+
+    expect(new (fn(Map))([['key', 1]]).get('key')).toBe(1);
+    const MockPromise = fn(Promise);
+    await expect(
+      new MockPromise((resolve) => resolve(1)).then((v) => v),
+    ).resolves.toBe(1);
+    expect(MockPromise).toHaveBeenCalledTimes(1);
+    const intl = { ListFormat: Intl.ListFormat };
+    spyOn(intl, 'ListFormat');
+    expect(new intl.ListFormat('en').format(['a', 'b'])).toBe('a and b');
+
+    const MockObject = fn(Object);
+    const value = { id: 1 };
+    expect(new MockObject(value)).toBe(value);
+    expect(value).toBeInstanceOf(MockObject);
+
+    const boxed = new MockObject(1);
+    expect(boxed).toBeInstanceOf(Number);
+    expect(boxed).toBeInstanceOf(MockObject);
+    expect(boxed.valueOf()).toBe(1);
+
+    const empty = new (MockObject as unknown as typeof Object)();
+    expect(Object.getPrototypeOf(empty)).toBe(Object.prototype);
+    expect(empty).toBeInstanceOf(MockObject);
+    expect(Object.getPrototypeOf(new MockObject(undefined))).toBe(
+      Object.prototype,
+    );
+
+    const nullProto = Object.create(null);
+    expect(new MockObject(nullProto)).toBe(nullProto);
+    expect(nullProto).not.toBeInstanceOf(MockObject);
+
+    class SubObject extends MockObject {}
+    const sub = new SubObject(value);
+    expect(sub).not.toBe(value);
+    expect(sub).toBeInstanceOf(SubObject);
+    expect(sub).toBeInstanceOf(MockObject);
+
+    const context = runInNewContext('globalThis', {}) as Record<
+      string,
+      unknown
+    >;
+    const vmValue = runInNewContext('({ id: 2 })', context);
+    expect(new (fn(context.Object as typeof Object))(vmValue)).toBe(vmValue);
+  });
+
+  it('observes mocked Promise subclasses with Symbol.species without recursing or suppressing independent mocks', async () => {
+    const { fn, spyOn } = initSpy();
+    const MockPromise = fn(Promise);
+    const withSpecies = (Base: typeof MockPromise) =>
+      class<T> extends Base<T> {
+        static override get [Symbol.species]() {
+          return this;
+        }
+      };
+
+    const SubPromise = withSpecies(MockPromise);
+    const fulfilled = new SubPromise<number>((resolve) => resolve(1));
+    expect(fulfilled).toBeInstanceOf(SubPromise);
+    expect(fulfilled).toBeInstanceOf(MockPromise);
+    expect(MockPromise).toHaveBeenCalledTimes(1);
+    await Promise.resolve();
+    expect(MockPromise.mock.settledResults).toEqual([
+      { type: 'fulfilled', value: 1 },
+    ]);
+
+    const derived = fulfilled.then((value) => value + 1);
+    expect(derived).toBeInstanceOf(SubPromise);
+    expect(MockPromise).toHaveBeenCalledTimes(2);
+    await expect(derived).resolves.toBe(2);
+
+    const failure = new Error('rejected');
+    const rejected = new SubPromise<number>((_, reject) => reject(failure));
+    const rejectedIndex = MockPromise.mock.calls.length - 1;
+    await Promise.resolve();
+    expect(MockPromise.mock.settledResults[rejectedIndex]).toEqual({
+      type: 'rejected',
+      value: failure,
+    });
+    await expect(rejected).rejects.toThrow(failure);
+
+    // Returning an existing SubPromise from another mock skips synthetic species calls and preserves mockThrowOnce.
+    const nextFailure = new Error('next call');
+    MockPromise.mockThrowOnce(nextFailure);
+    const callsBeforeLoad = MockPromise.mock.calls.length;
+    const load = fn(() => fulfilled);
+    expect(load()).toBe(fulfilled);
+    expect(MockPromise).toHaveBeenCalledTimes(callsBeforeLoad);
+    await Promise.resolve();
+    expect(load.mock.settledResults).toEqual([{ type: 'fulfilled', value: 1 }]);
+    expect(() => new SubPromise<number>((resolve) => resolve(2))).toThrow(
+      nextFailure,
+    );
+
+    // Spied prototype.then and delegated mockImplementationOnce preserve single-call and settledResults semantics.
+    const spied = fn(Promise)
+      .mockImplementationOnce(Promise)
+      .mockThrowOnce(nextFailure);
+    const SpiedSub = withSpecies(spied);
+    const thenSpy = spyOn(SpiedSub.prototype, 'then');
+    new SpiedSub<number>((resolve) => resolve(5));
+    expect(spied).toHaveBeenCalledTimes(1);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(spied.mock.settledResults).toEqual([
+      { type: 'fulfilled', value: 5 },
+    ]);
+    expect(thenSpy.mock.settledResults[0]).toEqual({
+      type: 'fulfilled',
+      value: undefined,
+    });
+    expect(() => new SpiedSub<number>((resolve) => resolve(6))).toThrow(
+      nextFailure,
+    );
+    thenSpy.mockRestore();
+
+    const inner = fn(Promise);
+    const delegated = fn().mockImplementationOnce(
+      inner,
+    ) as unknown as typeof MockPromise;
+    const DelegatedSub = withSpecies(delegated);
+    expect(new DelegatedSub<number>((resolve) => resolve(4))).toBeInstanceOf(
+      DelegatedSub,
+    );
+    expect(delegated).toHaveBeenCalledTimes(1);
+    expect(inner).toHaveBeenCalledTimes(1);
+    await Promise.resolve();
+    expect(delegated.mock.settledResults).toEqual([
+      { type: 'fulfilled', value: 4 },
+    ]);
+    expect(inner.mock.settledResults).toEqual([
+      { type: 'fulfilled', value: 4 },
+    ]);
+
+    // Independent async mock invoked synchronously during custom .then() still records settledResults.
+    const track = fn(async () => 123);
+    class TrackedPromise<T> extends Promise<T> {
+      override then<TResult1 = T, TResult2 = never>(
+        onFulfilled?:
+          ((value: T) => TResult1 | PromiseLike<TResult1>) | null | undefined,
+        onRejected?:
+          | ((reason: unknown) => TResult2 | PromiseLike<TResult2>)
+          | null
+          | undefined,
+      ): Promise<TResult1 | TResult2> {
+        void track();
+        return super.then(onFulfilled, onRejected);
+      }
+    }
+    const trackedLoad = fn(() => TrackedPromise.resolve(1));
+    trackedLoad();
+    await Promise.resolve();
+    expect(trackedLoad.mock.settledResults).toEqual([
+      { type: 'fulfilled', value: 1 },
+    ]);
+    expect(track.mock.settledResults).toEqual([
+      { type: 'fulfilled', value: 123 },
+    ]);
   });
 });
