@@ -1,4 +1,6 @@
-import { dirname } from 'node:path';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from '@rstest/core';
 import { runRstestCli } from '../scripts/';
@@ -82,3 +84,107 @@ it('loads Node builtins in CommonJS output', async () => {
 
   await expectExecSuccess();
 });
+
+describe.skipIf(process.env.RSTEST_OUTPUT_MODULE === 'false')(
+  'shared ESM externals with CJS require(esm)',
+  () => {
+    it.for(['forks', 'threads'] as const)(
+      'links ESM-first and CJS-first orders under %s',
+      async (pool, { onTestFinished }) => {
+        const tempDir = mkdtempSync(
+          join(tmpdir(), `rstest-shared-esm-${pool}-`),
+        );
+        onTestFinished(() => rmSync(tempDir, { recursive: true, force: true }));
+
+        const writePackage = (
+          name: string,
+          pkgJson: Record<string, unknown>,
+          entryFile: string,
+          code: string,
+        ) => {
+          const pkgDir = join(tempDir, 'node_modules', name);
+          mkdirSync(pkgDir, { recursive: true });
+          writeFileSync(
+            join(pkgDir, 'package.json'),
+            JSON.stringify({ name, ...pkgJson }),
+          );
+          writeFileSync(join(pkgDir, entryFile), code);
+        };
+
+        writePackage(
+          'shared-esm-first',
+          { type: 'module', exports: './index.mjs' },
+          'index.mjs',
+          "export const marker = { order: 'esm-first' };\n",
+        );
+        writePackage(
+          'pkg-a-esm',
+          { type: 'module', exports: './index.mjs' },
+          'index.mjs',
+          "import { marker } from 'shared-esm-first';\nexport const fromEsm = marker;\n",
+        );
+        writePackage(
+          'pkg-b-cjs',
+          { main: './index.cjs' },
+          'index.cjs',
+          "const { marker } = require('shared-esm-first');\nmodule.exports = { fromCjs: marker };\n",
+        );
+
+        writePackage(
+          'shared-cjs-first',
+          { type: 'module', exports: './index.mjs' },
+          'index.mjs',
+          "export const marker = { order: 'cjs-first' };\n",
+        );
+        writePackage(
+          'pkg-a-cjs',
+          { main: './index.cjs' },
+          'index.cjs',
+          "const { marker } = require('shared-cjs-first');\nmodule.exports = { fromCjs: marker };\n",
+        );
+        writePackage(
+          'pkg-b-esm',
+          { type: 'module', exports: './index.mjs' },
+          'index.mjs',
+          "import { marker } from 'shared-cjs-first';\nexport const fromEsm = marker;\n",
+        );
+
+        writeFileSync(
+          join(tempDir, 'esm-first.test.mjs'),
+          [
+            "import { expect, it } from '@rstest/core';",
+            "import { fromEsm } from 'pkg-a-esm';",
+            "import pkgBCjs from 'pkg-b-cjs';",
+            "it('shares ESM across ESM-first externals', () => {",
+            '  expect(fromEsm).toBe(pkgBCjs.fromCjs);',
+            "  expect(fromEsm.order).toBe('esm-first');",
+            '});',
+          ].join('\n'),
+        );
+        writeFileSync(
+          join(tempDir, 'cjs-first.test.mjs'),
+          [
+            "import { expect, it } from '@rstest/core';",
+            "import pkgACjs from 'pkg-a-cjs';",
+            "import { fromEsm } from 'pkg-b-esm';",
+            "it('shares ESM across CJS-first externals', () => {",
+            '  expect(fromEsm).toBe(pkgACjs.fromCjs);',
+            "  expect(fromEsm.order).toBe('cjs-first');",
+            '});',
+          ].join('\n'),
+        );
+
+        const { cli, expectExecSuccess } = await runRstestCli({
+          command: 'rstest',
+          args: ['run', '--pool', pool],
+          options: { nodeOptions: { cwd: tempDir } },
+          onTestFinished,
+        });
+
+        await expectExecSuccess();
+        expect(cli.stdout).toContain('Test Files 2 passed');
+        expect(cli.stdout).toContain('Tests 2 passed');
+      },
+    );
+  },
+);
