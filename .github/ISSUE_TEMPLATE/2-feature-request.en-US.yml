@@ -2,6 +2,7 @@ name: '💡 Feature Request'
 description: Submit a new feature request to Rstest
 title: '[Feature]: '
 type: Enhancement
+labels: ['needs:triage']
 body:
   - type: markdown
     attributes:
@@ -11,6 +12,7 @@ body:
          - Confirmed that this is a common feature and cannot be implemented through existing APIs.
          - Make sure you searched in the [Issues](https://github.com/web-infra-dev/rstest/issues) and didn't find the same request.
          - You can discuss the feature in [Discussions](https://github.com/web-infra-dev/rstest/discussions) first.
+         - For issues labeled `needs:design`, we'd love to discuss and align on the design in the issue first before opening a PR, to help avoid unnecessary rework.
 
   - type: textarea
     id: description

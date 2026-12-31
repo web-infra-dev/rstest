@@ -2,6 +2,14 @@
 
 Thanks for that you are interested in contributing to Rstest. Before starting your contribution, please take a moment to read the following guidelines.
 
+## Before opening a pull request
+
+To help your contribution go smoothly and save everyone time, please keep a few things in mind before opening a PR:
+
+- **Issues labeled `needs:design`**: We're still exploring the API or architecture for these issues. You're very welcome to share your thoughts and join the design discussion in the issue first — holding off on opening a PR until the direction settles helps make sure your work doesn't go to waste.
+- **Issues already assigned to a maintainer**: The assignee is already tracking or working on it. To avoid duplicated effort, it's best to hold off on opening a PR, and feel free to ping the assignee in the issue comments if the issue is urgent for you.
+- **AI-assisted contributions**: Using AI tools as a personal assistant is welcome, as long as you understand the changes, verify them locally, and can follow up on review feedback.
+
 ## Install Node.js
 
 Use [fnm](https://github.com/Schniz/fnm) or [nvm](https://github.com/nvm-sh/nvm) to run the command below. This will switch to the Node.js version specified in the project's `.nvmrc` file.
