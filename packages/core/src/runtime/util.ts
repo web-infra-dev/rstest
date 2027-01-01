@@ -224,39 +224,6 @@ export const formatTestError = (
   ancestors?: ReadonlySet<object>,
 ): Promise<SerializedError[]> => formatTestErrors([err], test, ancestors);
 
-const formatTemplate = (template: string, param: unknown): string => {
-  const isArrayRow = Array.isArray(param);
-  const values = isArrayRow ? param : [param];
-  let valueIndex = 0;
-  // Match both forms in one pass so inserted values are never interpolated.
-  // A `$` key is a dotted path of names in any script, so `$café` is read
-  // whole and a period that ends the sentence stays outside the key.
-  // cspell:ignore sdjifo
-  const placeholders =
-    /%[sdjifoOc%]|\$([$\p{ID_Continue}]+(?:\.[$\p{ID_Continue}]+)*)/gu;
-  let title = '';
-  let start = 0;
-  for (let match; (match = placeholders.exec(template));) {
-    const [specifier, key] = match;
-    title += template.slice(start, match.index);
-    if (key === undefined) {
-      title +=
-        specifier === '%%'
-          ? '%'
-          : formatTitleValue(specifier, values[valueIndex++]);
-    } else if (isArrayRow) {
-      title += specifier;
-    } else {
-      const { value, length } = resolveProperty(param, key);
-      title += formatTitleValue('$', value);
-      // Resume after the actual key: the suffix in `$a和$b` contains another placeholder.
-      placeholders.lastIndex = match.index + 1 + length;
-    }
-    start = placeholders.lastIndex;
-  }
-  return title + template.slice(start);
-};
-
 /**
  * The callback arguments for each row of an `each` table. Whether rows are
  * spread is decided by the whole table, as Jest and Vitest do: only when every
@@ -285,20 +252,41 @@ export const formatName = (
     return normalizeName(template);
   }
 
-  let templateStr = template;
-
-  if (['%%', '%#', '%$'].some((flag) => templateStr.includes(flag))) {
-    // '%%' single percent sign ('%')
-    // '%#' match index (0 based) of the test case
-    // '%$' match index (1 based) of the test case
-    templateStr = templateStr
-      .replace(/%%/g, '__rstest_escaped_%__')
-      .replace(/%#/g, `${index}`)
-      .replace(/%\$/g, `${index + 1}`)
-      .replace(/__rstest_escaped_%__/g, '%%');
+  const isArrayRow = Array.isArray(param);
+  const values = isArrayRow ? param : [param];
+  let valueIndex = 0;
+  // Match all placeholders in one pass so inserted values are never interpolated.
+  // A `$` key is a dotted path of names in any script, so `$café` is read
+  // whole and a period that ends the sentence stays outside the key.
+  // cspell:ignore sdjifo
+  const placeholders =
+    /%[sdjifoOc%#$]|\$([$\p{ID_Continue}]+(?:\.[$\p{ID_Continue}]+)*)/gu;
+  let title = '';
+  let start = 0;
+  for (let match; (match = placeholders.exec(template));) {
+    const [specifier, key] = match;
+    title += template.slice(start, match.index);
+    if (key === undefined) {
+      if (specifier === '%%') {
+        title += '%';
+      } else if (specifier === '%#') {
+        title += String(index);
+      } else if (specifier === '%$') {
+        title += String(index + 1);
+      } else {
+        title += formatTitleValue(specifier, values[valueIndex++]);
+      }
+    } else if (isArrayRow) {
+      title += specifier;
+    } else {
+      const { value, length } = resolveProperty(param, key);
+      title += formatTitleValue('$', value);
+      // Resume after the actual key: the suffix in `$a和$b` contains another placeholder.
+      placeholders.lastIndex = match.index + 1 + length;
+    }
+    start = placeholders.lastIndex;
   }
-
-  return formatTemplate(templateStr, param);
+  return title + template.slice(start);
 };
 
 function resolveProperty(value: unknown, path: string) {

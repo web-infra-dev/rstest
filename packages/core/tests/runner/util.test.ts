@@ -67,6 +67,28 @@ it('test formatName', () => {
   expect(formatName('%j', { a: { b: 1 } }, 0)).toBe('{"a":{"b":1}}');
 });
 
+it('replaces row index tokens in the same pass as other placeholders', () => {
+  expect(formatName('__rstest_escaped_%__ %% %s %# %$', ['row'], 4)).toBe(
+    '__rstest_escaped_%__ % row 4 5',
+  );
+  expect(formatName('%%# %%$ %%%# %%%$ %s', ['value'], 4)).toBe(
+    '%# %$ %4 %5 value',
+  );
+  expect(formatName('%%$foo %%%$foo %#$foo', { foo: 'bar' }, 4)).toBe(
+    '%bar %5foo 4bar',
+  );
+  expect(formatName('$name%#', { name: 'case', name0: 'wrong' }, 0)).toBe(
+    'case0',
+  );
+  expect(formatName('v$major.%#', { major: 1 }, 0)).toBe('v1.0');
+  expect(formatName('v$major.%#', { major: '12' }, 0)).toBe('v12.0');
+  expect(
+    formatName('$item costs $%$', { item: 'apple', '1': 'wrong' }, 0),
+  ).toBe('apple costs $1');
+  expect(formatName('$a%#$b', { a: 'x', b: 'y' }, 0)).toBe('x0y');
+  expect(formatName('$name%# $%$', ['row'], 0)).toBe('$name0 $1');
+});
+
 it('reads $ keys with letters outside ASCII in each names', () => {
   expect(formatName('$naïve', { naïve: 1 }, 0)).toBe('1');
   expect(formatName('$名前 is $年齢', { 名前: 'Ada', 年齢: 36 }, 0)).toBe(
