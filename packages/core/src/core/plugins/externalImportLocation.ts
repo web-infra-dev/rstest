@@ -86,18 +86,18 @@ const originalLocation = (
   if (!map || !file) {
     const owned = module.nameForCondition?.();
     if (!owned) return;
-    return { file: owned, line: line + 1, column: column + 1 };
+    return { file: owned, line, column: column + 1 };
   }
   let traced: ReturnType<typeof originalPositionFor>;
   try {
     traced = originalPositionFor(new TraceMap(map as never), {
-      line: line + 1,
+      line,
       column,
     });
   } catch {
-    return { file, line: line + 1, column: column + 1 };
+    return { file, line, column: column + 1 };
   }
-  if (traced.line == null) return { file, line: line + 1, column: column + 1 };
+  if (traced.line == null) return { file, line, column: column + 1 };
   return {
     file: traced.source ?? file,
     line: traced.line,
@@ -155,28 +155,55 @@ export const collectUnresolvedImportLocations = (
 
 const quote = (value: string): string => JSON.stringify(value);
 
-/** Prefix the generated call so a failure names the static import. */
+type RequireReplacement = {
+  start: number;
+  end: number;
+  replacement: string;
+};
+
+const findGeneratedRequireReplacements = (
+  source: string,
+  located: readonly LocatedRequest[],
+): RequireReplacement[] => {
+  if (!located.length) return [];
+  const byRequest = new Map(located.map((item) => [item.request, item.location]));
+  const replacements: RequireReplacement[] = [];
+  GENERATED_REQUIRE.lastIndex = 0;
+  for (let match = GENERATED_REQUIRE.exec(source); match; match = GENERATED_REQUIRE.exec(source)) {
+    const [, indent, call, literal] = match;
+    if (indent == null || call == null || literal == null) continue;
+    let request: string;
+    try {
+      request = JSON.parse(literal) as string;
+    } catch {
+      continue;
+    }
+    const location = byRequest.get(request);
+    if (!location) continue;
+    const start = match.index + indent.length;
+    replacements.push({
+      start,
+      end: start + call.length,
+      replacement: `__rstest_missing_module(${quote(request)},${quote(location.file)},${location.line},${location.column},()=>${call})`,
+    });
+  }
+  return replacements;
+};
+
+/** Prefix the generated call with a lazy thunk so a failure names the static import. */
 export const prefixGeneratedRequires = (
   source: string,
   located: readonly LocatedRequest[],
 ): string => {
-  if (!located.length || !GENERATED_REQUIRE.test(source)) return source;
-  GENERATED_REQUIRE.lastIndex = 0;
-  const byRequest = new Map(located.map((item) => [item.request, item.location]));
-  return source.replace(
-    GENERATED_REQUIRE,
-    (line, indent: string, call: string, literal: string) => {
-      let request: string;
-      try {
-        request = JSON.parse(literal) as string;
-      } catch {
-        return line;
-      }
-      const location = byRequest.get(request);
-      if (!location) return line;
-      return `${indent}__rstest_missing_module(${quote(request)},${quote(location.file)},${location.line},${location.column},${call})`;
-    },
-  );
+  const replacements = findGeneratedRequireReplacements(source, located);
+  if (!replacements.length) return source;
+  let result = '';
+  let cursor = 0;
+  for (const item of replacements) {
+    result += source.slice(cursor, item.start) + item.replacement;
+    cursor = item.end;
+  }
+  return result + source.slice(cursor);
 };
 
 const HELPER_NAME = '__rstest_missing_module';
@@ -206,7 +233,8 @@ class ExternalImportLocationPlugin {
         compilation.hooks.processAssets.tap(
           {
             name: 'Rstest:ExternalImportLocation',
-            stage: compiler.webpack.Compilation.PROCESS_ASSETS_STAGE_REPORT,
+            // Run before source maps are emitted so ReplaceSource keeps mappings aligned.
+            stage: compiler.webpack.Compilation.PROCESS_ASSETS_STAGE_OPTIMIZE - 1,
           },
           (assets) => {
             const located = collectUnresolvedImportLocations(compilation);
@@ -222,12 +250,14 @@ class ExternalImportLocationPlugin {
               if (!asset) continue;
               const source = assetSource(asset.source);
               if (alreadyWrapped(source) || !pattern.test(source)) continue;
-              const next = prefixGeneratedRequires(source, located);
-              if (next === source) continue;
-              compilation.updateAsset(
-                name,
-                new compiler.webpack.sources.RawSource(`${helperBanner()}${next}`),
-              );
+              const replacements = findGeneratedRequireReplacements(source, located);
+              if (!replacements.length) continue;
+              const next = new compiler.webpack.sources.ReplaceSource(asset.source);
+              next.insert(0, helperBanner());
+              for (const item of replacements) {
+                next.replace(item.start, item.end - 1, item.replacement);
+              }
+              compilation.updateAsset(name, next);
             }
           },
         );

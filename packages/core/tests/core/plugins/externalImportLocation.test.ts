@@ -85,14 +85,13 @@ describe('unresolved external import location', () => {
     ]);
 
     expect(collectUnresolvedImportLocations(compilation)).toEqual([
-      { request: 'aaa', location: { file: '/repo/test/index.test.ts', line: 3, column: 1 } },
+      { request: 'aaa', location: { file: '/repo/test/index.test.ts', line: 2, column: 1 } },
     ]);
   });
 
   it('maps the generated position through the importer source map', () => {
-    // `AAAA` maps generated 1:0 to source 1:0. The dependency's 0-based line 5
-    // is generated line 6, which this one-line map does not cover, so the
-    // fallback keeps the importer file and the generated line.
+    // `AAAA` maps generated 1:0 to source 1:0. Rspack dependency lines are
+    // already 1-based while columns are 0-based.
     const compilation = compilationOf([
       {
         readable: 'src/adapter.ts',
@@ -103,7 +102,7 @@ describe('unresolved external import location', () => {
       },
       {
         readable: 'external "aaa"',
-        incoming: [{ type: 'esm import', line: 0, column: 0 }],
+        incoming: [{ type: 'esm import', line: 1, column: 0 }],
       },
     ]);
 
@@ -126,10 +125,37 @@ describe('unresolved external import location', () => {
 
     expect(next).toContain('const factory = () => require("aaa");');
     expect(next).toContain(
-      '__rstest_missing_module("aaa","test/index.test.ts",8,1,__rspack_createRequire_require("aaa"))',
+      '__rstest_missing_module("aaa","test/index.test.ts",8,1,()=>__rspack_createRequire_require("aaa"))',
     );
     expect(next).toContain('require("bbb");');
     expect(next).not.toContain('__rstest_missing_module("bbb"');
+  });
+
+  it('evaluates rewritten requires lazily and returns object exports', () => {
+    const rewritten = prefixGeneratedRequires('require("aaa");\n', [
+      { request: 'aaa', location: { file: 'test/index.test.ts', line: 8, column: 1 } },
+    ]);
+    expect(rewritten).toContain('()=>require("aaa")');
+    const run = new Function('require', `${helperBanner()}${rewritten}`) as (
+      req: (id: string) => unknown,
+    ) => unknown;
+
+    // A plain object export must not throw TypeError (calling the export as a function).
+    expect(() => run(() => ({ ok: true }))).not.toThrow();
+
+    const thrown = (() => {
+      try {
+        run(() => {
+          throw Object.assign(new Error('Cannot find module "aaa"'), {
+            code: 'MODULE_NOT_FOUND',
+          });
+        });
+      } catch (error) {
+        return error as Error & { code?: string };
+      }
+    })();
+    expect(thrown?.code).toBe('MODULE_NOT_FOUND');
+    expect(thrown?.stack?.split('\n')[1]).toBe('    at test/index.test.ts:8:1');
   });
 
   it('keeps the error a mock factory throws on its own line', () => {
