@@ -17,6 +17,7 @@ import { getProjectEntries } from '../execution/projectPlan';
 import { pluginBasic } from '../plugins/basic';
 import { pluginEntryWatch } from '../plugins/entry';
 import { pluginExternal } from '../plugins/external';
+import { pluginExternalImportLocation } from '../plugins/externalImportLocation';
 import { pluginIgnoreResolveError } from '../plugins/ignoreResolveError';
 import { createMockRuntimePlugin } from '../plugins/mockRuntime';
 import { createRsbuildServer, hostServerConfig } from '../build/rsbuild';
@@ -169,6 +170,7 @@ async function compileAndRunGlobalSetup(
       plugins: [
         pluginBasic(context),
         pluginIgnoreResolveError,
+        pluginExternalImportLocation,
         createMockRuntimePlugin(candidateProjects),
         pluginEntryWatch({
           globTestSourceEntries: emptyEntries,

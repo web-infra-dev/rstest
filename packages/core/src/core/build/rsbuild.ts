@@ -24,6 +24,7 @@ import {
 import { pluginBasic } from '../plugins/basic';
 import { pluginEntryWatch } from '../plugins/entry';
 import { pluginExternal } from '../plugins/external';
+import { pluginExternalImportLocation } from '../plugins/externalImportLocation';
 import { pluginIgnoreResolveError } from '../plugins/ignoreResolveError';
 import { pluginInspect } from '../plugins/inspect';
 import { isNodeProject } from '../environment/isBrowserProject';
@@ -223,6 +224,7 @@ export const prepareRsbuild = async ({
       plugins: [
         pluginBasic(context),
         pluginIgnoreResolveError,
+        pluginExternalImportLocation,
         createMockRuntimePlugin(projects),
         pluginEntryWatch({
           globTestSourceEntries,
